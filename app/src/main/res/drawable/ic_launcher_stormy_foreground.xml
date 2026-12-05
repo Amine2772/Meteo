@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Deep Velvet Storm Cloud -->
+    <path android:pathData="M36,63 L66,63 C72.2,63 77,58.4 77,52.5 C77,47.2 73.1,42.8 68,42.1 C66,35.7 60,31.2 52.8,31.2 C45.2,31.2 38.9,36.4 37.3,43.3 C31.5,44 27,48.6 27,54.2 C27,59.2 31,63 36,63 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="44"
+                android:startY="31"
+                android:endX="58"
+                android:endY="63"
+                android:type="linear">
+                <item android:color="#94A3B8" android:offset="0.0" />
+                <item android:color="#475569" android:offset="0.52" />
+                <item android:color="#1E293B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft Amber Glow Behind Lightning Bolt -->
+    <path
+        android:strokeColor="#55F59E0B"
+        android:strokeWidth="3.5"
+        android:strokeLineJoin="round"
+        android:pathData="M56.5,55 L46.5,67.5 L53.5,67.5 L49.5,79.5 L62.5,64.2 L55.0,64.2 Z" />
+    <!-- Sculpted White-Core Amber-Gold Lightning Bolt -->
+    <path android:pathData="M56.5,55 L46.5,67.5 L53.5,67.5 L49.5,79.5 L62.5,64.2 L55.0,64.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="55"
+                android:endX="54"
+                android:endY="80"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#FEF08A" android:offset="0.35" />
+                <item android:color="#F59E0B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

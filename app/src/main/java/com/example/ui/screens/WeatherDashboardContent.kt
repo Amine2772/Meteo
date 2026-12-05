@@ -1,0 +1,792 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.CityLocation
+import com.example.data.model.MeruWeatherReport
+import com.example.data.model.WeatherSource
+import com.example.ui.util.rememberAreAnimationsAllowed
+import com.example.ui.components.AirQualityMetricCard
+import com.example.ui.components.AlertBannerCard
+import com.example.ui.components.AstroNightSkyCard
+import com.example.ui.components.ClimateArchiveCard
+import com.example.ui.components.DailyForecastSection
+import com.example.ui.components.FooterInfoCard
+import com.example.ui.components.ForestTrailsCard
+import com.example.ui.components.HomeComfortCard
+import com.example.ui.components.HourlyForecastRow
+import com.example.ui.components.MetricsDewVisibilityRow
+import com.example.ui.components.MetricsPrecipHumidityRow
+import com.example.ui.components.MetricsWindSection
+import com.example.ui.components.ModelSelectorBar
+import com.example.ui.components.PollenAllergyCard
+import com.example.ui.components.RainRadarCard
+import com.example.ui.components.SmartDailyBriefingCard
+import com.example.ui.components.SunCyclesAndMoonCard
+import com.example.ui.components.ThermalInversionCard
+import com.example.ui.components.UvIndexCard
+import com.example.ui.components.WeatherCurvesCard
+import com.example.ui.components.WeatherHeroCard
+import com.example.ui.theme.LocalExtendedColors
+
+internal fun LazyListScope.weatherDashboardItems(
+    city: CityLocation,
+    report: MeruWeatherReport,
+    isOnline: Boolean = true,
+    showOfflineCacheBanner: Boolean = false,
+    isWideLayout: Boolean = false,
+    isPageSettled: Boolean = true,
+    selectedSource: WeatherSource,
+    effects3DEnabled: Boolean,
+    freezeHeroMotion: Boolean = false,
+    onSelectSource: (WeatherSource) -> Unit,
+    onOpenAirQuality: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onNestedGestureActiveChange: (Boolean) -> Unit = {}
+) {
+    // 0. Discreet Offline / Network-Fallback Cache Banner (hidden during normal online SWR < 10 min loads)
+    if (showOfflineCacheBanner) {
+        item(key = "${city.id}_offline_cache_badge", contentType = "offline_cache_badge") {
+            val ext = LocalExtendedColors.current
+            val ageMin = if (report.cacheTimestamp != null) {
+                ((System.currentTimeMillis() - report.cacheTimestamp) / 60000).coerceAtLeast(1)
+            } else 15L
+            val ageStr = if (ageMin < 60) "il y a $ageMin min" else "il y a ${ageMin / 60}h ${ageMin % 60} min"
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, ext.accentAmber.copy(alpha = 0.50f), RoundedCornerShape(14.dp))
+                    .testTag("offline_cache_banner"),
+                color = ext.cardBackground,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudOff,
+                        contentDescription = "Données en cache",
+                        tint = ext.accentAmber,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Données en cache ($ageStr)",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        ),
+                        color = ext.textPrimary
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(ext.accentAmber.copy(alpha = 0.18f))
+                            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                    ) {
+                        Text(
+                            text = if (!isOnline) "Hors-ligne" else "Cache",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp
+                            ),
+                            color = ext.accentAmber
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (isWideLayout) {
+        item(key = "${city.id}_alerts", contentType = "alerts") {
+            AlertBannerCard(
+                generalVigilance = report.generalVigilance,
+                alerts = report.alerts,
+                department = report.department,
+                cityName = report.cityName
+            )
+        }
+        item(key = "${city.id}_model_selector", contentType = "model_selector") {
+            ModelSelectorBar(
+                currentSource = selectedSource,
+                onSelectSource = onSelectSource,
+                cityName = report.cityName
+            )
+        }
+        item(key = "${city.id}_hero_briefing_wide", contentType = "hero_briefing_wide") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(modifier = Modifier.weight(1.1f)) {
+                    WeatherHeroCard(
+                        current = report.current,
+                        todayForecast = report.daily.firstOrNull(),
+                        activeSource = selectedSource,
+                        lastUpdated = report.lastUpdated,
+                        effects3DEnabled = effects3DEnabled,
+                        freezeHeroMotion = freezeHeroMotion,
+                        city = city
+                    )
+                }
+                Box(modifier = Modifier.weight(0.9f)) {
+                    SmartDailyBriefingCard(
+                        current = report.current,
+                        hourly = report.hourly,
+                        todayForecast = report.daily.firstOrNull(),
+                        cityName = report.cityName
+                    )
+                }
+            }
+        }
+    } else {
+        item(key = "${city.id}_briefing", contentType = "briefing") {
+            SmartDailyBriefingCard(
+                current = report.current,
+                hourly = report.hourly,
+                todayForecast = report.daily.firstOrNull(),
+                cityName = report.cityName
+            )
+        }
+        item(key = "${city.id}_alerts", contentType = "alerts") {
+            AlertBannerCard(
+                generalVigilance = report.generalVigilance,
+                alerts = report.alerts,
+                department = report.department,
+                cityName = report.cityName
+            )
+        }
+        item(key = "${city.id}_model_selector", contentType = "model_selector") {
+            ModelSelectorBar(
+                currentSource = selectedSource,
+                onSelectSource = onSelectSource,
+                cityName = report.cityName
+            )
+        }
+        item(key = "${city.id}_hero_card", contentType = "hero_card") {
+            WeatherHeroCard(
+                current = report.current,
+                todayForecast = report.daily.firstOrNull(),
+                activeSource = selectedSource,
+                lastUpdated = report.lastUpdated,
+                effects3DEnabled = effects3DEnabled,
+                freezeHeroMotion = freezeHeroMotion,
+                city = city
+            )
+        }
+    }
+
+    // Hourly Forecast Carousel (next 24h)
+    item(key = "${city.id}_hourly", contentType = "hourly") {
+        HourlyForecastRow(hourly = report.hourly)
+    }
+
+    // SECTION 1: 24h Interactive Curves + Live Animated Rain Radar + 7-Day Forecast + ERA5 Archive
+    item(key = "${city.id}_curves", contentType = "curves") {
+        WeatherCurvesCard(
+            hourly = report.hourly,
+            activeSource = selectedSource,
+            onInteractionActiveChange = onNestedGestureActiveChange
+        )
+    }
+
+    item(key = "${city.id}_rain_radar", contentType = "rain_radar") {
+        RainRadarCard(
+            city = city,
+            timezoneId = report.timezoneId,
+            isActivePage = isPageSettled,
+            onInteractionActiveChange = onNestedGestureActiveChange
+        )
+    }
+
+    item(key = "${city.id}_daily", contentType = "daily") {
+        DailyForecastSection(
+            daily = report.daily,
+            cityName = report.cityName
+        )
+    }
+
+    if (report.climateArchive != null) {
+        item(key = "${city.id}_climate_archive", contentType = "climate_archive") {
+            ClimateArchiveCard(
+                archive = report.climateArchive,
+                cityName = report.cityName
+            )
+        }
+    }
+
+    // SECTION 2: Mobility & Wind
+    item(key = "${city.id}_metrics_wind", contentType = "metrics_wind") {
+        MetricsWindSection(
+            current = report.current,
+            hourly = report.hourly,
+            activeSource = selectedSource
+        )
+    }
+
+    item(key = "${city.id}_metrics_precip_hum", contentType = "metrics_pair") {
+        MetricsPrecipHumidityRow(
+            current = report.current,
+            hourly = report.hourly
+        )
+    }
+
+    item(key = "${city.id}_metrics_dew_vis", contentType = "metrics_pair") {
+        MetricsDewVisibilityRow(
+            current = report.current,
+            hourly = report.hourly,
+            todayForecast = report.daily.firstOrNull()
+        )
+    }
+
+    item(key = "${city.id}_thermal_inversion", contentType = "telemetry_card") {
+        ThermalInversionCard(
+            current = report.current,
+            hourly = report.hourly,
+            city = city
+        )
+    }
+
+    if (isWideLayout) {
+        item(key = "${city.id}_home_forest_wide", contentType = "telemetry_pair_wide") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    HomeComfortCard(current = report.current, hourly = report.hourly)
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    ForestTrailsCard(
+                        current = report.current,
+                        hourly = report.hourly,
+                        todayForecast = report.daily.firstOrNull()
+                    )
+                }
+            }
+        }
+    } else {
+        item(key = "${city.id}_home_comfort", contentType = "telemetry_card") {
+            HomeComfortCard(current = report.current, hourly = report.hourly)
+        }
+        item(key = "${city.id}_forest_trails", contentType = "telemetry_card") {
+            ForestTrailsCard(
+                current = report.current,
+                hourly = report.hourly,
+                todayForecast = report.daily.firstOrNull()
+            )
+        }
+    }
+
+    // SECTION 3 & 4: Adaptive Day / Night Ordering (strictly matches QuickJumpAnchorBar)
+    val todayForecast = report.daily.firstOrNull()
+    if (!report.current.isDay) {
+        if (isWideLayout) {
+            item(key = "${city.id}_astro_pair_wide", contentType = "astro_pair_wide") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city)
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        AstroNightSkyCard(
+                            todayForecast = todayForecast,
+                            current = report.current,
+                            hourly = report.hourly,
+                            city = city,
+                            spaceWeather = report.spaceWeather
+                        )
+                    }
+                }
+            }
+            item(key = "${city.id}_uv_aqi_wide", contentType = "uv_aqi_wide") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = report.current.isDay)
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        AirQualityMetricCard(airQuality = report.airQuality, onOpenAirQualityDetails = onOpenAirQuality)
+                    }
+                }
+            }
+            item(key = "${city.id}_pollen_allergy", contentType = "pollen_allergy") {
+                PollenAllergyCard(
+                    airQuality = report.airQuality,
+                    current = report.current,
+                    hourly = report.hourly,
+                    city = city,
+                    hasActiveAlert = report.alerts.isNotEmpty()
+                )
+            }
+        } else {
+            item(key = "${city.id}_ephemeris", contentType = "ephemeris") {
+                SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city)
+            }
+            item(key = "${city.id}_astro_night_sky", contentType = "astro_night_sky") {
+                AstroNightSkyCard(
+                    todayForecast = todayForecast,
+                    current = report.current,
+                    hourly = report.hourly,
+                    city = city,
+                    spaceWeather = report.spaceWeather
+                )
+            }
+            item(key = "${city.id}_uv_card", contentType = "uv_card") {
+                UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = report.current.isDay)
+            }
+            item(key = "${city.id}_aqi_card", contentType = "aqi_card") {
+                AirQualityMetricCard(airQuality = report.airQuality, onOpenAirQualityDetails = onOpenAirQuality)
+            }
+            item(key = "${city.id}_pollen_allergy", contentType = "pollen_allergy") {
+                PollenAllergyCard(
+                    airQuality = report.airQuality,
+                    current = report.current,
+                    hourly = report.hourly,
+                    city = city,
+                    hasActiveAlert = report.alerts.isNotEmpty()
+                )
+            }
+        }
+    } else {
+        if (isWideLayout) {
+            item(key = "${city.id}_uv_aqi_wide", contentType = "uv_aqi_wide") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = report.current.isDay)
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        AirQualityMetricCard(airQuality = report.airQuality, onOpenAirQualityDetails = onOpenAirQuality)
+                    }
+                }
+            }
+            item(key = "${city.id}_pollen_allergy", contentType = "pollen_allergy") {
+                PollenAllergyCard(
+                    airQuality = report.airQuality,
+                    current = report.current,
+                    hourly = report.hourly,
+                    city = city,
+                    hasActiveAlert = report.alerts.isNotEmpty()
+                )
+            }
+            item(key = "${city.id}_astro_pair_wide", contentType = "astro_pair_wide") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city)
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        AstroNightSkyCard(
+                            todayForecast = todayForecast,
+                            current = report.current,
+                            hourly = report.hourly,
+                            city = city,
+                            spaceWeather = report.spaceWeather
+                        )
+                    }
+                }
+            }
+        } else {
+            item(key = "${city.id}_uv_card", contentType = "uv_card") {
+                UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = report.current.isDay)
+            }
+            item(key = "${city.id}_aqi_card", contentType = "aqi_card") {
+                AirQualityMetricCard(airQuality = report.airQuality, onOpenAirQualityDetails = onOpenAirQuality)
+            }
+            item(key = "${city.id}_pollen_allergy", contentType = "pollen_allergy") {
+                PollenAllergyCard(
+                    airQuality = report.airQuality,
+                    current = report.current,
+                    hourly = report.hourly,
+                    city = city,
+                    hasActiveAlert = report.alerts.isNotEmpty()
+                )
+            }
+            item(key = "${city.id}_ephemeris", contentType = "ephemeris") {
+                SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city)
+            }
+            item(key = "${city.id}_astro_night_sky", contentType = "astro_night_sky") {
+                AstroNightSkyCard(
+                    todayForecast = todayForecast,
+                    current = report.current,
+                    hourly = report.hourly,
+                    city = city,
+                    spaceWeather = report.spaceWeather
+                )
+            }
+        }
+    }
+
+    // AdMob Banner Ad
+    item(key = "${city.id}_ad", contentType = "ad") {
+        com.example.ads.WeatherBannerAdView()
+    }
+
+    // Footer note
+    item(key = "${city.id}_footer", contentType = "footer") {
+        FooterInfoCard(
+            source = selectedSource,
+            cityName = report.cityName,
+            department = report.department,
+            onOpenSettings = onOpenSettings
+        )
+    }
+}
+
+@Composable
+internal fun LoadingCityCard(cityName: String) {
+    val ext = LocalExtendedColors.current
+    val animationsAllowed = rememberAreAnimationsAllowed()
+    val shimmerProgress: State<Float> = if (animationsAllowed) {
+        val transition = rememberInfiniteTransition(label = "skeleton_shimmer")
+        transition.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1250, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "skeleton_shimmer_phase"
+        )
+    } else {
+        remember { mutableFloatStateOf(0.5f) }
+    }
+
+    val cardBg = ext.cardBackground
+    val cardBorder = ext.cardBorder
+    val pillBase = if (ext.isDark) Color.White.copy(alpha = 0.07f) else Color(0xFF0F172A).copy(alpha = 0.06f)
+    val pillHighlight = if (ext.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.62f)
+
+    // Zero-layout-shift glassmorphic shimmer skeleton mirroring Briefing + Model Selector + Hero + Hourly Carousel
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("weather_loading_skeleton"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. Briefing Skeleton (~86 dp)
+        ShimmerGlassCard(
+            height = 86.dp,
+            cornerDp = 22.dp,
+            cardBg = cardBg,
+            cardBorder = cardBorder,
+            shimmerProgress = shimmerProgress,
+            pillBase = pillBase,
+            pillHighlight = pillHighlight
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(pillBase))
+                    Text(
+                        text = "Mise à jour météo pour $cityName...",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = ext.textSecondary
+                    )
+                }
+                Box(modifier = Modifier.fillMaxWidth(0.76f).height(13.dp).clip(RoundedCornerShape(6.dp)).background(pillBase))
+            }
+        }
+
+        // 2. Model Selector Skeleton (~62 dp)
+        ShimmerGlassCard(
+            height = 62.dp,
+            cornerDp = 20.dp,
+            cardBg = cardBg,
+            cardBorder = cardBorder,
+            shimmerProgress = shimmerProgress,
+            pillBase = pillBase,
+            pillHighlight = pillHighlight
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                repeat(3) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(pillBase)
+                    )
+                }
+            }
+        }
+
+        // 3. Hero Card Skeleton (~236 dp)
+        ShimmerGlassCard(
+            height = 236.dp,
+            cornerDp = 28.dp,
+            cardBg = cardBg,
+            cardBorder = cardBorder,
+            shimmerProgress = shimmerProgress,
+            pillBase = pillBase,
+            pillHighlight = pillHighlight
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(modifier = Modifier.width(128.dp).height(54.dp).clip(RoundedCornerShape(14.dp)).background(pillBase))
+                        Box(modifier = Modifier.width(156.dp).height(16.dp).clip(RoundedCornerShape(8.dp)).background(pillBase))
+                    }
+                    Box(modifier = Modifier.size(84.dp).clip(CircleShape).background(pillBase))
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    repeat(3) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(pillBase)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Hourly Carousel Skeleton (~136 dp)
+        ShimmerGlassCard(
+            height = 136.dp,
+            cornerDp = 22.dp,
+            cardBg = cardBg,
+            cardBorder = cardBorder,
+            shimmerProgress = shimmerProgress,
+            pillBase = pillBase,
+            pillHighlight = pillHighlight
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                repeat(5) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(102.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(pillBase)
+                            .padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Box(modifier = Modifier.width(26.dp).height(10.dp).clip(RoundedCornerShape(4.dp)).background(pillHighlight.copy(alpha = 0.35f)))
+                        Box(modifier = Modifier.size(26.dp).clip(CircleShape).background(pillHighlight.copy(alpha = 0.35f)))
+                        Box(modifier = Modifier.width(28.dp).height(12.dp).clip(RoundedCornerShape(4.dp)).background(pillHighlight.copy(alpha = 0.35f)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShimmerGlassCard(
+    height: Dp,
+    cornerDp: Dp,
+    cardBg: Color,
+    cardBorder: Color,
+    shimmerProgress: State<Float>,
+    pillBase: Color,
+    pillHighlight: Color,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(cornerDp))
+            .drawWithCache {
+                val radius = CornerRadius(cornerDp.toPx())
+                val strokeW = 1.dp.toPx()
+                val half = strokeW / 2f
+                val borderOffset = Offset(half, half)
+                val borderSize = Size(size.width - strokeW, size.height - strokeW)
+                val borderStroke = Stroke(width = strokeW)
+                val sweepWidth = size.width * 0.48f
+                val shimmerColors = listOf(Color.Transparent, pillHighlight, pillBase, Color.Transparent)
+                onDrawBehind {
+                    drawRoundRect(color = cardBg, cornerRadius = radius)
+                    val p = shimmerProgress.value
+                    val startX = p * size.width - sweepWidth * 0.5f
+                    val endX = startX + sweepWidth
+                    drawRoundRect(
+                        brush = Brush.linearGradient(
+                            colors = shimmerColors,
+                            start = Offset(startX, 0f),
+                            end = Offset(endX, size.height * 0.35f)
+                        ),
+                        cornerRadius = radius
+                    )
+                    drawRoundRect(
+                        color = cardBorder,
+                        topLeft = borderOffset,
+                        size = borderSize,
+                        cornerRadius = radius,
+                        style = borderStroke
+                    )
+                }
+            }
+    ) {
+        content()
+    }
+}
+
+@Composable
+internal fun ErrorCityCard(
+    cityName: String,
+    message: String,
+    onRetry: () -> Unit
+) {
+    val ext = LocalExtendedColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(ext.cardBackground)
+            .border(1.dp, ext.accentAmber.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+            .padding(22.dp)
+            .testTag("weather_error_card"),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(ext.accentAmber.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudOff,
+                    contentDescription = "Erreur réseau pour $cityName",
+                    tint = ext.accentAmber,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Text(
+                text = "Données indisponibles pour $cityName",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = ext.textPrimary
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.textSecondary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onRetry,
+                colors = ButtonDefaults.buttonColors(containerColor = ext.accentCyan),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.testTag("retry_weather_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = if (ext.isDark) Color(0xFF0B192C) else Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Réessayer",
+                    color = if (ext.isDark) Color(0xFF0B192C) else Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}

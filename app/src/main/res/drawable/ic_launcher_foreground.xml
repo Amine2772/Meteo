@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft Atmospheric Solar Halo (strictly centered within 66dp safe zone) -->
+    <path android:pathData="M64,43m-20,0a20,20 0,1 1,40 0a20,20 0,1 1,-40 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="64"
+                android:centerY="43"
+                android:gradientRadius="20"
+                android:type="radial">
+                <item android:color="#55FDE047" android:offset="0.0" />
+                <item android:color="#24F59E0B" android:offset="0.52" />
+                <item android:color="#00F59E0B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Satin Amber-Gold Sun Orb (zero thick outlines, zero cartoon rays) -->
+    <path android:pathData="M64,43m-13.2,0a13.2,13.2 0,1 1,26.4 0a13.2,13.2 0,1 1,-26.4 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="60"
+                android:centerY="39"
+                android:gradientRadius="16.5"
+                android:type="radial">
+                <item android:color="#FFFBEB" android:offset="0.0" />
+                <item android:color="#FDE047" android:offset="0.32" />
+                <item android:color="#F59E0B" android:offset="0.72" />
+                <item android:color="#EA580C" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle Soft Ambient Drop Shadow beneath Cloud -->
+    <path android:pathData="M37,72 L65,72 C71,72 75,68 75,63 C75,58.5 71.5,55 66.8,54.5 C64.8,48.5 59.2,44.5 52.5,44.5 C45.6,44.5 39.8,49.2 38.2,55.5 C32.8,56.2 29,60.2 29,65 C29,69.2 32.5,72 37,72 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="52"
+                android:startY="54"
+                android:endX="52"
+                android:endY="73"
+                android:type="linear">
+                <item android:color="#00060D1A" android:offset="0.0" />
+                <item android:color="#4D060D1A" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Sculptural Frosted Pearl-White Cloud (Organic Bézier Silhouette inside [27..77] x [39..70]) -->
+    <path android:pathData="M36,70 L66,70 C72.2,70 77,65.4 77,59.5 C77,54.2 73.1,49.8 68,49.1 C66,42.7 60,38.2 52.8,38.2 C45.2,38.2 38.9,43.4 37.3,50.3 C31.5,51 27,55.6 27,61.2 C27,66.2 31,70 36,70 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="44"
+                android:startY="38"
+                android:endX="58"
+                android:endY="71"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#F8FAFC" android:offset="0.38" />
+                <item android:color="#E2E8F0" android:offset="0.76" />
+                <item android:color="#CBD5E1" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Delicate Upper Rim Light Highlight on Main Dome -->
+    <path
+        android:fillColor="#99FFFFFF"
+        android:pathData="M39.5,50.5 C41.3,44.4 46.8,40.0 52.8,40.0 C58.9,40.0 64.2,43.9 66.1,49.4 C63.8,44.8 58.6,41.6 52.8,41.6 C47.1,41.6 42.1,45.3 39.5,50.5 Z" />
+</vector>

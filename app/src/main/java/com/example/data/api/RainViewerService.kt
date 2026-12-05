@@ -1,0 +1,265 @@
+package com.example.data.api
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import kotlin.math.PI
+import kotlin.math.asinh
+import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.tan
+
+@Immutable
+data class RainRadarFrame(
+    val timestampSec: Long,
+    val path: String,
+    val isNowcast: Boolean
+)
+
+@Immutable
+data class RainRadarTimeline(
+    val host: String,
+    val frames: List<RainRadarFrame>,
+    val nowIndex: Int,
+    val fetchedAtMs: Long
+)
+
+internal data class RainViewerFrameDto(
+    val time: Long? = null,
+    val path: String? = null
+)
+
+internal data class RainViewerRadarDto(
+    val past: List<RainViewerFrameDto>? = null,
+    val nowcast: List<RainViewerFrameDto>? = null
+)
+
+internal data class RainViewerMapsDto(
+    val host: String? = null,
+    val radar: RainViewerRadarDto? = null
+)
+
+/**
+ * Live RainViewer Radar API + Web Mercator Slippy Tile loader with in-memory LRU Bitmap cache.
+ */
+object RainViewerService {
+
+    private const val WEATHER_MAPS_URL = "https://api.rainviewer.com/public/weather-maps.json"
+    private const val TIMELINE_TTL_MS = 5L * 60L * 1000L // 5 minutes
+    private const val TILE_USER_AGENT = "MeteoMeruAndroid/3.1 (Weather Radar Viewer)"
+    private const val MAX_CACHED_TILES = 96
+    private const val MAX_TILE_CACHE_BYTES = 16L * 1024L * 1024L // 16 MB RAM ceiling
+
+    // RainViewer 2026 free public API limits: past frames only, color scheme 2 (Universal Blue), max zoom 7
+    const val MIN_RADAR_ZOOM = 5
+    const val MAX_RADAR_ZOOM = 7
+    const val RADAR_COLOR_SCHEME_UNIVERSAL_BLUE = 2
+
+    private val timelineMutex = Mutex()
+    @Volatile
+    private var cachedTimeline: RainRadarTimeline? = null
+
+    private val mapsAdapter by lazy {
+        Moshi.Builder()
+            .addLast(KotlinJsonAdapterFactory())
+            .build()
+            .adapter(RainViewerMapsDto::class.java)
+    }
+
+    private data class CachedTileEntry(
+        val bitmap: ImageBitmap,
+        val byteSize: Long
+    )
+
+    // Memory-bounded LRU cache for basemap & precipitation tiles (max 16 MB AND max 96 tiles)
+    private val tileCacheLock = Any()
+    private var currentTileCacheBytes: Long = 0L
+    private val tileCache = LinkedHashMap<String, CachedTileEntry>(MAX_CACHED_TILES, 0.75f, true)
+
+    fun clearMemoryCache() {
+        synchronized(tileCacheLock) {
+            tileCache.clear()
+            currentTileCacheBytes = 0L
+        }
+    }
+
+    private fun putCachedTile(url: String, bitmap: ImageBitmap, byteSize: Long) {
+        synchronized(tileCacheLock) {
+            tileCache.remove(url)?.let { prev ->
+                currentTileCacheBytes = (currentTileCacheBytes - prev.byteSize).coerceAtLeast(0L)
+            }
+            val safeSize = byteSize.coerceAtLeast(1024L)
+            tileCache[url] = CachedTileEntry(bitmap, safeSize)
+            currentTileCacheBytes += safeSize
+
+            val iter = tileCache.entries.iterator()
+            while ((currentTileCacheBytes > MAX_TILE_CACHE_BYTES || tileCache.size > MAX_CACHED_TILES) && iter.hasNext()) {
+                val eldest = iter.next()
+                currentTileCacheBytes = (currentTileCacheBytes - eldest.value.byteSize).coerceAtLeast(0L)
+                iter.remove()
+            }
+        }
+    }
+
+    /**
+     * Converts WGS84 (latitude, longitude) to fractional Web Mercator slippy tile coordinates (x, y)
+     * at the given zoom level. Pure and unit-testable.
+     */
+    fun latLonToTileXY(latitude: Double, longitude: Double, zoom: Int): Pair<Double, Double> {
+        val clampedLat = latitude.coerceIn(-85.0511, 85.0511)
+        val n = 2.0.pow(zoom)
+        val x = ((longitude + 180.0) / 360.0) * n
+        val latRad = Math.toRadians(clampedLat)
+        val y = (1.0 - asinh(tan(latRad)) / PI) / 2.0 * n
+        return x to y
+    }
+
+    fun normalizeTileX(tileX: Int, zoom: Int): Int {
+        val n = 1 shl zoom
+        return ((tileX % n) + n) % n
+    }
+
+    fun isValidTileY(tileY: Int, zoom: Int): Boolean {
+        val n = 1 shl zoom
+        return tileY in 0 until n
+    }
+
+    fun buildBasemapTileUrl(zoom: Int, x: Int, y: Int, isDark: Boolean): String {
+        val normX = normalizeTileX(x, zoom)
+        val sub = when ((normX + y).and(3)) {
+            0 -> "a"
+            1 -> "b"
+            2 -> "c"
+            else -> "d"
+        }
+        return if (isDark) {
+            "https://$sub.basemaps.cartocdn.com/dark_all/$zoom/$normX/$y.png"
+        } else {
+            "https://$sub.basemaps.cartocdn.com/rastertiles/voyager/$zoom/$normX/$y.png"
+        }
+    }
+
+    fun buildRadarTileUrl(host: String, framePath: String, zoom: Int, x: Int, y: Int): String {
+        val effectiveZoom = zoom.coerceIn(0, MAX_RADAR_ZOOM)
+        val shift = (zoom - effectiveZoom).coerceAtLeast(0)
+        val scaledX = x shr shift
+        val scaledY = y shr shift
+        val normX = normalizeTileX(scaledX, effectiveZoom)
+        // RainViewer 2026 free API: color scheme 2 = Universal Blue, smooth=1, snow=1, PNG, max zoom 7
+        return "$host$framePath/256/$effectiveZoom/$normX/$scaledY/$RADAR_COLOR_SCHEME_UNIVERSAL_BLUE/1_1.png"
+    }
+
+    fun getCachedTile(url: String): ImageBitmap? = synchronized(tileCacheLock) { tileCache[url]?.bitmap }
+
+    suspend fun fetchTimeline(forceRefresh: Boolean = false): RainRadarTimeline? {
+        val now = System.currentTimeMillis()
+        val existing = cachedTimeline
+        if (!forceRefresh && existing != null && (now - existing.fetchedAtMs) < TIMELINE_TTL_MS) {
+            return existing
+        }
+
+        return timelineMutex.withLock {
+            val recheck = cachedTimeline
+            if (!forceRefresh && recheck != null && (System.currentTimeMillis() - recheck.fetchedAtMs) < TIMELINE_TTL_MS) {
+                return@withLock recheck
+            }
+
+            withContext(Dispatchers.IO) {
+                try {
+                    val req = Request.Builder()
+                        .url(WEATHER_MAPS_URL)
+                        .header("User-Agent", TILE_USER_AGENT)
+                        .build()
+                    NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@withContext cachedTimeline
+                        val body = resp.body?.string() ?: return@withContext cachedTimeline
+                        val parsed = parseWeatherMapsJson(body) ?: return@withContext cachedTimeline
+                        cachedTimeline = parsed
+                        parsed
+                    }
+                } catch (_: Exception) {
+                    cachedTimeline
+                }
+            }
+        }
+    }
+
+    internal fun parseWeatherMapsJson(jsonString: String): RainRadarTimeline? {
+        return try {
+            val dto = mapsAdapter.fromJson(jsonString) ?: return null
+            val host = (dto.host?.takeIf { it.isNotBlank() } ?: "https://tilecache.rainviewer.com").trimEnd('/')
+            val radar = dto.radar ?: return null
+
+            val pastFrames = radar.past.orEmpty().mapNotNull { item ->
+                val time = item.time ?: 0L
+                val path = item.path ?: ""
+                if (time > 0L && path.isNotBlank()) RainRadarFrame(time, path, isNowcast = false) else null
+            }
+
+            // RainViewer 2026 free public API provides radar.past only (ignore nowcast)
+            val trimmedPast = if (pastFrames.size > 12) pastFrames.takeLast(12) else pastFrames
+            if (trimmedPast.isEmpty()) return null
+            val nowIndex = (trimmedPast.size - 1).coerceAtLeast(0)
+
+            RainRadarTimeline(
+                host = host,
+                frames = trimmedPast,
+                nowIndex = nowIndex,
+                fetchedAtMs = System.currentTimeMillis()
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Loads and decodes a tile into the 16 MB LRU cache.
+     * - Opaque CartoDB basemaps (`isOpaqueBasemap = true`) are decoded in `RGB_565` (2x less RAM).
+     * - Transparent RainViewer precipitation tiles (`isOpaqueBasemap = false`) preserve alpha in `ARGB_8888`.
+     */
+    suspend fun loadTile(url: String, isOpaqueBasemap: Boolean = false): ImageBitmap? {
+        getCachedTile(url)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            try {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", TILE_USER_AGENT)
+                    .build()
+                NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext null
+                    val bytes = resp.body?.bytes() ?: return@withContext null
+                    if (bytes.isEmpty()) return@withContext null
+                    val options = BitmapFactory.Options().apply {
+                        inPreferredConfig = if (isOpaqueBasemap) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+                    }
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@withContext null
+                    val byteCount = bmp.allocationByteCount.toLong()
+                    val img = bmp.asImageBitmap()
+                    putCachedTile(url, img, byteCount)
+                    img
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    /**
+     * Computes integer center tile coordinates and fractional pixel offset inside the center tile.
+     */
+    fun tileCenterAndFraction(latitude: Double, longitude: Double, zoom: Int): Triple<Int, Int, Pair<Double, Double>> {
+        val (fx, fy) = latLonToTileXY(latitude, longitude, zoom)
+        val cx = floor(fx).toInt()
+        val cy = floor(fy).toInt()
+        return Triple(cx, cy, (fx - cx) to (fy - cy))
+    }
+}

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Frosted Pearl Winter Cloud -->
+    <path android:pathData="M36,64 L66,64 C72.2,64 77,59.4 77,53.5 C77,48.2 73.1,43.8 68,43.1 C66,36.7 60,32.2 52.8,32.2 C45.2,32.2 38.9,37.4 37.3,44.3 C31.5,45 27,49.6 27,55.2 C27,60.2 31,64 36,64 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="44"
+                android:startY="32"
+                android:endX="58"
+                android:endY="64"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#F1F5F9" android:offset="0.50" />
+                <item android:color="#CBD5E1" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crisp Geometric Crystalline Snowflakes inside safe zone -->
+    <path
+        android:strokeColor="#E0F2FE"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M54,69.5 L54,78.5 M50.1,71.8 L57.9,76.2 M50.1,76.2 L57.9,71.8" />
+    <path
+        android:strokeColor="#BAE6FD"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M40,71.5 L40,77.5 M37.4,73.0 L42.6,76.0 M37.4,76.0 L42.6,73.0" />
+    <path
+        android:strokeColor="#BAE6FD"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M68,71.5 L68,77.5 M65.4,73.0 L70.6,76.0 M65.4,76.0 L70.6,73.0" />
+</vector>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle Lunar Halo -->
+    <path android:pathData="M64,41m-17,0a17,17 0,1 1,34 0a17,17 0,1 1,-34 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="64"
+                android:centerY="41"
+                android:gradientRadius="17"
+                android:type="radial">
+                <item android:color="#38E2E8F0" android:offset="0.0" />
+                <item android:color="#16818CF8" android:offset="0.58" />
+                <item android:color="#00000000" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Champagne-Silver Crescent Moon Peeking Top-Right -->
+    <path android:pathData="M68,28 C57,29 49.5,37.8 51,48.6 C52.4,58.2 61,63.4 71,60.8 C63.2,58.8 58.6,51.6 59.3,43.2 C59.9,35.2 63.8,30.4 68,28 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="51"
+                android:startY="28"
+                android:endX="71"
+                android:endY="61"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#F8F4E6" android:offset="0.40" />
+                <item android:color="#CBD5E1" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Single Discreet Micro-Star -->
+    <path
+        android:fillColor="#E6FFFBEB"
+        android:pathData="M35,34 L35.8,36.4 L38.2,37.2 L35.8,38 L35,40.4 L34.2,38 L31.8,37.2 L34.2,36.4 Z" />
+    <!-- Moonlit Silver-Slate Frosted Cloud (NO saturated blue) -->
+    <path android:pathData="M36,72 L66,72 C72.2,72 77,67.4 77,61.5 C77,56.2 73.1,51.8 68,51.1 C66,44.7 60,40.2 52.8,40.2 C45.2,40.2 38.9,45.4 37.3,52.3 C31.5,53 27,57.6 27,63.2 C27,68.2 31,72 36,72 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="44"
+                android:startY="40"
+                android:endX="58"
+                android:endY="72"
+                android:type="linear">
+                <item android:color="#E2E8F0" android:offset="0.0" />
+                <item android:color="#CBD5E1" android:offset="0.45" />
+                <item android:color="#94A3B8" android:offset="0.80" />
+                <item android:color="#64748B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Upper Silver Rim Light -->
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M39.5,52.5 C41.3,46.4 46.8,42.0 52.8,42.0 C58.9,42.0 64.2,45.9 66.1,51.4 C63.8,46.8 58.6,43.6 52.8,43.6 C47.1,43.6 42.1,47.3 39.5,52.5 Z" />
+</vector>

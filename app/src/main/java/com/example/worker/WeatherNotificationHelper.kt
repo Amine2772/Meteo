@@ -1,0 +1,96 @@
+package com.example.worker
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.R
+
+object WeatherNotificationHelper {
+
+    const val CHANNEL_VIGILANCE = "meteo_meru_vigilance"
+    const val CHANNEL_RAIN = "meteo_meru_rain"
+    const val CHANNEL_INVERSION = "meteo_meru_inversion"
+
+    fun ensureChannels(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+        val channels = listOf(
+            NotificationChannel(
+                CHANNEL_VIGILANCE,
+                "Vigilance Météo-France",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alertes officielles Vigilance Orange et Rouge"
+            },
+            NotificationChannel(
+                CHANNEL_RAIN,
+                "Pluie imminente (1h)",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Notification avant l'arrivée d'une averse ou pluie"
+            },
+            NotificationChannel(
+                CHANNEL_INVERSION,
+                "Brouillard d'inversion matinal",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Alerte micro-climatique vallée de l'Esches le matin"
+            }
+        )
+        channels.forEach { nm.createNotificationChannel(it) }
+    }
+
+    fun showAlertNotification(
+        context: Context,
+        channelId: String,
+        notificationId: Int,
+        title: String,
+        message: String,
+        highPriority: Boolean = false
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        ensureChannels(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(if (highPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
+    }
+}

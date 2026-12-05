@@ -1,0 +1,584 @@
+package com.example.ui.screens
+
+import android.content.Context
+import androidx.compose.runtime.Immutable
+import androidx.core.content.edit
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.model.CityLocation
+import com.example.data.model.MeruWeatherReport
+import com.example.data.model.WeatherSource
+import com.example.data.repository.IWeatherRepository
+import com.example.data.repository.WeatherRepository
+import com.example.util.CityFavoritesManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+@Immutable
+sealed interface WeatherUiState {
+    object Loading : WeatherUiState
+    @Immutable
+    data class Success(val report: MeruWeatherReport) : WeatherUiState
+    @Immutable
+    data class Error(val message: String) : WeatherUiState
+}
+
+class WeatherViewModel @JvmOverloads constructor(
+    private var repository: IWeatherRepository = WeatherRepository()
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow<WeatherUiState>(WeatherUiState.Loading)
+    val uiState: StateFlow<WeatherUiState> = _uiState.asStateFlow()
+
+    private val _selectedSource = MutableStateFlow(WeatherSource.AROME_HD)
+    val selectedSource: StateFlow<WeatherSource> = _selectedSource.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _effects3DEnabled = MutableStateFlow(true)
+    val effects3DEnabled: StateFlow<Boolean> = _effects3DEnabled.asStateFlow()
+
+    // Multi-city and Geolocation state
+    private val _cities = MutableStateFlow<List<CityLocation>>(CityLocation.DEFAULT_PRESETS)
+    val cities: StateFlow<List<CityLocation>> = _cities.asStateFlow()
+
+    private val _selectedCityIndex = MutableStateFlow(1) // Defaults to Méru (index 1)
+    val selectedCityIndex: StateFlow<Int> = _selectedCityIndex.asStateFlow()
+
+    private val _cityReports = MutableStateFlow<Map<String, MeruWeatherReport>>(emptyMap())
+    val cityReports: StateFlow<Map<String, MeruWeatherReport>> = _cityReports.asStateFlow()
+
+    private val _cityErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val cityErrors: StateFlow<Map<String, String>> = _cityErrors.asStateFlow()
+
+    private val _cityNetworkFallbackIds = MutableStateFlow<Set<String>>(emptySet())
+    val cityNetworkFallbackIds: StateFlow<Set<String>> = _cityNetworkFallbackIds.asStateFlow()
+
+    private val _currentGpsLocation = MutableStateFlow<CityLocation?>(null)
+    val currentGpsLocation: StateFlow<CityLocation?> = _currentGpsLocation.asStateFlow()
+
+    private val _isGpsPermissionGranted = MutableStateFlow(false)
+    val isGpsPermissionGranted: StateFlow<Boolean> = _isGpsPermissionGranted.asStateFlow()
+
+    // Real-time Internet connectivity state from NetworkConnectivityHelper
+    val isOnline: StateFlow<Boolean> = com.example.util.NetworkConnectivityHelper.isOnline
+
+    private val lastFetchTimes = ConcurrentHashMap<String, Long>()
+    private val activeFetchJobs = ConcurrentHashMap<String, Job>()
+
+    private val isCustomRepository: Boolean = repository !is WeatherRepository
+    @Volatile
+    private var hasInitializedCities: Boolean = false
+    @Volatile
+    private var appContextRef: Context? = null
+
+    init {
+        if (isCustomRepository) {
+            loadWeather()
+        }
+
+        // Automatically refresh active city with live data ONLY when connectivity transitions offline -> online
+        viewModelScope.launch {
+            var wasOffline = !com.example.util.NetworkConnectivityHelper.isOnline.value
+            com.example.util.NetworkConnectivityHelper.isOnline.collect { online ->
+                if (online && wasOffline) {
+                    wasOffline = false
+                    val activeCity = _cities.value.getOrNull(_selectedCityIndex.value)
+                    activeCity?.let { loadWeatherForCity(it, forceRefresh = true) }
+                } else if (!online) {
+                    wasOffline = true
+                }
+            }
+        }
+    }
+
+    fun initCities(context: Context) {
+        if (hasInitializedCities) return
+        hasInitializedCities = true
+        val appContext = context.applicationContext ?: context
+        appContextRef = appContext
+
+        // Instant local cache & preferences restore on IO dispatcher: zero main-thread blocking on frame 0
+        viewModelScope.launch {
+            val (saved, validIdx, effectsEnabled, savedSource) = withContext(Dispatchers.IO) {
+                if (!isCustomRepository) {
+                    val db = com.example.data.local.AppDatabase.getInstance(appContext)
+                    repository = WeatherRepository(cacheDao = db.weatherCacheDao())
+                    com.example.data.api.NetworkClient.initHttpCache(appContext)
+                    com.example.data.api.NetworkClient.warmUp()
+                }
+
+                val prefs = appContext.getSharedPreferences("meteo_meru_ui_prefs", Context.MODE_PRIVATE)
+                val fxEnabled = prefs.getBoolean("effects_3d_enabled", true)
+                val persistedSource = com.example.util.WeatherPreferencesManager.getWeatherSource(appContext)
+
+                val favs = CityFavoritesManager.getFavoriteCities(appContext)
+                val lastIdx = CityFavoritesManager.getLastSelectedCityIndex(appContext)
+                val idx = lastIdx.coerceIn(0, (favs.size - 1).coerceAtLeast(0))
+                InitRestoreState(favs, idx, fxEnabled, persistedSource)
+            }
+
+            _effects3DEnabled.value = effectsEnabled
+            _selectedSource.value = savedSource
+            _cities.value = saved
+            _selectedCityIndex.value = validIdx
+
+            // Stale-While-Revalidate (TTL 10 min): display local Room cache immediately (< 50 ms)
+            // and trigger a silent background network refresh ONLY if missing or older than 10 min.
+            val activeCity = saved.getOrNull(validIdx)
+            if (activeCity != null) {
+                val activeCached = withContext(Dispatchers.IO) {
+                    repository.getCachedReportForLocation(activeCity, _selectedSource.value)
+                }
+                if (activeCached != null) {
+                    val initialMap = _cityReports.value.toMutableMap()
+                    initialMap[activeCity.id] = activeCached
+                    _cityReports.value = initialMap
+                    _uiState.value = WeatherUiState.Success(activeCached)
+                    activeCached.cacheTimestamp?.let { ts ->
+                        lastFetchTimes["${activeCity.id}_${_selectedSource.value.id}"] = ts
+                    }
+                }
+                if (activeCached == null || shouldRevalidateCache(
+                        cacheTimestampMs = activeCached.cacheTimestamp,
+                        nowMs = System.currentTimeMillis(),
+                        forceRefresh = false
+                    )
+                ) {
+                    loadWeatherForCity(activeCity, forceRefresh = false)
+                }
+            }
+
+            // Defer preloading STRICTLY to immediate neighbor tabs (index - 1 and index + 1)
+            // instead of fetching all favorite cities on startup (saves battery, bandwidth & API quota).
+            viewModelScope.launch {
+                delay(1400L)
+                preloadImmediateNeighbors(validIdx)
+            }
+        }
+    }
+
+    private fun preloadImmediateNeighbors(centerIndex: Int) {
+        val list = _cities.value
+        val neighborIndices = listOf(centerIndex - 1, centerIndex + 1)
+            .filter { it in list.indices && it != centerIndex }
+        val neighborCities = neighborIndices
+            .map { list[it] }
+            .filter { !it.isGps || _isGpsPermissionGranted.value }
+
+        if (neighborCities.isEmpty()) return
+
+        viewModelScope.launch {
+            val cachedNeighbors = withContext(Dispatchers.IO) {
+                buildMap {
+                    neighborCities.forEach { city ->
+                        if (!_cityReports.value.containsKey(city.id)) {
+                            repository.getCachedReportForLocation(city, _selectedSource.value)?.let { cached ->
+                                put(city.id, cached)
+                            }
+                        }
+                    }
+                }
+            }
+            if (cachedNeighbors.isNotEmpty()) {
+                val merged = _cityReports.value.toMutableMap()
+                cachedNeighbors.forEach { (id, rep) ->
+                    if (id !in merged) merged[id] = rep
+                }
+                _cityReports.value = merged
+            }
+
+            neighborCities.forEach { city ->
+                loadWeatherForCity(city)
+                delay(350L)
+            }
+        }
+    }
+
+    fun setGpsPermissionGranted(granted: Boolean) {
+        _isGpsPermissionGranted.value = granted
+    }
+
+    fun toggleEffects3D(enabled: Boolean, context: Context? = null) {
+        _effects3DEnabled.value = enabled
+        val appCtx = context?.applicationContext ?: context
+        if (appCtx != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                appCtx.getSharedPreferences("meteo_meru_ui_prefs", Context.MODE_PRIVATE).edit {
+                    putBoolean("effects_3d_enabled", enabled)
+                }
+            }
+        }
+    }
+
+    fun clearCacheAndRefresh() {
+        viewModelScope.launch {
+            lastFetchTimes.clear()
+            _cityErrors.value = emptyMap()
+            _cityNetworkFallbackIds.value = emptySet()
+            repository.clearCache()
+            loadWeather(forceRefresh = true)
+        }
+    }
+
+    fun selectCityIndex(index: Int, context: Context? = null) {
+        val currentList = _cities.value
+        if (index in currentList.indices) {
+            _selectedCityIndex.value = index
+            if (context != null) {
+                val appCtx = context.applicationContext ?: context
+                viewModelScope.launch(Dispatchers.IO) {
+                    CityFavoritesManager.setLastSelectedCityIndex(appCtx, index)
+                }
+            }
+            val targetCity = currentList[index]
+            val existing = _cityReports.value[targetCity.id]
+            val existingErr = _cityErrors.value[targetCity.id]
+            when {
+                existing != null -> {
+                    _uiState.value = WeatherUiState.Success(existing)
+                    loadWeatherForCity(targetCity, forceRefresh = false)
+                }
+                existingErr != null -> {
+                    _uiState.value = WeatherUiState.Error(existingErr)
+                    loadWeatherForCity(targetCity, forceRefresh = false)
+                }
+                else -> {
+                    _uiState.value = WeatherUiState.Loading
+                    // Instant Room cache lookup (< 50 ms) before deciding if network refresh is needed
+                    viewModelScope.launch {
+                        val targetSource = _selectedSource.value
+                        val cached = withContext(Dispatchers.IO) {
+                            repository.getCachedReportForLocation(targetCity, targetSource)
+                        }
+                        if (cached != null && _cityReports.value[targetCity.id] == null) {
+                            val merged = _cityReports.value.toMutableMap()
+                            merged[targetCity.id] = cached
+                            _cityReports.value = merged
+                            cached.cacheTimestamp?.let { ts ->
+                                lastFetchTimes["${targetCity.id}_${targetSource.id}"] = ts
+                            }
+                            if (_cities.value.getOrNull(_selectedCityIndex.value)?.id == targetCity.id) {
+                                _uiState.value = WeatherUiState.Success(cached)
+                            }
+                        }
+                        loadWeatherForCity(targetCity, forceRefresh = false)
+                    }
+                }
+            }
+            preloadImmediateNeighbors(index)
+        }
+    }
+
+    fun updateGpsLocation(location: CityLocation) {
+        _currentGpsLocation.value = location
+        val currentList = _cities.value.toMutableList()
+        val gpsIdx = currentList.indexOfFirst { it.isGps }
+        if (gpsIdx >= 0) {
+            currentList[gpsIdx] = location
+            _cities.value = currentList
+            if (_selectedCityIndex.value == gpsIdx) {
+                loadWeatherForCity(location, forceRefresh = true)
+            }
+        }
+    }
+
+    fun addFavoriteCity(city: CityLocation, context: Context) {
+        val updated = CityFavoritesManager.addFavoriteCity(context, city)
+        _cities.value = updated
+        val newIdx = updated.indexOfFirst { CityFavoritesManager.isSameCity(it, city) }
+        if (newIdx >= 0) {
+            selectCityIndex(newIdx, context)
+        }
+    }
+
+    /**
+     * Removes a favorite city while accurately preserving or adjusting `_selectedCityIndex`:
+     * - Removing a city BEFORE the currently displayed index decrements `_selectedCityIndex` so the
+     *   same city stays displayed without silently jumping to the next tab.
+     * - Removing the currently displayed city selects the clamped replacement and immediately loads it.
+     */
+    fun removeFavoriteCity(cityId: String, context: Context) {
+        val previousList = _cities.value
+        val removedIdx = previousList.indexOfFirst { it.id == cityId }
+        val oldSelectedIdx = _selectedCityIndex.value
+
+        val updated = CityFavoritesManager.removeFavoriteCity(context, cityId)
+        _cities.value = updated
+
+        val nextErrors = _cityErrors.value.toMutableMap()
+        nextErrors.remove(cityId)
+        _cityErrors.value = nextErrors
+        if (cityId in _cityNetworkFallbackIds.value) {
+            _cityNetworkFallbackIds.value = _cityNetworkFallbackIds.value - cityId
+        }
+
+        if (updated.isEmpty()) return
+
+        val nextIndex = computeSelectedIndexAfterRemoval(
+            removedIndex = removedIdx,
+            currentSelectedIndex = oldSelectedIdx,
+            newListSize = updated.size
+        )
+
+        if (removedIdx == oldSelectedIdx || oldSelectedIdx >= updated.size) {
+            selectCityIndex(nextIndex, context)
+        } else if (nextIndex != oldSelectedIdx) {
+            _selectedCityIndex.value = nextIndex
+            val appCtx = context.applicationContext ?: context
+            viewModelScope.launch(Dispatchers.IO) {
+                CityFavoritesManager.setLastSelectedCityIndex(appCtx, nextIndex)
+            }
+        }
+    }
+
+    /**
+     * Reorders favorite cities (keeping GPS fixed at index 0) while tracking the active city's new index.
+     */
+    fun moveFavoriteCity(fromIndex: Int, toIndex: Int, context: Context) {
+        val previousList = _cities.value
+        val activeCityId = previousList.getOrNull(_selectedCityIndex.value)?.id
+        val updated = CityFavoritesManager.reorderFavoriteCity(context, fromIndex, toIndex)
+        if (updated == previousList) return
+
+        _cities.value = updated
+        if (activeCityId != null) {
+            val newSelectedIdx = updated.indexOfFirst { it.id == activeCityId }
+            if (newSelectedIdx in updated.indices && newSelectedIdx != _selectedCityIndex.value) {
+                _selectedCityIndex.value = newSelectedIdx
+                val appCtx = context.applicationContext ?: context
+                viewModelScope.launch(Dispatchers.IO) {
+                    CityFavoritesManager.setLastSelectedCityIndex(appCtx, newSelectedIdx)
+                }
+            }
+        }
+    }
+
+    fun loadWeatherForCity(city: CityLocation, forceRefresh: Boolean = false) {
+        val targetSource = _selectedSource.value
+        val cacheKey = "${city.id}_${targetSource.id}"
+        val now = System.currentTimeMillis()
+        val existingReport = _cityReports.value[city.id]
+
+        // Stale-While-Revalidate (10 min TTL): skip network fetch when data for this city + source is still fresh
+        if (existingReport != null && existingReport.activeSource == targetSource) {
+            val effectiveTimestamp = maxOf(
+                lastFetchTimes[cacheKey] ?: 0L,
+                existingReport.cacheTimestamp ?: 0L
+            ).takeIf { it > 0L }
+            if (!shouldRevalidateCache(effectiveTimestamp, now, forceRefresh)) {
+                val currentCity = _cities.value.getOrNull(_selectedCityIndex.value)
+                if (currentCity?.id == city.id) {
+                    _uiState.value = WeatherUiState.Success(existingReport)
+                }
+                return
+            }
+        }
+
+        // In-flight deduplication by cityId + source: coalesce duplicate refresh taps or rapid tab switches
+        val runningSameKey = activeFetchJobs[cacheKey]
+        if (runningSameKey?.isActive == true) {
+            return
+        }
+
+        // If switching weather model on the same city, cancel any older source fetch for this city
+        val cityPrefix = "${city.id}_"
+        activeFetchJobs.entries.forEach { (key, job) ->
+            if (key.startsWith(cityPrefix) && key != cacheKey && job.isActive) {
+                job.cancel()
+            }
+        }
+
+        val isSelected = _cities.value.getOrNull(_selectedCityIndex.value)?.id == city.id
+
+        val job = viewModelScope.launch {
+            val myJob = coroutineContext[Job]
+            if (isSelected && (forceRefresh || existingReport == null)) {
+                _isRefreshing.value = true
+            }
+            if (forceRefresh && _cityErrors.value.containsKey(city.id)) {
+                val cleared = _cityErrors.value.toMutableMap()
+                cleared.remove(city.id)
+                _cityErrors.value = cleared
+            }
+            try {
+                val report = withContext(Dispatchers.IO) {
+                    repository.getWeatherForLocation(city, targetSource)
+                }
+                val fetchedAt = report.cacheTimestamp ?: System.currentTimeMillis()
+                lastFetchTimes[cacheKey] = fetchedAt
+                val newMap = _cityReports.value.toMutableMap()
+                newMap[city.id] = report
+                _cityReports.value = newMap
+
+                if (_cityErrors.value.containsKey(city.id)) {
+                    val cleared = _cityErrors.value.toMutableMap()
+                    cleared.remove(city.id)
+                    _cityErrors.value = cleared
+                }
+                if (city.id in _cityNetworkFallbackIds.value && !report.isFromCache) {
+                    _cityNetworkFallbackIds.value = _cityNetworkFallbackIds.value - city.id
+                }
+
+                val currentCity = _cities.value.getOrNull(_selectedCityIndex.value)
+                if (currentCity?.id == city.id) {
+                    _uiState.value = WeatherUiState.Success(report)
+                }
+
+                // Sync Glance home screen widget whenever Méru (anchor) or the active city updates
+                val ctx = appContextRef
+                if (ctx != null && (city.isDefault || currentCity?.id == city.id)) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        try {
+                            com.example.widget.WeatherWidgetUpdater.saveAndRefreshWidget(ctx, city, report)
+                        } catch (_: Throwable) {}
+                    }
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // Strict offline cache fallback ONLY for this exact city.id — NEVER reuse another city's report
+                val exactCityCache = withContext(Dispatchers.IO) {
+                    repository.getCachedReportForLocation(city, targetSource)
+                }
+                if (exactCityCache != null) {
+                    val cachedMarked = if (exactCityCache.isFromCache) {
+                        exactCityCache
+                    } else {
+                        exactCityCache.copy(isFromCache = true)
+                    }
+                    val newMap = _cityReports.value.toMutableMap()
+                    newMap[city.id] = cachedMarked
+                    _cityReports.value = newMap
+                    _cityNetworkFallbackIds.value = _cityNetworkFallbackIds.value + city.id
+                    val currentCity = _cities.value.getOrNull(_selectedCityIndex.value)
+                    if (currentCity?.id == city.id) {
+                        _uiState.value = WeatherUiState.Success(cachedMarked)
+                    }
+                } else {
+                    val errorMsg = "Impossible de charger les données météorologiques de ${city.name}. Vérifiez votre connexion Internet."
+                    val updatedErrors = _cityErrors.value.toMutableMap()
+                    updatedErrors[city.id] = errorMsg
+                    _cityErrors.value = updatedErrors
+
+                    val currentCity = _cities.value.getOrNull(_selectedCityIndex.value)
+                    if (currentCity?.id == city.id && _cityReports.value[city.id] == null) {
+                        _uiState.value = WeatherUiState.Error(errorMsg)
+                    }
+                }
+            } finally {
+                if (myJob != null) {
+                    activeFetchJobs.remove(cacheKey, myJob)
+                }
+                val currentCity = _cities.value.getOrNull(_selectedCityIndex.value)
+                if (currentCity?.id == city.id || isSelected) {
+                    _isRefreshing.value = false
+                }
+            }
+        }
+        if (job.isActive) {
+            activeFetchJobs[cacheKey] = job
+        }
+    }
+
+    fun loadWeather(forceRefresh: Boolean = false) {
+        val currentCity = _cities.value.getOrNull(_selectedCityIndex.value) ?: CityLocation.MERU
+        loadWeatherForCity(currentCity, forceRefresh = forceRefresh)
+    }
+
+    fun selectSource(source: WeatherSource) {
+        if (_selectedSource.value != source) {
+            _selectedSource.value = source
+            appContextRef?.let { com.example.util.WeatherPreferencesManager.setWeatherSource(it, source) }
+            loadWeather(forceRefresh = true)
+        }
+    }
+
+    private data class InitRestoreState(
+        val cities: List<CityLocation>,
+        val selectedIndex: Int,
+        val effectsEnabled: Boolean,
+        val weatherSource: WeatherSource
+    )
+
+    companion object {
+        const val STALE_WHILE_REVALIDATE_TTL_MS = 10L * 60L * 1000L
+
+        /**
+         * Stale-While-Revalidate cache freshness rule (10-minute TTL):
+         * - Returns `true` when `forceRefresh` is requested or no valid timestamp exists.
+         * - Returns `false` when cached data is strictly fresher than 10 minutes.
+         */
+        fun shouldRevalidateCache(
+            cacheTimestampMs: Long?,
+            nowMs: Long,
+            forceRefresh: Boolean
+        ): Boolean {
+            if (forceRefresh) return true
+            if (cacheTimestampMs == null || cacheTimestampMs <= 0L) return true
+            val ageMs = nowMs - cacheTimestampMs
+            return ageMs < 0L || ageMs >= STALE_WHILE_REVALIDATE_TTL_MS
+        }
+
+        /**
+         * Pure index adjustment calculation when a favorite city is removed.
+         */
+        fun computeSelectedIndexAfterRemoval(
+            removedIndex: Int,
+            currentSelectedIndex: Int,
+            newListSize: Int
+        ): Int {
+            if (newListSize <= 0) return 0
+            return when {
+                removedIndex < 0 -> currentSelectedIndex.coerceIn(0, newListSize - 1)
+                removedIndex < currentSelectedIndex -> (currentSelectedIndex - 1).coerceIn(0, newListSize - 1)
+                removedIndex == currentSelectedIndex -> currentSelectedIndex.coerceIn(0, newListSize - 1)
+                else -> currentSelectedIndex.coerceIn(0, newListSize - 1)
+            }
+        }
+    }
+}
+
+/**
+ * Single-source-of-truth coordinator for programmatic city switches on the HorizontalPager.
+ * Uses a monotonically increasing request ID so a cancelled older scroll coroutine can NEVER
+ * clear [isProgrammaticScroll] or overwrite the latest selected city index in its `finally` block.
+ */
+class CityPagerScrollCoordinator {
+    private var currentRequestId: Long = 0L
+
+    @Volatile
+    var isProgrammaticScroll: Boolean = false
+        private set
+
+    @Volatile
+    var latestTargetIndex: Int = 0
+        private set
+
+    fun beginRequest(targetIndex: Int): Long {
+        currentRequestId += 1L
+        latestTargetIndex = targetIndex
+        isProgrammaticScroll = true
+        return currentRequestId
+    }
+
+    /**
+     * Completes a scroll request ONLY if [requestId] is still the latest active request.
+     * Returns `true` if this completion owns the commit, or `false` if a newer switch superseded it.
+     */
+    fun completeIfCurrent(requestId: Long): Boolean {
+        if (requestId != currentRequestId) return false
+        isProgrammaticScroll = false
+        return true
+    }
+
+    fun isCurrent(requestId: Long): Boolean = requestId == currentRequestId
+}

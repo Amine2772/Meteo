@@ -1,0 +1,223 @@
+package com.example.util
+
+import android.content.Context
+import androidx.compose.runtime.Immutable
+import androidx.core.content.edit
+import com.example.data.model.WeatherSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+enum class TemperatureUnit(val symbol: String, val label: String) {
+    CELSIUS("°C", "Celsius (°C)"),
+    FAHRENHEIT("°F", "Fahrenheit (°F)");
+
+    companion object {
+        fun fromKey(key: String?): TemperatureUnit =
+            entries.firstOrNull { it.name == key } ?: CELSIUS
+    }
+}
+
+enum class WindSpeedUnit(val symbol: String, val label: String) {
+    KMH("km/h", "km/h"),
+    MS("m/s", "m/s"),
+    MPH("mph", "mph");
+
+    companion object {
+        fun fromKey(key: String?): WindSpeedUnit =
+            entries.firstOrNull { it.name == key } ?: KMH
+    }
+}
+
+enum class PressureUnit(val symbol: String, val label: String) {
+    HPA("hPa", "hPa"),
+    MMHG("mmHg", "mmHg");
+
+    companion object {
+        fun fromKey(key: String?): PressureUnit =
+            entries.firstOrNull { it.name == key } ?: HPA
+    }
+}
+
+enum class AppThemeMode(val label: String) {
+    DARK("Sombre"),
+    LIGHT("Clair"),
+    SYSTEM("Système");
+
+    companion object {
+        fun fromKey(key: String?): AppThemeMode =
+            entries.firstOrNull { it.name == key } ?: DARK
+    }
+}
+
+enum class AudioAcousticsMode(val label: String, val subtitle: String) {
+    EXTERIOR("Extérieur", "Air libre et perspective naturelle ouverte"),
+    SHELTERED("Sous abri", "Filtre doux chaleureux, effet vitre & toiture");
+
+    companion object {
+        fun fromKey(key: String?): AudioAcousticsMode =
+            entries.firstOrNull { it.name == key } ?: EXTERIOR
+    }
+}
+
+@Immutable
+data class WeatherUnits(
+    val temperature: TemperatureUnit = TemperatureUnit.CELSIUS,
+    val windSpeed: WindSpeedUnit = WindSpeedUnit.KMH,
+    val pressure: PressureUnit = PressureUnit.HPA
+)
+
+/**
+ * Centralized, off-main-thread persisted user preferences for units, theme, weather model,
+ * and soundscape acoustics/volume.
+ * Reads from SharedPreferences strictly on Dispatchers.IO during init so startup
+ * never blocks Frame 0 on disk I/O.
+ */
+object WeatherPreferencesManager {
+
+    private const val PREFS_NAME = "meteo_meru_settings_prefs"
+    private const val KEY_TEMP_UNIT = "pref_temp_unit"
+    private const val KEY_WIND_UNIT = "pref_wind_unit"
+    private const val KEY_PRESSURE_UNIT = "pref_pressure_unit"
+    private const val KEY_THEME_MODE = "pref_theme_mode"
+    private const val KEY_WEATHER_SOURCE = "pref_weather_source"
+    private const val KEY_AUDIO_ACOUSTICS = "pref_audio_acoustics_mode"
+    private const val KEY_AUDIO_VOLUME = "pref_audio_sound_volume"
+
+    const val DEFAULT_AUDIO_VOLUME = 0.30f
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var isInitialized = false
+
+    private val _unitsFlow = MutableStateFlow(WeatherUnits())
+    val unitsFlow: StateFlow<WeatherUnits> = _unitsFlow.asStateFlow()
+
+    private val _themeModeFlow = MutableStateFlow(AppThemeMode.DARK)
+    val themeModeFlow: StateFlow<AppThemeMode> = _themeModeFlow.asStateFlow()
+
+    private val _weatherSourceFlow = MutableStateFlow(WeatherSource.AROME_HD)
+    val weatherSourceFlow: StateFlow<WeatherSource> = _weatherSourceFlow.asStateFlow()
+
+    private val _audioAcousticsModeFlow = MutableStateFlow(AudioAcousticsMode.EXTERIOR)
+    val audioAcousticsModeFlow: StateFlow<AudioAcousticsMode> = _audioAcousticsModeFlow.asStateFlow()
+
+    private val _audioVolumeFlow = MutableStateFlow(DEFAULT_AUDIO_VOLUME)
+    val audioVolumeFlow: StateFlow<Float> = _audioVolumeFlow.asStateFlow()
+
+    fun init(context: Context) {
+        if (isInitialized) return
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val temp = TemperatureUnit.fromKey(prefs.getString(KEY_TEMP_UNIT, null))
+        val wind = WindSpeedUnit.fromKey(prefs.getString(KEY_WIND_UNIT, null))
+        val pressure = PressureUnit.fromKey(prefs.getString(KEY_PRESSURE_UNIT, null))
+        val theme = AppThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, null))
+        val savedSourceName = prefs.getString(KEY_WEATHER_SOURCE, null)
+        val source = WeatherSource.entries.firstOrNull { it.name == savedSourceName } ?: WeatherSource.AROME_HD
+        val acoustics = AudioAcousticsMode.fromKey(prefs.getString(KEY_AUDIO_ACOUSTICS, null))
+        val volume = prefs.getFloat(KEY_AUDIO_VOLUME, DEFAULT_AUDIO_VOLUME).coerceIn(0f, 1f)
+
+        _unitsFlow.value = WeatherUnits(
+            temperature = temp,
+            windSpeed = wind,
+            pressure = pressure
+        )
+        _themeModeFlow.value = theme
+        _weatherSourceFlow.value = source
+        _audioAcousticsModeFlow.value = acoustics
+        _audioVolumeFlow.value = volume
+        isInitialized = true
+    }
+
+    fun getWeatherSource(context: Context): WeatherSource {
+        init(context)
+        return _weatherSourceFlow.value
+    }
+
+    fun setWeatherSource(context: Context, source: WeatherSource) {
+        _weatherSourceFlow.value = source
+        val appContext = context.applicationContext
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_WEATHER_SOURCE, source.name)
+            }
+        }
+    }
+
+    fun getAudioAcousticsMode(context: Context): AudioAcousticsMode {
+        init(context)
+        return _audioAcousticsModeFlow.value
+    }
+
+    fun setAudioAcousticsMode(context: Context, mode: AudioAcousticsMode) {
+        _audioAcousticsModeFlow.value = mode
+        val appContext = context.applicationContext
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_AUDIO_ACOUSTICS, mode.name)
+            }
+        }
+    }
+
+    fun getAudioVolume(context: Context): Float {
+        init(context)
+        return _audioVolumeFlow.value
+    }
+
+    fun setAudioVolume(context: Context, volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        _audioVolumeFlow.value = clamped
+        val appContext = context.applicationContext
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putFloat(KEY_AUDIO_VOLUME, clamped)
+            }
+        }
+    }
+
+    fun setTemperatureUnit(context: Context, unit: TemperatureUnit) {
+        _unitsFlow.value = _unitsFlow.value.copy(temperature = unit)
+        val appContext = context.applicationContext
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_TEMP_UNIT, unit.name)
+            }
+        }
+    }
+
+    fun setWindSpeedUnit(context: Context, unit: WindSpeedUnit) {
+        _unitsFlow.value = _unitsFlow.value.copy(windSpeed = unit)
+        val appContext = context.applicationContext
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_WIND_UNIT, unit.name)
+            }
+        }
+    }
+
+    fun setPressureUnit(context: Context, unit: PressureUnit) {
+        _unitsFlow.value = _unitsFlow.value.copy(pressure = unit)
+        val appContext = context.applicationContext
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_PRESSURE_UNIT, unit.name)
+            }
+        }
+    }
+
+    fun setThemeMode(context: Context, mode: AppThemeMode) {
+        _themeModeFlow.value = mode
+        val appContext = context.applicationContext
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_THEME_MODE, mode.name)
+            }
+        }
+    }
+}

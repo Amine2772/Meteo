@@ -1,0 +1,648 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.DailyForecast
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.ui.theme.LocalExtendedColors
+import com.example.ui.theme.LocalWeatherUnits
+import com.example.ui.theme.WeatherAmber
+import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.WeatherFormatters
+import java.util.Locale
+
+private val DailyBarGradientColors = listOf(Color(0xFF38BDF8), Color(0xFFF59E0B))
+
+private fun formatShortModelBadge(modelName: String): String {
+    return when {
+        modelName.startsWith("AROME HD", ignoreCase = true) -> "AROME HD"
+        modelName.startsWith("ARPEGE", ignoreCase = true) -> "ARPEGE"
+        modelName.startsWith("ECMWF", ignoreCase = true) -> "ECMWF"
+        modelName.startsWith("Multi-Sources", ignoreCase = true) -> "Multi-Sources"
+        else -> modelName.substringBefore(" ")
+    }
+}
+
+@Composable
+fun DailyForecastSection(
+    daily: List<DailyForecast>,
+    cityName: String = "Méru",
+    modifier: Modifier = Modifier
+) {
+    val dailyItems by remember(daily) {
+        derivedStateOf { if (daily.size <= 7) daily else daily.take(7) }
+    }
+
+    val tempBounds by remember(dailyItems) {
+        derivedStateOf {
+            val min = dailyItems.minOfOrNull { it.tempMin } ?: 0.0
+            val max = dailyItems.maxOfOrNull { it.tempMax } ?: 25.0
+            val span = (max - min).coerceAtLeast(1.0)
+            Triple(min, max, span)
+        }
+    }
+    val (globalMin, globalMax, range) = tempBounds
+
+    val barGradient = remember {
+        Brush.horizontalGradient(DailyBarGradientColors)
+    }
+
+    var expandedDayIndex by androidx.compose.runtime.saveable.rememberSaveable(cityName) { mutableStateOf<Int?>(null) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("daily_forecast_section")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Prévisions 7 Jours",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.3.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            AutoResizedText(
+                text = "Tendance $cityName • Touchez un jour pour le détail",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                minFontSize = 8.5.sp,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        val ext = LocalExtendedColors.current
+        val cardBg = ext.cardBackground
+        val cardBorder = ext.cardBorder
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawWithCache {
+                    val corner = CornerRadius(20.dp.toPx(), 20.dp.toPx())
+                    val strokeW = 1.dp.toPx()
+                    val halfStroke = strokeW / 2f
+                    val borderStroke = Stroke(width = strokeW)
+                    val borderTopLeft = Offset(halfStroke, halfStroke)
+                    val borderSize = Size(size.width - strokeW, size.height - strokeW)
+                    onDrawBehind {
+                        drawRoundRect(
+                            color = cardBg,
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = cardBorder,
+                            topLeft = borderTopLeft,
+                            size = borderSize,
+                            cornerRadius = corner,
+                            style = borderStroke
+                        )
+                    }
+                }
+                .padding(vertical = 8.dp, horizontal = 12.dp)
+        ) {
+            dailyItems.forEachIndexed { index, item ->
+                key(item.dateLabel) {
+                    val isExpanded = expandedDayIndex == index
+                    val showBottomDivider = index < dailyItems.size - 1
+                    DailyItemRow(
+                        forecast = item,
+                        isFirst = index == 0,
+                        isExpanded = isExpanded,
+                        showBottomDivider = showBottomDivider,
+                        onToggleExpand = {
+                            expandedDayIndex = if (isExpanded) null else index
+                        },
+                        globalMin = globalMin,
+                        globalMax = globalMax,
+                        range = range,
+                        barGradient = barGradient,
+                        modifier = Modifier.testTag("daily_row_$index")
+                    )
+                }
+            }
+        }
+    }
+}
+
+private class DailyRowMetrics(
+    val minTempLabel: String,
+    val maxTempLabel: String,
+    val rainProbLabel: String,
+    val startRatio: Float,
+    val endRatio: Float,
+    val cumulLabel: String,
+    val gustsLabel: String,
+    val relLabel: String
+)
+
+@Composable
+private fun DailyItemRow(
+    forecast: DailyForecast,
+    isFirst: Boolean,
+    isExpanded: Boolean,
+    showBottomDivider: Boolean,
+    onToggleExpand: () -> Unit,
+    globalMin: Double,
+    globalMax: Double,
+    range: Double,
+    barGradient: Brush,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val units = LocalWeatherUnits.current
+    val rowMetrics = remember(forecast, globalMin, range, units) {
+        DailyRowMetrics(
+            minTempLabel = WeatherFormatters.formatTemperature(forecast.tempMin, units.temperature, showUnitSymbol = false),
+            maxTempLabel = WeatherFormatters.formatTemperature(forecast.tempMax, units.temperature, showUnitSymbol = false),
+            rainProbLabel = "${forecast.precipitationProbability}%",
+            startRatio = ((forecast.tempMin - globalMin) / range).toFloat().coerceIn(0f, 1f),
+            endRatio = ((forecast.tempMax - globalMin) / range).toFloat().coerceIn(0f, 1f),
+            cumulLabel = "Cumul : ${String.format(Locale.FRANCE, "%.1f", forecast.precipitationSum)} mm",
+            gustsLabel = "Rafales : ${WeatherFormatters.formatWindSpeed(forecast.windGustsMax, units.windSpeed)}",
+            relLabel = "${formatShortModelBadge(forecast.modelName)} ${forecast.reliabilityPercent}%"
+        )
+    }
+    val minTempLabel = rowMetrics.minTempLabel
+    val maxTempLabel = rowMetrics.maxTempLabel
+    val rainProbLabel = rowMetrics.rainProbLabel
+    val startRatio = rowMetrics.startRatio
+    val endRatio = rowMetrics.endRatio
+    val cumulLabel = rowMetrics.cumulLabel
+    val gustsLabel = rowMetrics.gustsLabel
+    val relLabel = rowMetrics.relLabel
+
+    // GPU-only chevron rotation (0f -> 180f) & draw-phase range bar ratios (0 layout passes!)
+    val chevronRotation = animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "daily_chevron_rot"
+    )
+    val animatedStartRatio = animateFloatAsState(
+        targetValue = startRatio,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "daily_bar_start"
+    )
+    val animatedEndRatio = animateFloatAsState(
+        targetValue = endRatio,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "daily_bar_end"
+    )
+
+    val rowDividerColor = ext.divider
+    val trackBgColor = if (ext.isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFE2E8F0)
+    val detailBgColor = ext.subtleSurface
+    val detailBorderColor = ext.cardBorder
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawWithCache {
+                val dividerH = 1.dp.toPx()
+                val dividerY = size.height - dividerH / 2f
+                val startOffset = Offset(0f, dividerY)
+                val endOffset = Offset(size.width, dividerY)
+                onDrawBehind {
+                    if (showBottomDivider) {
+                        drawLine(
+                            color = rowDividerColor,
+                            start = startOffset,
+                            end = endOffset,
+                            strokeWidth = dividerH
+                        )
+                    }
+                }
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onToggleExpand)
+            .padding(vertical = 9.dp, horizontal = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Fixed width column (94.dp) guarantees "Aujourd'hui" and "Dimanche" are NEVER truncated when rain is 100%
+            Column(modifier = Modifier.width(94.dp)) {
+                Text(
+                    text = if (isFirst) "Aujourd'hui" else forecast.dayOfWeek,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (isFirst) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = 13.sp
+                    ),
+                    color = if (isFirst) WeatherCyan else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Visible
+                )
+                Text(
+                    text = forecast.dateLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            // Weather Icon & Rain Prob: Guarantee 100% coherence between rain icon and percentage badge
+            val isRainOrShowerIcon = forecast.weatherCode in 51..67 || forecast.weatherCode in 80..82 || forecast.weatherCode in 95..99
+            val showRainProb = forecast.precipitationProbability >= 20 || (isRainOrShowerIcon && forecast.precipitationProbability > 0)
+            val displayWeatherCode = if (isRainOrShowerIcon && !showRainProb) 3 else forecast.weatherCode
+
+            Row(
+                modifier = Modifier.width(66.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ModernWeatherIcon(
+                    weatherCode = displayWeatherCode,
+                    isDay = true,
+                    size = 26.dp,
+                    animated = false
+                )
+                if (showRainProb) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WaterDrop,
+                            contentDescription = "Pluie",
+                            tint = Color(0xFF38BDF8),
+                            modifier = Modifier.size(9.dp)
+                        )
+                        val rainFontSize = if (forecast.precipitationProbability >= 100) 9.sp else 9.5.sp
+                        Text(
+                            text = rainProbLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = rainFontSize,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color(0xFF38BDF8),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Temperature Slider Bar cached via Modifier.drawWithCache
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = minTempLabel,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.5.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(24.dp)
+                )
+
+                Spacer(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .padding(horizontal = 4.dp)
+                        .drawWithCache {
+                            val trackCorner = CornerRadius(size.height / 2f, size.height / 2f)
+
+                            onDrawBehind {
+                                val sr = animatedStartRatio.value
+                                val er = animatedEndRatio.value
+                                val barStart = size.width * sr
+                                val barWidth = (size.width * (er - sr)).coerceAtLeast(size.height)
+                                drawRoundRect(
+                                    color = trackBgColor,
+                                    size = size,
+                                    cornerRadius = trackCorner
+                                )
+                                drawRoundRect(
+                                    brush = barGradient,
+                                    topLeft = Offset(barStart, 0f),
+                                    size = Size(barWidth, size.height),
+                                    cornerRadius = trackCorner
+                                )
+                            }
+                        }
+                )
+
+                Text(
+                    text = maxTempLabel,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp
+                    ),
+                    color = ext.textPrimary,
+                    modifier = Modifier.width(30.dp),
+                    maxLines = 1,
+                    softWrap = false
+                )
+
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = if (isExpanded) "Replier le détail" else "Déplier le détail",
+                    tint = if (isExpanded) ext.accentCyan else ext.textTertiary,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer { rotationZ = chevronRotation.value }
+                )
+            }
+        }
+
+        // Expandable Daily Detail Block with smooth spring physics
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = fadeIn(tween(170)) + expandVertically(
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+            ),
+            exit = fadeOut(tween(120)) + shrinkVertically(
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .drawWithCache {
+                        val corner = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                        val strokeW = 1.dp.toPx()
+                        val halfStroke = strokeW / 2f
+                        val borderStroke = Stroke(width = strokeW)
+                        val borderTopLeft = Offset(halfStroke, halfStroke)
+                        val borderSize = Size(size.width - strokeW, size.height - strokeW)
+                        onDrawBehind {
+                            drawRoundRect(
+                                color = detailBgColor,
+                                cornerRadius = corner
+                            )
+                            drawRoundRect(
+                                color = detailBorderColor,
+                                topLeft = borderTopLeft,
+                                size = borderSize,
+                                cornerRadius = corner,
+                                style = borderStroke
+                            )
+                        }
+                    }
+                    .padding(12.dp)
+            ) {
+                // 3-period evolution: Matin / Après-midi / Soir
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DayPeriodMiniTile(
+                        periodLabel = "Matin (08h)",
+                        weatherCode = forecast.morningCode,
+                        temp = forecast.morningTemp,
+                        isDay = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DayPeriodMiniTile(
+                        periodLabel = "Après-midi",
+                        weatherCode = forecast.afternoonCode,
+                        temp = forecast.afternoonTemp,
+                        isDay = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DayPeriodMiniTile(
+                        periodLabel = "Soir (20h)",
+                        weatherCode = forecast.eveningCode,
+                        temp = forecast.eveningTemp,
+                        isDay = false,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Telemetry badges: Rain sum (mm), Max wind gusts (km/h), and Model reliability (%)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.WaterDrop,
+                            contentDescription = null,
+                            tint = ext.accentCyan,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = cumulLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = ext.textPrimary
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Air,
+                            contentDescription = null,
+                            tint = if (forecast.windGustsMax >= 60.0) ext.accentAmber else ext.textSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = gustsLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (forecast.windGustsMax >= 60.0) ext.accentAmber else ext.textPrimary
+                        )
+                    }
+
+                    val relColor = when {
+                        forecast.reliabilityPercent >= 85 -> Color(0xFF10B981)
+                        forecast.reliabilityPercent >= 75 -> ext.accentCyan
+                        else -> ext.accentAmber
+                    }
+                    Row(
+                        modifier = Modifier
+                            .drawWithCache {
+                                val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                                val strokeW = 0.5.dp.toPx()
+                                val halfStroke = strokeW / 2f
+                                val borderStroke = Stroke(width = strokeW)
+                                val borderTopLeft = Offset(halfStroke, halfStroke)
+                                val borderSize = Size(size.width - strokeW, size.height - strokeW)
+                                val bg = relColor.copy(alpha = 0.16f)
+                                val border = relColor.copy(alpha = 0.40f)
+                                onDrawBehind {
+                                    drawRoundRect(color = bg, cornerRadius = corner)
+                                    drawRoundRect(
+                                        color = border,
+                                        topLeft = borderTopLeft,
+                                        size = borderSize,
+                                        cornerRadius = corner,
+                                        style = borderStroke
+                                    )
+                                }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = null,
+                            tint = relColor,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = relLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = relColor
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayPeriodMiniTile(
+    periodLabel: String,
+    weatherCode: Int,
+    temp: Double,
+    isDay: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val units = LocalWeatherUnits.current
+    val tempStr = remember(temp, units.temperature) {
+        WeatherFormatters.formatTemperature(temp, units.temperature)
+    }
+    val descStr = remember(weatherCode, isDay) {
+        WeatherFormatters.getWeatherDescription(weatherCode, isDay)
+    }
+    val tileBg = ext.pillBackground
+
+    Column(
+        modifier = modifier
+            .drawWithCache {
+                val corner = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                onDrawBehind {
+                    drawRoundRect(
+                        color = tileBg,
+                        cornerRadius = corner
+                    )
+                }
+            }
+            .padding(vertical = 7.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = periodLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = ext.textSecondary,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        ModernWeatherIcon(
+            weatherCode = weatherCode,
+            isDay = isDay,
+            size = 24.dp,
+            animated = false
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = tempStr,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = ext.textPrimary
+        )
+        Text(
+            text = descStr,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            color = ext.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

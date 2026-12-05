@@ -1,0 +1,689 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.api.RainRadarTimeline
+import com.example.data.api.RainViewerService
+import com.example.data.model.CityLocation
+import com.example.ui.theme.LocalExtendedColors
+import com.example.ui.theme.WeatherAmber
+import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.rememberAreAnimationsAllowed
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.roundToInt
+
+/**
+ * Interactive Live Rain Radar Map Card powered by RainViewer API + CartoDB slippy basemap tiles.
+ * Features animated past + nowcast precipitation loop, pan/zoom controls, city pin, and intensity legend.
+ */
+@Composable
+fun RainRadarCard(
+    city: CityLocation,
+    timezoneId: String = "Europe/Paris",
+    isActivePage: Boolean = true,
+    onInteractionActiveChange: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val latestOnInteractionChange by rememberUpdatedState(onInteractionActiveChange)
+    DisposableEffect(Unit) {
+        onDispose { latestOnInteractionChange(false) }
+    }
+
+    var timeline by remember { mutableStateOf<RainRadarTimeline?>(null) }
+    var isLoadingTimeline by remember { mutableStateOf(true) }
+    var hasTimelineError by remember { mutableStateOf(false) }
+
+    var frameIndex by remember { mutableIntStateOf(0) }
+    var isPlaying by remember { mutableStateOf(true) }
+    var zoom by remember { mutableIntStateOf(RainViewerService.MAX_RADAR_ZOOM) }
+    var panOffsetX by remember(city.id) { mutableFloatStateOf(0f) }
+    var panOffsetY by remember(city.id) { mutableFloatStateOf(0f) }
+
+    val loadedTiles = remember { mutableStateMapOf<String, ImageBitmap>() }
+
+    // Pause animation automatically when backgrounded, in Power Save Mode, or with animations disabled
+    val areAnimationsAllowed = rememberAreAnimationsAllowed()
+
+    // Fetch RainViewer timeline strictly when this page is active & settled (never on pre-composed neighbor pages)
+    LaunchedEffect(isActivePage) {
+        if (!isActivePage || timeline != null) return@LaunchedEffect
+        isLoadingTimeline = true
+        hasTimelineError = false
+        val fetched = RainViewerService.fetchTimeline(forceRefresh = false)
+        timeline = fetched
+        if (fetched != null) {
+            frameIndex = fetched.nowIndex.coerceIn(0, (fetched.frames.size - 1).coerceAtLeast(0))
+        } else {
+            hasTimelineError = true
+        }
+        isLoadingTimeline = false
+    }
+
+    // Compute 3x3 slippy tile grid centered on city
+    val (centerTileX, centerTileY, fracPair) = remember(city.latitude, city.longitude, zoom) {
+        RainViewerService.tileCenterAndFraction(city.latitude, city.longitude, zoom)
+    }
+    val (fracX, fracY) = fracPair
+
+    // Fetch basemap tiles strictly when this page is active & settled
+    LaunchedEffect(isActivePage, centerTileX, centerTileY, zoom, ext.isDark) {
+        if (!isActivePage) return@LaunchedEffect
+        val urls = buildList {
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    val ty = centerTileY + dy
+                    if (RainViewerService.isValidTileY(ty, zoom)) {
+                        add(RainViewerService.buildBasemapTileUrl(zoom, centerTileX + dx, ty, ext.isDark))
+                    }
+                }
+            }
+        }
+        coroutineScope {
+            urls.map { url ->
+                async {
+                    val bmp = RainViewerService.getCachedTile(url)
+                        ?: RainViewerService.loadTile(url, isOpaqueBasemap = true)
+                    if (bmp != null) loadedTiles[url] = bmp
+                }
+            }.awaitAll()
+        }
+    }
+
+    // Preload radar tiles strictly when this page is active & settled
+    val currentTimeline = timeline
+    val activeFrame = currentTimeline?.frames?.getOrNull(frameIndex)
+    LaunchedEffect(isActivePage, currentTimeline, frameIndex, centerTileX, centerTileY, zoom) {
+        if (!isActivePage) return@LaunchedEffect
+        val tl = currentTimeline ?: return@LaunchedEffect
+        val framesToLoad = buildList {
+            tl.frames.getOrNull(frameIndex)?.let { add(it) }
+            if (tl.frames.size > 1) {
+                add(tl.frames[(frameIndex + 1) % tl.frames.size])
+            }
+        }
+        coroutineScope {
+            framesToLoad.flatMap { frame ->
+                buildList {
+                    for (dy in -1..1) {
+                        for (dx in -1..1) {
+                            val ty = centerTileY + dy
+                            if (RainViewerService.isValidTileY(ty, zoom)) {
+                                add(RainViewerService.buildRadarTileUrl(tl.host, frame.path, zoom, centerTileX + dx, ty))
+                            }
+                        }
+                    }
+                }
+            }.map { url ->
+                async {
+                    val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
+                    if (bmp != null) loadedTiles[url] = bmp
+                }
+            }.awaitAll()
+        }
+    }
+
+    // Smooth playback loop across past radar frames (pauses on last frame briefly)
+    LaunchedEffect(isPlaying, isActivePage, areAnimationsAllowed, currentTimeline) {
+        val tl = currentTimeline ?: return@LaunchedEffect
+        if (!isPlaying || !isActivePage || !areAnimationsAllowed || tl.frames.size <= 1) return@LaunchedEffect
+        while (true) {
+            val isLast = frameIndex == tl.frames.lastIndex
+            delay(if (isLast) 1400L else 680L)
+            frameIndex = (frameIndex + 1) % tl.frames.size
+        }
+    }
+
+    val frameTimeLabel = remember(activeFrame, currentTimeline, timezoneId) {
+        if (activeFrame == null || currentTimeline == null) {
+            "Chargement..."
+        } else {
+            val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+            val sdf = SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = tz }
+            val hhmm = sdf.format(Date(activeFrame.timestampSec * 1000L))
+            val nowTs = currentTimeline.frames.getOrNull(currentTimeline.nowIndex)?.timestampSec ?: activeFrame.timestampSec
+            val diffMin = ((activeFrame.timestampSec - nowTs) / 60L).toInt()
+            when {
+                diffMin == 0 -> "$hhmm • Direct"
+                diffMin > 0 -> "$hhmm • +${diffMin} min"
+                else -> "$hhmm • ${diffMin} min"
+            }
+        }
+    }
+
+    val cardBg = ext.cardBackground
+    val cardBorder = ext.cardBorder
+    val accentCyan = ext.accentCyan
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawWithCache {
+                val cornerRadius = CornerRadius(24.dp.toPx())
+                val strokeWidth = 1.dp.toPx()
+                val half = strokeWidth / 2f
+                onDrawBehind {
+                    drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
+                    drawRoundRect(
+                        color = cardBorder,
+                        topLeft = Offset(half, half),
+                        size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                        cornerRadius = cornerRadius,
+                        style = Stroke(width = strokeWidth)
+                    )
+                }
+            }
+            .testTag("rain_radar_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(WeatherCyan.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Radar,
+                            contentDescription = "Radar précipitations",
+                            tint = WeatherCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Radar Pluie en Direct",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Précipitations RainViewer • ${city.name}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Live / Forecast Badge
+                val isNowcast = activeFrame?.isNowcast == true
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isNowcast) WeatherAmber.copy(alpha = 0.20f)
+                            else accentCyan.copy(alpha = 0.18f)
+                        )
+                        .border(
+                            1.dp,
+                            if (isNowcast) WeatherAmber.copy(alpha = 0.55f) else accentCyan.copy(alpha = 0.45f),
+                            RoundedCornerShape(10.dp)
+                        )
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = frameTimeLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp
+                        ),
+                        color = if (isNowcast) WeatherAmber else accentCyan,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Interactive Slippy Map Viewport
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(235.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (ext.isDark) Color(0xFF0A1424) else Color(0xFFDDE8F4))
+                    .border(1.dp, ext.cardBorder, RoundedCornerShape(18.dp))
+                    .pointerInput(city.id, zoom) {
+                        detectDragGestures(
+                            onDragStart = { latestOnInteractionChange(true) },
+                            onDragEnd = { latestOnInteractionChange(false) },
+                            onDragCancel = { latestOnInteractionChange(false) },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                val maxPan = 220f
+                                panOffsetX = (panOffsetX + dragAmount.x).coerceIn(-maxPan, maxPan)
+                                panOffsetY = (panOffsetY + dragAmount.y).coerceIn(-maxPan, maxPan)
+                            }
+                        )
+                    }
+                    .testTag("rain_radar_viewport")
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val tilePx = (size.width / 2.25f).coerceAtLeast(256f)
+                    val tileIntSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1)
+
+                    // Center point of city on canvas with pan offset
+                    val cityScreenX = size.width / 2f + panOffsetX
+                    val cityScreenY = size.height / 2f + panOffsetY
+
+                    // Origin of center tile (dx=0, dy=0) so that (fracX, fracY) lands right on (cityScreenX, cityScreenY)
+                    val centerTileLeft = cityScreenX - (fracX * tilePx).toFloat()
+                    val centerTileTop = cityScreenY - (fracY * tilePx).toFloat()
+
+                    // 1. Draw Basemap 3x3 Tiles
+                    for (dy in -1..1) {
+                        for (dx in -1..1) {
+                            val ty = centerTileY + dy
+                            if (!RainViewerService.isValidTileY(ty, zoom)) continue
+                            val baseUrl = RainViewerService.buildBasemapTileUrl(zoom, centerTileX + dx, ty, ext.isDark)
+                            val bmp = loadedTiles[baseUrl]
+                            if (bmp != null) {
+                                val dstOffset = IntOffset(
+                                    (centerTileLeft + dx * tilePx).roundToInt(),
+                                    (centerTileTop + dy * tilePx).roundToInt()
+                                )
+                                drawImage(
+                                    image = bmp,
+                                    dstOffset = dstOffset,
+                                    dstSize = tileIntSize
+                                )
+                            }
+                        }
+                    }
+
+                    // 2. Draw RainViewer Precipitation Overlay Tiles
+                    if (currentTimeline != null && activeFrame != null) {
+                        for (dy in -1..1) {
+                            for (dx in -1..1) {
+                                val ty = centerTileY + dy
+                                if (!RainViewerService.isValidTileY(ty, zoom)) continue
+                                val radarUrl = RainViewerService.buildRadarTileUrl(
+                                    currentTimeline.host,
+                                    activeFrame.path,
+                                    zoom,
+                                    centerTileX + dx,
+                                    ty
+                                )
+                                val rBmp = loadedTiles[radarUrl]
+                                if (rBmp != null) {
+                                    val dstOffset = IntOffset(
+                                        (centerTileLeft + dx * tilePx).roundToInt(),
+                                        (centerTileTop + dy * tilePx).roundToInt()
+                                    )
+                                    drawImage(
+                                        image = rBmp,
+                                        dstOffset = dstOffset,
+                                        dstSize = tileIntSize,
+                                        alpha = 0.78f
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Draw Crisp City Location Pin
+                    val pinCenter = Offset(cityScreenX, cityScreenY)
+                    drawCircle(
+                        color = WeatherCyan.copy(alpha = 0.28f),
+                        radius = 15.dp.toPx(),
+                        center = pinCenter
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = 6.5.dp.toPx(),
+                        center = pinCenter
+                    )
+                    drawCircle(
+                        color = WeatherCyan,
+                        radius = 4.2.dp.toPx(),
+                        center = pinCenter
+                    )
+                }
+
+                // Loading / Offline overlay
+                if (isLoadingTimeline) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = accentCyan,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                } else if (hasTimelineError && currentTimeline == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .clickable {
+                                scope.launch {
+                                    isLoadingTimeline = true
+                                    hasTimelineError = false
+                                    val fetched = RainViewerService.fetchTimeline(forceRefresh = true)
+                                    timeline = fetched
+                                    if (fetched != null) {
+                                        frameIndex = fetched.nowIndex
+                                    } else {
+                                        hasTimelineError = true
+                                    }
+                                    isLoadingTimeline = false
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ext.dialogSurface)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Recharger le radar",
+                                tint = accentCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Radar indisponible • Toucher pour réessayer",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = ext.textPrimary
+                            )
+                        }
+                    }
+                }
+
+                // Top-left City Tag
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xB8091426))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${city.name} • Zoom $zoom",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = Color.White
+                    )
+                }
+
+                // Right-side Map Controls (Zoom + / - / Recenter) with haptics & comfortable touch targets
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xC2091426))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (zoom < RainViewerService.MAX_RADAR_ZOOM) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                zoom++
+                                panOffsetX = 0f
+                                panOffsetY = 0f
+                            }
+                        },
+                        enabled = zoom < RainViewerService.MAX_RADAR_ZOOM,
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(44.dp)
+                            .testTag("radar_zoom_in_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Zoomer sur le radar",
+                            tint = if (zoom < RainViewerService.MAX_RADAR_ZOOM) Color.White else Color.White.copy(alpha = 0.35f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (zoom > RainViewerService.MIN_RADAR_ZOOM) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                zoom--
+                                panOffsetX = 0f
+                                panOffsetY = 0f
+                            }
+                        },
+                        enabled = zoom > RainViewerService.MIN_RADAR_ZOOM,
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(44.dp)
+                            .testTag("radar_zoom_out_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Remove,
+                            contentDescription = "Dézoomer sur le radar",
+                            tint = if (zoom > RainViewerService.MIN_RADAR_ZOOM) Color.White else Color.White.copy(alpha = 0.35f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            panOffsetX = 0f
+                            panOffsetY = 0f
+                        },
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(44.dp)
+                            .testTag("radar_recenter_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MyLocation,
+                            contentDescription = "Recentrer sur ${city.name}",
+                            tint = WeatherCyan,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Playback Timeline Controls
+            val frameCount = currentTimeline?.frames?.size ?: 1
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isPlaying = !isPlaying
+                        }
+                        .testTag("radar_play_pause_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(accentCyan.copy(alpha = 0.20f))
+                            .border(1.dp, accentCyan.copy(alpha = 0.50f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Mettre en pause le radar" else "Lire l'animation radar",
+                            tint = accentCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Slider(
+                    value = frameIndex.toFloat().coerceIn(0f, (frameCount - 1).coerceAtLeast(0).toFloat()),
+                    onValueChange = { newVal ->
+                        latestOnInteractionChange(true)
+                        isPlaying = false
+                        frameIndex = newVal.roundToInt().coerceIn(0, (frameCount - 1).coerceAtLeast(0))
+                    },
+                    onValueChangeFinished = {
+                        latestOnInteractionChange(false)
+                    },
+                    valueRange = 0f..(frameCount - 1).coerceAtLeast(1).toFloat(),
+                    steps = (frameCount - 2).coerceAtLeast(0),
+                    colors = SliderDefaults.colors(
+                        thumbColor = accentCyan,
+                        activeTrackColor = accentCyan,
+                        inactiveTrackColor = ext.trackBackground
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp)
+                        .testTag("radar_timeline_slider")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Precipitation Intensity Legend Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Intensité :",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                    color = ext.textSecondary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color(0xFF7DD3FC), // Bruine (Universal Blue)
+                                    Color(0xFF0EA5E9), // Pluie faible
+                                    Color(0xFF2563EB), // Modérée
+                                    Color(0xFFFACC15), // Forte
+                                    Color(0xFFEF4444)  // Orage / Grêle
+                                )
+                            )
+                        )
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Faible → Orage",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = ext.textSecondary
+                )
+            }
+        }
+    }
+}

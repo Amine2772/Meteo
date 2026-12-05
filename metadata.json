@@ -1,0 +1,7 @@
+{
+  "name": "Météo Méru",
+  "description": "Météo haute précision pour Méru (Oise) avec modèle AROME HD Météo-France, alertes en temps réel, vent, humidité, précipitations et indice de la qualité de l'air (AQI).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

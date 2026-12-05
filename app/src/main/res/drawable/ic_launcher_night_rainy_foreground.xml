@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle Champagne Crescent Peek Top-Right -->
+    <path android:pathData="M69,26 C59.5,26.8 53,34.5 54.4,43.8 C55.6,52.2 63,56.6 71.5,54.4 C64.8,52.6 60.8,46.4 61.4,39.2 C62,32.2 65.4,28.1 69,26 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="26"
+                android:endX="71"
+                android:endY="55"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#F8F4E6" android:offset="0.42" />
+                <item android:color="#CBD5E1" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Moonlit Silver-Slate Rain Cloud -->
+    <path android:pathData="M36,66 L66,66 C72.2,66 77,61.4 77,55.5 C77,50.2 73.1,45.8 68,45.1 C66,38.7 60,34.2 52.8,34.2 C45.2,34.2 38.9,39.4 37.3,46.3 C31.5,47 27,51.6 27,57.2 C27,62.2 31,66 36,66 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="44"
+                android:startY="34"
+                android:endX="58"
+                android:endY="66"
+                android:type="linear">
+                <item android:color="#CBD5E1" android:offset="0.0" />
+                <item android:color="#94A3B8" android:offset="0.55" />
+                <item android:color="#475569" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 3 Sleek Slanted Translucent Cyan Rain Streaks inside safe zone -->
+    <path
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M42,71 L39.5,77.5 M54,71.5 L51.5,79.5 M66,71 L63.5,77.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="52"
+                android:startY="71"
+                android:endX="52"
+                android:endY="80"
+                android:type="linear">
+                <item android:color="#BAE6FD" android:offset="0.0" />
+                <item android:color="#38BDF8" android:offset="0.55" />
+                <item android:color="#0284C7" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

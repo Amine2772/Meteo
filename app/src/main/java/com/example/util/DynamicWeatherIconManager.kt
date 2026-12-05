@@ -1,0 +1,205 @@
+package com.example.util
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class WeatherIconType(
+    val aliasName: String,
+    val displayName: String,
+    val description: String,
+    val emoji: String
+) {
+    DEFAULT(
+        aliasName = "com.example.MainActivityAliasDefault",
+        displayName = "Météo Signature",
+        description = "Soleil satiné & nuage blanc givré",
+        emoji = "⛅"
+    ),
+    SUNNY(
+        aliasName = "com.example.MainActivityAliasSunny",
+        displayName = "Plein Soleil",
+        description = "Soleil radieux et ciel azur pur",
+        emoji = "☀️"
+    ),
+    NIGHT_CLEAR(
+        aliasName = "com.example.MainActivityAliasNight",
+        displayName = "Nuit Claire",
+        description = "Croissant champagne et ciel étoilé",
+        emoji = "🌙"
+    ),
+    NIGHT_CLOUDY(
+        aliasName = "com.example.MainActivityAliasNightCloudy",
+        displayName = "Nuit Nuageuse",
+        description = "Lune nacrée et nuage argenté",
+        emoji = "☁️"
+    ),
+    NIGHT_RAINY(
+        aliasName = "com.example.MainActivityAliasNightRainy",
+        displayName = "Nuit Pluvieuse",
+        description = "Lune voilée et averse nocturne",
+        emoji = "🌧️"
+    ),
+    CLOUDY(
+        aliasName = "com.example.MainActivityAliasCloudy",
+        displayName = "Ciel Couvert",
+        description = "Nuages argentés et atmosphère ardoise",
+        emoji = "☁️"
+    ),
+    RAINY(
+        aliasName = "com.example.MainActivityAliasRainy",
+        displayName = "Temps Pluvieux",
+        description = "Nuage d'averse et gouttes d'eau cyan",
+        emoji = "🌧️"
+    ),
+    STORMY(
+        aliasName = "com.example.MainActivityAliasStormy",
+        displayName = "Temps Orageux",
+        description = "Ciel d'orage et éclair électrique doré",
+        emoji = "⛈️"
+    ),
+    SNOWY(
+        aliasName = "com.example.MainActivityAliasSnowy",
+        displayName = "Temps Hivernal",
+        description = "Nuage polaire et flocons de givre",
+        emoji = "❄️"
+    );
+
+    companion object {
+        fun fromWeatherCode(weatherCode: Int, isDay: Boolean = true): WeatherIconType {
+            return when {
+                weatherCode in listOf(95, 96, 99) -> STORMY
+                weatherCode in listOf(71, 73, 75, 77, 85, 86) -> SNOWY
+                weatherCode in listOf(51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82) ->
+                    if (isDay) RAINY else NIGHT_RAINY
+                weatherCode in listOf(2, 3, 45, 48) ->
+                    if (isDay) CLOUDY else NIGHT_CLOUDY
+                weatherCode == 1 && !isDay -> NIGHT_CLOUDY
+                !isDay -> NIGHT_CLEAR
+                else -> SUNNY
+            }
+        }
+    }
+}
+
+/**
+ * Atomic Deferred Weather Icon Manager:
+ * - Updates the in-app weather badge immediately via StateFlow.
+ * - Defers real Android home-screen launcher switching via PackageManager.setComponentEnabledSetting(...)
+ *   until `onAppBackgrounded()` (`MainActivity.onStop()`), enabling the new `<activity-alias>` first
+ *   and disabling all other aliases with `DONT_KILL_APP` so there is always strictly one home icon.
+ */
+object DynamicWeatherIconManager {
+    private const val PREFS_NAME = "dynamic_weather_icon_prefs"
+    private const val KEY_ACTIVE_ICON = "active_weather_icon_type"
+    private const val KEY_INSTALLED_ICON = "installed_launcher_icon_type"
+    private const val KEY_AUTO_SYNC = "auto_icon_sync_enabled"
+
+    private val _currentIconFlow = MutableStateFlow(WeatherIconType.DEFAULT)
+    val currentIconFlow: StateFlow<WeatherIconType> = _currentIconFlow.asStateFlow()
+
+    private val _isAutoSyncFlow = MutableStateFlow(true)
+    val isAutoSyncFlow: StateFlow<Boolean> = _isAutoSyncFlow.asStateFlow()
+
+    fun init(context: Context) {
+        try {
+            val saved = getActiveIcon(context)
+            _currentIconFlow.value = saved
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            _isAutoSyncFlow.value = prefs.getBoolean(KEY_AUTO_SYNC, true)
+        } catch (_: Throwable) {
+            _currentIconFlow.value = WeatherIconType.DEFAULT
+        }
+    }
+
+    fun isAutoSyncEnabled(context: Context): Boolean {
+        return try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_AUTO_SYNC, true)
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
+        _isAutoSyncFlow.value = enabled
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putBoolean(KEY_AUTO_SYNC, enabled)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    fun updateIconForWeather(context: Context, weatherCode: Int, isDay: Boolean) {
+        if (!isAutoSyncEnabled(context)) return
+        val target = WeatherIconType.fromWeatherCode(weatherCode, isDay)
+        applyIcon(context, target)
+    }
+
+    fun applyIcon(context: Context, target: WeatherIconType) {
+        _currentIconFlow.value = target
+        try {
+            val appContext = context.applicationContext ?: context
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_ACTIVE_ICON, target.name)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * Applies the chosen `<activity-alias>` on the Android launcher when the app enters background.
+     * Enables the target alias FIRST so Android never sees 0 enabled launcher activities, then
+     * disables the remaining aliases with `PackageManager.DONT_KILL_APP`.
+     */
+    fun onAppBackgrounded(context: Context) {
+        try {
+            val appContext = context.applicationContext ?: context
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val target = _currentIconFlow.value
+            val installedName = prefs.getString(KEY_INSTALLED_ICON, WeatherIconType.DEFAULT.name)
+            if (installedName == target.name) return
+
+            val pm = appContext.packageManager
+            val pkg = appContext.packageName
+
+            // 1. Enable target launcher alias first
+            val targetComponent = ComponentName(pkg, target.aliasName)
+            pm.setComponentEnabledSetting(
+                targetComponent,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+
+            // 2. Disable all other aliases so only one icon exists on the home screen
+            for (iconType in WeatherIconType.entries) {
+                if (iconType != target) {
+                    try {
+                        pm.setComponentEnabledSetting(
+                            ComponentName(pkg, iconType.aliasName),
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                        )
+                    } catch (_: Throwable) {}
+                }
+            }
+
+            prefs.edit { putString(KEY_INSTALLED_ICON, target.name) }
+        } catch (_: Throwable) {
+            // Gracefully ignore in non-manifest environments (e.g., JVM unit tests)
+        }
+    }
+
+    fun getActiveIcon(context: Context): WeatherIconType {
+        return try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val name = prefs.getString(KEY_ACTIVE_ICON, WeatherIconType.DEFAULT.name)
+            WeatherIconType.valueOf(name ?: WeatherIconType.DEFAULT.name)
+        } catch (_: Throwable) {
+            WeatherIconType.DEFAULT
+        }
+    }
+}
