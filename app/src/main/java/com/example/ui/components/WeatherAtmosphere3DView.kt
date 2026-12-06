@@ -31,6 +31,13 @@ import kotlin.random.Random
 
 private const val PI_F = 3.14159265f
 
+// Pre-allocated Stroke instances to guarantee 0 GC object allocations per 120 Hz draw pass
+private val CLOUD_RIM_STROKE = Stroke(width = 2.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val SUN_RING_STROKE = Stroke(width = 3.5f)
+private val SPLASH_STROKE = Stroke(width = 1.1f)
+private val LIGHTNING_OUTER_STROKE = Stroke(width = 4.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val LIGHTNING_INNER_STROKE = Stroke(width = 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
 private fun isWmoStormCode(code: Int): Boolean = code == 95 || code == 96 || code == 99
 private fun isWmoHailOrFreezingCode(code: Int): Boolean = code == 56 || code == 57 || code == 66 || code == 67 || code == 77
 private fun isWmoSnowCode(code: Int): Boolean = code == 71 || code == 73 || code == 75 || code == 77 || code == 85 || code == 86
@@ -658,7 +665,7 @@ private fun DrawScope.drawCachedVolumetricCloudDeck(
     drawPath(
         path = cloudPathMid,
         color = rimHighlightColor,
-        style = Stroke(width = 2.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        style = CLOUD_RIM_STROKE
     )
 
     if (isRainOrStorm) {
@@ -738,7 +745,7 @@ private fun DrawScope.drawUltraRealisticSun(
         color = Color(0xFFFEF08A).copy(alpha = 0.05f),
         radius = width * 0.36f,
         center = sunCenter,
-        style = Stroke(width = 3.5f)
+        style = SUN_RING_STROKE
     )
 }
 
@@ -846,7 +853,7 @@ private fun DrawScope.drawUltraRealisticRain(
                 color = baseRainColor.copy(alpha = splashAlpha),
                 topLeft = Offset(cx - rx, cy - ry),
                 size = Size(rx * 2f, ry * 2f),
-                style = Stroke(width = 1.1f)
+                style = SPLASH_STROKE
             )
         }
     }
@@ -996,12 +1003,12 @@ private fun DrawScope.drawUltraRealisticThunderstorm(
             drawPath(
                 path = lightningPath,
                 color = Color(0xFFC7D2FE).copy(alpha = (flashIntensity * 1.8f).coerceAtMost(0.95f)),
-                style = Stroke(width = 4.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                style = LIGHTNING_OUTER_STROKE
             )
             drawPath(
                 path = lightningPath,
                 color = Color.White.copy(alpha = (flashIntensity * 2.2f).coerceAtMost(1.0f)),
-                style = Stroke(width = 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                style = LIGHTNING_INNER_STROKE
             )
             drawLine(
                 color = Color.White.copy(alpha = (flashIntensity * 1.6f).coerceAtMost(0.9f)),

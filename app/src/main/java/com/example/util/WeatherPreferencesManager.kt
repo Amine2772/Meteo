@@ -91,6 +91,7 @@ object WeatherPreferencesManager {
     const val DEFAULT_AUDIO_VOLUME = 0.30f
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val initLock = Any()
 
     @Volatile
     private var isInitialized = false
@@ -112,27 +113,30 @@ object WeatherPreferencesManager {
 
     fun init(context: Context) {
         if (isInitialized) return
-        val appContext = context.applicationContext
-        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val temp = TemperatureUnit.fromKey(prefs.getString(KEY_TEMP_UNIT, null))
-        val wind = WindSpeedUnit.fromKey(prefs.getString(KEY_WIND_UNIT, null))
-        val pressure = PressureUnit.fromKey(prefs.getString(KEY_PRESSURE_UNIT, null))
-        val theme = AppThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, null))
-        val savedSourceName = prefs.getString(KEY_WEATHER_SOURCE, null)
-        val source = WeatherSource.entries.firstOrNull { it.name == savedSourceName } ?: WeatherSource.AROME_HD
-        val acoustics = AudioAcousticsMode.fromKey(prefs.getString(KEY_AUDIO_ACOUSTICS, null))
-        val volume = prefs.getFloat(KEY_AUDIO_VOLUME, DEFAULT_AUDIO_VOLUME).coerceIn(0f, 1f)
+        val appContext = context.applicationContext ?: context
+        synchronized(initLock) {
+            if (isInitialized) return
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val temp = TemperatureUnit.fromKey(prefs.getString(KEY_TEMP_UNIT, null))
+            val wind = WindSpeedUnit.fromKey(prefs.getString(KEY_WIND_UNIT, null))
+            val pressure = PressureUnit.fromKey(prefs.getString(KEY_PRESSURE_UNIT, null))
+            val theme = AppThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, null))
+            val savedSourceName = prefs.getString(KEY_WEATHER_SOURCE, null)
+            val source = WeatherSource.entries.firstOrNull { it.name == savedSourceName } ?: WeatherSource.AROME_HD
+            val acoustics = AudioAcousticsMode.fromKey(prefs.getString(KEY_AUDIO_ACOUSTICS, null))
+            val volume = prefs.getFloat(KEY_AUDIO_VOLUME, DEFAULT_AUDIO_VOLUME).coerceIn(0f, 1f)
 
-        _unitsFlow.value = WeatherUnits(
-            temperature = temp,
-            windSpeed = wind,
-            pressure = pressure
-        )
-        _themeModeFlow.value = theme
-        _weatherSourceFlow.value = source
-        _audioAcousticsModeFlow.value = acoustics
-        _audioVolumeFlow.value = volume
-        isInitialized = true
+            _unitsFlow.value = WeatherUnits(
+                temperature = temp,
+                windSpeed = wind,
+                pressure = pressure
+            )
+            _themeModeFlow.value = theme
+            _weatherSourceFlow.value = source
+            _audioAcousticsModeFlow.value = acoustics
+            _audioVolumeFlow.value = volume
+            isInitialized = true
+        }
     }
 
     fun getWeatherSource(context: Context): WeatherSource {

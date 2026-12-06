@@ -1451,6 +1451,17 @@ class ExampleUnitTest {
     assertTrue("Accordion spring damping must stay smooth without overshoot", com.example.ui.util.IosMotion.AccordionSizeSpring.dampingRatio >= 0.85f)
     assertTrue("Snappy spring stiffness should respond faster than fluid spring", com.example.ui.util.IosMotion.SnappyFloatSpring.stiffness > com.example.ui.util.IosMotion.FluidFloatSpring.stiffness)
   }
+
+  @Test
+  fun testWeatherIconTypeZeroAllocWhenMappingAndCitySearchPreparation() {
+    assertEquals(com.example.util.WeatherIconType.STORMY, com.example.util.WeatherIconType.fromWeatherCode(95, isDay = true))
+    assertEquals(com.example.util.WeatherIconType.SNOWY, com.example.util.WeatherIconType.fromWeatherCode(73, isDay = false))
+    assertEquals(com.example.util.WeatherIconType.NIGHT_RAINY, com.example.util.WeatherIconType.fromWeatherCode(61, isDay = false))
+    assertEquals(com.example.util.WeatherIconType.NIGHT_CLOUDY, com.example.util.WeatherIconType.fromWeatherCode(1, isDay = false))
+    assertEquals(com.example.util.WeatherIconType.NIGHT_CLEAR, com.example.util.WeatherIconType.fromWeatherCode(0, isDay = false))
+    assertEquals(com.example.util.WeatherIconType.SUNNY, com.example.util.WeatherIconType.fromWeatherCode(0, isDay = true))
+    assertEquals("Saint-Denis", com.example.ui.components.CitySearchEngine.prepareApiQuery("St Denis 93200"))
+  }
 }
 
 

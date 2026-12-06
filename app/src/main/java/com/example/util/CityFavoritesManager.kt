@@ -15,6 +15,8 @@ object CityFavoritesManager {
     private const val KEY_CITIES = "saved_favorite_cities"
     private const val KEY_LAST_SELECTED_INDEX = "last_selected_city_index"
 
+    private val lock = Any()
+
     @Volatile
     private var cachedCities: List<CityLocation>? = null
 
@@ -24,58 +26,65 @@ object CityFavoritesManager {
     fun getFavoriteCities(context: Context): List<CityLocation> {
         cachedCities?.let { return it }
 
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val jsonStr = prefs.getString(KEY_CITIES, null) ?: run {
-            cachedCities = CityLocation.DEFAULT_PRESETS
-            return CityLocation.DEFAULT_PRESETS
-        }
-
-        val result = try {
-            val jsonArray = JSONArray(jsonStr)
-            val list = mutableListOf<CityLocation>()
-            for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
-                list.add(
-                    CityLocation(
-                        id = obj.getString("id"),
-                        name = obj.getString("name"),
-                        postalCode = obj.optString("postalCode", ""),
-                        department = obj.optString("department", ""),
-                        region = obj.optString("region", ""),
-                        latitude = obj.getDouble("latitude"),
-                        longitude = obj.getDouble("longitude"),
-                        isGps = obj.optBoolean("isGps", false),
-                        isDefault = obj.optBoolean("isDefault", false)
-                    )
-                )
+        synchronized(lock) {
+            cachedCities?.let { return it }
+            val appCtx = context.applicationContext ?: context
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val jsonStr = prefs.getString(KEY_CITIES, null) ?: run {
+                cachedCities = CityLocation.DEFAULT_PRESETS
+                return CityLocation.DEFAULT_PRESETS
             }
-            if (list.isEmpty()) CityLocation.DEFAULT_PRESETS else list
-        } catch (e: Exception) {
-            CityLocation.DEFAULT_PRESETS
+
+            val result = try {
+                val jsonArray = JSONArray(jsonStr)
+                val list = mutableListOf<CityLocation>()
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    list.add(
+                        CityLocation(
+                            id = obj.getString("id"),
+                            name = obj.getString("name"),
+                            postalCode = obj.optString("postalCode", ""),
+                            department = obj.optString("department", ""),
+                            region = obj.optString("region", ""),
+                            latitude = obj.getDouble("latitude"),
+                            longitude = obj.getDouble("longitude"),
+                            isGps = obj.optBoolean("isGps", false),
+                            isDefault = obj.optBoolean("isDefault", false)
+                        )
+                    )
+                }
+                if (list.isEmpty()) CityLocation.DEFAULT_PRESETS else list
+            } catch (_: Exception) {
+                CityLocation.DEFAULT_PRESETS
+            }
+            cachedCities = result
+            return result
         }
-        cachedCities = result
-        return result
     }
 
     fun saveFavoriteCities(context: Context, cities: List<CityLocation>) {
-        cachedCities = cities
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val jsonArray = JSONArray()
-        cities.forEach { city ->
-            val obj = JSONObject().apply {
-                put("id", city.id)
-                put("name", city.name)
-                put("postalCode", city.postalCode)
-                put("department", city.department)
-                put("region", city.region)
-                put("latitude", city.latitude)
-                put("longitude", city.longitude)
-                put("isGps", city.isGps)
-                put("isDefault", city.isDefault)
+        synchronized(lock) {
+            cachedCities = cities
+            val appCtx = context.applicationContext ?: context
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val jsonArray = JSONArray()
+            cities.forEach { city ->
+                val obj = JSONObject().apply {
+                    put("id", city.id)
+                    put("name", city.name)
+                    put("postalCode", city.postalCode)
+                    put("department", city.department)
+                    put("region", city.region)
+                    put("latitude", city.latitude)
+                    put("longitude", city.longitude)
+                    put("isGps", city.isGps)
+                    put("isDefault", city.isDefault)
+                }
+                jsonArray.put(obj)
             }
-            jsonArray.put(obj)
+            prefs.edit { putString(KEY_CITIES, jsonArray.toString()) }
         }
-        prefs.edit { putString(KEY_CITIES, jsonArray.toString()) }
     }
 
     fun isSameCity(a: CityLocation, b: CityLocation): Boolean {
@@ -87,28 +96,28 @@ object CityFavoritesManager {
         return sameName && closeCoords
     }
 
-    fun addFavoriteCity(context: Context, city: CityLocation): List<CityLocation> {
+    fun addFavoriteCity(context: Context, city: CityLocation): List<CityLocation> = synchronized(lock) {
         val current = getFavoriteCities(context).toMutableList()
         if (current.none { isSameCity(it, city) }) {
             current.add(city)
             saveFavoriteCities(context, current)
         }
-        return current
+        current
     }
 
-    fun removeFavoriteCity(context: Context, cityId: String): List<CityLocation> {
+    fun removeFavoriteCity(context: Context, cityId: String): List<CityLocation> = synchronized(lock) {
         val current = getFavoriteCities(context).toMutableList()
         // Do not allow deleting Méru or GPS if they are permanent anchors
         val filtered = current.filterNot { it.id == cityId && !it.isDefault }
         saveFavoriteCities(context, filtered)
-        return filtered
+        filtered
     }
 
-    fun reorderFavoriteCity(context: Context, fromIndex: Int, toIndex: Int): List<CityLocation> {
+    fun reorderFavoriteCity(context: Context, fromIndex: Int, toIndex: Int): List<CityLocation> = synchronized(lock) {
         val current = getFavoriteCities(context).toMutableList()
         val reordered = reorderListPreservingGps(current, fromIndex, toIndex)
         saveFavoriteCities(context, reordered)
-        return reordered
+        reordered
     }
 
     /**

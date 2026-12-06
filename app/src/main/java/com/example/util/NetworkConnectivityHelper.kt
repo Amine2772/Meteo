@@ -8,6 +8,7 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,16 +29,19 @@ object NetworkConnectivityHelper {
     private val _isOnline = MutableStateFlow(true)
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
+    private val monitorLock = Any()
+    @Volatile
     private var isMonitoringStarted = false
     private var pendingLostJob: Job? = null
-    private val scope = CoroutineScope(Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /**
      * Actively verifies if the system has an active internet-capable network.
      */
     fun checkIsOnline(context: Context): Boolean {
         return try {
-            val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val appCtx = context.applicationContext ?: context
+            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return true
             val network = cm.activeNetwork ?: return false
             val capabilities = cm.getNetworkCapabilities(network) ?: return false
@@ -52,8 +56,10 @@ object NetworkConnectivityHelper {
      * If live weather data is successfully downloaded, internet is 100% operational.
      */
     fun markOnline() {
-        pendingLostJob?.cancel()
-        pendingLostJob = null
+        synchronized(monitorLock) {
+            pendingLostJob?.cancel()
+            pendingLostJob = null
+        }
         if (!_isOnline.value) {
             Log.d(TAG, "Network confirmed ONLINE via successful live API response")
             _isOnline.value = true
@@ -74,36 +80,40 @@ object NetworkConnectivityHelper {
      * Start monitoring network state changes with debounced handover detection.
      */
     fun startMonitoring(context: Context) {
-        if (isMonitoringStarted) return
-        isMonitoringStarted = true
+        synchronized(monitorLock) {
+            if (isMonitoringStarted) return
+            isMonitoringStarted = true
+        }
 
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
 
         try {
             val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
 
-            // Initial check without flapping
-            if (checkIsOnline(appContext)) {
-                _isOnline.value = true
-            }
+            // Reflect actual initial connectivity (including Airplane Mode cold starts)
+            _isOnline.value = checkIsOnline(appContext)
 
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    pendingLostJob?.cancel()
-                    pendingLostJob = null
+                    synchronized(monitorLock) {
+                        pendingLostJob?.cancel()
+                        pendingLostJob = null
+                    }
                     _isOnline.value = true
                     Log.d(TAG, "Network onAvailable -> ONLINE")
                 }
 
                 override fun onLost(network: Network) {
                     // Debounce offline declaration to allow Wi-Fi <-> Cellular handover (typically 500-1200ms)
-                    pendingLostJob?.cancel()
-                    pendingLostJob = scope.launch {
-                        delay(1500)
-                        val stillOnline = checkIsOnline(appContext)
-                        if (!stillOnline) {
-                            Log.d(TAG, "Network onLost confirmed after debounce -> OFFLINE")
-                            _isOnline.value = false
+                    synchronized(monitorLock) {
+                        pendingLostJob?.cancel()
+                        pendingLostJob = scope.launch {
+                            delay(1500)
+                            val stillOnline = checkIsOnline(appContext)
+                            if (!stillOnline) {
+                                Log.d(TAG, "Network onLost confirmed after debounce -> OFFLINE")
+                                _isOnline.value = false
+                            }
                         }
                     }
                 }
@@ -111,8 +121,10 @@ object NetworkConnectivityHelper {
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                     val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     if (hasInternet) {
-                        pendingLostJob?.cancel()
-                        pendingLostJob = null
+                        synchronized(monitorLock) {
+                            pendingLostJob?.cancel()
+                            pendingLostJob = null
+                        }
                         _isOnline.value = true
                     }
                 }

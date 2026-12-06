@@ -76,8 +76,8 @@ class WeatherAlertWorker(
                 source = savedSource
             )
 
-            // Always keep home screen widget fresh on background check
-            WeatherWidgetUpdater.saveAndRefreshWidget(ctx, anchorCity, report)
+            // Always keep home screen widget fresh and await completion before WorkManager finishes
+            WeatherWidgetUpdater.saveAndRefreshWidgetNow(ctx, anchorCity, report)
 
             if (!WeatherNotificationPrefs.alertsEnabledFlow.value) {
                 return Result.success()
@@ -100,7 +100,7 @@ class WeatherAlertWorker(
 
             triggers.forEach { trigger ->
                 if (WeatherNotificationPrefs.canNotify(ctx, trigger.type.key, trigger.type.cooldownMs)) {
-                    WeatherNotificationHelper.showAlertNotification(
+                    val shown = WeatherNotificationHelper.showAlertNotification(
                         context = ctx,
                         channelId = trigger.type.channelId,
                         notificationId = trigger.type.notificationId,
@@ -108,13 +108,17 @@ class WeatherAlertWorker(
                         message = trigger.message,
                         highPriority = trigger.type.highPriority
                     )
-                    WeatherNotificationPrefs.markNotified(ctx, trigger.type.key)
+                    if (shown) {
+                        WeatherNotificationPrefs.markNotified(ctx, trigger.type.key)
+                    }
                 }
             }
 
             Result.success()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Exception) {
-            Result.retry()
+            if (runAttemptCount >= 3) Result.failure() else Result.retry()
         }
     }
 

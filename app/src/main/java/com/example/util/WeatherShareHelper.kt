@@ -1,5 +1,6 @@
 package com.example.util
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -61,11 +62,13 @@ object WeatherShareHelper {
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, "Météo ${city.name}")
                 putExtra(Intent.EXTRA_TEXT, caption)
+                // Attach ClipData so Android 10+ / One UI displays the image thumbnail preview cleanly
+                clipData = ClipData.newUri(context.contentResolver, "Météo ${city.name}", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
             val chooser = Intent.createChooser(shareIntent, "Partager la météo de ${city.name}").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(chooser)
             true
@@ -182,9 +185,9 @@ object WeatherShareHelper {
         canvas.drawText("MÉTÉO MÉRU • BULLETIN EN DIRECT", 120f, 150f, brandPaint)
         canvas.drawText("${report.activeSource.displayName} • ${report.lastUpdated}", 120f, 198f, subtitlePaint)
 
-        // 4. City Name & Department
-        canvas.drawText(city.name, 120f, 308f, cityPaint)
-        canvas.drawText(report.department, 120f, 358f, subtitlePaint)
+        // 4. City Name & Department (bounded cleanly inside card width)
+        drawEllipsizedText(canvas, city.name, 120f, 308f, width - 240f, cityPaint)
+        drawEllipsizedText(canvas, report.department, 120f, 358f, width - 240f, subtitlePaint)
 
         // 5. Hero Temperature & Condition
         val tempLabel = WeatherFormatters.formatTemperature(current.temperature, units.temperature)
@@ -221,7 +224,7 @@ object WeatherShareHelper {
             canvas.drawRoundRect(vigRect, 22f, 22f, vigBorder)
             pillTextPaint.color = badgeColor
             val alertSummary = report.alerts.firstOrNull()?.phenomenon ?: "Vigilance ${report.generalVigilance.label}"
-            canvas.drawText("⚠ $alertSummary", 150f, 777f, pillTextPaint)
+            drawEllipsizedText(canvas, "⚠ $alertSummary", 150f, 777f, width - 300f, pillTextPaint)
             gridTop = 834f
         }
 
@@ -279,5 +282,24 @@ object WeatherShareHelper {
         canvas.drawText("Partagé depuis l'application Météo Méru • Météo-France / Open-Meteo", 120f, height - 100f, footerPaint)
 
         return bitmap
+    }
+
+    private fun drawEllipsizedText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        maxWidth: Float,
+        paint: Paint
+    ) {
+        if (paint.measureText(text) <= maxWidth) {
+            canvas.drawText(text, x, y, paint)
+            return
+        }
+        val ellipsis = "…"
+        val ellipsisWidth = paint.measureText(ellipsis)
+        val count = paint.breakText(text, true, (maxWidth - ellipsisWidth).coerceAtLeast(1f), null)
+        val safeText = if (count > 0) text.substring(0, count).trimEnd() + ellipsis else ellipsis
+        canvas.drawText(safeText, x, y, paint)
     }
 }

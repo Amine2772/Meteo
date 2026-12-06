@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @androidx.compose.runtime.Immutable
@@ -47,15 +48,30 @@ object WeatherWidgetUpdater {
         city: CityLocation,
         report: MeruWeatherReport
     ) {
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         widgetScope.launch {
-            try {
-                val snapshot = buildSnapshot(city, report)
-                persistSnapshot(appContext, snapshot)
-                MeteoMeruGlanceWidget().updateAll(appContext)
-            } catch (_: Exception) {
-                // Safe no-op if launcher has no active widgets
-            }
+            saveAndRefreshWidgetNow(appContext, city, report)
+        }
+    }
+
+    /**
+     * Suspending widget persistence + Glance refresh for background workers and widget actions,
+     * ensuring Android does not freeze/kill the process before the widget finishes updating.
+     */
+    suspend fun saveAndRefreshWidgetNow(
+        context: Context,
+        city: CityLocation,
+        report: MeruWeatherReport
+    ) = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext ?: context
+        try {
+            val snapshot = buildSnapshot(city, report)
+            persistSnapshot(appContext, snapshot)
+            MeteoMeruGlanceWidget().updateAll(appContext)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            // Safe no-op if launcher has no active widgets
         }
     }
 

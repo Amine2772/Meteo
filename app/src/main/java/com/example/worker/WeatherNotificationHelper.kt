@@ -57,13 +57,13 @@ object WeatherNotificationHelper {
         title: String,
         message: String,
         highPriority: Boolean = false
-    ) {
+    ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
+            if (!granted) return false
         }
 
         ensureChannels(context)
@@ -87,10 +87,12 @@ object WeatherNotificationHelper {
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
 
-        try {
+        return try {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+            true
         } catch (_: SecurityException) {
             // Permission revoked concurrently
+            false
         }
     }
 }

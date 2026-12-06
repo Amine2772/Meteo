@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
     super.onTrimMemory(level)
     if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
       com.example.data.api.RainViewerService.clearMemoryCache()
+      com.example.ui.components.WeatherIconSceneCache.clear()
       if (!WeatherSoundscapeManager.isSoundEnabledFlow.value || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
         WeatherSoundscapeManager.releaseAllImmediate()
       }

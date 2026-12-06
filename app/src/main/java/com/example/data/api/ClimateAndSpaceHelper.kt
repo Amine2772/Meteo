@@ -3,6 +3,8 @@ package com.example.data.api
 import com.example.data.model.CityLocation
 import com.example.data.model.ClimateArchiveSummary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -19,8 +21,11 @@ import kotlin.math.round
  */
 object ClimateArchiveService {
 
+    private const val MAX_ARCHIVE_CACHE_ENTRIES = 32
     private val monthCache = ConcurrentHashMap<String, ArchiveResponseDto>()
     private val era5CityNormalsCache = ConcurrentHashMap<String, Pair<Double, Double>>()
+    private val archiveFetchMutex = Mutex()
+    private val normalsFetchMutex = Mutex()
 
     private val OISE_BASSIN_PARISIEN_PREFIXES = setOf(
         "60", "95", "75", "77", "78", "91", "92", "93", "94", "80", "02"
@@ -98,18 +103,28 @@ object ClimateArchiveService {
         val lon = round(location.longitude * 100.0) / 100.0
         val cacheKey = "${lat}_${lon}_${startDateStr}_${endDateStr}"
 
-        monthCache[cacheKey] ?: try {
-            val fetched = NetworkClient.archiveApi.getHistoricalDaily(
-                latitude = lat,
-                longitude = lon,
-                startDate = startDateStr,
-                endDate = endDateStr,
-                timezone = "auto"
-            )
-            monthCache[cacheKey] = fetched
-            fetched
-        } catch (_: Exception) {
-            null
+        monthCache[cacheKey]?.let { return@withContext it }
+
+        archiveFetchMutex.withLock {
+            monthCache[cacheKey]?.let { return@withLock it }
+            try {
+                val fetched = NetworkClient.archiveApi.getHistoricalDaily(
+                    latitude = lat,
+                    longitude = lon,
+                    startDate = startDateStr,
+                    endDate = endDateStr,
+                    timezone = "auto"
+                )
+                if (monthCache.size >= MAX_ARCHIVE_CACHE_ENTRIES) {
+                    monthCache.clear()
+                }
+                monthCache[cacheKey] = fetched
+                fetched
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
@@ -139,25 +154,33 @@ object ClimateArchiveService {
         val startStr = formatIsoDate(startCal, cityTimeZone)
         val endStr = formatIsoDate(endCal, cityTimeZone)
 
-        return try {
-            val dto = NetworkClient.archiveApi.getHistoricalDaily(
-                latitude = lat,
-                longitude = lon,
-                startDate = startStr,
-                endDate = endStr,
-                timezone = "auto"
-            )
-            val rainSum = dto.daily?.precipitationSum?.filterNotNull()?.sum()
-            val sunSecSum = dto.daily?.sunshineDuration?.filterNotNull()?.sum()
-            if (rainSum != null && sunSecSum != null && (rainSum > 0.0 || sunSecSum > 0.0)) {
-                val pair = (round(rainSum * 10.0) / 10.0) to (round((sunSecSum / 3600.0) * 10.0) / 10.0)
-                era5CityNormalsCache[cacheKey] = pair
-                pair
-            } else {
+        return normalsFetchMutex.withLock {
+            era5CityNormalsCache[cacheKey]?.let { return@withLock it }
+            try {
+                val dto = NetworkClient.archiveApi.getHistoricalDaily(
+                    latitude = lat,
+                    longitude = lon,
+                    startDate = startStr,
+                    endDate = endStr,
+                    timezone = "auto"
+                )
+                val rainSum = dto.daily?.precipitationSum?.filterNotNull()?.sum()
+                val sunSecSum = dto.daily?.sunshineDuration?.filterNotNull()?.sum()
+                if (rainSum != null && sunSecSum != null && (rainSum > 0.0 || sunSecSum > 0.0)) {
+                    val pair = (round(rainSum * 10.0) / 10.0) to (round((sunSecSum / 3600.0) * 10.0) / 10.0)
+                    if (era5CityNormalsCache.size >= MAX_ARCHIVE_CACHE_ENTRIES) {
+                        era5CityNormalsCache.clear()
+                    }
+                    era5CityNormalsCache[cacheKey] = pair
+                    pair
+                } else {
+                    null
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
                 null
             }
-        } catch (_: Exception) {
-            null
         }
     }
 

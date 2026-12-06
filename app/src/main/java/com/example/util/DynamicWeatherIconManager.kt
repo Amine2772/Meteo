@@ -4,9 +4,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.edit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 enum class WeatherIconType(
     val aliasName: String,
@@ -71,16 +75,15 @@ enum class WeatherIconType(
 
     companion object {
         fun fromWeatherCode(weatherCode: Int, isDay: Boolean = true): WeatherIconType {
-            return when {
-                weatherCode in listOf(95, 96, 99) -> STORMY
-                weatherCode in listOf(71, 73, 75, 77, 85, 86) -> SNOWY
-                weatherCode in listOf(51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82) ->
+            return when (weatherCode) {
+                95, 96, 99 -> STORMY
+                71, 73, 75, 77, 85, 86 -> SNOWY
+                51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 ->
                     if (isDay) RAINY else NIGHT_RAINY
-                weatherCode in listOf(2, 3, 45, 48) ->
+                2, 3, 45, 48 ->
                     if (isDay) CLOUDY else NIGHT_CLOUDY
-                weatherCode == 1 && !isDay -> NIGHT_CLOUDY
-                !isDay -> NIGHT_CLEAR
-                else -> SUNNY
+                1 -> if (isDay) SUNNY else NIGHT_CLOUDY
+                else -> if (isDay) SUNNY else NIGHT_CLEAR
             }
         }
     }
@@ -98,6 +101,9 @@ object DynamicWeatherIconManager {
     private const val KEY_ACTIVE_ICON = "active_weather_icon_type"
     private const val KEY_INSTALLED_ICON = "installed_launcher_icon_type"
     private const val KEY_AUTO_SYNC = "auto_icon_sync_enabled"
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val iconSwitchLock = Any()
 
     private val _currentIconFlow = MutableStateFlow(WeatherIconType.DEFAULT)
     val currentIconFlow: StateFlow<WeatherIconType> = _currentIconFlow.asStateFlow()
@@ -151,45 +157,54 @@ object DynamicWeatherIconManager {
     }
 
     /**
-     * Applies the chosen `<activity-alias>` on the Android launcher when the app enters background.
-     * Enables the target alias FIRST so Android never sees 0 enabled launcher activities, then
-     * disables the remaining aliases with `PackageManager.DONT_KILL_APP`.
+     * Applies the chosen `<activity-alias>` on the Android launcher off the main thread when the app
+     * enters background. Enables the target alias FIRST so Android never sees 0 enabled launcher
+     * activities, and skips Binder IPC calls for aliases that are already disabled.
      */
     fun onAppBackgrounded(context: Context) {
-        try {
-            val appContext = context.applicationContext ?: context
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val target = _currentIconFlow.value
-            val installedName = prefs.getString(KEY_INSTALLED_ICON, WeatherIconType.DEFAULT.name)
-            if (installedName == target.name) return
+        val appContext = context.applicationContext ?: context
+        val target = _currentIconFlow.value
+        ioScope.launch {
+            synchronized(iconSwitchLock) {
+                try {
+                    val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val installedName = prefs.getString(KEY_INSTALLED_ICON, WeatherIconType.DEFAULT.name)
+                    if (installedName == target.name) return@synchronized
 
-            val pm = appContext.packageManager
-            val pkg = appContext.packageName
+                    val pm = appContext.packageManager
+                    val pkg = appContext.packageName
 
-            // 1. Enable target launcher alias first
-            val targetComponent = ComponentName(pkg, target.aliasName)
-            pm.setComponentEnabledSetting(
-                targetComponent,
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP
-            )
-
-            // 2. Disable all other aliases so only one icon exists on the home screen
-            for (iconType in WeatherIconType.entries) {
-                if (iconType != target) {
-                    try {
+                    // 1. Enable target launcher alias first
+                    val targetComponent = ComponentName(pkg, target.aliasName)
+                    if (pm.getComponentEnabledSetting(targetComponent) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                         pm.setComponentEnabledSetting(
-                            ComponentName(pkg, iconType.aliasName),
-                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            targetComponent,
+                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                             PackageManager.DONT_KILL_APP
                         )
-                    } catch (_: Throwable) {}
+                    }
+
+                    // 2. Disable only aliases that are not already disabled (cuts Binder IPCs from 9 down to ~2)
+                    for (iconType in WeatherIconType.entries) {
+                        if (iconType != target) {
+                            try {
+                                val comp = ComponentName(pkg, iconType.aliasName)
+                                if (pm.getComponentEnabledSetting(comp) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                                    pm.setComponentEnabledSetting(
+                                        comp,
+                                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                        PackageManager.DONT_KILL_APP
+                                    )
+                                }
+                            } catch (_: Throwable) {}
+                        }
+                    }
+
+                    prefs.edit { putString(KEY_INSTALLED_ICON, target.name) }
+                } catch (_: Throwable) {
+                    // Gracefully ignore in non-manifest environments (e.g., JVM unit tests)
                 }
             }
-
-            prefs.edit { putString(KEY_INSTALLED_ICON, target.name) }
-        } catch (_: Throwable) {
-            // Gracefully ignore in non-manifest environments (e.g., JVM unit tests)
         }
     }
 

@@ -21,7 +21,63 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.util.WeatherFormatters
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
+
+/**
+ * Shared LRU cache of immutable [CachedWeatherScene] objects keyed by quantized pixel dimensions,
+ * WMO weather code, day/night, theme, and compact flag. Eliminates redundant Path/Brush rebuilding
+ * when scrolling 24h hourly cards, 7-day rows, or swiping across cities at 120 Hz.
+ */
+object WeatherIconSceneCache {
+    private const val MAX_SCENES = 48
+    private val lock = Any()
+    private val cache = LinkedHashMap<Long, CachedWeatherScene>(MAX_SCENES, 0.75f, true)
+
+    internal fun getOrBuild(
+        w: Float,
+        h: Float,
+        weatherCode: Int,
+        isDay: Boolean,
+        isDark: Boolean,
+        isCompact: Boolean
+    ): CachedWeatherScene {
+        val wi = w.roundToInt().coerceIn(0, 4095)
+        val hi = h.roundToInt().coerceIn(0, 4095)
+        val codeBits = (weatherCode and 0xFF).toLong()
+        val flags = (if (isDay) 1L else 0L) or (if (isDark) 2L else 0L) or (if (isCompact) 4L else 0L)
+        val key = (wi.toLong() shl 24) or (hi.toLong() shl 12) or (codeBits shl 4) or flags
+
+        synchronized(lock) {
+            cache[key]?.let { return it }
+        }
+        val built = buildCachedWeatherScene(
+            w = w,
+            h = h,
+            weatherCode = weatherCode,
+            isDay = isDay,
+            isDark = isDark,
+            isCompact = isCompact
+        )
+        synchronized(lock) {
+            cache[key] = built
+            if (cache.size > MAX_SCENES) {
+                val iter = cache.entries.iterator()
+                if (iter.hasNext()) {
+                    iter.next()
+                    iter.remove()
+                }
+            }
+        }
+        return built
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            cache.clear()
+        }
+    }
+}
 
 /**
  * Premium "Glass & Atmospheric Depth" Weather Icon.
@@ -54,7 +110,7 @@ fun ModernWeatherIcon(
                 .size(size)
                 .semantics { contentDescription = weatherDescription }
                 .drawWithCache {
-                    val scene = buildCachedWeatherScene(
+                    val scene = WeatherIconSceneCache.getOrBuild(
                         w = this.size.width,
                         h = this.size.height,
                         weatherCode = weatherCode,
@@ -146,7 +202,7 @@ private fun AnimatedModernWeatherIcon(
                 }
             }
             .drawWithCache {
-                val scene = buildCachedWeatherScene(
+                val scene = WeatherIconSceneCache.getOrBuild(
                     w = this.size.width,
                     h = this.size.height,
                     weatherCode = weatherCode,

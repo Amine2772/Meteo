@@ -59,7 +59,6 @@ import com.example.data.model.AppVersionInfo
 import com.example.data.model.CityLocation
 import com.example.data.model.WeatherSource
 import com.example.ui.theme.LocalExtendedColors
-import com.example.ui.theme.WeatherCyan
 import com.example.util.WeatherPreferencesManager
 import java.util.Locale
 
@@ -122,13 +121,13 @@ fun SettingsDialog(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(WeatherCyan.copy(alpha = 0.2f)),
+                                .background(accentCyan.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = null,
-                                tint = WeatherCyan,
+                                tint = accentCyan,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -190,14 +189,14 @@ fun SettingsDialog(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(WeatherCyan.copy(alpha = 0.2f))
+                                .background(accentCyan.copy(alpha = 0.2f))
                                 .padding(horizontal = 12.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = "Version ${AppVersionInfo.currentVersionName} (Build ${AppVersionInfo.currentVersionCode})",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    color = WeatherCyan
+                                    color = accentCyan
                                 )
                             )
                         }
@@ -322,7 +321,7 @@ fun SettingsDialog(
                         Icon(
                             imageVector = Icons.Rounded.Policy,
                             contentDescription = null,
-                            tint = WeatherCyan,
+                            tint = accentCyan,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -345,7 +344,7 @@ fun SettingsDialog(
 
                 Button(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = WeatherCyan),
+                    colors = ButtonDefaults.buttonColors(containerColor = accentCyan),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -353,7 +352,7 @@ fun SettingsDialog(
                 ) {
                     Text(
                         text = "Fermer",
-                        color = Color(0xFF003544),
+                        color = MaterialTheme.colorScheme.onPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -446,7 +445,7 @@ private fun StationAndCacheCard(
                 Icon(
                     imageVector = Icons.Rounded.CleaningServices,
                     contentDescription = null,
-                    tint = if (showCacheConfirmation) Color(0xFF10B981) else WeatherCyan,
+                    tint = if (showCacheConfirmation) Color(0xFF10B981) else ext.accentCyan,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))

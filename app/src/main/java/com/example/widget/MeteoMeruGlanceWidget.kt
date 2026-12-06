@@ -287,7 +287,9 @@ class RefreshWeatherWidgetAction : ActionCallback {
                     location = targetCity,
                     source = savedSource
                 )
-                WeatherWidgetUpdater.saveAndRefreshWidget(appCtx, targetCity, report)
+                WeatherWidgetUpdater.saveAndRefreshWidgetNow(appCtx, targetCity, report)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (_: Exception) {
                 MeteoMeruGlanceWidget().updateAll(context.applicationContext)
             }

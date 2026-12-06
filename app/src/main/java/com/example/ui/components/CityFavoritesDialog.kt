@@ -92,6 +92,13 @@ object CitySearchEngine {
     private val MULTI_SPACE_REGEX = Regex("\\s+")
     private val POSTAL_CODE_REGEX = Regex("\\b\\d{5}\\b")
     private val DEPT_CODE_REGEX = Regex("^(\\d{2,3}|2[abAB])$")
+    private val LEADING_ST_REGEX = Regex("(?i)^st[\\s-]+")
+    private val WORD_ST_REGEX = Regex("(?i)\\bst[\\s-]+")
+    private val LEADING_STE_REGEX = Regex("(?i)^ste[\\s-]+")
+    private val WORD_STE_REGEX = Regex("(?i)\\bste[\\s-]+")
+
+    private const val MAX_REMOTE_SEARCH_CACHE = 32
+    private val remoteSearchCache = java.util.concurrent.ConcurrentHashMap<String, List<CityLocation>>()
 
     fun normalizeSearchText(input: String): String {
         if (input.isBlank()) return ""
@@ -124,10 +131,10 @@ object CitySearchEngine {
         if (norm.all { it.isDigit() }) return trimmed
         // Replace leading/standalone "st " or "ste " with "Saint-" / "Sainte-" for better API hits
         val expanded = trimmed
-            .replace(Regex("(?i)^st[\\s-]+"), "Saint-")
-            .replace(Regex("(?i)\\bst[\\s-]+"), "Saint-")
-            .replace(Regex("(?i)^ste[\\s-]+"), "Sainte-")
-            .replace(Regex("(?i)\\bste[\\s-]+"), "Sainte-")
+            .replace(LEADING_ST_REGEX, "Saint-")
+            .replace(WORD_ST_REGEX, "Saint-")
+            .replace(LEADING_STE_REGEX, "Sainte-")
+            .replace(WORD_STE_REGEX, "Sainte-")
             .replace(POSTAL_CODE_REGEX, "")
             .trim()
         return expanded.ifBlank { trimmed }
@@ -189,6 +196,11 @@ object CitySearchEngine {
         val trimmed = rawQuery.trim()
         if (trimmed.length < 2) return@coroutineScope emptyList()
 
+        val cacheKey = normalizeSearchText(trimmed)
+        if (cacheKey.isNotEmpty()) {
+            remoteSearchCache[cacheKey]?.let { return@coroutineScope it }
+        }
+
         val frenchGouvDeferred = async(Dispatchers.IO) {
             fetchFromFrenchGouvApi(trimmed)
         }
@@ -202,6 +214,12 @@ object CitySearchEngine {
         val combined = ArrayList<CityLocation>(gouvResults.size + meteoResults.size)
         combined.addAll(gouvResults)
         combined.addAll(meteoResults)
+        if (cacheKey.isNotEmpty() && combined.isNotEmpty()) {
+            if (remoteSearchCache.size >= MAX_REMOTE_SEARCH_CACHE) {
+                remoteSearchCache.clear()
+            }
+            remoteSearchCache[cacheKey] = combined
+        }
         combined
     }
 
@@ -435,6 +453,8 @@ fun CityFavoritesDialog(
                 CitySearchEngine.searchRemoteCities(trimmed)
             }
             remoteResults = fetched
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Exception) {
             remoteResults = emptyList()
         } finally {
