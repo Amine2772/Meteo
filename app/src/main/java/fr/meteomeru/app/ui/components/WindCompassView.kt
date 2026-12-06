@@ -81,7 +81,7 @@ fun computeRoadAdherenceStatus(
             color = Color(0xFFEF4444)
         )
         (currentPrecipMm >= 0.1 || rain24hSumMm >= 2.0) && windGustsKmh >= 40.0 -> RoadAdherenceStatus(
-            badgeLabel = "Chaussée glissante (feuilles)",
+            badgeLabel = "Chaussée glissante (pluie & vent)",
             detailText = "Pluie + vent fort : adhérence réduite en virage et freinage",
             color = Color(0xFFF97316)
         )

@@ -41,10 +41,10 @@ object WeatherNotificationHelper {
             },
             NotificationChannel(
                 CHANNEL_INVERSION,
-                "Brouillard d'inversion matinal",
+                "Inversion thermique matinale",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Alerte micro-climatique vallée de l'Esches le matin"
+                description = "Alerte brouillard et risque d'inversion thermique le matin"
             }
         )
         channels.forEach { nm.createNotificationChannel(it) }

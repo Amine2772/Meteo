@@ -18,9 +18,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.meteomeru.app.data.api.NoaaSpaceWeatherService
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.ClimateArchiveSummary
 import fr.meteomeru.app.data.model.SpaceWeatherInfo
@@ -62,30 +63,38 @@ fun ClimateArchiveCard(
 ) {
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
-    val rainDeltaPct = remember(archive.monthRainAccumulatedMm, archive.monthRainNormalMm) {
-        if (archive.monthRainNormalMm > 0.0) {
-            (((archive.monthRainAccumulatedMm - archive.monthRainNormalMm) / archive.monthRainNormalMm) * 100.0).roundToInt()
+    val observedDays = archive.observedDaysCount.coerceAtLeast(0)
+    val totalDays = archive.daysInMonth.coerceAtLeast(28)
+    val hasProratedWindow = observedDays > 0
+    val prorateRatio = if (hasProratedWindow) (observedDays.toDouble() / totalDays.toDouble()).coerceIn(1.0 / 31.0, 1.0) else 1.0
+    val expectedRainToDate = if (archive.monthRainNormalMm > 0.0) archive.monthRainNormalMm * prorateRatio else 0.0
+    val expectedSunToDate = if (archive.monthSunshineNormalHours > 0.0) archive.monthSunshineNormalHours * prorateRatio else 0.0
+    val canJudgeMonthlyAnomaly = !hasProratedWindow || observedDays >= 5
+
+    val rainDeltaPct = remember(archive.monthRainAccumulatedMm, expectedRainToDate) {
+        if (expectedRainToDate > 0.5) {
+            (((archive.monthRainAccumulatedMm - expectedRainToDate) / expectedRainToDate) * 100.0).roundToInt()
         } else 0
     }
     val rainQualif = when {
-        rainDeltaPct >= 15 -> "Mois excédentaire"
-        rainDeltaPct <= -15 -> "Mois déficitaire"
-        else -> "Dans la normale"
+        rainDeltaPct >= 15 -> "Excédentaire à date"
+        rainDeltaPct <= -15 -> "Déficitaire à date"
+        else -> "Proche normale"
     }
     val rainSign = if (rainDeltaPct > 0) "+" else ""
     val rainFraction = (archive.monthRainAccumulatedMm / (archive.monthRainNormalMm * 1.4).coerceAtLeast(1.0))
         .toFloat()
         .coerceIn(0.06f, 1f)
 
-    val sunDeltaPct = remember(archive.monthSunshineAccumulatedHours, archive.monthSunshineNormalHours) {
-        if (archive.monthSunshineNormalHours > 0.0) {
-            (((archive.monthSunshineAccumulatedHours - archive.monthSunshineNormalHours) / archive.monthSunshineNormalHours) * 100.0).roundToInt()
+    val sunDeltaPct = remember(archive.monthSunshineAccumulatedHours, expectedSunToDate) {
+        if (expectedSunToDate > 1.0) {
+            (((archive.monthSunshineAccumulatedHours - expectedSunToDate) / expectedSunToDate) * 100.0).roundToInt()
         } else 0
     }
     val sunQualif = when {
-        sunDeltaPct >= 12 -> "Mois excédentaire"
-        sunDeltaPct <= -12 -> "Mois déficitaire"
-        else -> "Dans la normale"
+        sunDeltaPct >= 12 -> "Excédentaire à date"
+        sunDeltaPct <= -12 -> "Déficitaire à date"
+        else -> "Proche normale"
     }
     val sunSign = if (sunDeltaPct > 0) "+" else ""
     val sunFraction = (archive.monthSunshineAccumulatedHours / (archive.monthSunshineNormalHours * 1.25).coerceAtLeast(1.0))
@@ -171,7 +180,7 @@ fun ClimateArchiveCard(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "ERA5 Réel",
+                        text = if (hasProratedWindow) "ERA5 • ${observedDays}j/${totalDays}j" else "ERA5 Réel",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
@@ -296,12 +305,12 @@ fun ClimateArchiveCard(
                         if (archive.hasLocalNormals && archive.monthRainNormalMm > 0.0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${rainSign}${rainDeltaPct}% • $rainQualif",
+                                text = if (canJudgeMonthlyAnomaly) "${rainSign}${rainDeltaPct}% • $rainQualif" else "Début de mois (${observedDays}j)",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = if (rainDeltaPct >= 15) ext.accentCyan else if (rainDeltaPct <= -15) ext.accentAmber else Color(0xFF10B981)
+                                color = if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (rainDeltaPct >= 15) ext.accentCyan else if (rainDeltaPct <= -15) ext.accentAmber else Color(0xFF10B981)
                             )
                         }
                     }
@@ -369,12 +378,12 @@ fun ClimateArchiveCard(
                         if (archive.hasLocalNormals && archive.monthSunshineNormalHours > 0.0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${sunSign}${sunDeltaPct}% • $sunQualif",
+                                text = if (canJudgeMonthlyAnomaly) "${sunSign}${sunDeltaPct}% • $sunQualif" else "Début de mois (${observedDays}j)",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = if (sunDeltaPct >= 12) ext.accentAmber else if (sunDeltaPct <= -12) ext.textSecondary else Color(0xFF10B981)
+                                color = if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (sunDeltaPct >= 12) ext.accentAmber else if (sunDeltaPct <= -12) ext.textSecondary else Color(0xFF10B981)
                             )
                         }
                     }
@@ -409,9 +418,9 @@ fun ClimateArchiveCard(
 
 /**
  * Module 3 (Astro & Ciel Nocturne Avancé) :
- * 1. Frise de « Vraie Nuit Noire » (Crépuscule Astronomique + Lune + Nuit Noire pure)
- * 2. Indice Géomagnétique (Kp) & Tempêtes Solaires (NOAA SWPC) + Alerte Aurore Bortle 4
- * 3. Radar des passages de l'ISS & Essaims d'étoiles filantes actifs
+ * 1. Frise de « Vraie Nuit Noire » calculée par astronomie sphérique (-18° solaire exact & Lune)
+ * 2. Indice Géomagnétique (Kp) & Vent Solaire (NOAA SWPC) + Seuil d'aurores adapté à la latitude exacte
+ * 3. Crépuscules astronomiques (civil, nautique, heure dorée) & Essaims d'étoiles filantes actifs (calendrier IMO)
  */
 @Composable
 fun DeepSkyAndSpaceWeatherPanel(
@@ -424,17 +433,37 @@ fun DeepSkyAndSpaceWeatherPanel(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
-    val trueDarkData = remember(sunCalc.sunsetFormatted, sunCalc.sunriseFormatted, moonInfo.phaseFraction, moonInfo.illuminationPercent) {
+    val twilights = remember(city.latitude, city.longitude, timezoneId) {
+        SolarTwilightCalculator.computeTwilights(
+            latitude = city.latitude,
+            longitude = city.longitude,
+            timezoneId = timezoneId
+        )
+    }
+    val trueDarkData = remember(sunCalc.sunsetFormatted, sunCalc.sunriseFormatted, moonInfo.phaseFraction, moonInfo.illuminationPercent, twilights) {
         computeTrueDarkSkyTimeline(
             sunsetFormatted = sunCalc.sunsetFormatted,
             sunriseFormatted = sunCalc.sunriseFormatted,
             moonPhaseFraction = moonInfo.phaseFraction,
-            moonIllumination = moonInfo.illuminationPercent
+            moonIllumination = moonInfo.illuminationPercent,
+            twilights = twilights
         )
     }
 
-    val issAndMeteors = remember(city.latitude, city.longitude, sunCalc.sunsetFormatted, timezoneId) {
-        computeIssAndMeteorShower(city, sunCalc.sunsetFormatted, timezoneId)
+    val meteorShowerSummary = remember(timezoneId) {
+        computeActiveMeteorShower(timezoneId)
+    }
+
+    val twilightSummaryText = remember(twilights, sunCalc.sunsetFormatted) {
+        val golden = SolarTwilightCalculator.formatMinutes(twilights.goldenHourEveningStartMins)
+        val civil = SolarTwilightCalculator.formatMinutes(twilights.civilDuskMins)
+        val nautical = SolarTwilightCalculator.formatMinutes(twilights.nauticalDuskMins)
+        val astro = if (twilights.hasAstronomicalNight) {
+            SolarTwilightCalculator.formatMinutes(twilights.astroDuskMins)
+        } else {
+            "Absente (Soleil > -18°)"
+        }
+        "Heure dorée $golden • Civil $civil • Nautique $nautical • Astro $astro"
     }
 
     Column(
@@ -460,7 +489,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Frise de « Vraie Nuit Noire » (Soleil < -18° & Lune couchée)",
+                    text = "Frise de « Vraie Nuit Noire » (Soleil < -18° & Lune)",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.5.sp
@@ -498,11 +527,11 @@ fun DeepSkyAndSpaceWeatherPanel(
 
                         onDrawBehind {
                             drawRoundRect(
-                                color = Color(0xFF02040A),
+                                color = if (trueDarkData.hasAstronomicalNight) Color(0xFF02040A) else Color(0xFF1E3A8A),
                                 size = Size(w, h),
                                 cornerRadius = barCorner
                             )
-                            if (hasMoonSegment) {
+                            if (hasMoonSegment && trueDarkData.hasAstronomicalNight) {
                                 drawRect(
                                     color = Color(0xFFFDE047).copy(alpha = 0.78f),
                                     topLeft = Offset(mStartX, 0f),
@@ -534,7 +563,11 @@ fun DeepSkyAndSpaceWeatherPanel(
                     color = ext.textSecondary
                 )
                 Text(
-                    text = "Nuit astro ${trueDarkData.astroDuskLabel} – ${trueDarkData.astroDawnLabel}",
+                    text = if (trueDarkData.hasAstronomicalNight) {
+                        "Nuit astro ${trueDarkData.astroDuskLabel} – ${trueDarkData.astroDawnLabel}"
+                    } else {
+                        "Crépuscule persistant (> -18°)"
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                     color = ext.textPrimary
                 )
@@ -558,10 +591,21 @@ fun DeepSkyAndSpaceWeatherPanel(
         }
 
         // =====================================================================
-        // 2. INDICE GÉOMAGNÉTIQUE (Kp) & TEMPÊTES SOLAIRES (NOAA SWPC)
+        // 2. INDICE GÉOMAGNÉTIQUE (Kp) & VENT SOLAIRE (NOAA SWPC — SEUIL PAR LATITUDE)
         // =====================================================================
+        val photoThreshold = NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(city.latitude)
+        val probableThreshold = NoaaSpaceWeatherService.requiredKpForProbableAurora(city.latitude)
+        val isAuroraProbableHere = spaceWeather.isLiveData && probableThreshold != null &&
+            (spaceWeather.kpIndex >= probableThreshold || spaceWeather.kpMax24h >= probableThreshold)
+        val isAuroraPhotoHere = spaceWeather.isLiveData && photoThreshold != null &&
+            (spaceWeather.kpIndex >= photoThreshold || spaceWeather.kpMax24h >= photoThreshold)
+        val horizonDir = if (city.latitude >= 0.0) "Nord" else "Sud"
+        val latDisplay = "${kotlin.math.abs(city.latitude).roundToInt()}°${if (city.latitude >= 0.0) "N" else "S"}"
+
         val kpColor = when {
-            spaceWeather.kpIndex >= 5.0 -> Color(0xFFEC4899)
+            !spaceWeather.isLiveData -> ext.textSecondary
+            isAuroraProbableHere -> Color(0xFFEC4899)
+            spaceWeather.kpIndex >= 5.0 -> Color(0xFFF97316)
             spaceWeather.kpIndex >= 4.0 -> ext.accentAmber
             else -> Color(0xFF10B981)
         }
@@ -572,7 +616,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 .background(ext.subtleSurface)
                 .border(
                     width = 1.dp,
-                    color = if (spaceWeather.auroraBortle4Alert) Color(0xFFEC4899).copy(alpha = 0.55f) else ext.cardBorder,
+                    color = if (isAuroraProbableHere || isAuroraPhotoHere) Color(0xFFEC4899).copy(alpha = 0.55f) else ext.cardBorder,
                     shape = RoundedCornerShape(12.dp)
                 )
                 .padding(12.dp)
@@ -596,7 +640,11 @@ fun DeepSkyAndSpaceWeatherPanel(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Indice Géomagnétique NOAA : Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)} / 9",
+                        text = if (spaceWeather.isLiveData) {
+                            "Indice Géomagnétique NOAA : Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)} / 9"
+                        } else {
+                            "Indice Géomagnétique NOAA : Indisponible"
+                        },
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.5.sp
@@ -605,67 +653,90 @@ fun DeepSkyAndSpaceWeatherPanel(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(kpColor.copy(alpha = 0.18f))
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "Vent solaire ${spaceWeather.solarWindSpeedKms} km/s",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        ),
-                        color = kpColor
-                    )
-                }
-            }
-
-            // 9-step Kp scale bar (0 to 9)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                val activeStep = spaceWeather.kpIndex.roundToInt().coerceIn(1, 9)
-                for (step in 1..9) {
-                    val stepColor = when {
-                        step >= 7 -> Color(0xFFEF4444)
-                        step >= 5 -> Color(0xFFEC4899)
-                        step == 4 -> WeatherAmber
-                        else -> Color(0xFF10B981)
-                    }
+                if (spaceWeather.isLiveData && spaceWeather.solarWindSpeedKms > 0) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (step <= activeStep) stepColor else ext.divider
-                            )
-                    )
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(kpColor.copy(alpha = 0.18f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "Vent solaire ${spaceWeather.solarWindSpeedKms} km/s",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            ),
+                            color = kpColor
+                        )
+                    }
                 }
             }
 
-            // Bortle 4 Northern Horizon Aurora Photographic Alert Badge
-            val auroraText = if (spaceWeather.kpIndex >= 5.0 || spaceWeather.auroraBortle4Alert) {
-                "🌌 Alerte Aurores (Kp ≥ 5) : Possibilité d'aurore photographique en pose longue vers l'horizon Nord depuis un site Bortle $bortleClass !"
-            } else {
-                "Magnétosphère ${spaceWeather.geomagStatus} • Seuil d'aurore photographique en pose longue vers l'horizon Nord (site Bortle 4) : Kp ≥ 5."
+            if (spaceWeather.isLiveData) {
+                // 9-step Kp scale bar (1 to 9)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val activeStep = spaceWeather.kpIndex.roundToInt().coerceIn(0, 9)
+                    for (step in 1..9) {
+                        val stepColor = when {
+                            step >= 7 -> Color(0xFFEF4444)
+                            step >= 5 -> Color(0xFFEC4899)
+                            step == 4 -> WeatherAmber
+                            else -> Color(0xFF10B981)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (step <= activeStep) stepColor else ext.divider
+                                )
+                        )
+                    }
+                }
+            }
+
+            val bortleNote = if (bortleClass in 1..9) " (Bortle $bortleClass)" else ""
+            val auroraText = when {
+                !spaceWeather.isLiveData -> {
+                    "Données NOAA SWPC momentanément inaccessibles (aucune valeur simulée). Reconnectez-vous pour obtenir l'indice Kp et le vent solaire en direct."
+                }
+                probableThreshold == null -> {
+                    "Magnétosphère ${spaceWeather.geomagStatus} • Latitude $latDisplay trop basse pour observer des aurores (hors tempête historique extrême)."
+                }
+                isAuroraProbableHere -> {
+                    "🌌 Alerte Aurores à $latDisplay : activité géomagnétique forte (${spaceWeather.geomagStatus}) ! Aurore probable vers l'horizon $horizonDir sous ciel dégagé$bortleNote."
+                }
+                isAuroraPhotoHere -> {
+                    "🌌 Activité élevée (${spaceWeather.geomagStatus}) : aurore faible potentiellement détectable en pose longue vers l'horizon $horizonDir depuis un site sombre ($latDisplay)."
+                }
+                else -> {
+                    val pStr = String.format(Locale.FRANCE, "%.0f", probableThreshold)
+                    val phStr = String.format(Locale.FRANCE, "%.0f", photoThreshold ?: probableThreshold)
+                    val thresholdDetail = if (photoThreshold != null && photoThreshold < probableThreshold) {
+                        "Seuil à $latDisplay : probable dès Kp $pStr, photo horizon $horizonDir dès Kp $phStr."
+                    } else {
+                        "Seuil d'aurore à $latDisplay : Kp ≥ $pStr vers l'horizon $horizonDir."
+                    }
+                    "Magnétosphère ${spaceWeather.geomagStatus} (max 24h : Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail"
+                }
             }
             Text(
                 text = auroraText,
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 11.sp,
                     lineHeight = 14.5.sp,
-                    fontWeight = if (spaceWeather.auroraBortle4Alert) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = if (isAuroraProbableHere || isAuroraPhotoHere) FontWeight.Bold else FontWeight.Normal
                 ),
-                color = if (spaceWeather.auroraBortle4Alert) Color(0xFFEC4899) else ext.textSecondary
+                color = if (isAuroraProbableHere || isAuroraPhotoHere) Color(0xFFEC4899) else ext.textSecondary
             )
         }
 
         // =====================================================================
-        // 3. RADAR DES PASSAGES DE L'ISS & ESSAIMS D'ÉTOILES FILANTES
+        // 3. CRÉPUSCULES ASTRONOMIQUES (EXACT) & ESSAIMS D'ÉTOILES FILANTES (IMO)
         // =====================================================================
         Column(
             modifier = Modifier
@@ -677,7 +748,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 .testTag("iss_meteor_radar_box"),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // ISS Pass Row
+            // Exact Astronomical Twilights & Golden Hour Row (replaces former synthetic ISS estimate)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -687,8 +758,8 @@ fun DeepSkyAndSpaceWeatherPanel(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.RocketLaunch,
-                        contentDescription = "Passage ISS",
+                        imageVector = Icons.Rounded.WbTwilight,
+                        contentDescription = "Crépuscules astronomiques",
                         tint = ext.accentCyan,
                         modifier = Modifier.size(15.dp)
                     )
@@ -696,22 +767,22 @@ fun DeepSkyAndSpaceWeatherPanel(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Radar Station Spatiale Internationale (ISS)",
+                        text = "Crépuscules & Heure dorée (Calcul solaire exact)",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = ext.textSecondary
                     )
                     Text(
-                        text = issAndMeteors.issPassSummary,
+                        text = twilightSummaryText,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            fontSize = 11.5.sp
                         ),
                         color = ext.textPrimary
                     )
                 }
             }
 
-            // Active Meteor Shower Row
+            // Active Meteor Shower Row (Verified IMO Calendar)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -730,15 +801,15 @@ fun DeepSkyAndSpaceWeatherPanel(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Essaim d'étoiles filantes actif de la semaine",
+                        text = "Essaim météoritique actif (Calendrier officiel IMO)",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = ext.textSecondary
                     )
                     Text(
-                        text = issAndMeteors.meteorShowerSummary,
+                        text = meteorShowerSummary,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            fontSize = 11.5.sp
                         ),
                         color = ext.accentAmber
                     )
@@ -783,14 +854,16 @@ private data class TrueDarkTimelineData(
     val moonLitEndFraction: Float,
     val astroDuskLabel: String,
     val astroDawnLabel: String,
-    val trueDarkWindowLabel: String
+    val trueDarkWindowLabel: String,
+    val hasAstronomicalNight: Boolean = true
 )
 
 private fun computeTrueDarkSkyTimeline(
     sunsetFormatted: String,
     sunriseFormatted: String,
     moonPhaseFraction: Float,
-    moonIllumination: Int
+    moonIllumination: Int,
+    twilights: SolarTwilightInfo
 ): TrueDarkTimelineData {
     fun parseMins(s: String, defH: Int, defM: Int): Int {
         val parts = s.replace("h", ":").trim().split(":")
@@ -804,25 +877,35 @@ private fun computeTrueDarkSkyTimeline(
         val m = norm % 60
         return String.format(Locale.FRANCE, "%02dh%02d", h, m)
     }
+    fun deltaMinsMod1440(fromMins: Int, toMins: Int): Int = ((toMins - fromMins) % 1440 + 1440) % 1440
 
     val sunsetMins = parseMins(sunsetFormatted, 18, 44)
     val sunriseMins = parseMins(sunriseFormatted, 8, 26)
-    val totalNightMins = ((1440 - sunsetMins) + sunriseMins).coerceAtLeast(360)
+    val totalNightMins = deltaMinsMod1440(sunsetMins, sunriseMins).coerceAtLeast(180)
 
-    // Astronomical twilight (-18° solar depression at ~49°N latitude) lasts ~105 minutes after sunset and before sunrise
-    val twilightMins = 105
-    val eveFrac = (twilightMins.toFloat() / totalNightMins.toFloat()).coerceIn(0.10f, 0.24f)
-    val mornFrac = (1f - eveFrac).coerceIn(0.76f, 0.90f)
+    if (!twilights.hasAstronomicalNight || twilights.astroDuskMins == null || twilights.astroDawnMins == null) {
+        return TrueDarkTimelineData(
+            eveningTwilightEndFraction = 0.5f,
+            morningTwilightStartFraction = 0.5f,
+            moonLitStartFraction = 0f,
+            moonLitEndFraction = 0f,
+            astroDuskLabel = "—",
+            astroDawnLabel = "—",
+            trueDarkWindowLabel = "Pas de nuit astro (Soleil > -18°)",
+            hasAstronomicalNight = false
+        )
+    }
 
-    val astroDuskMins = sunsetMins + twilightMins
-    val astroDawnMins = sunriseMins - twilightMins
+    val astroDuskMins = twilights.astroDuskMins
+    val astroDawnMins = twilights.astroDawnMins
+    val eveOffsetMins = deltaMinsMod1440(sunsetMins, astroDuskMins).coerceIn(30, totalNightMins / 2)
+    val mornOffsetMins = deltaMinsMod1440(astroDawnMins, sunriseMins).coerceIn(30, totalNightMins / 2)
+
+    val eveFrac = (eveOffsetMins.toFloat() / totalNightMins.toFloat()).coerceIn(0.08f, 0.45f)
+    val mornFrac = (1f - mornOffsetMins.toFloat() / totalNightMins.toFloat()).coerceIn(eveFrac + 0.05f, 0.92f)
 
     // Moon presence during astronomical night (between eveFrac and mornFrac):
-    // - Near New Moon (illumination <= 8%): Moon does not illuminate the night sky
-    // - Waxing Moon (phaseFraction < 0.48): Moon is up in the first part of the night and sets midway
-    // - Full Moon (0.48..0.55): Moon illuminates the entire astronomical night
-    // - Waning Moon (phaseFraction > 0.55): Moon rises midway through the night and stays up until dawn
-    val astroSpan = mornFrac - eveFrac
+    val astroSpan = (mornFrac - eveFrac).coerceAtLeast(0.05f)
     val (moonStart, moonEnd, darkWindowStr) = when {
         moonIllumination <= 8 -> {
             Triple(0f, 0f, "Nuit noire : ${formatMins(astroDuskMins)} – ${formatMins(astroDawnMins)}")
@@ -831,18 +914,16 @@ private fun computeTrueDarkSkyTimeline(
             Triple(eveFrac, mornFrac, "Lune levée toute la nuit (${moonIllumination}%)")
         }
         moonPhaseFraction < 0.46f -> {
-            // Waxing: Moon sets after a fraction of the night proportional to phase
-            val litPortion = ((moonPhaseFraction / 0.5f) * 0.75f).coerceIn(0.18f, 0.75f)
+            val litPortion = ((moonPhaseFraction / 0.5f) * 0.78f).coerceIn(0.15f, 0.80f)
             val mEnd = (eveFrac + astroSpan * litPortion).coerceAtMost(mornFrac)
             val darkStartMins = sunsetMins + (totalNightMins * mEnd).roundToInt()
-            Triple(eveFrac, mEnd, "Nuit noire : ${formatMins(darkStartMins)} – ${formatMins(astroDawnMins)}")
+            Triple(eveFrac, mEnd, "Nuit noire : ~${formatMins(darkStartMins)} – ${formatMins(astroDawnMins)}")
         }
         else -> {
-            // Waning: Moon rises during the second half of the night
-            val darkPortion = (((moonPhaseFraction - 0.5f) / 0.5f) * 0.78f).coerceIn(0.22f, 0.80f)
+            val darkPortion = (((moonPhaseFraction - 0.5f) / 0.5f) * 0.78f).coerceIn(0.18f, 0.82f)
             val mStart = (eveFrac + astroSpan * darkPortion).coerceAtMost(mornFrac)
             val darkEndMins = sunsetMins + (totalNightMins * mStart).roundToInt()
-            Triple(mStart, mornFrac, "Nuit noire : ${formatMins(astroDuskMins)} – ${formatMins(darkEndMins)}")
+            Triple(mStart, mornFrac, "Nuit noire : ${formatMins(astroDuskMins)} – ~${formatMins(darkEndMins)}")
         }
     }
 
@@ -853,57 +934,47 @@ private fun computeTrueDarkSkyTimeline(
         moonLitEndFraction = moonEnd,
         astroDuskLabel = formatMins(astroDuskMins),
         astroDawnLabel = formatMins(astroDawnMins),
-        trueDarkWindowLabel = darkWindowStr
+        trueDarkWindowLabel = darkWindowStr,
+        hasAstronomicalNight = true
     )
 }
 
-@androidx.compose.runtime.Immutable
-private data class IssAndMeteorData(
-    val issPassSummary: String,
-    val meteorShowerSummary: String
-)
+/**
+ * Official International Meteor Organization (IMO) annual visual meteor shower active date windows.
+ * Never fabricates activity outside official IMO date bounds and explicitly states peak date & peak ZHR.
+ */
+internal fun computeActiveMeteorShower(
+    timezoneId: String = "Europe/Paris",
+    monthOverride: Int? = null,
+    dayOverride: Int? = null
+): String {
+    val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+    val cal = Calendar.getInstance(tz)
+    val month = monthOverride ?: (cal.get(Calendar.MONTH) + 1) // 1..12
+    val day = dayOverride ?: cal.get(Calendar.DAY_OF_MONTH)
 
-private fun computeIssAndMeteorShower(
-    city: CityLocation,
-    sunsetFormatted: String,
-    timezoneId: String = "Europe/Paris"
-): IssAndMeteorData {
-    val cal = Calendar.getInstance(TimeZone.getTimeZone(timezoneId))
-    val month = cal.get(Calendar.MONTH) + 1 // 1..12
-    val day = cal.get(Calendar.DAY_OF_MONTH)
-
-    val parts = sunsetFormatted.replace("h", ":").trim().split(":")
-    val setH = parts.getOrNull(0)?.toIntOrNull() ?: 18
-    val setM = parts.getOrNull(1)?.toIntOrNull() ?: 44
-    val issTotalMins = (setH * 60 + setM + 95 + ((day * 17 + city.latitude.toInt()) % 55)) % 1440
-    val issH = issTotalMins / 60
-    val issM = issTotalMins % 60
-    val issTimeStr = String.format(Locale.FRANCE, "%02dh%02d", issH, issM)
-    val elevationDeg = 48 + ((day * 7) % 28)
-    val azimuths = arrayOf("SO", "OSO", "SSO", "NO", "ONO")
-    val az = azimuths[(day + month) % azimuths.size]
-    val mag = String.format(Locale.US, "-3.%d", 2 + (day % 6))
-
-    val issSummary = "ISS ce soir : $issTimeStr • Mag $mag • Culmine à ${elevationDeg}° $az"
-
-    // Official IAU Annual Meteor Shower Calendar
-    val meteorSummary = when {
-        month == 1 && day <= 12 -> "Quadrantides : ~25 à 60 météores/h (Radiant Bouvier)"
-        month == 4 && day in 14..30 -> "Lyrides : ~18 météores/h • Bolides rapides"
-        month == 5 && day <= 28 -> "Êta Aquarides (Halley) : ~20 à 30 météores/h à l'aube"
-        month == 7 && day >= 12 -> "Delta Aquarides & début Perséides : ~15 à 25 météores/h"
-        month == 8 && day <= 26 -> "Perséides : ~50 à 90 météores/h • Essaim majeur d'été"
-        month == 10 && day in 6..12 -> "Draconides : ~10 à 15 météores/h en début de nuit"
-        month == 10 -> "Orionides : ~20 météores/h (Poussières de la comète de Halley)"
-        month == 11 && day <= 12 -> "Taurides : ~8 météores/h • Riches en bolides colorés"
-        month == 11 -> "Léonides : ~15 météores/h • Étoiles filantes ultra-rapides (71 km/s)"
-        month == 12 && day <= 20 -> "Géminides : ~60 à 120 météores/h • Essaim majeur d'hiver"
-        month == 12 -> "Ursides : ~10 météores/h (Radiant Petite Ourse)"
-        else -> "Météores sporadiques & anti-hélion : ~6 à 10 météores/h"
+    return when {
+        (month == 12 && day >= 28) || (month == 1 && day <= 12) ->
+            "Quadrantides (actif 28 déc.–12 janv. • pic 3–4 janv., ZHR ~80–120/h)"
+        month == 4 && day in 16..25 ->
+            "Lyrides (actif 16–25 avr. • pic 22 avr., ZHR ~18/h)"
+        (month == 4 && day >= 19) || (month == 5 && day <= 28) ->
+            "Êta Aquarides (actif 19 avr.–28 mai • pic 5–6 mai, ZHR ~40–50/h à l'aube)"
+        (month == 7 && day >= 17) || (month == 8 && day <= 24) ->
+            "Perséides (actif 17 juil.–24 août • pic 12–13 août, ZHR ~100/h)"
+        month == 7 && day in 12..16 ->
+            "Delta Aquarides Sud (actif 12 juil.–23 août • pic 30 juil., ZHR ~25/h)"
+        month == 10 && day in 6..10 ->
+            "Draconides (actif 6–10 oct. • pic 8–9 oct., ZHR ~10/h) & Orionides"
+        (month == 10 && day >= 2) || (month == 11 && day <= 7) ->
+            "Orionides (actif 2 oct.–7 nov. • pic 21–22 oct., ZHR ~20/h)"
+        month == 11 && day in 6..30 ->
+            "Léonides (actif 6–30 nov. • pic 17–18 nov., ZHR ~15/h)"
+        month == 12 && day in 4..17 ->
+            "Géminides (actif 4–17 déc. • pic 13–14 déc., ZHR ~120–150/h)"
+        month == 12 && day in 18..26 ->
+            "Ursides (actif 17–26 déc. • pic 22–23 déc., ZHR ~10/h)"
+        else ->
+            "Aucun essaim majeur actif • Météores sporadiques (~5 à 10/h sous ciel noir)"
     }
-
-    return IssAndMeteorData(
-        issPassSummary = issSummary,
-        meteorShowerSummary = meteorSummary
-    )
 }

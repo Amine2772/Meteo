@@ -102,12 +102,18 @@ object WeatherWidgetUpdater {
         val current = report.current
         val today = report.daily.firstOrNull()
         val dewSpread = current.temperature - current.dewPoint
-        val inversionActive = (current.weatherCode == 45 || current.weatherCode == 48) ||
-            (current.windSpeed <= 12.0 && current.humidity >= 84 && dewSpread <= 2.5)
-        val inversionHint = if (city.id == CityLocation.MERU.id) {
-            "Inversion vallée de l'Esches"
-        } else {
-            "Risque brouillard d'inversion"
+        val hasFog = current.weatherCode == 45 || current.weatherCode == 48
+        val measuredInversion = current.hasLivePlateauProbe &&
+            (current.plateauTemperature - current.temperature) >= 1.2
+        val radiativeRisk = current.windSpeed <= 12.0 && current.humidity >= 84 && dewSpread <= 2.5
+        val inversionActive = hasFog || measuredInversion || radiativeRisk
+        val inversionHint = when {
+            city.id == CityLocation.MERU.id && hasFog -> "Brouillard d'inversion (Esches)"
+            city.id == CityLocation.MERU.id && measuredInversion -> "Inversion vallée de l'Esches"
+            city.id == CityLocation.MERU.id -> "Risque d'inversion (Esches)"
+            hasFog -> "Brouillard d'inversion actif"
+            measuredInversion -> "Inversion thermique détectée"
+            else -> "Risque d'inversion radiative"
         }
         val vigilanceLabel = when (report.generalVigilance) {
             VigilanceLevel.ROUGE -> "Vigilance Rouge"

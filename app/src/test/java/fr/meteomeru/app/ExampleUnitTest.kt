@@ -2132,6 +2132,228 @@ class ExampleUnitTest {
       kotlinx.coroutines.Dispatchers.resetMain()
     }
   }
+
+  @Test
+  fun testPollenTrustsRealZeroCamsAndHandlesNonEuropeHonestly() {
+    val base = createTestSampleReport(WeatherSource.AROME_HD)
+    val zeroCamsAqi = AirQuality.fromEaqi(
+      eaqi = 15,
+      pm25 = 5.0,
+      pm10 = 9.0,
+      no2 = 8.0,
+      o3 = 45.0,
+      so2 = 1.0,
+      uv = 3.0,
+      grassPollen = 0.0,
+      birchPollen = 0.0,
+      alderPollen = 0.0,
+      mugwortPollen = 0.0,
+      olivePollen = 0.0,
+      ragweedPollen = 0.0
+    )
+
+    // 1. Real CAMS 0.0 grains/m³ in May must be trusted (never overwritten with a fabricated seasonal baseline)
+    val meruZero = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
+      airQuality = zeroCamsAqi,
+      current = base.current,
+      hourly = base.hourly,
+      city = fr.meteomeru.app.data.model.CityLocation.MERU,
+      monthOverride = 5
+    )
+    assertTrue("Real 0.0 CAMS measurement must remain live", meruZero.isLiveCamsData)
+    assertEquals(0.0, meruZero.dominantGrains, 0.01)
+    assertEquals(1, meruZero.overallRaepIndex)
+    assertTrue(meruZero.sourceName.contains("Copernicus CAMS"))
+    assertFalse("Must never falsely claim Atmo France", meruZero.sourceName.contains("Atmo", ignoreCase = true))
+
+    // 2. City outside Copernicus CAMS Europe domain (Tokyo) must report out-of-coverage honestly
+    val tokyo = fr.meteomeru.app.data.model.CityLocation(
+      id = "tokyo",
+      name = "Tokyo",
+      department = "Japon",
+      latitude = 35.6762,
+      longitude = 139.6503
+    )
+    val tokyoRes = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
+      airQuality = AirQuality.unavailable(),
+      current = base.current,
+      hourly = base.hourly,
+      city = tokyo,
+      monthOverride = 4
+    )
+    assertFalse("Non-Europe city must not claim live CAMS data", tokyoRes.isLiveCamsData)
+    assertTrue(tokyoRes.sourceName.contains("Hors zone CAMS"))
+    assertFalse(tokyoRes.sourceName.contains("Atmo", ignoreCase = true))
+  }
+
+  @Test
+  fun testAirQualityOfficialEeaEaqiBandsAndUnavailableState() {
+    assertEquals("Bonne", AirQuality.fromEaqi(20, 4.0, 8.0, 12.0, 40.0, 1.0, 1.0).levelName)
+    assertEquals("Moyenne", AirQuality.fromEaqi(21, 8.0, 14.0, 18.0, 50.0, 2.0, 1.0).levelName)
+    assertEquals("Dégradée", AirQuality.fromEaqi(45, 16.0, 28.0, 35.0, 75.0, 3.0, 2.0).levelName)
+    assertEquals("Mauvaise", AirQuality.fromEaqi(65, 28.0, 48.0, 60.0, 110.0, 5.0, 2.0).levelName)
+    assertEquals("Très mauvaise", AirQuality.fromEaqi(88, 42.0, 70.0, 95.0, 150.0, 8.0, 2.0).levelName)
+    assertEquals("Extrêmement mauvaise", AirQuality.fromEaqi(105, 55.0, 90.0, 120.0, 180.0, 10.0, 2.0).levelName)
+
+    val unavailable = AirQuality.unavailable()
+    assertFalse(unavailable.isAvailable)
+    assertEquals("Indisponible", unavailable.levelName)
+
+    // Share caption must omit EAQI when air quality is unavailable
+    val noAqiReport = createTestSampleReport(WeatherSource.AROME_HD).copy(airQuality = unavailable)
+    val caption = fr.meteomeru.app.util.WeatherShareHelper.buildShareCaption(
+      city = fr.meteomeru.app.data.model.CityLocation.MERU,
+      report = noAqiReport,
+      units = fr.meteomeru.app.util.WeatherUnits()
+    )
+    assertFalse("Share caption must omit EAQI when unavailable", caption.contains("EAQI"))
+  }
+
+  @Test
+  fun testThermalInversionHomeComfortAndForestReliability() {
+    val base = createTestSampleReport(WeatherSource.AROME_HD)
+
+    // 1. Without a live plateau probe, thermal inversion must NOT invent a fake katabatic +2°C delta
+    val calmClearNight = base.current.copy(
+      temperature = 3.0,
+      plateauTemperature = 3.0,
+      hasLivePlateauProbe = false,
+      humidity = 92,
+      dewPoint = 2.4,
+      windSpeed = 4.0,
+      weatherCode = 0,
+      isDay = false
+    )
+    val noProbeTelemetry = fr.meteomeru.app.ui.components.computeThermalInversionTelemetry(
+      current = calmClearNight,
+      hourly = base.hourly,
+      city = fr.meteomeru.app.data.model.CityLocation.MERU
+    )
+    assertFalse("Without secondary probe, isMeasuredProbe must be false", noProbeTelemetry.isMeasuredProbe)
+    assertEquals(0.0, noProbeTelemetry.deltaTempC, 0.01)
+
+    // 2. Hot summer outdoor air (30°C) triggers heat-avoidance advice instead of 19°C projection
+    val hotSummer = base.current.copy(temperature = 30.0, humidity = 55)
+    val summerAdvice = fr.meteomeru.app.ui.components.computeVentilationAndHomeComfort(
+      current = hotSummer,
+      hourly = base.hourly
+    )
+    assertTrue("Hot summer verdict must warn about outdoor heat", summerAdvice.verdictTitle.contains("chaleur", ignoreCase = true))
+
+    // 3. Dry 24h forecast must NOT display "Accalmie après la pluie"
+    val dryCurrent = base.current.copy(precipitation = 0.0, weatherCode = 0, windGusts = 12.0)
+    val dryHourly = base.hourly.map { it.copy(precipitationAmount = 0.0, precipitationProbability = 0, windGusts = 12.0) }
+    val dryToday = base.daily.first().copy(precipitationSum = 0.0)
+    val forestDry = fr.meteomeru.app.ui.components.computeForestAndSoilTelemetry(
+      current = dryCurrent,
+      hourly = dryHourly,
+      todayForecast = dryToday
+    )
+    assertFalse(
+      "Dry forecast must never claim 'Accalmie après la pluie'",
+      forestDry.calmWindowTitle.contains("après la pluie", ignoreCase = true)
+    )
+  }
+
+  @Test
+  fun testNoaaSwpcParsersAndRealisticLatitudeAuroraThresholds() {
+    // 1. Official NOAA array-of-arrays planetary Kp JSON
+    val kpArrayJson = """
+      [["time_tag","kp","a_running","station_count"],
+       ["2026-12-06 18:00:00.000","3.33","18","8"],
+       ["2026-12-06 21:00:00.000","4.67","39","8"]]
+    """.trimIndent()
+    val parsedArr = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.parseNoaaKpJson(kpArrayJson)
+    assertNotNull(parsedArr)
+    assertEquals(4.67, parsedArr!!.first, 0.01)
+    assertEquals(4.67, parsedArr.second, 0.01)
+    assertEquals("2026-12-06 21:00:00.000", parsedArr.third)
+
+    // 2. Object-format planetary Kp JSON fallback
+    val kpObjJson = """[{"time_tag":"2026-12-06T21:00:00Z","kp":2.67}]"""
+    val parsedObj = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.parseNoaaKpJson(kpObjJson)
+    assertNotNull(parsedObj)
+    assertEquals(2.67, parsedObj!!.first, 0.01)
+
+    // 3. Solar wind speed parser supports both legacy WindSpeed string and modern wind_speed float
+    assertEquals(432, fr.meteomeru.app.data.api.NoaaSpaceWeatherService.parseNoaaSolarWindJson("""{"WindSpeed":"432"}"""))
+    assertEquals(386, fr.meteomeru.app.data.api.NoaaSpaceWeatherService.parseNoaaSolarWindJson("""{"time_tag":"2026-12-06","wind_speed":385.6}"""))
+
+    // 4. Verified NOAA SWPC G-scale aurora thresholds by latitude
+    assertEquals(7.0, fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(49.2372)!!, 0.01)
+    assertEquals(6.0, fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(49.2372)!!, 0.01)
+    assertEquals(null, fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(14.7))
+
+    // 5. Unavailable state never pretends to be live data
+    assertFalse(fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable().isLiveData)
+  }
+
+  @Test
+  fun testAstronomyMeeusMoonSolarTwilightsBortleAndImoShowers() {
+    // 1. Jean Meeus Ch. 47-48 accuracy on verified astronomical New Moon & Full Moon epochs
+    // Exact New Moon: 2024-01-11T11:57:00Z = 1704974220000L
+    val newMoon = fr.meteomeru.app.ui.components.MoonCalculator.calculateCurrentMoon(1704974220000L)
+    assertTrue("New Moon illumination must be <= 1%, got ${newMoon.illuminationPercent}", newMoon.illuminationPercent <= 1)
+    assertEquals("Nouvelle Lune", newMoon.phaseName)
+
+    // Exact Full Moon: 2024-01-25T17:54:00Z = 1706205240000L
+    val fullMoon = fr.meteomeru.app.ui.components.MoonCalculator.calculateCurrentMoon(1706205240000L)
+    assertTrue("Full Moon illumination must be >= 99%, got ${fullMoon.illuminationPercent}", fullMoon.illuminationPercent >= 99)
+    assertEquals("Pleine Lune", fullMoon.phaseName)
+
+    // 2. Solar twilight spherical astronomy at Méru (49.24°N): no astronomical night on June 21, real night on Dec 21
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val june21 = java.util.Calendar.getInstance(utc).apply { set(2026, java.util.Calendar.JUNE, 21, 12, 0, 0) }.timeInMillis
+    val dec21 = java.util.Calendar.getInstance(utc).apply { set(2026, java.util.Calendar.DECEMBER, 21, 12, 0, 0) }.timeInMillis
+
+    val summerTwilights = fr.meteomeru.app.ui.components.SolarTwilightCalculator.computeTwilights(
+      latitude = 49.2372,
+      longitude = 2.1356,
+      timezoneId = "Europe/Paris",
+      nowMillis = june21
+    )
+    assertFalse("At 49.24°N on June 21 Sun never drops below -18° (no astronomical night)", summerTwilights.hasAstronomicalNight)
+    assertEquals(null, summerTwilights.astroDuskMins)
+
+    val winterTwilights = fr.meteomeru.app.ui.components.SolarTwilightCalculator.computeTwilights(
+      latitude = 49.2372,
+      longitude = 2.1356,
+      timezoneId = "Europe/Paris",
+      nowMillis = dec21
+    )
+    assertTrue("At 49.24°N on Dec 21 astronomical night must exist", winterTwilights.hasAstronomicalNight)
+    assertNotNull(winterTwilights.astroDuskMins)
+    assertNotNull(winterTwilights.astroDawnMins)
+
+    // 3. Bortle profiles: Méru = 5, Tokyo = 9, unmapped distant location = 0 (honest unmapped state)
+    assertEquals(5, fr.meteomeru.app.ui.components.resolveBortleProfile(fr.meteomeru.app.data.model.CityLocation.MERU).bortleClass)
+    val tokyo = fr.meteomeru.app.data.model.CityLocation(
+      id = "tokyo",
+      name = "Tokyo",
+      department = "Japon",
+      latitude = 35.6762,
+      longitude = 139.6503
+    )
+    assertEquals(9, fr.meteomeru.app.ui.components.resolveBortleProfile(tokyo).bortleClass)
+    val unmapped = fr.meteomeru.app.data.model.CityLocation(
+      id = "unknown_x",
+      name = "Petite-Bourgade-Inconnue",
+      department = "Ailleurs",
+      latitude = -21.1,
+      longitude = 55.5
+    )
+    assertEquals(0, fr.meteomeru.app.ui.components.resolveBortleProfile(unmapped).bortleClass)
+
+    // 4. Verified IMO meteor shower calendar
+    assertTrue(
+      fr.meteomeru.app.ui.components.computeActiveMeteorShower("Europe/Paris", monthOverride = 12, dayOverride = 13)
+        .contains("Géminides")
+    )
+    assertTrue(
+      fr.meteomeru.app.ui.components.computeActiveMeteorShower("Europe/Paris", monthOverride = 2, dayOverride = 15)
+        .contains("Aucun essaim majeur actif")
+    )
+  }
 }
 
 

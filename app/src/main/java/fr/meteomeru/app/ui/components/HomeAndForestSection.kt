@@ -80,7 +80,8 @@ data class ForestTrailTelemetryData(
     val calmWindowColor: Color,
     val hasResidualForestRisk: Boolean,
     val residualRiskPeakGustKmh: Int,
-    val residualRiskBadge: String
+    val residualRiskBadge: String,
+    val isSoilTelemetryEstimated: Boolean = false
 )
 
 @androidx.compose.runtime.Immutable
@@ -99,7 +100,8 @@ data class ThermalInversionTelemetryData(
     val highPointLabel: String,
     val badgeColor: Color,
     val hasValleyFogRisk: Boolean,
-    val hasValleyFrostRisk: Boolean
+    val hasValleyFrostRisk: Boolean,
+    val isMeasuredProbe: Boolean = false
 )
 
 fun computeThermalInversionTelemetry(
@@ -118,34 +120,51 @@ fun computeThermalInversionTelemetry(
         city.postalCode == "60110" ||
         (city.latitude in 49.15..49.32 && city.longitude in 2.02..2.25)
 
-    val valleyName = if (isMeruOrEsches) "la vallée de l'Esches" else "la cuvette de ${city.name}"
-    val plateauName = if (isMeruOrEsches) "le plateau du Pays de Thelle" else "les hauteurs au nord (+3 km)"
-    val subtitleLoc = if (isMeruOrEsches) {
-        "Cuvette de l'Esches (~${valleyElev} m) vs Plateau du Thelle (~${plateauElev} m, +3 km N)"
-    } else {
-        "Point bas ${city.name} (~${valleyElev} m) vs Hauteurs Nord (~${plateauElev} m, +3 km N)"
-    }
-    val lowLabel = if (isMeruOrEsches) "Fond de vallée (~${valleyElev} m)" else "Basse altitude (~${valleyElev} m)"
-    val highLabel = if (isMeruOrEsches) "Plateau Thelle (~${plateauElev} m)" else "Plateau Nord (~${plateauElev} m)"
-
-    // Check if an inversion is present right now from plateau probe or radiative night conditions
+    // True only when a real secondary plateau probe measurement was fetched (or explicitly provided in tests)
     val rawDelta = current.plateauTemperature - valleyTemp
+    val hasMeasuredProbe = current.hasLivePlateauProbe || kotlin.math.abs(rawDelta) > 0.01
+
+    val valleyName = if (isMeruOrEsches) "la vallée de l'Esches" else "la cuvette de ${city.name}"
+    val plateauName = if (isMeruOrEsches) "le plateau du Pays de Thelle" else "les hauteurs voisines"
+    val subtitleLoc = if (hasMeasuredProbe) {
+        if (isMeruOrEsches) {
+            "Cuvette de l'Esches (~${valleyElev} m) vs Plateau du Thelle (~${plateauElev} m, +3 km N)"
+        } else {
+            "Point bas ${city.name} (~${valleyElev} m) vs Plateau (~${plateauElev} m)"
+        }
+    } else {
+        "Analyse radiative locale • ${city.name} (alt. ~${valleyElev} m)"
+    }
+    val lowLabel = if (hasMeasuredProbe) {
+        if (isMeruOrEsches) "Fond de vallée (~${valleyElev} m)" else "Basse altitude (~${valleyElev} m)"
+    } else {
+        "Air au sol (~${valleyElev} m)"
+    }
+    val highLabel = if (hasMeasuredProbe) {
+        if (isMeruOrEsches) "Plateau Thelle (~${plateauElev} m)" else "Plateau (~${plateauElev} m)"
+    } else {
+        "Brassage & Visibilité"
+    }
+
     val dewSpread = (valleyTemp - current.dewPoint).coerceAtLeast(0.0)
-    val isCalmWind = current.windSpeed <= 14.0
-    val isHighHumidityOrFog = current.humidity >= 84 || dewSpread <= 2.2 || current.weatherCode == 45 || current.weatherCode == 48 || current.visibilityMeters < 4500.0
+    val isCalmWind = current.windSpeed <= 12.0
+    val hasActiveFogCode = current.weatherCode == 45 || current.weatherCode == 48 || current.visibilityMeters < 1500.0
+    val isNearSaturation = current.humidity >= 88 && dewSpread <= 2.0
+    val isHighHumidityOrFog = hasActiveFogCode || isNearSaturation || (current.visibilityMeters < 4500.0 && current.humidity >= 84)
     val nextNightMinWind = hourly.take(12).filter { !it.isDay }.minOfOrNull { it.windSpeed } ?: current.windSpeed
     val nextNightMaxHum = hourly.take(12).filter { !it.isDay }.maxOfOrNull { it.humidity } ?: current.humidity
 
-    val isInversionNow = rawDelta >= 0.4 || (!current.isDay && isCalmWind && isHighHumidityOrFog)
-    val effectivePlateauTemp = if (isInversionNow && rawDelta < 1.5) {
-        val katabaticBoost = if (current.windSpeed <= 7.0 && current.humidity >= 88) 2.4 else 1.8
-        valleyTemp + katabaticBoost
+    // Strictly real telemetry: NEVER fabricate an artificial +2.4°C katabatic boost!
+    val isInversionNow = if (hasMeasuredProbe) {
+        rawDelta >= 0.8 || (rawDelta >= 0.4 && !current.isDay && isCalmWind && isHighHumidityOrFog)
     } else {
-        current.plateauTemperature
+        !current.isDay && isCalmWind && current.precipitation < 0.2 && (hasActiveFogCode || isNearSaturation)
     }
-    val delta = effectivePlateauTemp - valleyTemp
-    val hasFog = isInversionNow && (isHighHumidityOrFog || dewSpread <= 2.5)
-    val hasFrost = valleyTemp <= 2.5 && isCalmWind && (!current.isDay || dewSpread <= 2.5)
+    val effectivePlateauTemp = current.plateauTemperature
+    val delta = if (hasMeasuredProbe) rawDelta else 0.0
+    val hasFog = isInversionNow && (hasActiveFogCode || isNearSaturation)
+    val isPlateauClear = current.plateauVisibilityMeters >= 4000.0
+    val hasFrost = valleyTemp <= 2.0 && isCalmWind && (!current.isDay || dewSpread <= 2.0)
 
     val valleyFmt = WeatherFormatters.formatTemperature(valleyTemp, units.temperature, showUnitSymbol = true, decimals = 1)
     val plateauFmt = WeatherFormatters.formatTemperature(effectivePlateauTemp, units.temperature, showUnitSymbol = true, decimals = 1)
@@ -154,49 +173,72 @@ fun computeThermalInversionTelemetry(
     val nightWindFmt = WeatherFormatters.formatWindSpeed(nextNightMinWind, units.windSpeed)
 
     val (title, headline, detail, color) = when {
-        isInversionNow && hasFog -> Quadruple(
+        isInversionNow && hasFog && hasMeasuredProbe -> Quadruple(
             "Micro-climat : Inversion thermique active",
-            if (isMeruOrEsches) {
+            if (isMeruOrEsches && isPlateauClear) {
                 "Brouillard dense plaqué dans la vallée de l'Esches • Plateaux dégagés au-dessus de la couche"
+            } else if (isMeruOrEsches) {
+                "Brouillard d'inversion actif dans la vallée de l'Esches"
             } else {
-                "Brouillard dense plaqué dans $valleyName • Hauteurs dégagées au-dessus de la couche"
+                "Brouillard d'inversion plaqué sur $valleyName • Hauteurs plus douces au-dessus de la couche"
             },
-            "L'air froid et dense glisse le long des pentes et stagne au fond de la cuvette (~${valleyElev} m : $valleyFmt) tandis que $plateauName (~${plateauElev} m, +3 km) reste plus doux ($plateauFmt, écart $deltaFormatted) et hors brouillard.",
+            "Mesure double point Open-Meteo : $valleyFmt en point bas (~${valleyElev} m) contre $plateauFmt sur $plateauName (~${plateauElev} m, écart réel $deltaFormatted). L'air froid et humide stagne près du sol.",
             WeatherAmber
         )
-        isInversionNow -> Quadruple(
+        isInversionNow && hasFog -> Quadruple(
+            "Micro-climat : Inversion radiative & brouillard",
+            "Air froid et brouillard radiatif plaqués au sol à ${city.name}",
+            "Vent calme ($windFmt), air quasi saturé (${current.humidity}%, écart rosée ${String.format(Locale.FRANCE, "%.1f", dewSpread)}°C) : refroidissement radiatif actif près du sol à ${city.name}.",
+            WeatherAmber
+        )
+        isInversionNow && hasMeasuredProbe -> Quadruple(
             "Micro-climat : Inversion thermique active",
             when {
-                hasFrost && isMeruOrEsches -> "Brouillard dense plaqué dans la vallée de l'Esches • Gelée blanche localisée en fond de cuvette"
-                isMeruOrEsches -> "Brouillard dense plaqué dans la vallée de l'Esches • Plateaux dégagés au-dessus de la couche"
-                hasFrost -> "Air froid piégé dans $valleyName • Gelée blanche localisée en fond de cuvette"
-                else -> "Air froid piégé dans $valleyName • Plateaux dégagés au-dessus de la couche"
+                hasFrost && isMeruOrEsches -> "Air froid piégé dans la vallée de l'Esches • Risque de gelée blanche en fond de cuvette"
+                isMeruOrEsches -> "Inversion thermique mesurée : air plus frais dans la vallée de l'Esches que sur le plateau"
+                hasFrost -> "Air froid piégé dans $valleyName • Risque de gelée blanche au sol"
+                else -> "Inversion thermique mesurée entre $valleyName et les hauteurs"
             },
-            "Drainage catabatique nocturne actif : il fait $valleyFmt en point bas (~${valleyElev} m) contre $plateauFmt sur $plateauName (~${plateauElev} m, $deltaFormatted).",
+            "Écart thermique mesuré entre le point bas (~${valleyElev} m : $valleyFmt) et $plateauName (~${plateauElev} m : $plateauFmt, écart $deltaFormatted).",
             WeatherCyan
         )
-        nextNightMinWind <= 11.0 && nextNightMaxHum >= 85 -> Quadruple(
+        isInversionNow -> Quadruple(
+            "Micro-climat : Inversion radiative favorable",
+            if (hasFrost) "Refroidissement nocturne marqué à ${city.name} • Risque de gelée blanche au sol"
+            else "Refroidissement nocturne près du sol à ${city.name} (air calme et humide)",
+            "Nuit calme ($windFmt) et humidité élevée (${current.humidity}%, rosée à ${WeatherFormatters.formatTemperature(current.dewPoint, units.temperature, showUnitSymbol = true, decimals = 1)}) propices à la stagnation d'air frais près du sol.",
+            WeatherCyan
+        )
+        nextNightMinWind <= 10.0 && nextNightMaxHum >= 86 -> Quadruple(
             if (isMeruOrEsches) {
                 "Micro-climat : Risque d'inversion nocturne (Vallée de l'Esches)"
             } else {
                 "Micro-climat : Risque d'inversion nocturne (${city.name})"
             },
             if (isMeruOrEsches) {
-                "Brouillard dense plaqué dans la vallée de l'Esches • Plateaux dégagés au-dessus de la couche prévu cette nuit"
+                "Conditions favorables aux brumes de vallée cette nuit dans la cuvette de l'Esches"
             } else {
-                "Risque de brume plaquée dans $valleyName • Hauteurs dégagées cette nuit"
+                "Conditions favorables au refroidissement radiatif et aux brumes cette nuit à ${city.name}"
             },
-            "Actuellement brassé ($valleyFmt à ${valleyElev} m vs $plateauFmt à ${plateauElev} m), mais l'accalmie éolienne nocturne (< $nightWindFmt, hum. ${nextNightMaxHum}%) favorisera le piégeage d'air froid en point bas.",
+            if (hasMeasuredProbe) {
+                "Air actuellement brassé ($valleyFmt à ${valleyElev} m vs $plateauFmt à ${plateauElev} m), mais l'accalmie prévue cette nuit (vent < $nightWindFmt, hum. ${nextNightMaxHum}%) favorisera la fraîcheur en point bas."
+            } else {
+                "Air actuellement brassé ($windFmt), mais le vent faiblira cette nuit (< $nightWindFmt, hum. ${nextNightMaxHum}%) en favorisant la condensation près du sol."
+            },
             WeatherCyan
         )
         else -> Quadruple(
-            if (isMeruOrEsches) {
+            if (isMeruOrEsches && hasMeasuredProbe) {
                 "Micro-climat : Vallée de l'Esches (${valleyElev} m) vs Plateau (${plateauElev} m)"
             } else {
-                "Micro-climat : Topographie ${city.name} (${valleyElev} m vs ${plateauElev} m)"
+                "Micro-climat & Stabilité • ${city.name}"
             },
-            "Brassage atmosphérique actif • Pas d'inversion thermique piégée en vallée",
-            "Le vent ($windFmt) homogénéise la masse d'air entre $valleyName (~${valleyElev} m : $valleyFmt) et $plateauName (~${plateauElev} m : $plateauFmt).",
+            "Brassage atmosphérique actif • Pas d'inversion thermique détectée",
+            if (hasMeasuredProbe) {
+                "Le vent ($windFmt) homogénéise la masse d'air entre $valleyName (~${valleyElev} m : $valleyFmt) et $plateauName (~${plateauElev} m : $plateauFmt)."
+            } else {
+                "Le vent ($windFmt) et l'écart au point de rosée (${String.format(Locale.FRANCE, "%.1f", dewSpread)}°C) assurent un brassage normal de l'air près du sol à ${city.name}."
+            },
             Color(0xFF10B981)
         )
     }
@@ -216,7 +258,8 @@ fun computeThermalInversionTelemetry(
         highPointLabel = highLabel,
         badgeColor = color,
         hasValleyFogRisk = hasFog,
-        hasValleyFrostRisk = hasFrost
+        hasValleyFrostRisk = hasFrost,
+        isMeasuredProbe = hasMeasuredProbe
     )
 }
 
@@ -243,6 +286,16 @@ fun computeVentilationAndHomeComfort(
     val ref19Fmt = WeatherFormatters.formatTemperature(19.0, units.temperature, showUnitSymbol = true)
 
     val (verdictTitle, verdictDetail, ventColor) = when {
+        tExt >= 28.0 -> Triple(
+            "Évitez d'aérer en journée : forte chaleur extérieure ($tExtFmt)",
+            "Humidité absolue ext. : $absFormatted g/m³ (${current.humidity}% à $tExtFmt) → Gardez fenêtres et volets fermés ; aérez la nuit ou tôt le matin.",
+            Color(0xFFF97316)
+        )
+        tExt >= 24.0 -> Triple(
+            "Aération limitée : air extérieur chaud ($tExtFmt)",
+            "Humidité absolue ext. : $absFormatted g/m³ (${current.humidity}% à $tExtFmt) → Privilégiez l'aération matinale ou en soirée pour conserver la fraîcheur.",
+            WeatherAmber
+        )
         projectedRh19C <= 60 -> Triple(
             "Aérer 10 min fera passer l'air intérieur à ~${projectedRh19C}% d'humidité (Air sain)",
             "Humidité absolue ext. : $absFormatted g/m³ (${current.humidity}% à $tExtFmt) → Air sec et sain une fois chauffé à $ref19Fmt.",
@@ -254,8 +307,8 @@ fun computeVentilationAndHomeComfort(
             WeatherCyan
         )
         else -> Triple(
-            "Air extérieur saturé : évitez d'aérer longtemps (~${projectedRh19C}% à $ref19Fmt)",
-            "Humidité absolue ext. élevée ($absFormatted g/m³) : privilégiez une aération flash de 3 min (VMC active).",
+            "Air extérieur humide : privilégiez une aération courte (~${projectedRh19C}% à $ref19Fmt)",
+            "Humidité absolue ext. élevée ($absFormatted g/m³) : une aération flash de 3 à 5 min suffit pour renouveler l'air sans humidifier le logement.",
             WeatherAmber
         )
     }
@@ -391,11 +444,19 @@ fun computeForestAndSoilTelemetry(
         val lastH = bestStrictRun.last().hourLabel.removeSuffix("h").toIntOrNull() ?: 18
         val endLbl = String.format(Locale.FRANCE, "%02dh", (lastH + 1) % 24)
         val minW = bestStrictRun.minOf { it.windSpeed }
-        Triple(
-            "Créneau « Accalmie après la pluie » : $startLbl – $endLbl (Pluie 0% • Vent ${WeatherFormatters.formatWindSpeed(minW, units.windSpeed)})",
-            "Air lavé des particules, odeur d'humus / pétrichor et silence en forêt (vent < $windThresholdFmt).",
-            Color(0xFF10B981)
-        )
+        if (hadOrWillHaveRain) {
+            Triple(
+                "Créneau « Accalmie après la pluie » : $startLbl – $endLbl (Pluie 0% • Vent ${WeatherFormatters.formatWindSpeed(minW, units.windSpeed)})",
+                "Fenêtre sèche et calme après l'humidité (vent < $windThresholdFmt) : conditions agréables en sous-bois.",
+                Color(0xFF10B981)
+            )
+        } else {
+            Triple(
+                "Créneau balade le plus calme : $startLbl – $endLbl (Pluie 0% • Vent ${WeatherFormatters.formatWindSpeed(minW, units.windSpeed)})",
+                "Temps sec et vent faible (< $windThresholdFmt) : conditions paisibles pour marcher en sous-bois.",
+                Color(0xFF10B981)
+            )
+        }
     } else {
         // Find the calmest relative hour in the next 24h
         val bestFallback = slice24.minByOrNull { it.precipitationProbability * 1.5 + it.windSpeed }
@@ -405,7 +466,7 @@ fun computeForestAndSoilTelemetry(
             val hEnd = String.format(Locale.FRANCE, "%02dh", (hNum + 2) % 24)
             Triple(
                 "Créneau d'accalmie relative : $hStart – $hEnd (Pluie ${bestFallback.precipitationProbability}% • Vent ${WeatherFormatters.formatWindSpeed(bestFallback.windSpeed, units.windSpeed)})",
-                if (hadOrWillHaveRain) "Fenêtre la plus calme après l'humidité : air lavé & odeur de pétrichor en sous-bois."
+                if (hadOrWillHaveRain) "Fenêtre la plus calme après l'humidité : conditions plus favorables en sous-bois."
                 else "Fenêtre la plus paisible des prochaines 24h pour une sortie nature.",
                 WeatherCyan
             )
@@ -446,7 +507,8 @@ fun computeForestAndSoilTelemetry(
         calmWindowColor = calmColor,
         hasResidualForestRisk = hasResidualRisk,
         residualRiskPeakGustKmh = peakGust12h,
-        residualRiskBadge = residualBadge
+        residualRiskBadge = residualBadge,
+        isSoilTelemetryEstimated = current.isSoilTelemetryEstimated
     )
 }
 
@@ -570,7 +632,13 @@ fun ThermalInversionCard(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "${WeatherFormatters.formatTemperatureDelta(thermalInversion.deltaTempC, units.temperature, decimals = 1, includeSign = true)} plateau",
+                            text = if (thermalInversion.isMeasuredProbe) {
+                                "${WeatherFormatters.formatTemperatureDelta(thermalInversion.deltaTempC, units.temperature, decimals = 1, includeSign = true)} plateau"
+                            } else if (thermalInversion.isInversionActive) {
+                                "Risque radiatif"
+                            } else {
+                                "Air brassé"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
@@ -697,8 +765,15 @@ fun ThermalInversionCard(
                             maxLines = 1,
                             softWrap = false
                         )
+                        val rightPrimaryText = if (thermalInversion.isMeasuredProbe) {
+                            "${WeatherFormatters.formatTemperature(thermalInversion.plateauTempC, units.temperature, showUnitSymbol = true, decimals = 1)} • Sonde Nord"
+                        } else {
+                            val visKm = current.visibilityMeters / 1000.0
+                            val visStr = if (visKm >= 1.0) "${String.format(Locale.FRANCE, "%.1f", visKm)} km" else "${current.visibilityMeters.roundToInt()} m"
+                            "Vent ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)} • Vis. $visStr"
+                        }
                         AutoResizedText(
-                            text = "${WeatherFormatters.formatTemperature(thermalInversion.plateauTempC, units.temperature, showUnitSymbol = true, decimals = 1)} • +3 km Nord",
+                            text = rightPrimaryText,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.5.sp
@@ -709,7 +784,11 @@ fun ThermalInversionCard(
                             softWrap = false
                         )
                         AutoResizedText(
-                            text = if (thermalInversion.isInversionActive) "Hors couche d'inversion" else "Gradient adiabatique",
+                            text = if (thermalInversion.isMeasuredProbe) {
+                                if (thermalInversion.isInversionActive) "Couche supérieure mesurée" else "Gradient normal mesuré"
+                            } else {
+                                if (thermalInversion.isInversionActive) "Stagnation d'air frais au sol" else "Brassage atmosphérique normal"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                             minFontSize = 8.sp,
                             color = ext.textSecondary,
@@ -867,7 +946,11 @@ fun HomeComfortCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Conseiller d'aération (Projection à ${WeatherFormatters.formatTemperature(19.0, units.temperature, showUnitSymbol = true)})",
+                            text = if (current.temperature < 24.0) {
+                                "Conseiller d'aération (Projection à ${WeatherFormatters.formatTemperature(19.0, units.temperature, showUnitSymbol = true)})"
+                            } else {
+                                "Conseiller d'aération (Gestion chaleur estivale)"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.5.sp
@@ -1079,7 +1162,11 @@ fun ForestTrailsCard(
                                 color = ext.textPrimary
                             )
                             Text(
-                                text = "Humidité volumétrique Open-Meteo & créneau pétrichor",
+                                text = if (forestTelemetry.isSoilTelemetryEstimated) {
+                                    "Estimation météo locale (données sol 0–7 cm non fournies)"
+                                } else {
+                                    "Modèle sol 0–7 cm (Open-Meteo) & créneau balade"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1104,7 +1191,11 @@ fun ForestTrailsCard(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "${(forestTelemetry.soilMoistureM3 * 100).roundToInt()}% vol.",
+                            text = if (forestTelemetry.isSoilTelemetryEstimated) {
+                                "Est. ~${(forestTelemetry.soilMoistureM3 * 100).roundToInt()}% vol."
+                            } else {
+                                "${(forestTelemetry.soilMoistureM3 * 100).roundToInt()}% vol."
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
@@ -1150,7 +1241,11 @@ fun ForestTrailsCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Sol ${WeatherFormatters.formatTemperature(forestTelemetry.soilTempC, units.temperature, showUnitSymbol = true, decimals = 1)}",
+                            text = if (forestTelemetry.isSoilTelemetryEstimated) {
+                                "Sol ~${WeatherFormatters.formatTemperature(forestTelemetry.soilTempC, units.temperature, showUnitSymbol = true, decimals = 1)} (est.)"
+                            } else {
+                                "Sol ${WeatherFormatters.formatTemperature(forestTelemetry.soilTempC, units.temperature, showUnitSymbol = true, decimals = 1)}"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp

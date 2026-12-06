@@ -33,6 +33,7 @@ data class HourlyWeatherDto(
     @param:Json(name = "wind_speed_10m") val windSpeed: List<Double?>? = null,
     @param:Json(name = "wind_gusts_10m") val windGusts: List<Double?>? = null,
     @param:Json(name = "surface_pressure") val surfacePressure: List<Double?>? = null,
+    @param:Json(name = "cloud_cover") val cloudCover: List<Int?>? = null,
     @param:Json(name = "is_day") val isDay: List<Int?>? = null,
     @param:Json(name = "soil_temperature_0_to_7cm") val soilTemperature0to7cm: List<Double?>? = null,
     @param:Json(name = "soil_moisture_0_to_7cm") val soilMoisture0to7cm: List<Double?>? = null

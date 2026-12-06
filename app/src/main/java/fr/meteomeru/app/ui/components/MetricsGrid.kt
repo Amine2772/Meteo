@@ -142,7 +142,7 @@ fun MetricsPrecipHumidityRow(
         when {
             nextHoursRainSum >= 12.0 && current.precipitation >= 0.1 -> "Pluie continue • Cumul élevé" to ext.accentCyan
             nextHoursRainSum >= 12.0 -> "Pluie marquée • Cumul élevé" to ext.accentCyan
-            current.precipitation >= 1.5 || nextHoursRainSum >= 5.0 -> "Pluie modérée • Sols saturés" to ext.accentCyan
+            current.precipitation >= 1.5 || nextHoursRainSum >= 5.0 -> "Pluie modérée • Chaussée humide" to ext.accentCyan
             current.precipitation >= 0.1 || nextHoursRainSum >= 0.5 -> "Pluie faible • Averses" to rainAccent
             max24hPrecipProb >= 40 -> "Risque d'averses (24h)" to rainAccent
             else -> "Temps sec • Aucun cumul" to emeraldAccent
@@ -653,7 +653,7 @@ fun AirQualityMetricCard(
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             AutoResizedText(
-                                text = "EAQI ${airQuality.eaqi}",
+                                text = if (airQuality.isAvailable) "EAQI ${airQuality.eaqi}" else "N/D",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 minFontSize = 9.sp,
                                 color = aqiColor
@@ -696,16 +696,18 @@ fun AirQualityMetricCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                if (airQuality.isAvailable) {
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    PollutantBadge(name = "PM2.5", value = "${String.format(Locale.FRANCE, "%.1f", airQuality.pm25)} µg/m³", modifier = Modifier.weight(1f))
-                    PollutantBadge(name = "PM10", value = "${String.format(Locale.FRANCE, "%.1f", airQuality.pm10)} µg/m³", modifier = Modifier.weight(1f))
-                    PollutantBadge(name = "NO₂", value = "${String.format(Locale.FRANCE, "%.1f", airQuality.no2)} µg/m³", modifier = Modifier.weight(1f))
-                    PollutantBadge(name = "O₃", value = "${String.format(Locale.FRANCE, "%.1f", airQuality.o3)} µg/m³", modifier = Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PollutantBadge(name = "PM2.5", value = "${String.format(Locale.FRANCE, "%.1f", airQuality.pm25)} µg/m³", modifier = Modifier.weight(1f))
+                        PollutantBadge(name = "PM10", value = "${String.format(Locale.FRANCE, "%.1f", airQuality.pm10)} µg/m³", modifier = Modifier.weight(1f))
+                        PollutantBadge(name = "NO₂", value = "${String.format(Locale.FRANCE, "%.1f", airQuality.no2)} µg/m³", modifier = Modifier.weight(1f))
+                        PollutantBadge(name = "O₃", value = "${String.format(Locale.FRANCE, "%.1f", airQuality.o3)} µg/m³", modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }

@@ -23,20 +23,19 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
- * Official Météo-France Vigilance & Severe Weather (Tempêtes / Tornades) Service.
+ * Official Météo-France Vigilance & Local Weather Threshold Service.
  *
  * Combines:
- * 1. Direct real-time Météo-France Vigilance bulletins (`webservice.meteofrance.com/warning/full` & `/v2/warning/full`)
+ * 1. Official Météo-France Departmental Vigilance OpenData API (`weatherref-france-vigilance-meteo-departement`)
  * 2. Official EUMETNET / MeteoAlarm CAP Atom Feed for France (`feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-france`)
- *    powered by Météo-France (`vigilance@meteo.fr`), extracting official storm/tornado names and CAP descriptions
- * 3. High-precision Météo-France AROME HD 1.3 km & Keraunos physical thresholds (wind gusts, hourly/24h rain,
- *    supercell thunderstorm / tornado vortex shear, snow/ice, heatwave, extreme cold, and storm naming lists)
+ *    issued by Météo-France (`vigilance@meteo.fr`)
+ * 3. Direct Météo-France Warning Webservice fallback
+ * 4. Transparent local forecast threshold analysis (clearly labeled as model-based, never masquerading as official vigilance)
  */
 object MeteoFranceVigilanceService {
 
     private const val MF_TOKEN = "__Wj7dVSTjV9YGu1guveLyDq0g7S7TfTjaHBTPTpO0kj8__"
     private const val METEOALARM_FRANCE_FEED_URL = "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-france"
-    private const val LIVE_STORM_RSS_URL = "https://news.google.com/rss/search?q=when:3d+tempete+meteo+france&hl=fr&gl=FR&ceid=FR:fr"
 
     private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val PARENS_CODE_REGEX = Regex("\\((\\d{2,3}|2[abAB])\\)")
@@ -122,11 +121,8 @@ object MeteoFranceVigilanceService {
 
     private val departmentCache = ConcurrentHashMap<String, CachedVigilanceResult>()
     private val meteoAlarmLock = Any()
-    private val liveStormLock = Any()
     @Volatile
     private var cachedMeteoAlarmXml: Pair<Long, String>? = null
-    @Volatile
-    private var cachedLiveStormName: Pair<Long, String?>? = null
     private const val CACHE_VALIDITY_MS = 10 * 60 * 1000L // 10 minutes cache
 
     /**
@@ -158,9 +154,12 @@ object MeteoFranceVigilanceService {
             FRENCH_DEPT_NAME_TO_CODE.entries.firstOrNull { (k, _) -> normDept.contains(k) }?.let { return it.value }
         }
 
-        // 4. Coordinate bounding check for Oise (60) / Val-d'Oise (95) if GPS or unnamed
-        if (location.latitude in 48.8..49.7 && location.longitude in 1.6..3.2) {
-            return if (location.latitude >= 49.16) "60" else "95"
+        // 4. Narrow coordinate fallback strictly for unnamed GPS fixes inside the Méru / South-Oise basin
+        // (avoids ever misclassifying Paris or adjacent Île-de-France departments as Oise/Val-d'Oise)
+        if (location.department.isBlank() && location.postalCode.isBlank() &&
+            location.latitude in 49.18..49.55 && location.longitude in 1.90..2.50
+        ) {
+            return "60"
         }
 
         return null
@@ -251,16 +250,13 @@ object MeteoFranceVigilanceService {
         deptName: String,
         cityName: String
     ): List<WeatherAlert> {
-        // 1. Fetch active named storm/tornado from live Météo-France bulletins (e.g., Tempête Austen)
-        val liveStormName = fetchLiveActiveStormName()
+        // 1. Source A: Official Météo-France Departmental Vigilance OpenData API (`weatherref-france-vigilance-meteo-departement`)
+        val openDataAlerts = fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null)
 
-        // 2. Source A: Official Météo-France Departmental Vigilance OpenData API (`weatherref-france-vigilance-meteo-departement`)
-        val openDataAlerts = fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName)
+        // 2. Source B: Official EUMETNET / MeteoAlarm France CAP Feed (issued by Météo-France `vigilance@meteo.fr`)
+        val meteoAlarmAlerts = fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null)
 
-        // 3. Source B: Official EUMETNET / MeteoAlarm France CAP Feed (issued by Météo-France `vigilance@meteo.fr`)
-        val meteoAlarmAlerts = fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName)
-
-        // 4. Source C: Direct Météo-France Warning Webservice fallback
+        // 3. Source C: Direct Météo-France Warning Webservice fallback
         val mfWebserviceAlerts = if (openDataAlerts.isEmpty() && meteoAlarmAlerts.isEmpty()) {
             fetchFromMeteoFranceWebservice(deptCode, deptName, cityName)
         } else {
@@ -271,7 +267,7 @@ object MeteoFranceVigilanceService {
         if (primaryOfficial.isEmpty()) return meteoAlarmAlerts
         if (meteoAlarmAlerts.isEmpty()) return primaryOfficial
 
-        val namedEventFromCap = meteoAlarmAlerts.firstNotNullOfOrNull { it.eventName } ?: liveStormName
+        val namedEventFromCap = meteoAlarmAlerts.firstNotNullOfOrNull { it.eventName }
         return primaryOfficial.map { alert ->
             val matchingCap = meteoAlarmAlerts.firstOrNull {
                 isSamePhenomenonFamily(it.phenomenon, alert.phenomenon)
@@ -449,54 +445,6 @@ object MeteoFranceVigilanceService {
             out.format(date)
         } catch (_: Exception) {
             null
-        }
-    }
-
-    /**
-     * Fetches the real active storm or tornado name in France from live meteorological news/bulletins
-     * (e.g., "Tempête Austen", "Tempête Boelo") so storm naming is 100% real-time and never hardcoded.
-     */
-    private fun fetchLiveActiveStormName(): String? {
-        val now = System.currentTimeMillis()
-        val cached = cachedLiveStormName
-        if (cached != null && (now - cached.first) < CACHE_VALIDITY_MS) {
-            return cached.second
-        }
-        return synchronized(liveStormLock) {
-            val recheckNow = System.currentTimeMillis()
-            val recheck = cachedLiveStormName
-            if (recheck != null && (recheckNow - recheck.first) < CACHE_VALIDITY_MS) {
-                recheck.second
-            } else {
-                try {
-                    val request = Request.Builder()
-                        .url(LIVE_STORM_RSS_URL)
-                        .header("User-Agent", "Mozilla/5.0 (Android)")
-                        .build()
-                    val xml = NetworkClient.okHttpClient.newCall(request).execute().use { resp ->
-                        if (resp.isSuccessful) resp.body?.string() else null
-                    }
-                    if (xml == null) {
-                        recheck?.second
-                    } else {
-                        // Extract titles from RSS <item><title> and count official storm name occurrences
-                        val counts = LinkedHashMap<String, Int>()
-                        val titleRegex = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
-                        for (match in titleRegex.findAll(xml).take(20)) {
-                            val titleText = match.groupValues[1]
-                            val extracted = extractNamedStormOrTornado(titleText)
-                            if (!extracted.isNullOrBlank()) {
-                                counts[extracted] = (counts[extracted] ?: 0) + 1
-                            }
-                        }
-                        val best = counts.entries.maxByOrNull { it.value }?.key
-                        cachedLiveStormName = recheckNow to best
-                        best
-                    }
-                } catch (_: Exception) {
-                    recheck?.second
-                }
-            }
         }
     }
 
@@ -798,8 +746,8 @@ object MeteoFranceVigilanceService {
     }
 
     /**
-     * Evaluates official Météo-France departmental vigilance thresholds directly from AROME HD 1.3 km
-     * & ARPEGE telemetry, plus Keraunos convective/tornado shear analysis and official storm naming.
+     * Evaluates physical weather thresholds directly from the active forecast telemetry.
+     * Clearly labels generated items as forecast-model threshold alerts rather than official departmental bulletins.
      */
     private fun evaluateAromePhysicalVigilance(
         location: CityLocation,
@@ -818,10 +766,10 @@ object MeteoFranceVigilanceService {
             location.department.isNotBlank() -> "$cityName (${location.department})"
             else -> cityName
         }
-        val officialSourceTag = if (deptCode != null) {
-            "Météo-France AROME HD • Dépt $deptCode"
+        val modelSourceTag = if (deptCode != null) {
+            "Analyse seuils prévisionnels • Dépt $deptCode"
         } else {
-            "Météo-France AROME HD"
+            "Analyse seuils prévisionnels (Open-Meteo)"
         }
 
         val slice24 = hourly.take(28)
@@ -847,9 +795,8 @@ object MeteoFranceVigilanceService {
             else -> "dans les prochaines 24h"
         }
 
-        // Check if a named storm / depression is active from official bulletins or live Météo-France feed
+        // Only attach a named storm if it came directly from an official Météo-France / MeteoAlarm bulletin
         val remoteNamedStorm = remoteAlerts.firstNotNullOfOrNull { it.eventName }
-            ?: cachedLiveStormName?.second
         val resolvedStormName = resolveActiveStormOrTornadoName(
             maxGustKmh = maxGust24h,
             surfacePressureHpa = current.surfacePressure,
@@ -861,7 +808,7 @@ object MeteoFranceVigilanceService {
         val officialWindAlert = remoteAlerts.firstOrNull { it.phenomenon.contains("Vent", ignoreCase = true) }
 
         // =========================================================================
-        // 1. VIGILANCE VENT VIOLENT & TEMPÊTES NOMMÉES (Seuils officiels Météo-France)
+        // 1. VENT VIOLENT (Seuils de rafales prévisionnels)
         // =========================================================================
         if (maxGust24h >= 120.0) {
             val stormTag = resolvedStormName ?: "Tempête majeure"
@@ -870,11 +817,11 @@ object MeteoFranceVigilanceService {
                     id = "mf_vent_rouge",
                     level = VigilanceLevel.ROUGE,
                     phenomenon = "Vent violent",
-                    description = "Vigilance Rouge Météo-France ($stormTag) : rafales destructrices atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel (pression ${current.surfacePressure.roundToInt()} hPa).",
+                    description = "Seuil tempête extrême ($stormTag) : rafales très violentes atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel (pression ${current.surfacePressure.roundToInt()} hPa).",
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Vent violent", VigilanceLevel.ROUGE, cityName),
                     eventName = stormTag,
-                    sourceLabel = officialSourceTag,
+                    sourceLabel = modelSourceTag,
                     metricBadge = "Rafales ${maxGust24h.roundToInt()} km/h"
                 )
             )
@@ -882,17 +829,17 @@ object MeteoFranceVigilanceService {
             (officialWindAlert?.level == VigilanceLevel.ORANGE) ||
             (officialWindAlert == null && (maxGust24h >= 100.0 || (maxGust24h >= 82.0 && current.surfacePressure <= 998.0)))
         ) {
-            val stormTag = resolvedStormName ?: "Coup de vent tempétueux"
+            val stormTag = resolvedStormName ?: "Fort coup de vent"
             alerts.add(
                 WeatherAlert(
                     id = "mf_vent_orange",
                     level = VigilanceLevel.ORANGE,
                     phenomenon = "Vent violent",
-                    description = "Vigilance Orange Météo-France ($stormTag) : fortes rafales tempétueuses jusqu'à ${maxGust24h.roundToInt()} km/h attendues $peakGustHourLabel sur le secteur de $areaLabel.",
+                    description = "Alerte vent fort ($stormTag) : fortes rafales jusqu'à ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur le secteur de $areaLabel.",
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Vent violent", VigilanceLevel.ORANGE, cityName),
                     eventName = stormTag,
-                    sourceLabel = officialSourceTag,
+                    sourceLabel = modelSourceTag,
                     metricBadge = "Rafales ${maxGust24h.roundToInt()} km/h"
                 )
             )
@@ -904,47 +851,46 @@ object MeteoFranceVigilanceService {
                     phenomenon = "Vent violent",
                     description = buildString {
                         if (resolvedStormName != null) {
-                            append("Passage de la $resolvedStormName : ")
+                            append("$resolvedStormName : ")
                         }
-                        append("rafales soutenues atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel. Attention aux chutes de branches (arbres encore feuillus).")
+                        append("rafales soutenues atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel. Attention aux chutes de branches et aux objets sensibles au vent.")
                     },
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Vent violent", VigilanceLevel.JAUNE, cityName),
                     eventName = resolvedStormName,
-                    sourceLabel = officialSourceTag,
+                    sourceLabel = modelSourceTag,
                     metricBadge = "Rafales ${maxGust24h.roundToInt()} km/h"
                 )
             )
         }
 
         // =========================================================================
-        // 2. VIGILANCE ORAGES, SUPERCELLULES & RISQUE TORNADE / RAFALES DESCENDANTES
+        // 2. ORAGES & RAFALES SOUS GRAINS (WMO 95 / 96 / 99)
         // =========================================================================
         val stormHours = slice24.filter { it.weatherCode in listOf(95, 96, 99) }
         val hasThunderstorm = stormHours.isNotEmpty() || current.weatherCode in listOf(95, 96, 99)
         val hasHailOrSevereStorm = slice24.any { it.weatherCode in listOf(96, 99) } || current.weatherCode in listOf(96, 99)
         if (hasThunderstorm) {
             val firstStormHour = stormHours.firstOrNull()?.hourLabel ?: "en cours"
-            // Detect severe convective shear (supercell / tornado / macrorafale risk) when storm + high gusts + low pressure
-            val isSupercellTornadoRisk = (hasHailOrSevereStorm && maxGust24h >= 80.0) ||
+            val isSevereGustyStorm = (hasHailOrSevereStorm && maxGust24h >= 80.0) ||
                 (maxGust24h >= 90.0 && current.surfacePressure <= 1002.0)
 
-            val stormLevel = if (isSupercellTornadoRisk || hasHailOrSevereStorm) {
+            val stormLevel = if (isSevereGustyStorm || hasHailOrSevereStorm) {
                 VigilanceLevel.ORANGE
             } else {
                 VigilanceLevel.JAUNE
             }
 
-            val tornadoBadge = when {
-                isSupercellTornadoRisk -> "Risque Tornade / Supercellule"
+            val stormEventBadge = when {
+                isSevereGustyStorm -> "Orage violent & rafales"
                 hasHailOrSevereStorm -> "Orage fort & Grêle"
                 else -> resolvedStormName
             }
 
-            val stormDesc = if (isSupercellTornadoRisk) {
-                "Cellule orageuse virulente sur $areaLabel dès $firstStormHour avec fort cisaillement de vent (rafales jusqu'à ${maxGust24h.roundToInt()} km/h) : risque de phénomène tourbillonnaire localisé (tornade / front de rafales) et grêle."
+            val stormDesc = if (isSevereGustyStorm) {
+                "Activité orageuse marquée prévue sur $areaLabel dès $firstStormHour avec fortes rafales sous grains (jusqu'à ${maxGust24h.roundToInt()} km/h) et risque de grêle."
             } else {
-                "Activité orageuse prévue sur $areaLabel (dès $firstStormHour) avec averses localement intenses, activité électrique marquée et bourrasques sous grains (${maxGust24h.roundToInt()} km/h)."
+                "Activité orageuse prévue sur $areaLabel (dès $firstStormHour) avec averses localement intenses, activité électrique et bourrasques (${maxGust24h.roundToInt()} km/h)."
             }
 
             alerts.add(
@@ -955,15 +901,15 @@ object MeteoFranceVigilanceService {
                     description = stormDesc,
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Orages", stormLevel, cityName),
-                    eventName = tornadoBadge,
-                    sourceLabel = "$officialSourceTag • Keraunos",
-                    metricBadge = if (isSupercellTornadoRisk) "Cisaillement fort" else "Foudre & Grains"
+                    eventName = stormEventBadge,
+                    sourceLabel = modelSourceTag,
+                    metricBadge = if (isSevereGustyStorm) "Grêle & Rafales" else "Foudre & Grains"
                 )
             )
         }
 
         // =========================================================================
-        // 3. VIGILANCE PLUIE-INONDATION (Seuils horaires & cumul 24h Météo-France)
+        // 3. PLUIE-INONDATION (Seuils horaires & cumul 24h prévisionnels)
         // =========================================================================
         val peakRainEntry = slice24.maxByOrNull { it.precipitationAmount }
         val maxRainHourMm = maxOf(current.precipitation, peakRainEntry?.precipitationAmount ?: 0.0)
@@ -978,11 +924,11 @@ object MeteoFranceVigilanceService {
                     id = "mf_pluie_orange",
                     level = VigilanceLevel.ORANGE,
                     phenomenon = "Pluie-Inondation",
-                    description = "Vigilance Orange Pluie-Inondation sur $areaLabel : cumul très important de ${String.format(Locale.FRANCE, "%.1f", sumRain24hMm)} mm sur 24h (intensité max ${String.format(Locale.FRANCE, "%.1f", maxRainHourMm)} mm/h vers ${peakRainEntry?.hourLabel ?: "aujourd'hui"}).",
+                    description = "Fort cumul pluvieux prévu sur $areaLabel : ${String.format(Locale.FRANCE, "%.1f", sumRain24hMm)} mm sur 24h (intensité max ${String.format(Locale.FRANCE, "%.1f", maxRainHourMm)} mm/h vers ${peakRainEntry?.hourLabel ?: "aujourd'hui"}).",
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Pluie-Inondation", VigilanceLevel.ORANGE, cityName),
                     eventName = resolvedStormName,
-                    sourceLabel = officialSourceTag,
+                    sourceLabel = modelSourceTag,
                     metricBadge = "${String.format(Locale.FRANCE, "%.1f", sumRain24hMm)} mm / 24h"
                 )
             )
@@ -996,14 +942,14 @@ object MeteoFranceVigilanceService {
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Pluie-Inondation", VigilanceLevel.JAUNE, cityName),
                     eventName = resolvedStormName,
-                    sourceLabel = officialSourceTag,
+                    sourceLabel = modelSourceTag,
                     metricBadge = "${String.format(Locale.FRANCE, "%.1f", sumRain24hMm)} mm / 24h"
                 )
             )
         }
 
         // =========================================================================
-        // 4. VIGILANCE NEIGE-VERGLAS (Seuils Météo-France)
+        // 4. NEIGE-VERGLAS (Seuils hivernaux prévisionnels)
         // =========================================================================
         val snowOrFreezingHours = slice24.filter {
             it.weatherCode in listOf(56, 57, 66, 67, 71, 73, 75, 77, 85, 86) ||
@@ -1022,14 +968,14 @@ object MeteoFranceVigilanceService {
                     description = "Conditions hivernales glissantes sur $areaLabel dès $firstFreezeHour (minimale ${String.format(Locale.FRANCE, "%.1f", minTemp)}°C). Risque de verglas ou de tenue neigeuse sur le réseau routier secondaire.",
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Neige-Verglas", snowLevel, cityName),
-                    sourceLabel = officialSourceTag,
+                    sourceLabel = modelSourceTag,
                     metricBadge = "Min ${String.format(Locale.FRANCE, "%.1f", minTemp)}°C"
                 )
             )
         }
 
         // =========================================================================
-        // 5. VIGILANCE CANICULE & GRAND FROID (Seuils biométéorologiques Météo-France)
+        // 5. CANICULE & GRAND FROID (Seuils thermiques prévisionnels)
         // =========================================================================
         val maxTemp24h = maxOf(current.temperature, slice24.maxOfOrNull { it.temperature } ?: current.temperature)
         val minTemp24h = minOf(current.temperature, slice24.minOfOrNull { it.temperature } ?: current.temperature)
@@ -1044,7 +990,7 @@ object MeteoFranceVigilanceService {
                     description = "Forte chaleur sur $areaLabel avec des maximales atteignant ${maxTemp24h.roundToInt()}°C (minimale nocturne ${minTemp24h.roundToInt()}°C).",
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Canicule", heatLevel, cityName),
-                    sourceLabel = officialSourceTag,
+                    sourceLabel = modelSourceTag,
                     metricBadge = "Max ${maxTemp24h.roundToInt()}°C"
                 )
             )
@@ -1058,19 +1004,19 @@ object MeteoFranceVigilanceService {
                     description = "Froid vif sur $areaLabel avec une température minimale descendant à ${minTemp24h.roundToInt()}°C.",
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Grand Froid", coldLevel, cityName),
-                    sourceLabel = officialSourceTag,
+                    sourceLabel = modelSourceTag,
                     metricBadge = "Min ${minTemp24h.roundToInt()}°C"
                 )
             )
         }
 
         // =========================================================================
-        // 6. ALERTE QUALITÉ DE L'AIR (Atmo France / CAMS)
+        // 6. ALERTE QUALITÉ DE L'AIR (Copernicus CAMS via Open-Meteo)
         // =========================================================================
-        if (aqi.eaqi > 60 || aqi.pm25 > 25.0 || aqi.pm10 > 50.0) {
+        if (aqi.isAvailable && (aqi.eaqi > 60 || aqi.pm25 > 25.0 || aqi.pm10 > 50.0)) {
             alerts.add(
                 WeatherAlert(
-                    id = "atmo_pollution",
+                    id = "cams_pollution",
                     level = if (aqi.eaqi > 80 || aqi.pm10 > 80.0) VigilanceLevel.ORANGE else VigilanceLevel.JAUNE,
                     phenomenon = "Pollution de l'Air",
                     description = "Épisode de pollution atmosphérique sur $cityName (Indice européen EAQI ${aqi.eaqi}, PM2.5 ${String.format(Locale.FRANCE, "%.1f", aqi.pm25)} µg/m³, PM10 ${String.format(Locale.FRANCE, "%.1f", aqi.pm10)} µg/m³).",
@@ -1079,7 +1025,7 @@ object MeteoFranceVigilanceService {
                         "Personnes sensibles ou vulnérables : privilégiez les activités calmes et évitez les efforts intenses en extérieur.",
                         "Évitez d'aérer votre logement aux heures de pointe du trafic routier."
                     ),
-                    sourceLabel = "Atmo France & Copernicus CAMS",
+                    sourceLabel = "Copernicus CAMS (via Open-Meteo)",
                     metricBadge = "EAQI ${aqi.eaqi}"
                 )
             )
@@ -1183,47 +1129,31 @@ object MeteoFranceVigilanceService {
             }
         }
 
-        // 2. Check official EUMETNET / Météo-France storm naming lists
-        for (officialName in OFFICIAL_STORM_NAMES_SW) {
-            val regex = Regex("\\b${Regex.escape(officialName)}\\b", RegexOption.IGNORE_CASE)
-            if (regex.containsMatchIn(rawText)) {
-                return "Tempête $officialName"
-            }
-        }
-
+        // Only match explicit named storm/tornado phrases (never bare first names out of context)
         return null
     }
 
     /**
-     * Resolves the official storm or tornado name when synoptic windstorm conditions are detected.
-     * Prioritizes names extracted in real time from Météo-France / MeteoAlarm CAP bulletins
-     * and live French meteorological bulletins (e.g. Tempête Austen, Tempête Boelo).
+     * Resolves an official storm or tornado name strictly from Météo-France / MeteoAlarm bulletins,
+     * or returns a neutral synoptic weather classification when extreme gusts occur without an official name.
      */
     private fun resolveActiveStormOrTornadoName(
         maxGustKmh: Double,
         surfacePressureHpa: Double,
         hasThunderstorm: Boolean,
-        deptCode: String?,
+        @Suppress("UNUSED_PARAMETER") deptCode: String?,
         remoteEventName: String?
     ): String? {
         if (!remoteEventName.isNullOrBlank()) return remoteEventName
-        val cachedLive = cachedLiveStormName?.second
-        if (!cachedLive.isNullOrBlank() && maxGustKmh >= 58.0) return cachedLive
 
-        // Only attach a classification if wind gusts reach strong coup de vent / storm thresholds (>= 65 km/h)
-        if (maxGustKmh < 65.0) return null
+        // Only attach a generic meteorological label if wind gusts reach strong storm thresholds
+        if (maxGustKmh < 85.0) return null
 
-        if (maxGustKmh >= 100.0 && surfacePressureHpa <= 995.0) {
-            return "Tempête synoptique (Météo-France)"
-        } else if (hasThunderstorm && maxGustKmh >= 85.0) {
-            return if (deptCode in listOf("60", "95", "76", "78")) {
-                "Supercellule / Risque Tornade"
-            } else {
-                "Front de rafales orageux"
-            }
+        return when {
+            maxGustKmh >= 100.0 && surfacePressureHpa <= 995.0 -> "Dépression tempétueuse"
+            hasThunderstorm && maxGustKmh >= 85.0 -> "Front de rafales orageux"
+            else -> null
         }
-
-        return null
     }
 
     private fun mapMfColorIdToVigilanceLevel(colorId: Int): VigilanceLevel {
@@ -1340,8 +1270,8 @@ object MeteoFranceVigilanceService {
                     )
                 } else {
                     listOf(
-                        "Prenez garde aux chutes de branches et d'objets sur le secteur de $cityName, particulièrement sous les arbres encore feuillus.",
-                        "Soyez vigilant face aux écarts de trajectoire en deux-roues ou véhicule sur les plateaux dégagés."
+                        "Prenez garde aux chutes de branches et d'objets sur le secteur de $cityName, en particulier dans les parcs et secteurs boisés.",
+                        "Soyez vigilant face aux écarts de trajectoire en deux-roues ou véhicule sur les axes dégagés."
                     )
                 }
             }
@@ -1368,7 +1298,7 @@ object MeteoFranceVigilanceService {
                 "Assurez-vous de la bonne ventilation de vos appareils de chauffage d'appoint (risque de monoxyde de carbone)."
             )
             else -> listOf(
-                "Tenez-vous informé de l'évolution de la situation météorologique officielle Météo-France sur le secteur de $cityName.",
+                "Tenez-vous informé de l'évolution de la situation météorologique sur le secteur de $cityName.",
                 "Adaptez vos déplacements et vos activités extérieures aux conditions annoncées."
             )
         }

@@ -217,13 +217,14 @@ object OutdoorActivityPlanner {
                 maxRainProb = maxRainProb,
                 maxGustKmh = maxGust,
                 avgHumidity = avgHumidity,
-                eaqi = airQuality.eaqi,
+                eaqi = if (airQuality.isAvailable) airQuality.eaqi else 0,
                 windowLabel = "$startHourLabel–$endHourLabel",
                 futureRainLikely = hasRainShortlyAfter(windowSource, bestRange.last)
             )
 
+            val airLabel = if (airQuality.isAvailable) airQuality.levelName else "N/D"
             val detailMetrics = when (type) {
-                OutdoorActivityType.RUNNING -> "$tempFmt • Pluie $maxRainProb% • Air ${airQuality.levelName}"
+                OutdoorActivityType.RUNNING -> "$tempFmt • Pluie $maxRainProb% • Air $airLabel"
                 OutdoorActivityType.CYCLING -> "$tempFmt • Vent $windFmt (raf. $gustFmt) • Pluie $maxRainProb%"
                 OutdoorActivityType.LAUNDRY -> "Humidité $avgHumidity% • Vent $windFmt • Pluie $maxRainProb%"
                 OutdoorActivityType.GARDENING -> "$tempFmt • Pluie $maxRainProb% • Rafales $gustFmt"
@@ -270,7 +271,7 @@ object OutdoorActivityPlanner {
         score -= h.precipitationProbability * 0.72 + h.precipitationAmount * 22.0
         if (h.windSpeed > 18.0) score -= (h.windSpeed - 18.0) * 1.4
         if (h.windGusts > 35.0) score -= (h.windGusts - 35.0) * 0.8
-        if (airQuality.eaqi > 40) score -= (airQuality.eaqi - 40) * 0.85
+        if (airQuality.isAvailable && airQuality.eaqi > 40) score -= (airQuality.eaqi - 40) * 0.85
         if (!h.isDay) score -= 7.0
         return score.roundToInt().coerceIn(5, 100)
     }

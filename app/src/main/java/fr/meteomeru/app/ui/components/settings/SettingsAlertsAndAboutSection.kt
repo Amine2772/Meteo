@@ -243,7 +243,7 @@ internal fun SettingsAlertsNotificationCard() {
                             text = if (alertsEnabled) {
                                 "Surveillance horaire active (WorkManager)"
                             } else {
-                                "Vigilance Orange/Rouge, pluie 1h & brouillard Esches"
+                                "Vigilance Orange/Rouge, pluie 1h & brouillard matinal"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = if (alertsEnabled) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
@@ -318,8 +318,8 @@ internal fun SettingsAlertsNotificationCard() {
                         }
                     )
                     NotificationSubToggleRow(
-                        title = "Brouillard d'inversion matinal (Esches)",
-                        subtitle = "Alerte matinale (05h–09h) si risque d'inversion thermique",
+                        title = "Brouillard d'inversion matinal",
+                        subtitle = "Alerte matinale (05h–09h) si risque d'inversion thermique ou brouillard",
                         checked = inversionEnabled,
                         testTag = "toggle_alert_inversion",
                         onCheckedChange = {

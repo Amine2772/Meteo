@@ -14,21 +14,21 @@ enum class WeatherSource(
         id = "meteofrance",
         displayName = "AROME HD (Météo-France)",
         shortName = "AROME HD",
-        description = "Modèle à maille fine ultra-haute résolution de Météo-France, référence pour les précipitations locales et le vent en France",
+        description = "Modèle à maille fine de Météo-France (0–48h) relayé par ARPEGE (J+2 à J+7) via Open-Meteo, référence pour la France métropolitaine",
         resolution = "1.3 km"
     ),
     BEST_MATCH(
         id = "best_match",
-        displayName = "Fusion Multi-Sources (Météo Optimisée)",
+        displayName = "Sélection Auto Multi-Sources (Open-Meteo)",
         shortName = "Multi-Sources",
-        description = "Agrégation haute fiabilité combinant AROME HD, ECMWF et observations en temps réel",
+        description = "Sélection automatique Open-Meteo combinant le modèle numérique le plus adapté selon la zone géographique et l'échéance",
         resolution = "Multi-modèle"
     ),
     ECMWF(
         id = "ecmwf_ifs025",
-        displayName = "IFS (ECMWF)",
+        displayName = "IFS 0.25° (ECMWF)",
         shortName = "ECMWF",
-        description = "Modèle de référence mondial à moyenne échéance pour les tendances barométriques et températures",
+        description = "Modèle mondial de référence du Centre Européen (ECMWF IFS Open Data 0,25° ≈ 25 km via Open-Meteo) pour les tendances à 7 jours",
         resolution = "25 km"
     )
 }
@@ -70,7 +70,8 @@ data class AirQuality(
     val grassPollen: Double? = null,
     val mugwortPollen: Double? = null,
     val olivePollen: Double? = null,
-    val ragweedPollen: Double? = null
+    val ragweedPollen: Double? = null,
+    val isAvailable: Boolean = true
 ) {
     /**
      * Returns a WCAG-readable badge tint tailored for Dark or Light surfaces
@@ -78,9 +79,11 @@ data class AirQuality(
      */
     fun readableBadgeColor(isDark: Boolean): Color = if (isDark) {
         badgeColor
+    } else if (!isAvailable) {
+        Color(0xFF64748B)
     } else {
         when {
-            eaqi <= 25 -> Color(0xFF059669)
+            eaqi <= 20 -> Color(0xFF059669)
             eaqi <= 40 -> Color(0xFF1D4ED8)
             eaqi <= 60 -> Color(0xFFB45309)
             eaqi <= 80 -> Color(0xFFC2410C)
@@ -89,6 +92,25 @@ data class AirQuality(
     }
 
     companion object {
+        fun unavailable(): AirQuality = AirQuality(
+            eaqi = 0,
+            levelName = "Indisponible",
+            badgeColor = Color(0xFF94A3B8),
+            advice = "Mesures qualité de l'air momentanément indisponibles (Copernicus CAMS via Open-Meteo).",
+            pm25 = 0.0,
+            pm10 = 0.0,
+            no2 = 0.0,
+            o3 = 0.0,
+            so2 = 0.0,
+            uvIndex = 0.0,
+            isAvailable = false
+        )
+
+        /**
+         * Official European Environment Agency (EEA) European Air Quality Index (EAQI) bands:
+         * 0–20: Good (Bonne), 21–40: Fair (Moyenne), 41–60: Moderate (Dégradée),
+         * 61–80: Poor (Mauvaise), 81–100: Very poor (Très mauvaise), >100: Extremely poor.
+         */
         fun fromEaqi(
             eaqi: Int,
             pm25: Double = 0.0,
@@ -102,53 +124,44 @@ data class AirQuality(
             grassPollen: Double? = null,
             mugwortPollen: Double? = null,
             olivePollen: Double? = null,
-            ragweedPollen: Double? = null
+            ragweedPollen: Double? = null,
+            isAvailable: Boolean = true
         ): AirQuality {
-            // Official EEA concentration bands for "Good" (Bonne):
-            // PM2.5 <= 10 µg/m³, PM10 <= 20 µg/m³, NO2 <= 40 µg/m³, O3 <= 50 µg/m³, SO2 <= 100 µg/m³
-            val hasPollutantValues = pm25 > 0.0 || pm10 > 0.0 || no2 > 0.0 || o3 > 0.0
-            val allPollutantsInGoodBand = hasPollutantValues &&
-                pm25 <= 10.0 && pm10 <= 20.0 && no2 <= 40.0 && o3 <= 50.0 && so2 <= 100.0
-
-            val effectiveEaqi = if (allPollutantsInGoodBand && eaqi in 21..25) {
-                val subPm25 = (pm25 / 10.0 * 20.0).toInt()
-                val subPm10 = (pm10 / 20.0 * 20.0).toInt()
-                val subNo2 = (no2 / 40.0 * 20.0).toInt()
-                val subO3 = (o3 / 50.0 * 20.0).toInt()
-                maxOf(1, subPm25, subPm10, subNo2, subO3).coerceAtMost(20)
-            } else {
-                eaqi
-            }
-
+            val safeEaqi = eaqi.coerceAtLeast(0)
             val (name, color, advice) = when {
-                effectiveEaqi <= 25 || allPollutantsInGoodBand -> Triple(
+                safeEaqi <= 20 -> Triple(
                     "Bonne",
                     Color(0xFF10B981),
                     "Qualité de l'air idéale pour toutes vos activités extérieures."
                 )
-                effectiveEaqi <= 40 -> Triple(
+                safeEaqi <= 40 -> Triple(
                     "Moyenne",
                     Color(0xFF3B82F6),
                     "Air convenable. Aucune restriction particulière pour la population générale."
                 )
-                effectiveEaqi <= 60 -> Triple(
+                safeEaqi <= 60 -> Triple(
                     "Dégradée",
                     Color(0xFFEAB308),
                     "Les personnes sensibles aux voies respiratoires peuvent ressentir une légère gêne."
                 )
-                effectiveEaqi <= 80 -> Triple(
+                safeEaqi <= 80 -> Triple(
                     "Mauvaise",
                     Color(0xFFF97316),
                     "Évitez les efforts physiques intenses prolongés en extérieur."
                 )
-                else -> Triple(
+                safeEaqi <= 100 -> Triple(
                     "Très mauvaise",
                     Color(0xFFEF4444),
                     "Alerte pollution active. Privilégiez les activités calmes en intérieur."
                 )
+                else -> Triple(
+                    "Extrêmement mauvaise",
+                    Color(0xFF991B1B),
+                    "Épisode de pollution sévère. Évitez tout effort physique en extérieur."
+                )
             }
             return AirQuality(
-                eaqi = effectiveEaqi,
+                eaqi = safeEaqi,
                 levelName = name,
                 badgeColor = color,
                 advice = advice,
@@ -163,7 +176,8 @@ data class AirQuality(
                 grassPollen = grassPollen,
                 mugwortPollen = mugwortPollen,
                 olivePollen = olivePollen,
-                ragweedPollen = ragweedPollen
+                ragweedPollen = ragweedPollen,
+                isAvailable = isAvailable
             )
         }
     }
@@ -190,18 +204,35 @@ data class CurrentConditions(
     val valleyElevationMeters: Int = 100,
     val plateauElevationMeters: Int = 200,
     val plateauTemperature: Double = temperature,
-    val plateauVisibilityMeters: Double = 10000.0
+    val plateauVisibilityMeters: Double = 10000.0,
+    val hasLivePlateauProbe: Boolean = false,
+    val isSoilTelemetryEstimated: Boolean = false
 )
 
 @Immutable
 data class SpaceWeatherInfo(
-    val kpIndex: Double = 2.3,
-    val kpMax24h: Double = 3.0,
-    val solarWindSpeedKms: Int = 415,
-    val geomagStatus: String = "Calme (G0)",
+    val kpIndex: Double = 0.0,
+    val kpMax24h: Double = 0.0,
+    val solarWindSpeedKms: Int = 0,
+    val geomagStatus: String = "Indisponible",
     val auroraBortle4Alert: Boolean = false,
-    val sourceLabel: String = "NOAA SWPC"
-)
+    val sourceLabel: String = "NOAA SWPC",
+    val isLiveData: Boolean = false,
+    val observedTimeUtc: String? = null
+) {
+    companion object {
+        fun unavailable(): SpaceWeatherInfo = SpaceWeatherInfo(
+            kpIndex = 0.0,
+            kpMax24h = 0.0,
+            solarWindSpeedKms = 0,
+            geomagStatus = "Indisponible",
+            auroraBortle4Alert = false,
+            sourceLabel = "NOAA SWPC (hors-ligne)",
+            isLiveData = false,
+            observedTimeUtc = null
+        )
+    }
+}
 
 @Immutable
 data class ClimateArchiveSummary(
@@ -219,7 +250,9 @@ data class ClimateArchiveSummary(
     val hasHistoricalRecords: Boolean = false,
     val normalsSourceLabel: String = "Météo-France 1991-2020",
     val observedHighDateLabel: String? = null,
-    val observedLowDateLabel: String? = null
+    val observedLowDateLabel: String? = null,
+    val observedDaysCount: Int = 0,
+    val daysInMonth: Int = 30
 )
 
 @Immutable
@@ -234,7 +267,8 @@ data class HourlyForecast(
     val windGusts: Double,
     val humidity: Int,
     val isDay: Boolean,
-    val surfacePressure: Double = 1015.0
+    val surfacePressure: Double = 1015.0,
+    val cloudCoverPercent: Int? = null
 )
 
 @Immutable

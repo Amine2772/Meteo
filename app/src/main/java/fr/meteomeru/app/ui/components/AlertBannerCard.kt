@@ -58,6 +58,7 @@ fun AlertBannerCard(
     alerts: List<WeatherAlert>,
     department: String = "Oise (60)",
     cityName: String = "Méru",
+    isFrenchLocation: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val alertsKey = remember(cityName, alerts) {
@@ -166,7 +167,11 @@ fun AlertBannerCard(
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             AutoResizedText(
-                                text = "Vigilance $deptBadge • Niveau Vert",
+                                text = if (isFrenchLocation) {
+                                    "Vigilance $deptBadge • Niveau Vert"
+                                } else {
+                                    "Suivi météo $deptBadge • Calme"
+                                },
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.5.sp
@@ -266,7 +271,7 @@ fun AlertBannerCard(
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
                                         AutoResizedText(
-                                            text = "Météo-France • $deptBadge",
+                                            text = if (isFrenchLocation) "Météo-France • $deptBadge" else "Seuils météo • $deptBadge",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 letterSpacing = 0.2.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -379,7 +384,11 @@ fun AlertBannerCard(
                                     .padding(11.dp)
                             ) {
                                 Text(
-                                    text = "Aucune vigilance météorologique particulière en vigueur sur le département $deptBadge. Conditions atmosphériques calmes pour les prochaines 24 heures à $cityName.",
+                                    text = if (isFrenchLocation) {
+                                        "Aucune vigilance météorologique particulière en vigueur sur le département $deptBadge. Conditions atmosphériques calmes pour les prochaines 24 heures à $cityName."
+                                    } else {
+                                        "Aucun phénomène météo intense détecté sur les prochaines 24 heures à $cityName d'après les seuils prévisionnels Open-Meteo. (La vigilance officielle Météo-France couvre uniquement la France.)"
+                                    },
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 11.5.sp,
                                         lineHeight = 16.sp
@@ -388,7 +397,11 @@ fun AlertBannerCard(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Source officielle : Vigilance Météo-France ($deptBadge) & AROME HD 1.3 km",
+                                    text = if (isFrenchLocation) {
+                                        "Sources : Vigilance Officielle Météo-France ($deptBadge) & suivi modèle prévisionnel"
+                                    } else {
+                                        "Source : Analyse locale des seuils prévisionnels Open-Meteo"
+                                    },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -517,7 +530,7 @@ private fun AlertDetailItem(alert: WeatherAlert) {
         if (alert.recommendations.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Consignes de comportement Météo-France :",
+                text = "Consignes de prudence :",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = alertColor
             )

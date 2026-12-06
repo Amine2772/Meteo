@@ -275,8 +275,8 @@ fun ModelSelectorBar(
                 val isSelected = source == currentSource
                 val resolutionSubtitle = when (source) {
                     WeatherSource.AROME_HD -> "Maille 1,3 km"
-                    WeatherSource.BEST_MATCH -> "Hybride radar"
-                    WeatherSource.ECMWF -> "IFS 9–25 km"
+                    WeatherSource.BEST_MATCH -> "Sélection auto"
+                    WeatherSource.ECMWF -> "IFS 25 km"
                 }
 
                 Column(
@@ -365,19 +365,19 @@ fun ModelSelectorBar(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     SourceExplanationCard(
-                        title = "AROME HD 1.3 km",
-                        badge = "Recommandé (Météo-France)",
-                        description = "Modèle haute résolution développé par Météo-France. Sa maille ultra-fine de 1.3 km capture fidèlement le relief et les microclimats locaux, les lignes de grains et les averses."
+                        title = "AROME HD / ARPEGE",
+                        badge = "France (Météo-France)",
+                        description = "Modèle haute résolution Météo-France servi via Open-Meteo : maille fine AROME 1,3 km sur 0–48h relayée par ARPEGE (J+2 à J+7) en France métropolitaine. Hors France, bascule automatique sur Open-Meteo Multi-Sources."
                     )
                     SourceExplanationCard(
-                        title = "Fusion Multi-Sources",
-                        badge = "Hybride (Open-Meteo)",
-                        description = "Agrège en temps réel les données AROME, ECMWF et radars pour lisser les prévisions et fiabiliser les probabilités horaires de précipitations."
+                        title = "Sélection Multi-Sources",
+                        badge = "Automatique (Open-Meteo)",
+                        description = "Mode best_match d'Open-Meteo : sélectionne automatiquement le modèle numérique le plus adapté selon la zone géographique et l'échéance (AROME, ICON, GFS, ECMWF…)."
                     )
                     SourceExplanationCard(
-                        title = "ECMWF IFS",
-                        badge = "Moyenne échéance (Europe)",
-                        description = "Le modèle mondial de référence du Centre Européen (maille ~9-25 km), idéal pour la fiabilité des dépressions atlantiques et les tendances à 7 jours."
+                        title = "ECMWF IFS 0.25°",
+                        badge = "Mondial (25 km)",
+                        description = "Modèle mondial Open Data du Centre Européen (maille 0,25° ≈ 25 km via Open-Meteo), référence pour la trajectoire des dépressions et les tendances à 7 jours."
                     )
                 }
             },

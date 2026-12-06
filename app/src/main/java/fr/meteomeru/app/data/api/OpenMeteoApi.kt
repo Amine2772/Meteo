@@ -32,7 +32,7 @@ interface OpenMeteoApi {
         @Query("latitude") latitude: Double = 49.2372,
         @Query("longitude") longitude: Double = 2.1350,
         @Query("current") current: String = "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,dew_point_2m,visibility",
-        @Query("hourly") hourly: String = "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,is_day",
+        @Query("hourly") hourly: String = "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,cloud_cover,is_day",
         @Query("daily") daily: String = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset,uv_index_max",
         @Query("timezone") timezone: String = "Europe/Paris",
         @Query("forecast_hours") forecastHours: Int? = 72,
@@ -51,7 +51,7 @@ interface OpenMeteoApi {
         @Query("current") current: String = "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,dew_point_2m,visibility",
         @Query("minutely_15") minutely15: String? = "precipitation",
         @Query("forecast_minutely_15") forecastMinutely15: Int? = 12,
-        @Query("hourly") hourly: String = "temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,is_day,soil_temperature_0_to_7cm,soil_moisture_0_to_7cm",
+        @Query("hourly") hourly: String = "temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,cloud_cover,is_day,soil_temperature_0_to_7cm,soil_moisture_0_to_7cm",
         @Query("daily") daily: String = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset,uv_index_max,sunshine_duration",
         @Query("timezone") timezone: String = "Europe/Paris",
         @Query("models") models: String? = null,
@@ -264,10 +264,13 @@ object NetworkClient {
 
 /**
  * Fetches live Planetary Kp-index and Solar Wind Speed from NOAA Space Weather Prediction Center (SWPC).
+ * Never fabricates fallback telemetry when NOAA endpoints are unreachable.
  */
 object NoaaSpaceWeatherService {
-    private val KP_REGEX = Regex("""\["\d{4}-\d{2}-\d{2}[^"]*","([0-9.]+)"""")
-    private val SOLAR_WIND_REGEX = Regex(""""WindSpeed"\s*:\s*"?(\d+)"?""")
+    private val KP_ARRAY_REGEX = Regex("""\["(\d{4}-\d{2}-\d{2}[^"]*)","([0-9.]+)"""")
+    private val KP_OBJECT_REGEX = Regex(""""(?:kp|Kp|kp_index)"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?""")
+    private val TIME_TAG_REGEX = Regex(""""time_tag"\s*:\s*"([^"]+)"""")
+    private val SOLAR_WIND_REGEX = Regex(""""(?:WindSpeed|wind_speed)"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?""", RegexOption.IGNORE_CASE)
 
     private val fetchMutex = Mutex()
     @Volatile
@@ -275,97 +278,158 @@ object NoaaSpaceWeatherService {
     @Volatile
     private var cachedAtMillis: Long = 0L
 
+    /**
+     * Parses NOAA SWPC planetary K-index JSON (supports both array-of-arrays and array-of-objects formats).
+     * Returns Triple(latestKp, max24hKp, latestTimeTagUtc) or null if unparseable/empty.
+     */
+    internal fun parseNoaaKpJson(body: String): Triple<Double, Double, String?>? {
+        if (body.isBlank()) return null
+        val arrayMatches = KP_ARRAY_REGEX.findAll(body)
+            .mapNotNull { m ->
+                val ts = m.groupValues.getOrNull(1)
+                val v = m.groupValues.getOrNull(2)?.toDoubleOrNull()
+                if (v != null && v in 0.0..9.5) ts to v.coerceIn(0.0, 9.0) else null
+            }
+            .toList()
+        if (arrayMatches.isNotEmpty()) {
+            val latest = arrayMatches.last()
+            val max24h = arrayMatches.takeLast(8).maxOf { it.second }
+            return Triple(latest.second, max24h, latest.first)
+        }
+
+        val objValues = KP_OBJECT_REGEX.findAll(body)
+            .mapNotNull { it.groupValues.getOrNull(1)?.toDoubleOrNull()?.coerceIn(0.0, 9.0) }
+            .toList()
+        if (objValues.isNotEmpty()) {
+            val latestKp = objValues.last()
+            val max24h = objValues.takeLast(8).maxOrNull() ?: latestKp
+            val latestTs = TIME_TAG_REGEX.findAll(body).lastOrNull()?.groupValues?.getOrNull(1)
+            return Triple(latestKp, max24h, latestTs)
+        }
+        return null
+    }
+
+    /**
+     * Parses NOAA SWPC solar wind speed summary JSON (`WindSpeed` or `wind_speed`, integer or float km/s).
+     */
+    internal fun parseNoaaSolarWindJson(body: String): Int? {
+        if (body.isBlank()) return null
+        val raw = SOLAR_WIND_REGEX.find(body)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: return null
+        val rounded = kotlin.math.round(raw).toInt()
+        return rounded.takeIf { it in 150..2500 }
+    }
+
+    /**
+     * Returns the realistic NOAA SWPC Kp threshold for probable horizon aurora visibility at a given geographic latitude.
+     * Returns null when latitude is too low (< 35° absolute) for aurora outside exceptional Carrington-class events.
+     */
+    fun requiredKpForProbableAurora(latitude: Double): Double? {
+        val absLat = kotlin.math.abs(latitude)
+        return when {
+            absLat >= 64.0 -> 2.5
+            absLat >= 58.0 -> 4.0
+            absLat >= 53.0 -> 5.0 // G1
+            absLat >= 48.0 -> 7.0 // G3 (Northern France / Paris / Méru ~49°N; photographic horizon possible from Kp 6 / G2)
+            absLat >= 43.0 -> 8.0 // G4 (Southern France / Northern Italy)
+            absLat >= 35.0 -> 9.0 // G5 (Extreme historic storms only)
+            else -> null
+        }
+    }
+
+    /**
+     * Returns the Kp threshold for faint long-exposure photographic aurora on the poleward horizon.
+     */
+    fun requiredKpForPhotoHorizonAurora(latitude: Double): Double? {
+        val absLat = kotlin.math.abs(latitude)
+        return when {
+            absLat >= 64.0 -> 2.0
+            absLat >= 58.0 -> 3.5
+            absLat >= 53.0 -> 4.5
+            absLat >= 48.0 -> 6.0 // G2 under dark rural sky facing North
+            absLat >= 43.0 -> 7.0 // G3 under dark sky
+            absLat >= 35.0 -> 8.5 // G4/G5
+            else -> null
+        }
+    }
+
     suspend fun fetchSpaceWeather(): fr.meteomeru.app.data.model.SpaceWeatherInfo = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val existing = cachedSpaceWeather
-        if (existing != null && (now - cachedAtMillis) < 15 * 60 * 1000L) {
+        if (existing != null && existing.isLiveData && (now - cachedAtMillis) < 15 * 60 * 1000L) {
             return@withContext existing
         }
 
         fetchMutex.withLock {
             val recheckNow = System.currentTimeMillis()
             val recheck = cachedSpaceWeather
-            if (recheck != null && (recheckNow - cachedAtMillis) < 15 * 60 * 1000L) {
+            if (recheck != null && recheck.isLiveData && (recheckNow - cachedAtMillis) < 15 * 60 * 1000L) {
                 return@withLock recheck
             }
 
             try {
-                val (kpPair, solarWindSpeed) = coroutineScope {
+                val (kpTriple, solarWindSpeed) = coroutineScope {
                     val kpDeferred = async {
-                        var latestKp = 2.3
-                        var max24hKp = 3.0
-                        val kpReq = okhttp3.Request.Builder()
-                            .url("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json")
-                            .build()
-                        NetworkClient.okHttpClient.newCall(kpReq).execute().use { resp ->
-                            if (resp.isSuccessful) {
-                                val body = resp.body?.string().orEmpty()
-                                val matches = KP_REGEX.findAll(body)
-                                    .mapNotNull { it.groupValues.getOrNull(1)?.toDoubleOrNull() }
-                                    .toList()
-                                if (matches.isNotEmpty()) {
-                                    latestKp = matches.last().coerceIn(0.0, 9.0)
-                                    max24hKp = (matches.takeLast(8).maxOrNull() ?: latestKp).coerceIn(0.0, 9.0)
-                                }
+                        runCatching {
+                            val kpReq = okhttp3.Request.Builder()
+                                .url("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json")
+                                .build()
+                            NetworkClient.okHttpClient.newCall(kpReq).execute().use { resp ->
+                                if (resp.isSuccessful) {
+                                    parseNoaaKpJson(resp.body?.string().orEmpty())
+                                } else null
                             }
-                        }
-                        latestKp to max24hKp
+                        }.getOrNull()
                     }
 
                     val windDeferred = async {
-                        var speed = 420
-                        val windReq = okhttp3.Request.Builder()
-                            .url("https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json")
-                            .build()
-                        NetworkClient.okHttpClient.newCall(windReq).execute().use { resp ->
-                            if (resp.isSuccessful) {
-                                val body = resp.body?.string().orEmpty()
-                                val speedMatch = SOLAR_WIND_REGEX.find(body)
-                                val parsed = speedMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
-                                if (parsed != null && parsed in 200..2000) {
-                                    speed = parsed
-                                }
+                        runCatching {
+                            val windReq = okhttp3.Request.Builder()
+                                .url("https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json")
+                                .build()
+                            NetworkClient.okHttpClient.newCall(windReq).execute().use { resp ->
+                                if (resp.isSuccessful) {
+                                    parseNoaaSolarWindJson(resp.body?.string().orEmpty())
+                                } else null
                             }
-                        }
-                        speed
+                        }.getOrNull()
                     }
 
                     kpDeferred.await() to windDeferred.await()
                 }
 
-                val (latestKp, max24hKp) = kpPair
+                if (kpTriple == null) {
+                    return@withLock recheck ?: fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
+                }
+
+                val (latestKp, max24hKp, observedUtc) = kpTriple
                 val status = formatGeomagStatus(latestKp)
                 val result = fr.meteomeru.app.data.model.SpaceWeatherInfo(
                     kpIndex = kotlin.math.round(latestKp * 10.0) / 10.0,
                     kpMax24h = kotlin.math.round(max24hKp * 10.0) / 10.0,
-                    solarWindSpeedKms = solarWindSpeed,
+                    solarWindSpeedKms = solarWindSpeed ?: 0,
                     geomagStatus = status,
-                    auroraBortle4Alert = latestKp >= 5.0 || max24hKp >= 5.0,
-                    sourceLabel = "NOAA SWPC (Direct)"
+                    auroraBortle4Alert = latestKp >= 6.0 || max24hKp >= 6.0,
+                    sourceLabel = "NOAA SWPC (Direct)",
+                    isLiveData = true,
+                    observedTimeUtc = observedUtc
                 )
                 cachedSpaceWeather = result
                 cachedAtMillis = recheckNow
                 result
             } catch (_: Exception) {
-                recheck ?: fr.meteomeru.app.data.model.SpaceWeatherInfo(
-                    kpIndex = 2.3,
-                    kpMax24h = 3.0,
-                    solarWindSpeedKms = 415,
-                    geomagStatus = "Calme (G0)",
-                    auroraBortle4Alert = false,
-                    sourceLabel = "NOAA SWPC"
-                )
+                recheck ?: fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
             }
         }
     }
 
     fun formatGeomagStatus(kp: Double): String = when {
-        kp >= 8.0 -> "Tempête extrême (G4/G5)"
+        kp >= 9.0 -> "Tempête extrême (G5)"
+        kp >= 8.0 -> "Tempête sévère (G4)"
         kp >= 7.0 -> "Tempête forte (G3)"
         kp >= 6.0 -> "Tempête modérée (G2)"
-        kp >= 5.0 -> "Tempête géomagnétique (G1)"
-        kp >= 4.0 -> "Magnétosphère active"
-        kp >= 3.0 -> "Instable (Calme à modéré)"
+        kp >= 5.0 -> "Tempête mineure (G1)"
+        kp >= 4.0 -> "Activité géomagnétique (G0)"
+        kp >= 3.0 -> "Instable (G0)"
         else -> "Calme (G0)"
     }
 }

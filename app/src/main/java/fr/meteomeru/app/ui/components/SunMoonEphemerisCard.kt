@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
+import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
@@ -67,61 +68,194 @@ import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.WeatherUnits
 import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.PI
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.round
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Astronomical Moon Phase computation helper based on synodic lunar month (29.53058867 days).
+ * High-precision Lunar Phase computation using Jean Meeus (Astronomical Algorithms, Ch. 47–48)
+ * mean elongation & first-order solar/lunar anomaly corrections (< 0.5% illumination accuracy).
  */
 @androidx.compose.runtime.Immutable
 data class MoonPhaseInfo(
     val phaseName: String,
     val illuminationPercent: Int,
     val phaseFraction: Float, // 0.0 (New) -> 0.5 (Full) -> 1.0 (New)
-    val description: String
+    val description: String,
+    val lunarAgeDays: Double = 0.0
 )
 
 object MoonCalculator {
-    // Reference New Moon: Jan 11, 2024 at 11:57 UTC (in milliseconds epoch)
-    private const val KNOWN_NEW_MOON_MILLIS = 1704974220000L
-    private const val SYNODIC_MONTH_MILLIS = 29.53058867 * 24.0 * 60.0 * 60.0 * 1000.0
+    private const val SYNODIC_MONTH_DAYS = 29.530588861
+
+    private fun normalizeDeg(deg: Double): Double = ((deg % 360.0) + 360.0) % 360.0
 
     fun calculateCurrentMoon(currentTimeMillis: Long = System.currentTimeMillis()): MoonPhaseInfo {
-        val diffMillis = currentTimeMillis - KNOWN_NEW_MOON_MILLIS
-        val cycles = diffMillis / SYNODIC_MONTH_MILLIS
-        val phaseFraction = ((cycles % 1.0) + 1.0) % 1.0 // Normalized 0.0 .. 1.0
+        // Julian Day from Unix epoch (1970-01-01T00:00:00Z = JD 2440587.5)
+        val jd = currentTimeMillis / 86_400_000.0 + 2440587.5
+        // Julian centuries since J2000.0 (JD 2451545.0)
+        val t = (jd - 2451545.0) / 36525.0
+        val t2 = t * t
+        val t3 = t2 * t
 
-        // Illumination: 0% at New Moon (0.0 or 1.0), 100% at Full Moon (0.50)
-        // Formula: (1 - cos(2 * PI * phaseFraction)) / 2
-        val illuminationFraction = (1.0 - cos(2.0 * PI * phaseFraction)) / 2.0
-        val illuminationPercent = (illuminationFraction * 100.0).toInt().coerceIn(0, 100)
+        // Mean elongation of the Moon (D), Sun's mean anomaly (M), Moon's mean anomaly (M') in degrees (Meeus Ch. 47)
+        val dDeg = normalizeDeg(297.8501921 + 445267.1114034 * t - 0.0018819 * t2 + t3 / 545868.0)
+        val mSunDeg = normalizeDeg(357.5291092 + 35999.0502909 * t - 0.0001536 * t2)
+        val mMoonDeg = normalizeDeg(134.9633964 + 477198.8675055 * t + 0.0087414 * t2 + t3 / 69699.0)
+
+        val dRad = Math.toRadians(dDeg)
+        val mSunRad = Math.toRadians(mSunDeg)
+        val mMoonRad = Math.toRadians(mMoonDeg)
+
+        // Phase angle i in degrees (Meeus Ch. 48, eq. 48.4)
+        val phaseAngleDeg = 180.0 - dDeg -
+            6.289 * sin(mMoonRad) +
+            2.100 * sin(mSunRad) -
+            1.274 * sin(2.0 * dRad - mMoonRad) -
+            0.658 * sin(2.0 * dRad) -
+            0.214 * sin(2.0 * mMoonRad) -
+            0.110 * sin(dRad)
+
+        val illuminationFraction = ((1.0 + cos(Math.toRadians(phaseAngleDeg))) / 2.0).coerceIn(0.0, 1.0)
+        val illuminationPercent = (illuminationFraction * 100.0).roundToInt().coerceIn(0, 100)
+
+        // True orbital elongation correction for waxing/waning phase fraction (0..1) and age in days
+        val trueElongationDeg = normalizeDeg(
+            dDeg + 6.289 * sin(mMoonRad) - 2.100 * sin(mSunRad) + 1.274 * sin(2.0 * dRad - mMoonRad)
+        )
+        val phaseFraction = (trueElongationDeg / 360.0).coerceIn(0.0, 1.0)
+        val lunarAgeDays = round(phaseFraction * SYNODIC_MONTH_DAYS * 10.0) / 10.0
 
         val (name, desc) = when {
             phaseFraction < 0.03 || phaseFraction >= 0.97 ->
-                Pair("Nouvelle Lune", "Disque sombre invisible • Ciel étoilé optimal")
+                Pair("Nouvelle Lune", "Disque quasi invisible ($illuminationPercent%) • Ciel noir optimal")
             phaseFraction < 0.22 ->
-                Pair("Premier Croissant", "Fin croissant d'or au couchant")
+                Pair("Premier Croissant", "Croissant lumineux visible en soirée après le coucher du Soleil")
             phaseFraction < 0.28 ->
-                Pair("Premier Quartier", "Demi-lune visible dès l'après-midi")
+                Pair("Premier Quartier", "Demi-lune visible l'après-midi et en première partie de nuit")
             phaseFraction < 0.47 ->
-                Pair("Gibbeuse Croissante", "Forte clarté nocturne montante")
+                Pair("Gibbeuse Croissante", "Forte clarté lunaire montante ($illuminationPercent%)")
             phaseFraction < 0.53 ->
-                Pair("Pleine Lune", "Disque lunaire 100% illuminé toute la nuit")
+                Pair("Pleine Lune", "Disque lunaire illuminé à $illuminationPercent% visible toute la nuit")
             phaseFraction < 0.72 ->
-                Pair("Gibbeuse Décroissante", "Lumière douce déclinante")
+                Pair("Gibbeuse Décroissante", "Lune lumineuse ($illuminationPercent%) se levant après le crépuscule")
             phaseFraction < 0.78 ->
-                Pair("Dernier Quartier", "Demi-lune visible en fin de nuit")
+                Pair("Dernier Quartier", "Demi-lune visible en seconde partie de nuit et à l'aube")
             else ->
-                Pair("Dernier Croissant", "Faucille d'argent à l'aube")
+                Pair("Dernier Croissant", "Fin croissant visible à l'Est avant le lever du Soleil")
         }
 
         return MoonPhaseInfo(
             phaseName = name,
             illuminationPercent = illuminationPercent,
             phaseFraction = phaseFraction.toFloat(),
-            description = desc
+            description = desc,
+            lunarAgeDays = lunarAgeDays
+        )
+    }
+}
+
+/**
+ * Pure Spherical Astronomy Solar Twilight & Golden Hour Calculator (NOAA / Meeus equations).
+ * Accurately computes Civil (-6°), Nautical (-12°), Astronomical (-18°) twilight and Golden Hour (+6°)
+ * for any latitude, longitude, date, and timezone — including summer no-astronomical-night above ~48.5°.
+ */
+@androidx.compose.runtime.Immutable
+data class SolarTwilightInfo(
+    val goldenHourEveningStartMins: Int?,
+    val sunsetMins: Int?,
+    val civilDuskMins: Int?,
+    val nauticalDuskMins: Int?,
+    val astroDuskMins: Int?,
+    val astroDawnMins: Int?,
+    val nauticalDawnMins: Int?,
+    val civilDawnMins: Int?,
+    val sunriseMins: Int?,
+    val hasAstronomicalNight: Boolean,
+    val isPolarNight: Boolean,
+    val isMidnightSun: Boolean
+)
+
+object SolarTwilightCalculator {
+    fun formatMinutes(totalMins: Int?): String {
+        if (totalMins == null) return "—"
+        val norm = ((totalMins % 1440) + 1440) % 1440
+        return String.format(Locale.FRANCE, "%02dh%02d", norm / 60, norm % 60)
+    }
+
+    fun computeTwilights(
+        latitude: Double,
+        longitude: Double,
+        timezoneId: String = "Europe/Paris",
+        nowMillis: Long = System.currentTimeMillis()
+    ): SolarTwilightInfo {
+        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
+        val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+        val tzOffsetHours = tz.getOffset(nowMillis) / 3_600_000.0
+
+        // Fractional year gamma in radians (NOAA solar equations)
+        val gamma = 2.0 * PI / 365.0 * (dayOfYear - 1)
+        val eqTimeMins = 229.18 * (
+            0.000075 +
+                0.001868 * cos(gamma) - 0.032077 * sin(gamma) -
+                0.014615 * cos(2.0 * gamma) - 0.040849 * sin(2.0 * gamma)
+            )
+        val declRad = 0.006918 -
+            0.399912 * cos(gamma) + 0.070257 * sin(gamma) -
+            0.006758 * cos(2.0 * gamma) + 0.000907 * sin(2.0 * gamma) -
+            0.002697 * cos(3.0 * gamma) + 0.00148 * sin(3.0 * gamma)
+
+        val latRad = Math.toRadians(latitude.coerceIn(-89.5, 89.5))
+        // Solar noon in local civil minutes from midnight
+        val solarNoonMins = 720.0 - 4.0 * longitude - eqTimeMins + tzOffsetHours * 60.0
+
+        // Returns Pair(morningMins, eveningMins) for target solar altitude h0Deg, or null if Sun never crosses h0Deg
+        fun crossingPair(altitudeDeg: Double): Pair<Int, Int>? {
+            val sinH0 = sin(Math.toRadians(altitudeDeg))
+            val denom = cos(latRad) * cos(declRad)
+            if (kotlin.math.abs(denom) < 1e-9) return null
+            val cosH = (sinH0 - sin(latRad) * sin(declRad)) / denom
+            if (cosH < -1.0 || cosH > 1.0) return null
+            val haDeg = Math.toDegrees(acos(cosH))
+            val morning = (solarNoonMins - 4.0 * haDeg).roundToInt()
+            val evening = (solarNoonMins + 4.0 * haDeg).roundToInt()
+            return morning to evening
+        }
+
+        // Check midnight sun / polar night using standard refraction sunrise/sunset (-0.833°)
+        val cosSunHoriz = (sin(Math.toRadians(-0.833)) - sin(latRad) * sin(declRad)) /
+            (cos(latRad) * cos(declRad)).coerceAtLeast(1e-9)
+        val isMidnightSun = cosSunHoriz < -1.0
+        val isPolarNight = cosSunHoriz > 1.0
+
+        val sunHoriz = crossingPair(-0.833)
+        val golden = crossingPair(6.0)
+        val civil = crossingPair(-6.0)
+        val nautical = crossingPair(-12.0)
+        val astro = crossingPair(-18.0)
+
+        val cosAstro = (sin(Math.toRadians(-18.0)) - sin(latRad) * sin(declRad)) /
+            (cos(latRad) * cos(declRad)).coerceAtLeast(1e-9)
+        val hasAstroNight = cosAstro >= -1.0 // false when Sun stays above -18° all night (e.g. June at 49°N)
+
+        return SolarTwilightInfo(
+            goldenHourEveningStartMins = golden?.second,
+            sunsetMins = sunHoriz?.second,
+            civilDuskMins = civil?.second,
+            nauticalDuskMins = nautical?.second,
+            astroDuskMins = astro?.second,
+            astroDawnMins = astro?.first,
+            nauticalDawnMins = nautical?.first,
+            civilDawnMins = civil?.first,
+            sunriseMins = sunHoriz?.first,
+            hasAstronomicalNight = hasAstroNight,
+            isPolarNight = isPolarNight,
+            isMidnightSun = isMidnightSun
         )
     }
 }
@@ -797,9 +931,12 @@ fun SunCyclesAndMoonCard(
                                 if (illumination in 7..93) {
                                     val isWaxing = fraction <= 0.5f
                                     val steps = 32
-                                    val rawOffset = ((illumination - 50f) / 50f).coerceIn(-1f, 1f)
-                                    val terminatorFactor = kotlin.math.sign(rawOffset) * kotlin.math.sqrt(kotlin.math.abs(rawOffset))
-                                    val limbSign = if (isWaxing) 1f else -1f
+                                    // Geometrically exact orthogonal projection of lunar terminator ellipse:
+                                    // semi-minor axis = cos(phaseAngle) = (2 * k - 1) = (illumination - 50) / 50
+                                    val terminatorFactor = ((illumination - 50f) / 50f).coerceIn(-1f, 1f)
+                                    // Northern Hemisphere: waxing lit on RIGHT (+1); Southern Hemisphere: waxing lit on LEFT (-1)
+                                    val hemisphereSign = if (city.latitude >= 0.0) 1f else -1f
+                                    val limbSign = (if (isWaxing) 1f else -1f) * hemisphereSign
 
                                     crescentPath.rewind()
                                     for (i in 0..steps) {
@@ -844,6 +981,8 @@ fun AstroNightSkyCard(
     hourly: List<HourlyForecast> = emptyList(),
     city: fr.meteomeru.app.data.model.CityLocation = fr.meteomeru.app.data.model.CityLocation.MERU,
     spaceWeather: fr.meteomeru.app.data.model.SpaceWeatherInfo = fr.meteomeru.app.data.model.SpaceWeatherInfo(),
+    timezoneId: String = "Europe/Paris",
+    activeSource: WeatherSource = WeatherSource.AROME_HD,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
@@ -862,8 +1001,8 @@ fun AstroNightSkyCard(
             // =========================================================================
             // SECTION 3: OBSERVATION CÉLESTE & ASTROPHOTOGRAPHIE (SCORE & BORTLE)
             // =========================================================================
-            val stargazing = remember(current, hourly, moonInfo.illuminationPercent, city.id, city.latitude, city.longitude, units.temperature) {
-                computeStargazingIndex(current, hourly, moonInfo.illuminationPercent, city, units)
+            val stargazing = remember(current, hourly, moonInfo.illuminationPercent, city.id, city.latitude, city.longitude, units.temperature, activeSource) {
+                computeStargazingIndex(current, hourly, moonInfo.illuminationPercent, city, units, activeSource)
             }
             var showAstroDetails by androidx.compose.runtime.saveable.rememberSaveable(city.id, current.isDay) {
                 mutableStateOf(!current.isDay)
@@ -1100,7 +1239,7 @@ fun AstroNightSkyCard(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Couverture nuageuse AROME",
+                                    text = "Couverture nuageuse (${activeSource.shortName})",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1275,13 +1414,14 @@ fun AstroNightSkyCard(
                             }
                         }
 
-                        // 6. Frise de « Vraie Nuit Noire », Indice Géomagnétique NOAA (Kp & Vent Solaire) & Radar ISS / Météores
+                        // 6. Frise de « Vraie Nuit Noire », Indice Géomagnétique NOAA (Kp & Vent Solaire), Crépuscules & Météores IMO
                         DeepSkyAndSpaceWeatherPanel(
                             sunCalc = sunCalc,
                             moonInfo = moonInfo,
                             spaceWeather = spaceWeather,
                             city = city,
-                            bortleClass = stargazing.bortleClass
+                            bortleClass = stargazing.bortleClass,
+                            timezoneId = timezoneId
                         )
                     }
                     }
@@ -1309,7 +1449,7 @@ private data class StargazingData(
 )
 
 @androidx.compose.runtime.Immutable
-private data class BortleProfile(
+internal data class BortleProfile(
     val bortleClass: Int,
     val title: String,
     val sqm: String,
@@ -1330,64 +1470,88 @@ private fun haversineDistanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: 
 }
 
 /**
- * Determines the realistic official Bortle Dark-Sky Scale classification, SQM sky brightness,
- * and light-pollution summary for the active city (e.g., Bortle 9 for Paris intra-muros,
- * Bortle 8 for Lyon/Marseille/Lille/Rouen, Bortle 7 for Cergy/Creil/Amiens,
- * Bortle 6 for Beauvais/Compiègne/Chantilly, Bortle 5 for Senlis, Bortle 4 for Méru).
+ * Determines an indicative Bortle Dark-Sky Scale classification based on published VIIRS / World Atlas
+ * light-pollution zones (Falchi et al., 2016) for mapped French & international cities.
+ * For unmapped cities, returns an honest unmapped state (bortleClass = 0) instead of fabricating "Bortle 4".
  */
-private fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation): BortleProfile {
+internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation): BortleProfile {
     val nameLower = city.name.lowercase(Locale.FRANCE)
     val postal = city.postalCode.trim()
     val deptLower = city.department.lowercase(Locale.FRANCE)
     val distParisKm = haversineDistanceKm(city.latitude, city.longitude, 48.8566, 2.3522)
 
+    val class9WorldCities = listOf(
+        "tokyo", "new york", "londres", "london", "madrid", "barcelone", "barcelona",
+        "rome", "roma", "milan", "milano", "berlin", "amsterdam", "bruxelles", "brussels",
+        "dubaï", "dubai", "alger", "casablanca", "montréal", "montreal", "le caire", "cairo",
+        "los angeles", "chicago", "séoul", "seoul", "shanghai", "hong kong", "singapour", "singapore",
+        "mexico", "são paulo", "istanbul", "moscou", "moscow", "athènes", "athens", "lisbonne", "lisbon"
+    )
+    val class8WorldCities = listOf(
+        "lyon", "marseille", "lille", "rouen", "toulouse", "bordeaux", "nice", "nantes",
+        "strasbourg", "montpellier", "rennes", "grenoble", "toulon", "roubaix", "tourcoing",
+        "saint-denis", "argenteuil", "montreuil", "boulogne", "nanterre", "créteil", "creteil",
+        "tunis", "rabat", "oran", "marrakech", "dakar", "abidjan", "monaco", "genève", "geneve", "geneva",
+        "saint-étienne", "saint-etienne", "mulhouse", "aix-en-provence", "cannes", "antibes"
+    )
+    val class7Cities = listOf(
+        "cergy", "pontoise", "creil", "amiens", "reims", "dijon", "angers", "nîmes", "nimes",
+        "clermont-ferrand", "tours", "orléans", "orleans", "metz", "nancy", "caen", "brest",
+        "le havre", "versailles", "le mans", "perpignan", "besançon", "besancon", "limoges",
+        "poitiers", "pau", "avignon", "annecy", "la rochelle", "biarritz", "bayonne", "valence",
+        "chambéry", "chambery", "dunkerque", "valenciennes", "troyes", "meaux", "melun", "évry", "evry",
+        "lausanne", "luxembourg", "tanger", "agadir", "fort-de-france", "pointe-à-pitre", "pointe-a-pitre"
+    )
+    val class6Cities = listOf(
+        "beauvais", "compiègne", "compiegne", "chantilly", "nogent-sur-oise", "arras", "calais",
+        "saint-quentin", "chartres", "évreux", "evreux", "blois", "bourges", "colmar", "béziers", "beziers",
+        "carcassonne", "tarbes", "lorient", "vannes", "quimper", "saint-malo", "saint-brieuc",
+        "cherbourg", "ajaccio", "bastia", "soissons", "laon", "deauville"
+    )
+    val class5Cities = listOf(
+        "méru", "meru", "senlis", "chambly", "bornel", "l'isle-adam", "persan", "clermont",
+        "gouvieux", "noyon", "gisors", "chamonix"
+    )
+    val class4Towns = listOf(
+        "amblainville", "andeville", "noailles", "chaumont-en-vexin"
+    )
+
     return when {
         // Easter Egg dark-sky locations
         city.id == "egg_atlantide" || city.id == "egg_poudlard" || city.id == "egg_polenord" -> BortleProfile(
             bortleClass = 1,
-            title = "Classe 1 : Ciel noir d'excellence (Bortle 1)",
-            sqm = "SQM 21.9 mag/arcsec²",
-            summary = "Potentiel du site (hors nuages/lune) : Zéro pollution lumineuse artificielle à ${city.name} (magn. limite ~7.6). Voie Lactée sculptée projetant des ombres au sol, lumière zodiacale et Gegenschein visibles à l'œil nu.",
+            title = "Classe 1 : Ciel noir fictif (Bortle 1)",
+            sqm = "SQM ~21.9 mag/arcsec²",
+            summary = "Lieu imaginaire / polaire sans pollution lumineuse à ${city.name} (magn. limite ~7.6).",
             badgeColor = Color(0xFF10B981),
-            scorePenalty = -0.4 // Bonus
+            scorePenalty = -0.4
         )
 
         city.id == "egg_meru3000" -> BortleProfile(
             bortleClass = 3,
-            title = "Classe 3 : Dôme bioluminescent (Bortle 3)",
-            sqm = "SQM 21.5 mag/arcsec²",
-            summary = "Potentiel du site (hors nuages/lune) : Éclairage quantique directionnel zéro-halo à ${city.name}. Voie Lactée richement détaillée du zénith à l'horizon et nébuleuses accessibles sans filtre.",
+            title = "Classe 3 : Ciel futuriste (Bortle 3)",
+            sqm = "SQM ~21.5 mag/arcsec²",
+            summary = "Scénario futuriste zéro-halo à ${city.name}. Voie Lactée détaillée du zénith à l'horizon.",
             badgeColor = Color(0xFF10B981),
             scorePenalty = -0.2
         )
 
-        // CLASSE 9 : Hyper-centre métropolitain — PARIS (75) & Petite Couronne dense (< 13 km de Notre-Dame)
+        // CLASSE 9 : Hyper-centres métropolitains mondiaux & Paris intra-muros
         nameLower.contains("paris") ||
                 postal.startsWith("75") ||
                 deptLower.contains("paris") ||
-                distParisKm <= 13.0 -> BortleProfile(
+                distParisKm <= 13.0 ||
+                class9WorldCities.any { nameLower.contains(it) } -> BortleProfile(
             bortleClass = 9,
-            title = "Classe 9 : Hyper-centre urbain (Bortle 9)",
-            sqm = "SQM 17.4 mag/arcsec²",
-            summary = "Voie Lactée totalement invisible à ${city.name}. Dôme de pollution lumineuse intense sur 360° (magn. limite ~3.8). Seuls la Lune, les planètes majeures (Jupiter, Saturne, Vénus) et quelques étoiles brillantes sont observables. Filtres à bande étroite (Hα/OIII) indispensables en astrophoto.",
+            title = "Classe 9 : Hyper-centre urbain (Bortle 9 • est.)",
+            sqm = "SQM ~17.5 mag/arcsec²",
+            summary = "Voie Lactée invisible à ${city.name}. Fort dôme lumineux urbain (magn. limite ~3.8–4.0). Seuls la Lune, les planètes brillantes et les étoiles majeures restent accessibles à l'œil nu.",
             badgeColor = Color(0xFFEF4444),
-            scorePenalty = 5.8
+            scorePenalty = 5.6
         )
 
-        // CLASSE 8 : Grandes métropoles françaises & Couronne urbaine dense (13 à 23 km de Paris)
-        nameLower.contains("lyon") ||
-                nameLower.contains("marseille") ||
-                nameLower.contains("lille") ||
-                nameLower.contains("rouen") ||
-                nameLower.contains("toulouse") ||
-                nameLower.contains("bordeaux") ||
-                nameLower.contains("nice") ||
-                nameLower.contains("nantes") ||
-                nameLower.contains("strasbourg") ||
-                nameLower.contains("montpellier") ||
-                nameLower.contains("rennes") ||
-                nameLower.contains("grenoble") ||
-                nameLower.contains("toulon") ||
+        // CLASSE 8 : Grandes métropoles & couronne urbaine dense
+        class8WorldCities.any { nameLower.contains(it) } ||
                 postal.startsWith("690") ||
                 postal.startsWith("130") ||
                 postal.startsWith("590") ||
@@ -1404,88 +1568,74 @@ private fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation)
                 postal.startsWith("94") ||
                 distParisKm <= 23.0 -> BortleProfile(
             bortleClass = 8,
-            title = "Classe 8 : Ciel urbain dense (Bortle 8)",
-            sqm = "SQM 18.4 mag/arcsec²",
-            summary = "Fond de ciel fortement blanchi par l'éclairage urbain de ${city.name} (magn. limite ~4.3). Voie Lactée invisible. Observation centrée sur la Lune, les planètes, les étoiles doubles et quelques amas ouverts brillants (Pléiades, M42 au télescope).",
+            title = "Classe 8 : Ciel urbain dense (Bortle 8 • est.)",
+            sqm = "SQM ~18.4 mag/arcsec²",
+            summary = "Fond de ciel fortement blanchi par l'éclairage urbain à ${city.name} (magn. limite ~4.3). Voie Lactée invisible ; observation privilégiée de la Lune, des planètes et des amas brillants au télescope.",
             badgeColor = Color(0xFFF97316),
             scorePenalty = 4.2
         )
 
-        // CLASSE 7 : Agglomérations & Pôles périurbains denses (Cergy-Pontoise, Creil, Amiens, Reims, Dijon, Angers, Tours, Orléans, Brest, Caen, Metz, Nancy...)
-        nameLower.contains("cergy") ||
-                nameLower.contains("pontoise") ||
-                nameLower.contains("creil") ||
-                nameLower.contains("amiens") ||
-                nameLower.contains("reims") ||
-                nameLower.contains("dijon") ||
-                nameLower.contains("angers") ||
-                nameLower.contains("nîmes") ||
-                nameLower.contains("nimes") ||
-                nameLower.contains("clermont-ferrand") ||
-                nameLower.contains("tours") ||
-                nameLower.contains("orléans") ||
-                nameLower.contains("orleans") ||
-                nameLower.contains("metz") ||
-                nameLower.contains("nancy") ||
-                nameLower.contains("caen") ||
-                nameLower.contains("brest") ||
-                nameLower.contains("le havre") ||
-                nameLower.contains("versailles") ||
+        // CLASSE 7 : Agglomérations & Pôles périurbains denses
+        class7Cities.any { nameLower.contains(it) } ||
                 postal.startsWith("950") ||
                 postal == "60100" ||
                 postal.startsWith("800") ||
                 distParisKm <= 35.0 -> BortleProfile(
             bortleClass = 7,
-            title = "Classe 7 : Transition urbaine (Bortle 7)",
-            sqm = "SQM 19.2 mag/arcsec²",
-            summary = "Halo lumineux marqué sur tout l'horizon à ${city.name} (magn. limite ~4.8). Voie Lactée très faible ou indiscernable. Les objets Messier brillants (M13, M31, M42) restent accessibles au télescope avec filtre anti-pollution (CLS/UHC).",
+            title = "Classe 7 : Transition urbaine (Bortle 7 • est.)",
+            sqm = "SQM ~19.2 mag/arcsec²",
+            summary = "Halo lumineux marqué sur tout l'horizon à ${city.name} (magn. limite ~4.8). Voie Lactée très faible ou indiscernable ; objets Messier brillants accessibles au télescope.",
             badgeColor = Color(0xFFF59E0B),
             scorePenalty = 2.6
         )
 
-        // CLASSE 6 : Villes moyennes (Beauvais, Compiègne, Chantilly)
-        nameLower.contains("beauvais") ||
-                nameLower.contains("compiègne") ||
-                nameLower.contains("compiegne") ||
-                nameLower.contains("chantilly") ||
+        // CLASSE 6 : Villes moyennes (Beauvais, Compiègne, Chantilly, ...)
+        class6Cities.any { nameLower.contains(it) } ||
                 postal == "60000" ||
                 postal == "60200" ||
                 postal == "60500" -> BortleProfile(
             bortleClass = 6,
-            title = "Classe 6 : Banlieue lumineuse (Bortle 6)",
-            sqm = "SQM 19.9 mag/arcsec²",
-            summary = "Potentiel du site (hors nuages/lune) : Voie Lactée perceptible au zénith par nuit transparente à ${city.name} (magn. limite ~5.3). Halo urbain visible vers l'horizon. Bon potentiel en planétaire et ciel profond brillant.",
+            title = "Classe 6 : Banlieue lumineuse (Bortle 6 • est.)",
+            sqm = "SQM ~19.8 mag/arcsec²",
+            summary = "Voie Lactée faiblement perceptible au zénith par nuit très transparente à ${city.name} (magn. limite ~5.3). Bon potentiel en planétaire et ciel profond brillant.",
             badgeColor = Color(0xFFEAB308),
             scorePenalty = 1.4
         )
 
-        // CLASSE 5 : Ciel périurbain en lisière forestière (Senlis, couronne 35 à 42 km de Paris)
-        nameLower.contains("senlis") ||
+        // CLASSE 5 : Ciel périurbain (Méru centre, Senlis, couronne 35–48 km de Paris — Falchi 2016)
+        class5Cities.any { nameLower.contains(it) } ||
+                postal == "60110" ||
                 postal == "60300" ||
-                distParisKm <= 42.0 -> BortleProfile(
+                distParisKm <= 48.0 -> BortleProfile(
             bortleClass = 5,
-            title = "Classe 5 : Ciel périurbain (Bortle 5)",
-            sqm = "SQM 20.6 mag/arcsec²",
+            title = "Classe 5 : Ciel périurbain (Bortle 5 • est.)",
+            sqm = "SQM ~20.4 mag/arcsec²",
             summary = if (distParisKm <= 75.0) {
-                "Potentiel du site (hors nuages/lune) : Voie Lactée visible au zénith mais atténuée vers l'horizon sud (halo francilien). Les massifs forestiers autour de ${city.name} préservent une bonne transparence pour le télescope et l'astrophoto."
+                "Estimation Falchi/VIIRS pour ${city.name} : Voie Lactée visible au zénith par nuit claire mais halo francilien présent au Sud. La campagne voisine (Vexin/Thelle) descend vers Bortle 4."
             } else {
-                "Potentiel du site (hors nuages/lune) : Voie Lactée visible au zénith mais légèrement atténuée vers l'horizon. Le secteur autour de ${city.name} préserve une bonne transparence pour le télescope et l'astrophoto."
+                "Estimation périurbaine pour ${city.name} : Voie Lactée perceptible au zénith par nuit transparente, halo lumineux modéré vers les agglomérations voisines."
             },
             badgeColor = Color(0xFF84CC16),
             scorePenalty = 0.6
         )
 
-        // CLASSE 4 : Ciel rural / transition périurbaine
-        else -> BortleProfile(
+        // CLASSE 4 : Communes rurales identifiées en lisière Vexin / Thelle
+        class4Towns.any { nameLower.contains(it) } -> BortleProfile(
             bortleClass = 4,
-            title = "Classe 4 : Ciel rural / périurbain (Bortle 4)",
-            sqm = "SQM 21.0 mag/arcsec²",
-            summary = if (distParisKm <= 75.0) {
-                "Potentiel du site (hors nuages/lune) : Voie Lactée bien visible et contrastée à ${city.name}. Dôme lumineux modéré à l'horizon sud (Paris/Cergy). Excellent pour télescopes et poses longues."
-            } else {
-                "Potentiel du site (hors nuages/lune) : Voie Lactée bien visible et contrastée à ${city.name}. Halo lumineux modéré limité à l'horizon des agglomérations voisines. Excellent pour télescopes et poses longues."
-            },
+            title = "Classe 4 : Transition rurale (Bortle 4 • est.)",
+            sqm = "SQM ~20.9 mag/arcsec²",
+            summary = "Secteur rural autour de ${city.name} : Voie Lactée visible au zénith par nuit sans Lune, halo modéré vers l'horizon sud (Paris/Cergy).",
             badgeColor = WeatherAmber,
+            scorePenalty = 0.0
+        )
+
+        // NON CARTOGRAPHIÉ : Ne jamais inventer "Bortle 4 / Voie Lactée bien visible" pour une ville inconnue !
+        else -> BortleProfile(
+            bortleClass = 0,
+            title = "Pollution lumineuse : Non cartographiée",
+            sqm = "SQM non mesuré",
+            summary = "Aucune donnée satellite VIIRS embarquée pour ${city.name}. L'indice ci-dessus repose uniquement sur les prévisions météo nocturnes (nuages, Lune, humidité et visibilité).",
+            badgeColor = Color(0xFF94A3B8),
             scorePenalty = 0.0
         )
     }
@@ -1504,7 +1654,8 @@ private fun computeStargazingIndex(
     hourly: List<HourlyForecast>,
     illuminationPercent: Int,
     city: fr.meteomeru.app.data.model.CityLocation = fr.meteomeru.app.data.model.CityLocation.MERU,
-    units: WeatherUnits = WeatherUnits()
+    units: WeatherUnits = WeatherUnits(),
+    activeSource: WeatherSource = WeatherSource.AROME_HD
 ): StargazingData {
     val bortle = resolveBortleProfile(city)
 
@@ -1518,25 +1669,49 @@ private fun computeStargazingIndex(
         return item.hourLabel.filter { it.isDigit() }.toIntOrNull() ?: 23
     }
 
-    // Astronomical night (nuit noire astronomique) is strictly after dusk and before dawn
-    // Typically between 21:00 and 05:30. Daylight/morning hours (6h to 20h) are NEVER celestial observation hours.
-    val astroNightHours = hourly.filter { item ->
-        val h = extractHour(item)
-        !item.isDay && (h in 21..23 || h in 0..5)
+    // Group the upcoming contiguous night sequence (!item.isDay) so winter evenings (18h..20h) are included
+    // and tonight is never merged with tomorrow evening.
+    val upcomingNightHours = run {
+        val result = mutableListOf<HourlyForecast>()
+        var startedNight = false
+        for (item in hourly) {
+            if (!item.isDay) {
+                startedNight = true
+                result.add(item)
+            } else if (startedNight) {
+                break
+            }
+        }
+        result
     }
 
-    val avgCloudCode = if (astroNightHours.isNotEmpty()) {
-        astroNightHours.map { wmoToCloudSeverity(it.weatherCode) }.average()
+    val realCloudSamples = upcomingNightHours.mapNotNull { it.cloudCoverPercent }
+    val avgRealCloudPct: Int? = if (realCloudSamples.isNotEmpty()) {
+        realCloudSamples.average().roundToInt().coerceIn(0, 100)
+    } else null
+
+    val avgCloudCode = if (upcomingNightHours.isNotEmpty()) {
+        upcomingNightHours.map { wmoToCloudSeverity(it.weatherCode) }.average()
     } else {
         wmoToCloudSeverity(current.weatherCode)
     }
 
-    var baseScore = when {
-        avgCloudCode < 0.5 -> 9.5
-        avgCloudCode < 1.5 -> 8.2
-        avgCloudCode < 2.5 -> 6.5
-        avgCloudCode < 3.5 -> 3.5
-        else -> 1.5
+    var baseScore = if (avgRealCloudPct != null) {
+        when {
+            avgRealCloudPct <= 10 -> 9.5
+            avgRealCloudPct <= 25 -> 8.2
+            avgRealCloudPct <= 50 -> 6.2
+            avgRealCloudPct <= 75 -> 3.6
+            else -> 1.6
+        }
+    } else {
+        when {
+            avgCloudCode < 0.5 -> 9.5
+            avgCloudCode < 1.5 -> 8.2
+            avgCloudCode < 2.5 -> 6.5
+            avgCloudCode < 3.5 -> 3.5
+            else -> 1.5
+        }
     }
 
     // Moon illumination factor
@@ -1563,14 +1738,15 @@ private fun computeStargazingIndex(
         baseScore -= 1.5
     }
 
-    // Apply local light pollution penalty from official Bortle class
+    // Apply local light pollution penalty only when Bortle profile is mapped
     baseScore -= bortle.scorePenalty
 
     val finalScore = (round(baseScore * 10.0) / 10.0).coerceIn(1.0, 9.9)
 
+    val isSkyRelativelyClear = if (avgRealCloudPct != null) avgRealCloudPct <= 40 else avgCloudCode < 2.2
     val (qualityLabel, qualityColor) = when {
         bortle.bortleClass >= 8 -> {
-            if (avgCloudCode < 2.2) {
+            if (isSkyRelativelyClear) {
                 "Planétaire uniquement • Pollution Bortle ${bortle.bortleClass}" to Color(0xFFF59E0B)
             } else {
                 "Conditions défavorables (Nuages & Bortle ${bortle.bortleClass})" to Color(0xFFEF4444)
@@ -1584,41 +1760,28 @@ private fun computeStargazingIndex(
             }
         }
         else -> {
+            val suffix = if (bortle.bortleClass == 0) " (météo seule)" else ""
             when {
-                finalScore >= 8.0 -> "Ciel idéal (Astrophoto)" to Color(0xFF10B981)
-                finalScore >= 6.5 -> "Bonne visibilité céleste" to Color(0xFF06B6D4)
-                finalScore >= 4.5 -> "Conditions moyennes" to Color(0xFFF59E0B)
+                finalScore >= 8.0 -> "Ciel dégagé favorable$suffix" to Color(0xFF10B981)
+                finalScore >= 6.5 -> "Bonne transparence nocturne$suffix" to Color(0xFF06B6D4)
+                finalScore >= 4.5 -> "Conditions moyennes$suffix" to Color(0xFFF59E0B)
                 else -> "Conditions défavorables" to Color(0xFFEF4444)
             }
         }
     }
 
-    // Group only the upcoming contiguous astronomical night sequence (21h..23h -> 00h..05h)
-    // so that early morning hours (00h..05h) of tonight are never merged with 21h..23h of tomorrow night.
-    val upcomingNightHours = run {
-        val result = mutableListOf<HourlyForecast>()
-        var startedNight = false
-        for (item in hourly) {
-            val h = extractHour(item)
-            val isAstroNight = !item.isDay && (h in 21..23 || h in 0..5)
-            if (isAstroNight) {
-                startedNight = true
-                result.add(item)
-            } else if (startedNight) {
-                // Stop at dawn so we don't mix tonight's pre-dawn with tomorrow's evening
-                break
-            }
-        }
-        if (result.isNotEmpty()) result else astroNightHours
-    }
-
     val windowPrefix = if (bortle.bortleClass >= 8) "Planétaire (Nuit)" else "Cette nuit"
     val idealWindow = if (upcomingNightHours.isNotEmpty()) {
-        // Find the longest contiguous block of clear night hours (weatherCode <= 2 && prob < 35)
+        // Find the longest contiguous block of clear night hours
         var bestRun = emptyList<HourlyForecast>()
         var currentRun = mutableListOf<HourlyForecast>()
         for (item in upcomingNightHours) {
-            if (item.weatherCode <= 2 && item.precipitationProbability < 35) {
+            val isClearSlot = if (item.cloudCoverPercent != null) {
+                item.cloudCoverPercent <= 35 && item.precipitationProbability < 35
+            } else {
+                item.weatherCode <= 2 && item.precipitationProbability < 35
+            }
+            if (isClearSlot) {
                 currentRun.add(item)
                 if (currentRun.size > bestRun.size) {
                     bestRun = currentRun.toList()
@@ -1636,39 +1799,54 @@ private fun computeStargazingIndex(
             val endStr = String.format(java.util.Locale.FRANCE, "%02dh00", endH)
             "$windowPrefix : $startStr – $endStr"
         } else {
-            val bestNightHour = upcomingNightHours.minByOrNull { wmoToCloudSeverity(it.weatherCode) * 10 + it.precipitationProbability }
-            if (bestNightHour != null && bestNightHour.weatherCode <= 3) {
+            val bestNightHour = upcomingNightHours.minByOrNull {
+                (it.cloudCoverPercent?.toDouble() ?: (wmoToCloudSeverity(it.weatherCode) * 25.0)) + it.precipitationProbability
+            }
+            val isPartialBreak = bestNightHour != null && (
+                (bestNightHour.cloudCoverPercent != null && bestNightHour.cloudCoverPercent <= 65) ||
+                    bestNightHour.weatherCode <= 3
+                )
+            if (bestNightHour != null && isPartialBreak && bestNightHour.precipitationAmount < 0.1) {
                 val bH = extractHour(bestNightHour)
                 val bEndH = (bH + 2) % 24
                 val bStr = String.format(java.util.Locale.FRANCE, "%02dh00", bH)
                 val bEnd = String.format(java.util.Locale.FRANCE, "%02dh00", bEndH)
-                "Éclaircie nocturne : $bStr – $bEnd"
+                "Éclaircie possible : $bStr – $bEnd"
             } else {
                 "Ciel nocturne couvert (non propice)"
             }
         }
     } else {
-        "$windowPrefix : 22h30 – 04h30"
+        "Données horaires nocturnes indisponibles"
     }
 
-    val cloudDesc = when {
-        avgCloudCode < 0.5 -> "Ciel pur & dégagé (< 5% nuages)"
-        avgCloudCode < 1.5 -> "Voile très léger (< 20%)"
-        avgCloudCode < 2.5 -> "Passages nuageux épars"
-        else -> "Ciel très couvert"
+    val cloudDesc = if (avgRealCloudPct != null) {
+        when {
+            avgRealCloudPct <= 10 -> "Ciel dégagé (~$avgRealCloudPct% de nuages prévus cette nuit)"
+            avgRealCloudPct <= 30 -> "Peu nuageux (~$avgRealCloudPct% de couverture nocturne)"
+            avgRealCloudPct <= 65 -> "Ciel partagé (~$avgRealCloudPct% de nuages en moyenne)"
+            else -> "Ciel très couvert (~$avgRealCloudPct% de nébulosité)"
+        }
+    } else {
+        when {
+            avgCloudCode < 0.5 -> "Ciel dégagé d'après le temps sensible nocturne"
+            avgCloudCode < 1.5 -> "Ciel peu nuageux prévu cette nuit"
+            avgCloudCode < 2.5 -> "Passages nuageux épars prévus"
+            else -> "Ciel très couvert ou précipitations"
+        }
     }
 
     val formattedDewSpread = WeatherFormatters.formatTemperatureDelta(dewMargin, units.temperature, decimals = 1, includeSign = false)
     val dewAdvice = if (dewMargin <= 2.5 || current.humidity >= 85) {
-        "Condensation / Buée • écart : -$formattedDewSpread (pare-buée conseillé)"
+        "Risque de condensation • écart : -$formattedDewSpread (pare-buée conseillé)"
     } else {
         "Optiques saines • écart : -$formattedDewSpread"
     }
 
-    val moonDesc = if (illuminationPercent < 25) {
-        "Lune discrète (${illuminationPercent}%) • Peu d'éblouissement"
-    } else {
-        "Lune à ${illuminationPercent}% • Éclairement notable"
+    val moonDesc = when {
+        illuminationPercent < 15 -> "Lune très discrète (${illuminationPercent}%) • Ciel sombre"
+        illuminationPercent < 40 -> "Lune modérée (${illuminationPercent}%) • Peu d'éblouissement"
+        else -> "Lune à ${illuminationPercent}% • Éclairement nocturne notable"
     }
 
     return StargazingData(
@@ -1685,7 +1863,7 @@ private fun computeStargazingIndex(
         dewPointMargin = dewMargin,
         lensCondensationAdvice = dewAdvice,
         lunarImpact = moonDesc,
-        sourceCitation = "Source : Échelle officielle de Bortle (John E. Bortle, Sky & Telescope 2001) & données AROME"
+        sourceCitation = "Sources : Échelle de Bortle (J. E. Bortle, 2001 • estimation atlas VIIRS) & modèle ${activeSource.shortName} (Open-Meteo)"
     )
 }
 

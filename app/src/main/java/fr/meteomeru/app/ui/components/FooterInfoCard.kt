@@ -116,7 +116,7 @@ fun FooterInfoCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         val modelHorizonLabel = when (source) {
-                            WeatherSource.AROME_HD -> "AROME HD (0–48h) + ARPEGE (J+2–7)"
+                            WeatherSource.AROME_HD -> "AROME HD / ARPEGE (France) • Open-Meteo"
                             else -> "Modèle : ${source.shortName} (${source.resolution})"
                         }
                         AutoResizedText(
@@ -166,7 +166,7 @@ fun FooterInfoCard(
             }
 
             Text(
-                text = "Prévisions AROME HD 1.3 km / ARPEGE (Météo-France) & ECMWF IFS, radar pluie RainViewer & cartes ArcGIS, qualité de l'air & pollens Copernicus CAMS.",
+                text = "Données météo Open-Meteo (Météo-France AROME/ARPEGE, ECMWF IFS 0,25°), vigilance Météo-France / MeteoAlarm (France), radar RainViewer & cartes Esri ArcGIS, air & pollens Copernicus CAMS, espace NOAA SWPC.",
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp

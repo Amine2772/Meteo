@@ -540,7 +540,11 @@ fun WeatherHeroCard(
                                     .padding(horizontal = 6.dp, vertical = 1.5.dp)
                             ) {
                                 Text(
-                                    text = "${WeatherFormatters.formatTemperatureDelta(inversionInfo.deltaTempC.coerceAtLeast(0.0), units.temperature)} plateau",
+                                    text = if (inversionInfo.isMeasuredProbe) {
+                                        "${WeatherFormatters.formatTemperatureDelta(inversionInfo.deltaTempC.coerceAtLeast(0.0), units.temperature)} plateau"
+                                    } else {
+                                        "Inversion radiative"
+                                    },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold
@@ -637,7 +641,7 @@ fun WeatherHeroCard(
                                 )
                                 if (seasonalDeviation != null) {
                                     val deviationText = remember(seasonalDeviation, units.temperature) {
-                                        "${WeatherFormatters.formatTemperatureDelta(seasonalDeviation, units.temperature)} vs normale"
+                                        "${WeatherFormatters.formatTemperatureDelta(seasonalDeviation, units.temperature)} vs normale mens."
                                     }
                                     val deviationColor = when {
                                         seasonalDeviation <= -0.8 -> ext.accentCyan

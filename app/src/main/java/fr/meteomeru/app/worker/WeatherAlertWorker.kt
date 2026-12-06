@@ -159,18 +159,27 @@ class WeatherAlertWorker(
                 }
             }
 
-            // 3. Morning Esches valley thermal inversion / radiation fog risk (05h..09h)
+            // 3. Morning thermal inversion / radiation fog risk (05h..09h)
             if (enableInversion && localHourOfDay in 5..9) {
                 val current = report.current
                 val dewSpread = current.temperature - current.dewPoint
-                val isFoggyOrInversion = (current.weatherCode == 45 || current.weatherCode == 48) ||
+                val hasFog = current.weatherCode == 45 || current.weatherCode == 48
+                val isFoggyOrInversion = hasFog ||
                     (current.windSpeed <= 12.0 && current.humidity >= 85 && dewSpread <= 2.5)
                 if (isFoggyOrInversion) {
                     triggers.add(
                         WeatherAlertTrigger(
                             type = AlertTriggerType.MORNING_INVERSION,
-                            title = "Brouillard d'inversion matinal • ${report.cityName}",
-                            message = "Air froid et humide piégé en vallée (${current.humidity}%, vent calme). Prudence sur les axes matinaux."
+                            title = if (hasFog) {
+                                "Brouillard d'inversion matinal • ${report.cityName}"
+                            } else {
+                                "Risque d'inversion matinale • ${report.cityName}"
+                            },
+                            message = if (hasFog) {
+                                "Brouillard observé en air calme (${current.humidity}%, vent ${current.windSpeed.toInt()} km/h). Prudence sur les axes matinaux."
+                            } else {
+                                "Air froid et humide piégé près du sol (${current.humidity}%, vent calme). Risque de brume ou brouillard localisé."
+                            }
                         )
                     )
                 }

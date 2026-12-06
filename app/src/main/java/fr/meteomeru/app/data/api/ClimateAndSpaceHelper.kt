@@ -251,8 +251,13 @@ object ClimateArchiveService {
             ?: forecastDto?.daily?.sunshineDuration?.firstOrNull()
             ?: 0.0
 
-        val pastRain = archiveDto?.daily?.precipitationSum?.filterNotNull()?.sum() ?: 0.0
-        val pastSunSec = archiveDto?.daily?.sunshineDuration?.filterNotNull()?.sum() ?: 0.0
+        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(28)
+        val pastRainList = archiveDto?.daily?.precipitationSum?.filterNotNull().orEmpty()
+        val pastSunList = archiveDto?.daily?.sunshineDuration?.filterNotNull().orEmpty()
+        val pastRain = pastRainList.sum()
+        val pastSunSec = pastSunList.sum()
+        val observedEra5Days = maxOf(pastRainList.size, pastSunList.size)
+        val observedDaysCount = (observedEra5Days + 1).coerceIn(1, dayOfMonth)
         val accumulatedRainMm = round((pastRain + todayRainMm) * 10.0) / 10.0
         val accumulatedSunHours = round(((pastSunSec + todaySunSec) / 3600.0) * 10.0) / 10.0
 
@@ -276,7 +281,9 @@ object ClimateArchiveService {
                 hasHistoricalRecords = observedExtremes != null,
                 normalsSourceLabel = "Référence ERA5 locale (${currentYear - 1})",
                 observedHighDateLabel = observedExtremes?.highDateLabel,
-                observedLowDateLabel = observedExtremes?.lowDateLabel
+                observedLowDateLabel = observedExtremes?.lowDateLabel,
+                observedDaysCount = observedDaysCount,
+                daysInMonth = daysInMonth
             )
         }
 
@@ -298,7 +305,9 @@ object ClimateArchiveService {
             hasHistoricalRecords = observedExtremes != null,
             normalsSourceLabel = "ERA5 & Normales Météo-France 1991-2020 (Oise)",
             observedHighDateLabel = observedExtremes?.highDateLabel,
-            observedLowDateLabel = observedExtremes?.lowDateLabel
+            observedLowDateLabel = observedExtremes?.lowDateLabel,
+            observedDaysCount = observedDaysCount,
+            daysInMonth = daysInMonth
         )
     }
 

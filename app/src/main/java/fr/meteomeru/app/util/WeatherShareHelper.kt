@@ -93,7 +93,9 @@ object WeatherShareHelper {
         val vigPart = if (report.generalVigilance != VigilanceLevel.VERT) {
             " • Vigilance ${report.generalVigilance.label}"
         } else ""
-        val aqiPart = " • Air ${report.airQuality.levelName} (EAQI ${report.airQuality.eaqi})"
+        val aqiPart = if (report.airQuality.isAvailable) {
+            " • Air ${report.airQuality.levelName} (EAQI ${report.airQuality.eaqi})"
+        } else ""
         return "Météo ${city.name} (${report.department}) : $tempStr — $condStr$minMax • Vent $windStr • Humidité ${current.humidity}%$aqiPart$vigPart (Modèle ${report.activeSource.shortName}, ${report.lastUpdated})."
     }
 
@@ -191,14 +193,15 @@ object WeatherShareHelper {
 
         val aqi = report.airQuality
         val aqiHex = when {
-            aqi.eaqi <= 25 -> "#10B981"
+            !aqi.isAvailable -> "#94A3B8"
+            aqi.eaqi <= 20 -> "#10B981"
             aqi.eaqi <= 40 -> "#38BDF8"
             aqi.eaqi <= 60 -> "#EAB308"
             aqi.eaqi <= 80 -> "#F97316"
             else -> "#EF4444"
         }
         val aqiColorInt = Color.parseColor(aqiHex)
-        val aqiText = "Air ${aqi.levelName} (${aqi.eaqi})"
+        val aqiText = if (aqi.isAvailable) "Air ${aqi.levelName} (${aqi.eaqi})" else "Air N/D"
         val aqiTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = aqiColorInt
             textSize = 25f
@@ -269,7 +272,15 @@ object WeatherShareHelper {
             Triple("VENT & RAFALES", WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed), "Raf. ${WeatherFormatters.formatWindSpeed(current.windGusts, units.windSpeed)}"),
             Triple("HUMIDITÉ", "${current.humidity}%", "Point rosée ${WeatherFormatters.formatTemperature(current.dewPoint, units.temperature)}"),
             Triple("PRÉCIPITATIONS", String.format(Locale.FRANCE, "%.1f mm", current.precipitation), "Pluie 1h : ${report.hourly.firstOrNull()?.precipitationProbability ?: 0}%"),
-            Triple("PRESSION / UV", WeatherFormatters.formatPressure(current.surfacePressure, units.pressure), "Indice UV ${String.format(Locale.FRANCE, "%.1f", report.airQuality.uvIndex)}")
+            Triple(
+                "PRESSION / UV",
+                WeatherFormatters.formatPressure(current.surfacePressure, units.pressure),
+                if (report.airQuality.isAvailable) {
+                    "Indice UV ${String.format(Locale.FRANCE, "%.1f", report.airQuality.uvIndex)}"
+                } else {
+                    "Indice UV N/D"
+                }
+            )
         )
 
         val tileFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(120, 30, 48, 82) }
@@ -368,7 +379,12 @@ object WeatherShareHelper {
             textSize = 26f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
-        canvas.drawText("Partagé depuis l'application Météo Méru • Météo-France / Open-Meteo", 120f, height - 96f, footerPaint)
+        val footerSource = if (report.activeSource == fr.meteomeru.app.data.model.WeatherSource.AROME_HD) {
+            "Météo-France / Open-Meteo"
+        } else {
+            "${report.activeSource.shortName} / Open-Meteo"
+        }
+        canvas.drawText("Partagé depuis Météo Méru • $footerSource", 120f, height - 96f, footerPaint)
 
         return bitmap
     }

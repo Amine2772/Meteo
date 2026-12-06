@@ -199,12 +199,14 @@ internal fun LazyListScope.weatherDashboardItems(
                 RainNextHourCard(slots = report.minutely15Rain)
             }
         }
+        val isFrenchCity = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(city) != null
         item(key = "${city.id}_alerts", contentType = "alerts") {
             AlertBannerCard(
                 generalVigilance = report.generalVigilance,
                 alerts = report.alerts,
                 department = report.department,
-                cityName = report.cityName
+                cityName = report.cityName,
+                isFrenchLocation = isFrenchCity
             )
         }
         item(key = "${city.id}_model_selector", contentType = "model_selector") {
@@ -237,12 +239,14 @@ internal fun LazyListScope.weatherDashboardItems(
                 RainNextHourCard(slots = report.minutely15Rain)
             }
         }
+        val isFrenchCity = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(city) != null
         item(key = "${city.id}_alerts", contentType = "alerts") {
             AlertBannerCard(
                 generalVigilance = report.generalVigilance,
                 alerts = report.alerts,
                 department = report.department,
-                cityName = report.cityName
+                cityName = report.cityName,
+                isFrenchLocation = isFrenchCity
             )
         }
         item(key = "${city.id}_briefing", contentType = "briefing") {
@@ -406,7 +410,9 @@ internal fun LazyListScope.weatherDashboardItems(
                                 current = report.current,
                                 hourly = report.hourly,
                                 city = city,
-                                spaceWeather = report.spaceWeather
+                                spaceWeather = report.spaceWeather,
+                                timezoneId = report.timezoneId,
+                                activeSource = selectedSource
                             )
                         }
                     }
@@ -421,7 +427,9 @@ internal fun LazyListScope.weatherDashboardItems(
                         current = report.current,
                         hourly = report.hourly,
                         city = city,
-                        spaceWeather = report.spaceWeather
+                        spaceWeather = report.spaceWeather,
+                        timezoneId = report.timezoneId,
+                        activeSource = selectedSource
                     )
                 }
             }
@@ -512,7 +520,9 @@ internal fun LazyListScope.weatherDashboardItems(
                                 current = report.current,
                                 hourly = report.hourly,
                                 city = city,
-                                spaceWeather = report.spaceWeather
+                                spaceWeather = report.spaceWeather,
+                                timezoneId = report.timezoneId,
+                                activeSource = selectedSource
                             )
                         }
                     }
@@ -527,7 +537,9 @@ internal fun LazyListScope.weatherDashboardItems(
                         current = report.current,
                         hourly = report.hourly,
                         city = city,
-                        spaceWeather = report.spaceWeather
+                        spaceWeather = report.spaceWeather,
+                        timezoneId = report.timezoneId,
+                        activeSource = selectedSource
                     )
                 }
             }

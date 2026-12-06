@@ -701,26 +701,27 @@ class WeatherRepository @JvmOverloads constructor(
             probPercent = currentStartProb
         )
 
-        val soilTempVal = currentDto?.soilTemperature0to7cm
+        val rawSoilTemp = currentDto?.soilTemperature0to7cm
             ?: probDto?.current?.soilTemperature0to7cm
             ?: probDto?.hourly?.soilTemperature0to7cm?.getOrNull(startHourIndex)
             ?: hourlyDto?.soilTemperature0to7cm?.getOrNull(startHourIndex)
-            ?: round((tempVal - 1.1) * 10.0) / 10.0
+        val soilTempVal = rawSoilTemp ?: round((tempVal - 1.1) * 10.0) / 10.0
 
         val todayPrecipSum = dailyDto?.precipitationSum?.firstOrNull()
             ?: probDto?.daily?.precipitationSum?.firstOrNull()
             ?: 0.0
 
-        val soilMoistureVal = currentDto?.soilMoisture0to7cm
+        val rawSoilMoisture = currentDto?.soilMoisture0to7cm
             ?: probDto?.current?.soilMoisture0to7cm
             ?: probDto?.hourly?.soilMoisture0to7cm?.getOrNull(startHourIndex)
             ?: hourlyDto?.soilMoisture0to7cm?.getOrNull(startHourIndex)
-            ?: when {
-                todayPrecipSum >= 12.0 || rawCurrentPrecip >= 1.5 -> 0.39
-                todayPrecipSum >= 3.0 || rawCurrentPrecip >= 0.3 || humVal >= 88 -> 0.29
-                humVal >= 72 -> 0.23
-                else -> 0.16
-            }
+        val isSoilTelemetryEstimated = rawSoilTemp == null || rawSoilMoisture == null
+        val soilMoistureVal = rawSoilMoisture ?: when {
+            todayPrecipSum >= 12.0 || rawCurrentPrecip >= 1.5 -> 0.39
+            todayPrecipSum >= 3.0 || rawCurrentPrecip >= 0.3 || humVal >= 88 -> 0.29
+            humVal >= 72 -> 0.23
+            else -> 0.16
+        }
 
         val past12hStart = (startHourIndex - 12).coerceAtLeast(0)
         val recentHourlyMaxGust = ((past12hStart..startHourIndex).mapNotNull { idx ->
@@ -734,32 +735,25 @@ class WeatherRepository @JvmOverloads constructor(
             ?: 0.0
         val past12hMaxGustsVal = maxOf(windGustsVal, recentHourlyMaxGust, todayDailyMaxGust)
 
-        // Compute valley (~100m, Esches valley) vs plateau (~200m, Pays de Thelle +3km North) telemetry
-        val valleyElev = (forecastDto.elevation?.toInt() ?: if (location.isDefault) 100 else 100).coerceAtLeast(10)
-        val plateauElev = (plateauDto?.elevation?.toInt() ?: (valleyElev + 100)).coerceAtLeast(valleyElev + 80)
+        // Real elevation & optional live plateau probe (strictly when Open-Meteo actually returned plateau telemetry; never fabricate a +2°C katabatic boost!)
+        val valleyElev = (forecastDto.elevation?.toInt() ?: if (location.isDefault) 100 else 0).coerceAtLeast(0)
         val apiPlateauTemp = plateauDto?.current?.temperature
-        val isCalmNightOrDawn = !resolvedIsDay || (nowTimeFormatted.substringBefore(":").toIntOrNull() ?: 12) in 0..9
-        val isRadiativeInversionWeather = isCalmNightOrDawn &&
-            windSpeedVal <= 14.0 &&
-            rawCurrentPrecip < 0.2 &&
-            (humVal >= 82 || (tempVal - calculatedDewPoint) <= 2.5 || coherentCurrentCode in listOf(0, 1, 2, 45, 48))
-
-        val resolvedPlateauTemp = when {
-            apiPlateauTemp != null && apiPlateauTemp > tempVal -> round(apiPlateauTemp * 10.0) / 10.0
-            isRadiativeInversionWeather -> {
-                // Physical katabatic drainage in the Esches valley: cold dense air pools at 100m while 200m plateau stays +1.8°C to +2.7°C warmer
-                val katabaticDelta = when {
-                    windSpeedVal <= 6.0 && humVal >= 90 -> 2.6
-                    windSpeedVal <= 10.0 && humVal >= 85 -> 2.1
-                    else -> 1.6
-                }
-                round((maxOf(apiPlateauTemp ?: tempVal, tempVal + katabaticDelta)) * 10.0) / 10.0
-            }
-            apiPlateauTemp != null -> round(apiPlateauTemp * 10.0) / 10.0
-            else -> round((tempVal - 0.65) * 10.0) / 10.0 // Standard adiabatic lapse rate (-0.65°C / 100m) when mixed
+        val hasLivePlateauProbe = apiPlateauTemp != null
+        val plateauElev = if (hasLivePlateauProbe) {
+            (plateauDto?.elevation?.toInt() ?: (valleyElev + 100)).coerceAtLeast(valleyElev + 20)
+        } else {
+            valleyElev
         }
-        val resolvedPlateauVisibility = plateauDto?.current?.visibility
-            ?: if (isRadiativeInversionWeather && visibilityVal < 4000.0) 10000.0 else visibilityVal
+        val resolvedPlateauTemp = if (apiPlateauTemp != null) {
+            round(apiPlateauTemp * 10.0) / 10.0
+        } else {
+            tempVal
+        }
+        val resolvedPlateauVisibility = if (hasLivePlateauProbe) {
+            plateauDto?.current?.visibility ?: visibilityVal
+        } else {
+            visibilityVal
+        }
 
         val currentConditions = CurrentConditions(
             temperature = tempVal,
@@ -781,37 +775,42 @@ class WeatherRepository @JvmOverloads constructor(
             valleyElevationMeters = valleyElev,
             plateauElevationMeters = plateauElev,
             plateauTemperature = resolvedPlateauTemp,
-            plateauVisibilityMeters = resolvedPlateauVisibility
+            plateauVisibilityMeters = resolvedPlateauVisibility,
+            hasLivePlateauProbe = hasLivePlateauProbe,
+            isSoilTelemetryEstimated = isSoilTelemetryEstimated
         )
 
-        // Parse Air Quality & CAMS European Pollen Concentrations (force UV to 0.0 after sunset / before sunrise)
-        val airQuality = if (aqiDto?.current != null) {
+        // Parse Air Quality & CAMS European Pollen Concentrations (force UV to 0.0 after sunset / before sunrise; never fabricate AQI when unreachable)
+        val airQuality = if (aqiDto?.current != null && aqiDto.current.europeanAqi != null) {
             val curAqi = aqiDto.current
-            val effectiveUv = if (resolvedIsDay) (curAqi.uvIndex ?: 2.0) else 0.0
+            val effectiveUv = if (resolvedIsDay) (curAqi.uvIndex ?: 0.0) else 0.0
             AirQuality.fromEaqi(
-                eaqi = curAqi.europeanAqi ?: 20,
-                pm25 = curAqi.pm25 ?: 8.0,
-                pm10 = curAqi.pm10 ?: 14.0,
-                no2 = curAqi.no2 ?: 9.0,
-                o3 = curAqi.o3 ?: 42.0,
-                so2 = curAqi.so2 ?: 2.0,
+                eaqi = curAqi.europeanAqi,
+                pm25 = curAqi.pm25 ?: 0.0,
+                pm10 = curAqi.pm10 ?: 0.0,
+                no2 = curAqi.no2 ?: 0.0,
+                o3 = curAqi.o3 ?: 0.0,
+                so2 = curAqi.so2 ?: 0.0,
                 uv = effectiveUv,
                 alderPollen = curAqi.alderPollen,
                 birchPollen = curAqi.birchPollen,
                 grassPollen = curAqi.grassPollen,
                 mugwortPollen = curAqi.mugwortPollen,
                 olivePollen = curAqi.olivePollen,
-                ragweedPollen = curAqi.ragweedPollen
+                ragweedPollen = curAqi.ragweedPollen,
+                isAvailable = true
             )
         } else {
-            AirQuality.fromEaqi(
-                eaqi = 18,
-                pm25 = 8.0,
-                pm10 = 14.0,
-                no2 = 9.0,
-                o3 = 40.0,
-                so2 = 2.0,
-                uv = if (resolvedIsDay) 2.5 else 0.0
+            val curAqi = aqiDto?.current
+            val fallbackUv = if (resolvedIsDay) (curAqi?.uvIndex ?: dailyDto?.uvIndexMax?.firstOrNull() ?: 0.0) else 0.0
+            AirQuality.unavailable().copy(
+                uvIndex = fallbackUv,
+                alderPollen = curAqi?.alderPollen,
+                birchPollen = curAqi?.birchPollen,
+                grassPollen = curAqi?.grassPollen,
+                mugwortPollen = curAqi?.mugwortPollen,
+                olivePollen = curAqi?.olivePollen,
+                ragweedPollen = curAqi?.ragweedPollen
             )
         }
 
@@ -880,6 +879,9 @@ class WeatherRepository @JvmOverloads constructor(
                 ?: probDto?.hourly?.surfacePressure?.getOrNull(i)
                 ?: currentConditions.surfacePressure
 
+            val cloudCoverVal = hourlyDto?.cloudCover?.getOrNull(i)
+                ?: probDto?.hourly?.cloudCover?.getOrNull(i)
+
             val slot = HourlyForecast(
                 timeFormatted = isoTime,
                 hourLabel = hourLabel,
@@ -891,7 +893,8 @@ class WeatherRepository @JvmOverloads constructor(
                 windGusts = gusts,
                 humidity = hum,
                 isDay = isDay,
-                surfacePressure = surfPressure
+                surfacePressure = surfPressure,
+                cloudCoverPercent = cloudCoverVal?.coerceIn(0, 100)
             )
             if (hourlyList.size < 28) {
                 hourlyList.add(slot)
@@ -1010,9 +1013,9 @@ class WeatherRepository @JvmOverloads constructor(
                     sunrise = sunrise,
                     sunset = sunset,
                     uvIndexMax = uv,
-                    morningCode = mCode ?: if (effectiveProbMax >= 60) effectiveCode else 2,
+                    morningCode = mCode ?: effectiveCode,
                     afternoonCode = aCode ?: effectiveCode,
-                    eveningCode = eCode ?: if (effectiveProbMax >= 50) effectiveCode else 1,
+                    eveningCode = eCode ?: effectiveCode,
                     morningTemp = mTemp ?: (tMin * 0.75 + tMax * 0.25),
                     afternoonTemp = aTemp ?: tMax,
                     eveningTemp = eTemp ?: (tMin * 0.45 + tMax * 0.55),
