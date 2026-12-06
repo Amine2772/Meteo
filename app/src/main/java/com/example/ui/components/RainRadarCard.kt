@@ -83,7 +83,7 @@ import java.util.TimeZone
 import kotlin.math.roundToInt
 
 /**
- * Interactive Live Rain Radar Map Card powered by RainViewer API + CartoDB slippy basemap tiles.
+ * Interactive Live Rain Radar Map Card powered by RainViewer API + keyless ArcGIS Canvas basemap & reference label tiles.
  * Features animated past + nowcast precipitation loop, pan/zoom controls, city pin, and intensity legend.
  */
 @Composable
@@ -142,32 +142,33 @@ fun RainRadarCard(
     }
     val (fracX, fracY) = fracPair
 
-    // Fetch basemap tiles strictly when this page is active & settled
+    // Fetch basemap & reference label tiles strictly when this page is active & settled
     LaunchedEffect(isActivePage, centerTileX, centerTileY, zoom, ext.isDark) {
         if (!isActivePage) return@LaunchedEffect
-        val urls = buildList {
+        val tileRequests = buildList {
             for (dy in -1..1) {
                 for (dx in -1..1) {
                     val ty = centerTileY + dy
                     if (RainViewerService.isValidTileY(ty, zoom)) {
-                        add(RainViewerService.buildBasemapTileUrl(zoom, centerTileX + dx, ty, ext.isDark))
+                        add(RainViewerService.buildBasemapTileUrl(zoom, centerTileX + dx, ty, ext.isDark) to true)
+                        add(RainViewerService.buildBasemapLabelsTileUrl(zoom, centerTileX + dx, ty, ext.isDark) to false)
                     }
                 }
             }
         }
         coroutineScope {
-            urls.map { url ->
+            tileRequests.map { (url, isOpaque) ->
                 async {
                     val bmp = RainViewerService.getCachedTile(url)
-                        ?: RainViewerService.loadTile(url, isOpaqueBasemap = true)
+                        ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
                     if (bmp != null) loadedTiles[url] = bmp
                 }
             }.awaitAll()
         }
-        // Prune stale basemap tiles from other zooms or opposite theme to avoid unbounded ImageBitmap retention
-        val keepBasemap = urls.toHashSet()
+        // Prune stale basemap/label tiles from other zooms or opposite theme to avoid unbounded ImageBitmap retention
+        val keepBasemap = tileRequests.mapTo(HashSet(tileRequests.size)) { it.first }
         loadedTiles.keys.toList().forEach { key ->
-            if (key.contains("basemaps.cartocdn.com") && key !in keepBasemap) {
+            if (RainViewerService.isBasemapTileUrl(key) && key !in keepBasemap) {
                 loadedTiles.remove(key)
             }
         }
@@ -224,7 +225,7 @@ fun RainRadarCard(
             }
         }
         loadedTiles.keys.toList().forEach { key ->
-            if (!key.contains("basemaps.cartocdn.com") && key !in keepRadarKeys) {
+            if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadarKeys) {
                 loadedTiles.remove(key)
             }
         }
@@ -451,7 +452,29 @@ fun RainRadarCard(
                         }
                     }
 
-                    // 3. Draw Crisp City Location Pin
+                    // 3. Draw Geographic Labels 3x3 Overlay above precipitation so city names remain legible under rain
+                    for (dy in -1..1) {
+                        for (dx in -1..1) {
+                            val ty = centerTileY + dy
+                            if (!RainViewerService.isValidTileY(ty, zoom)) continue
+                            val labelUrl = RainViewerService.buildBasemapLabelsTileUrl(zoom, centerTileX + dx, ty, ext.isDark)
+                            val lBmp = loadedTiles[labelUrl]
+                            if (lBmp != null) {
+                                val dstOffset = IntOffset(
+                                    (centerTileLeft + dx * tilePx).roundToInt(),
+                                    (centerTileTop + dy * tilePx).roundToInt()
+                                )
+                                drawImage(
+                                    image = lBmp,
+                                    dstOffset = dstOffset,
+                                    dstSize = tileIntSize,
+                                    alpha = 0.92f
+                                )
+                            }
+                        }
+                    }
+
+                    // 4. Draw Crisp City Location Pin
                     val pinCenter = Offset(cityScreenX, cityScreenY)
                     drawCircle(
                         color = accentCyan.copy(alpha = 0.28f),

@@ -1409,6 +1409,35 @@ class ExampleUnitTest {
       degradedAqi.readableBadgeColor(isDark = false) != degradedAqi.badgeColor
     )
   }
+
+  @Test
+  fun testBasemapTileUrlsUseKeylessArcGisWithZoomYXOrder() {
+    val darkBase = com.example.data.api.RainViewerService.buildBasemapTileUrl(zoom = 7, x = 64, y = 43, isDark = true)
+    val darkLabels = com.example.data.api.RainViewerService.buildBasemapLabelsTileUrl(zoom = 7, x = 64, y = 43, isDark = true)
+    val lightBase = com.example.data.api.RainViewerService.buildBasemapTileUrl(zoom = 7, x = 64, y = 43, isDark = false)
+    val lightLabels = com.example.data.api.RainViewerService.buildBasemapLabelsTileUrl(zoom = 7, x = 64, y = 43, isDark = false)
+    val radar = com.example.data.api.RainViewerService.buildRadarTileUrl("https://tilecache.rainviewer.com", "/v2/radar/1730000600", 7, 64, 43)
+
+    assertEquals(
+      "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/7/43/64",
+      darkBase
+    )
+    assertEquals(
+      "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/7/43/64",
+      darkLabels
+    )
+    assertEquals(
+      "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/7/43/64",
+      lightBase
+    )
+    assertEquals(
+      "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/7/43/64",
+      lightLabels
+    )
+    assertTrue(com.example.data.api.RainViewerService.isBasemapTileUrl(darkBase))
+    assertTrue(com.example.data.api.RainViewerService.isBasemapTileUrl(darkLabels))
+    assertFalse(com.example.data.api.RainViewerService.isBasemapTileUrl(radar))
+  }
 }
 
 

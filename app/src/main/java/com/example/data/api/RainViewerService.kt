@@ -135,18 +135,25 @@ object RainViewerService {
 
     fun buildBasemapTileUrl(zoom: Int, x: Int, y: Int, isDark: Boolean): String {
         val normX = normalizeTileX(x, zoom)
-        val sub = when ((normX + y).and(3)) {
-            0 -> "a"
-            1 -> "b"
-            2 -> "c"
-            else -> "d"
-        }
+        // Keyless Esri/ArcGIS public canvas basemaps (note: ArcGIS REST tiles use /{z}/{y}/{x} order)
         return if (isDark) {
-            "https://$sub.basemaps.cartocdn.com/dark_all/$zoom/$normX/$y.png"
+            "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/$zoom/$y/$normX"
         } else {
-            "https://$sub.basemaps.cartocdn.com/rastertiles/voyager/$zoom/$normX/$y.png"
+            "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/$zoom/$y/$normX"
         }
     }
+
+    fun buildBasemapLabelsTileUrl(zoom: Int, x: Int, y: Int, isDark: Boolean): String {
+        val normX = normalizeTileX(x, zoom)
+        // Transparent city/region reference overlay drawn crisp above radar precipitation
+        return if (isDark) {
+            "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/$zoom/$y/$normX"
+        } else {
+            "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/$zoom/$y/$normX"
+        }
+    }
+
+    fun isBasemapTileUrl(url: String): Boolean = url.contains("arcgisonline.com")
 
     fun buildRadarTileUrl(host: String, framePath: String, zoom: Int, x: Int, y: Int): String {
         val effectiveZoom = zoom.coerceIn(0, MAX_RADAR_ZOOM)
@@ -223,8 +230,8 @@ object RainViewerService {
 
     /**
      * Loads and decodes a tile into the 16 MB LRU cache.
-     * - Opaque CartoDB basemaps (`isOpaqueBasemap = true`) are decoded in `RGB_565` (2x less RAM).
-     * - Transparent RainViewer precipitation tiles (`isOpaqueBasemap = false`) preserve alpha in `ARGB_8888`.
+     * - Opaque ArcGIS canvas basemaps (`isOpaqueBasemap = true`) are decoded in `RGB_565` (2x less RAM).
+     * - Transparent RainViewer precipitation & reference label tiles (`isOpaqueBasemap = false`) preserve alpha in `ARGB_8888`.
      */
     suspend fun loadTile(url: String, isOpaqueBasemap: Boolean = false): ImageBitmap? {
         getCachedTile(url)?.let { return it }
