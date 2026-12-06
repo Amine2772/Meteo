@@ -462,7 +462,7 @@ fun WeatherScreen(
                 }
             }
         }
-        val onShareWeatherCallback = remember(activeCity, currentReport, units, context, coroutineScope) {
+        val onShareWeatherCallback: () -> Unit = remember(activeCity, currentReport, units, context, coroutineScope) {
             {
                 val reportToShare = currentReport
                 if (reportToShare != null) {
@@ -480,6 +480,7 @@ fun WeatherScreen(
                 } else {
                     easterEggToast = "Chargement de la météo de ${activeCity.name} en cours…"
                 }
+                Unit
             }
         }
         val onToggleSoundCallback = remember(context, soundVolume, activeSoundAmbiance) {
