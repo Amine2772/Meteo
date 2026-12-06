@@ -9,6 +9,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,8 +32,12 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -53,7 +60,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,6 +80,7 @@ import com.example.ui.components.SettingsDialog
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalWeatherUnits
 import com.example.ui.util.IosMotion
+import com.example.ui.util.bounceClick
 import com.example.util.DynamicWeatherIconManager
 import com.example.util.LocationServiceHelper
 import com.example.util.WeatherShareHelper
@@ -822,6 +832,57 @@ fun WeatherScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Discreet one-handed iOS floating "Back to top" button when scrolled past Hero Card
+                val showBackToTop by remember {
+                    derivedStateOf {
+                        !activePageHeroVisible &&
+                            !showSettingsDialog &&
+                            !showCityFavoritesDialog &&
+                            !showAirQualityDetails
+                    }
+                }
+                val fabHaptic = LocalHapticFeedback.current
+                AnimatedVisibility(
+                    visible = showBackToTop,
+                    enter = fadeIn(animationSpec = tween(180)) + scaleIn(
+                        initialScale = 0.82f,
+                        animationSpec = IosMotion.SnappyFloatSpring
+                    ),
+                    exit = fadeOut(animationSpec = tween(140)) + scaleOut(
+                        targetScale = 0.82f,
+                        animationSpec = IosMotion.SnappyFloatSpring
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 16.dp, bottom = 18.dp)
+                        .zIndex(20f)
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .bounceClick(pressedScale = 0.94f) {
+                                fabHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onScrollToTopCallback()
+                            }
+                            .testTag("scroll_to_top_fab"),
+                        shape = CircleShape,
+                        color = ext.dialogBackground.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, ext.accentCyan.copy(alpha = 0.45f)),
+                        shadowElevation = 6.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = "Remonter en haut de la page",
+                                tint = ext.accentCyan,
+                                modifier = Modifier.size(24.dp)
+                            )
                         }
                     }
                 }

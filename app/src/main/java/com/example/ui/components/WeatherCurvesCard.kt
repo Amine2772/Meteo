@@ -259,13 +259,13 @@ fun WeatherCurvesCard(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(WeatherCyan.copy(alpha = 0.18f)),
+                            .background(ext.accentCyan.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoGraph,
                             contentDescription = "Courbes prévisionnelles",
-                            tint = WeatherCyan,
+                            tint = ext.accentCyan,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -290,19 +290,30 @@ fun WeatherCurvesCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // REPERES VISUELS / LEGENDE EXPLICITE (Couleurs distinctes : Ambre Température, Turquoise Humidité, Bleu Histogramme Pluie)
+            // REPERES VISUELS / LEGENDE INTERACTIVE (Toucher un repère isole ou rétablit la vue combinée)
+            val humidityLabelColor = if (ext.isDark) HUMIDITY_COLOR else Color(0xFF0F766E)
+            val rainLabelColor = if (ext.isDark) RAIN_BAR_COLOR else Color(0xFF1D4ED8)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(ext.subtleSurface)
                     .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 // Repère Température
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedMode = if (selectedMode == CurveMode.TEMPERATURE) CurveMode.COMBINED else CurveMode.TEMPERATURE
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .width(12.dp)
@@ -324,13 +335,22 @@ fun WeatherCurvesCard(
                 }
 
                 // Repère Humidité (Turquoise distinct)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedMode = if (selectedMode == CurveMode.HUMIDITY) CurveMode.COMBINED else CurveMode.HUMIDITY
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .width(12.dp)
                             .height(3.5.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(HUMIDITY_COLOR)
+                            .background(humidityLabelColor)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
@@ -339,19 +359,28 @@ fun WeatherCurvesCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
                         ),
-                        color = HUMIDITY_COLOR,
+                        color = humidityLabelColor,
                         maxLines = 1,
                         softWrap = false
                     )
                 }
 
                 // Repère Pluie (Histogramme bleu azur)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedMode = if (selectedMode == CurveMode.PRECIPITATION) CurveMode.COMBINED else CurveMode.PRECIPITATION
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(RAIN_BAR_COLOR)
+                            .background(rainLabelColor)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
@@ -360,7 +389,7 @@ fun WeatherCurvesCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
                         ),
-                        color = RAIN_BAR_COLOR,
+                        color = rainLabelColor,
                         maxLines = 1,
                         softWrap = false
                     )

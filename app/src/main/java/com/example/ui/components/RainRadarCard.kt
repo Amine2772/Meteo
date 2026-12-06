@@ -4,7 +4,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +75,7 @@ import com.example.data.api.RainViewerService
 import com.example.data.model.CityLocation
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.bounceClick
 import com.example.ui.util.rememberAreAnimationsAllowed
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -81,6 +86,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -106,11 +112,12 @@ fun RainRadarCard(
 
     var frameIndex by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(true) }
+    var isFastPlayback by remember { mutableStateOf(false) }
     var zoom by remember { mutableIntStateOf(RainViewerService.DEFAULT_MAP_ZOOM) }
     var panOffsetX by remember(city.id) { mutableFloatStateOf(0f) }
     var panOffsetY by remember(city.id) { mutableFloatStateOf(0f) }
 
-    DisposableEffect(city.id, zoom) {
+    DisposableEffect(city.id) {
         onDispose { latestOnInteractionChange(false) }
     }
 
@@ -232,13 +239,15 @@ fun RainRadarCard(
         }
     }
 
-    // Smooth playback loop across past radar frames (pauses on last frame briefly)
-    LaunchedEffect(isPlaying, isActivePage, areAnimationsAllowed, currentTimeline) {
+    // Smooth playback loop across past radar frames (supports 1x / 2x speed, pauses briefly on last frame)
+    LaunchedEffect(isPlaying, isFastPlayback, isActivePage, areAnimationsAllowed, currentTimeline) {
         val tl = currentTimeline ?: return@LaunchedEffect
         if (!isPlaying || !isActivePage || !areAnimationsAllowed || tl.frames.size <= 1) return@LaunchedEffect
+        val stepDelayMs = if (isFastPlayback) 340L else 680L
+        val lastFrameDelayMs = if (isFastPlayback) 900L else 1400L
         while (true) {
             val isLast = frameIndex == tl.frames.lastIndex
-            delay(if (isLast) 1400L else 680L)
+            delay(if (isLast) lastFrameDelayMs else stepDelayMs)
             frameIndex = (frameIndex + 1) % tl.frames.size
         }
     }
@@ -335,7 +344,7 @@ fun RainRadarCard(
                     }
                 }
 
-                // Live / Forecast Badge
+                // Live / Forecast Badge (tap to jump instantly back to Direct)
                 val isNowcast = activeFrame?.isNowcast == true
                 Box(
                     modifier = Modifier
@@ -349,7 +358,15 @@ fun RainRadarCard(
                             if (isNowcast) accentAmber.copy(alpha = 0.55f) else accentCyan.copy(alpha = 0.45f),
                             RoundedCornerShape(10.dp)
                         )
+                        .bounceClick(pressedScale = 0.95f) {
+                            val tl = currentTimeline
+                            if (tl != null && tl.frames.isNotEmpty()) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                frameIndex = tl.nowIndex.coerceIn(0, tl.frames.lastIndex)
+                            }
+                        }
                         .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .testTag("radar_live_badge")
                 ) {
                     Text(
                         text = frameTimeLabel,
@@ -366,7 +383,8 @@ fun RainRadarCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Interactive Slippy Map Viewport
+            // Interactive Slippy Map Viewport (1-finger pan + 2-finger pinch zoom + double-tap zoom)
+            val isPanned = abs(panOffsetX) > 4f || abs(panOffsetY) > 4f
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -374,19 +392,80 @@ fun RainRadarCard(
                     .clip(RoundedCornerShape(18.dp))
                     .background(if (ext.isDark) Color(0xFF0A1424) else Color(0xFFDDE8F4))
                     .border(1.dp, ext.cardBorder, RoundedCornerShape(18.dp))
-                    .pointerInput(city.id, zoom) {
+                    .pointerInput(city.id) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                zoom = RainViewerService.nextDoubleTapZoom(zoom)
+                                panOffsetX = 0f
+                                panOffsetY = 0f
+                            }
+                        )
+                    }
+                    .pointerInput(city.id) {
                         try {
-                            detectDragGestures(
-                                onDragStart = { latestOnInteractionChange(true) },
-                                onDragEnd = { latestOnInteractionChange(false) },
-                                onDragCancel = { latestOnInteractionChange(false) },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    val maxPan = 220f
-                                    panOffsetX = (panOffsetX + dragAmount.x).coerceIn(-maxPan, maxPan)
-                                    panOffsetY = (panOffsetY + dragAmount.y).coerceIn(-maxPan, maxPan)
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                var isInteracting = false
+                                var totalPanX = 0f
+                                var totalPanY = 0f
+                                var cumulativeZoom = 1f
+                                val touchSlop = viewConfiguration.touchSlop
+                                val maxPan = 220f
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressedChanges = event.changes.filter { it.pressed }
+                                    if (pressedChanges.isEmpty()) break
+
+                                    if (pressedChanges.size >= 2) {
+                                        if (!isInteracting) {
+                                            isInteracting = true
+                                            latestOnInteractionChange(true)
+                                        }
+                                        val zoomChange = event.calculateZoom()
+                                        val panChange = event.calculatePan()
+                                        if (zoomChange != 1f) {
+                                            cumulativeZoom *= zoomChange
+                                            if (cumulativeZoom >= 1.30f && zoom < RainViewerService.MAX_MAP_ZOOM) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                zoom++
+                                                panOffsetX = (panOffsetX * 1.4f).coerceIn(-maxPan, maxPan)
+                                                panOffsetY = (panOffsetY * 1.4f).coerceIn(-maxPan, maxPan)
+                                                cumulativeZoom = 1f
+                                            } else if (cumulativeZoom <= 0.76f && zoom > RainViewerService.MIN_RADAR_ZOOM) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                zoom--
+                                                panOffsetX = (panOffsetX * 0.5f).coerceIn(-maxPan, maxPan)
+                                                panOffsetY = (panOffsetY * 0.5f).coerceIn(-maxPan, maxPan)
+                                                cumulativeZoom = 1f
+                                            }
+                                        }
+                                        if (panChange != Offset.Zero) {
+                                            panOffsetX = (panOffsetX + panChange.x).coerceIn(-maxPan, maxPan)
+                                            panOffsetY = (panOffsetY + panChange.y).coerceIn(-maxPan, maxPan)
+                                        }
+                                        pressedChanges.forEach { it.consume() }
+                                    } else {
+                                        val change = pressedChanges.first()
+                                        val delta = change.position - change.previousPosition
+                                        totalPanX += delta.x
+                                        totalPanY += delta.y
+                                        if (!isInteracting && (abs(totalPanX) > touchSlop || abs(totalPanY) > touchSlop)) {
+                                            isInteracting = true
+                                            latestOnInteractionChange(true)
+                                        }
+                                        if (isInteracting && delta != Offset.Zero) {
+                                            panOffsetX = (panOffsetX + delta.x).coerceIn(-maxPan, maxPan)
+                                            panOffsetY = (panOffsetY + delta.y).coerceIn(-maxPan, maxPan)
+                                            change.consume()
+                                        }
+                                    }
                                 }
-                            )
+                                if (isInteracting) {
+                                    latestOnInteractionChange(false)
+                                }
+                            }
                         } finally {
                             latestOnInteractionChange(false)
                         }
@@ -565,23 +644,32 @@ fun RainRadarCard(
                     }
                 }
 
-                // Top-left City Tag
+                // Top-left City Tag (tap to recenter when panned)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xB8091426))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                        .border(
+                            0.8.dp,
+                            if (isPanned) accentAmber.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable(enabled = isPanned) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            panOffsetX = 0f
+                            panOffsetY = 0f
+                        }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "${city.name} • Zoom $zoom",
+                        text = if (isPanned) "${city.name} • Zoom $zoom • Recentrer" else "${city.name} • Zoom $zoom",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = Color.White
+                        color = if (isPanned) Color(0xFFFDE68A) else Color.White
                     )
                 }
 
@@ -653,7 +741,7 @@ fun RainRadarCard(
                         Icon(
                             imageVector = Icons.Rounded.MyLocation,
                             contentDescription = "Recentrer sur ${city.name}",
-                            tint = WeatherCyan,
+                            tint = if (isPanned) Color(0xFFFBBF24) else WeatherCyan,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -720,6 +808,41 @@ fun RainRadarCard(
                         .height(34.dp)
                         .testTag("radar_timeline_slider")
                 )
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                // Playback Speed Toggle Pill (1x / 2x)
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .width(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isFastPlayback) accentCyan.copy(alpha = 0.22f) else ext.pillBackground
+                        )
+                        .border(
+                            1.dp,
+                            if (isFastPlayback) accentCyan.copy(alpha = 0.55f) else ext.cardBorder,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .bounceClick(pressedScale = 0.94f) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            isFastPlayback = !isFastPlayback
+                        }
+                        .testTag("radar_speed_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isFastPlayback) "2×" else "1×",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        color = if (isFastPlayback) accentCyan else ext.textSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(4.dp))

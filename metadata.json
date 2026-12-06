@@ -1,7 +1,6 @@
 {
   "name": "Météo Méru",
-  "description": "Météo haute précision pour Méru (Oise) avec modèle AROME HD Météo-France, alertes en temps réel, vent, humidité, précipitations et indice de la qualité de l'air (AQI).",
+  "description": "Application météo Android ultra-locale pour Méru (60110, Oise), la France et le monde : modèles AROME HD 1.3 km / ARPEGE / ECMWF, radar pluie en direct (RainViewer + ArcGIS), courbes 24h, prévisions 7 jours, vigilance Météo-France, qualité de l'air & pollens CAMS, astronomie/NOAA, archives climatiques ERA5, ambiance sonore DSP locale, widget Glance et alertes.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }
-

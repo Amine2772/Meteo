@@ -1462,6 +1462,24 @@ class ExampleUnitTest {
     assertEquals(com.example.util.WeatherIconType.SUNNY, com.example.util.WeatherIconType.fromWeatherCode(0, isDay = true))
     assertEquals("Saint-Denis", com.example.ui.components.CitySearchEngine.prepareApiQuery("St Denis 93200"))
   }
+
+  @Test
+  fun testHourlyMidnightRolloverAndRadarDoubleTapZoomCycle() {
+    val report = createTestSampleReport(WeatherSource.AROME_HD)
+    // Hourly starts at 14h -> 00h is at index 10
+    assertEquals(10, com.example.ui.components.HourlyForecastHelper.findMidnightRolloverIndex(report.hourly))
+    // When list starts at 00h, rollover index is -1 (unless another 00h exists later)
+    val midnightStart = report.hourly.drop(10).take(12)
+    assertEquals(-1, com.example.ui.components.HourlyForecastHelper.findMidnightRolloverIndex(midnightStart))
+
+    // Radar double-tap zooms +1 up to MAX_MAP_ZOOM (11), then cycles back to DEFAULT_MAP_ZOOM (9)
+    assertEquals(10, com.example.data.api.RainViewerService.nextDoubleTapZoom(9))
+    assertEquals(11, com.example.data.api.RainViewerService.nextDoubleTapZoom(10))
+    assertEquals(
+      com.example.data.api.RainViewerService.DEFAULT_MAP_ZOOM,
+      com.example.data.api.RainViewerService.nextDoubleTapZoom(com.example.data.api.RainViewerService.MAX_MAP_ZOOM)
+    )
+  }
 }
 
 

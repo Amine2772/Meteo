@@ -1,74 +1,373 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Politique de Confidentialité — Météo Méru</title>
-    <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            line-height: 1.6;
-            color: #1e293b;
-            background-color: #f8fafc;
-            margin: 0;
-            padding: 24px;
-        }
-        .container {
-            max-width: 800px;
-            margin: 0 auto;
-            background: #ffffff;
-            padding: 36px;
-            border-radius: 12px;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
-        }
-        h1 { color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; font-size: 26px; }
-        h2 { color: #1e40af; margin-top: 28px; font-size: 20px; }
-        h3 { color: #334155; font-size: 16px; }
-        ul { padding-left: 20px; }
-        li { margin-bottom: 8px; }
-        .meta { color: #64748b; font-size: 14px; margin-bottom: 24px; }
-        .contact { background: #eff6ff; border-left: 4px solid #3b82f6; padding: 12px 16px; border-radius: 4px; margin-top: 24px; }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Politique de Confidentialité — Météo Méru</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.10);
+      --border: #e2e8f0;
+      --ok: #059669;
+      --ok-soft: rgba(5, 150, 105, 0.12);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #081221;
+        --surface: #0f1d33;
+        --surface-subtle: #152744;
+        --text: #f1f5f9;
+        --text-muted: #94a3b8;
+        --accent: #38bdf8;
+        --accent-soft: rgba(56, 189, 248, 0.14);
+        --border: rgba(148, 163, 184, 0.22);
+        --ok: #34d399;
+        --ok-soft: rgba(52, 211, 153, 0.14);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 28px 16px 56px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 36px 32px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    }
+
+    .header-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .badge.ok {
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.9rem;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+
+    .meta {
+      margin: 0 0 22px;
+      font-size: 0.92rem;
+      color: var(--text-muted);
+    }
+
+    .summary-box {
+      background: var(--accent-soft);
+      border-left: 4px solid var(--accent);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 28px;
+      font-size: 0.96rem;
+    }
+
+    h2 {
+      margin: 30px 0 12px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      font-size: 1.22rem;
+      color: var(--accent);
+    }
+
+    p {
+      margin: 0 0 12px;
+    }
+
+    ul {
+      margin: 0 0 14px;
+      padding-left: 20px;
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.86em;
+      background: var(--surface-subtle);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin: 14px 0 18px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 11px 13px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--surface-subtle);
+      font-weight: 700;
+      font-size: 0.84rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-muted);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .contact-card {
+      margin-top: 24px;
+      padding: 18px 20px;
+      border-radius: 14px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+
+    footer {
+      margin-top: 28px;
+      text-align: center;
+      font-size: 0.84rem;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 600px) {
+      .container {
+        padding: 24px 18px;
+      }
+      h1 {
+        font-size: 1.55rem;
+      }
+    }
+  </style>
 </head>
 <body>
-<div class="container">
+  <main class="container">
+    <div class="header-badges">
+      <span class="badge">Météo Méru • v3.1.0</span>
+      <span class="badge ok">Zéro compte • Zéro pistage</span>
+      <span class="badge ok">Conforme RGPD &amp; Google Play</span>
+    </div>
+
     <h1>Politique de Confidentialité — Météo Méru</h1>
-    <div class="meta">
-        <strong>Application :</strong> Météo Méru (Android)<br>
-        <strong>Dernière mise à jour :</strong> 7 octobre 2026<br>
-        <strong>Contact :</strong> amineaboudrar48@gmail.com
+    <p class="meta">
+      <strong>Dernière mise à jour :</strong> 6 décembre 2026 &nbsp;•&nbsp;
+      <strong>Package :</strong> <code>com.aistudio.meteomeru.vjklra</code> &nbsp;•&nbsp;
+      <strong>Éditeur :</strong> Amine
+    </p>
+
+    <div class="summary-box">
+      <strong>En résumé :</strong> Météo Méru fonctionne <strong>sans création de compte</strong>,
+      <strong>sans serveur personnel</strong>, <strong>sans suivi GPS en arrière-plan</strong>,
+      <strong>sans collecte de données personnelles</strong> et <strong>sans SDK publicitaire tiers actif</strong>.
+      Vos villes favorites, préférences et données hors-ligne restent exclusivement stockés sur votre appareil.
     </div>
 
-    <h2>1. Introduction</h2>
-    <p>La présente Politique de Confidentialité décrit la manière dont l'application <strong>Météo Méru</strong> (« l'Application ») traite les données des utilisateurs sur le Google Play Store. Nous accordons une importance primordiale au respect de votre vie privée et à la conformité aux directives de Google Play.</p>
-
-    <h2>2. Données de Localisation Géographique (Location Data)</h2>
-    <h3>2.1 Utilisation standard par défaut</h3>
-    <p>L'Application est configurée pour délivrer des prévisions météorologiques ultra-locales à haute résolution (modèle AROME HD 1.3 km de Météo-France) pour la commune de <strong>Méru (60110, Oise, France)</strong>. Par défaut, aucune coordonnée GPS n'est collectée.</p>
-
-    <h3>2.2 Données de localisation en direct</h3>
-    <p>Si la géolocalisation automatique est activée pour adapter la météo lors de vos déplacements :</p>
+    <h2>1. Aucune collecte de données personnelles</h2>
+    <p>Météo Méru est conçue selon le principe de minimisation des données (<em>Privacy by Design</em>) :</p>
     <ul>
-        <li><strong>Finalité unique :</strong> Vos coordonnées géographiques sont utilisées exclusivement en mémoire vive sur votre appareil pour requêter les données météorologiques correspondantes.</li>
-        <li><strong>Aucun stockage permanent :</strong> Les données de position ne sont ni enregistrées ni stockées sur des serveurs distants.</li>
-        <li><strong>Aucun partage ni revente :</strong> Vos coordonnées ne sont jamais cédées, vendues ou louées à des tiers.</li>
-        <li><strong>Aucun suivi en arrière-plan :</strong> L'Application ne suit pas votre position lorsque l'application est fermée ou en arrière-plan.</li>
+      <li><strong>Aucun compte utilisateur :</strong> aucune inscription, adresse e-mail, nom, numéro de téléphone ou identifiant personnel n'est demandé.</li>
+      <li><strong>Aucun serveur développeur :</strong> l'éditeur ne collecte, n'héberge, ne loue ni ne vend aucune donnée utilisateur.</li>
+      <li><strong>Aucun traceur comportemental :</strong> l'application n'embarque aucun SDK d'analyse ou de suivi publicitaire tiers.</li>
     </ul>
 
-    <h2>3. Publicités (Google Mobile Ads / AdMob)</h2>
-    <p>L'Application utilise le SDK officiel <strong>Google Mobile Ads (AdMob)</strong> pour afficher des annonces non intrusives :</p>
+    <h2>2. Données de localisation (GPS au premier plan uniquement)</h2>
+    <p>
+      Vous pouvez consulter la météo de Méru (60110), de n'importe quelle commune française ou ville mondiale sans jamais activer la géolocalisation.
+    </p>
+    <p>Si vous choisissez volontairement d'activer l'onglet <strong>Position GPS</strong> :</p>
     <ul>
-        <li>Google AdMob peut traiter des identifiants anonymisés liés à l'appareil (Advertising ID) conformément aux <a href="https://policies.google.com/privacy" target="_blank">Règles de confidentialité de Google</a>.</li>
-        <li>Vous pouvez gérer et réinitialiser vos préférences publicitaires à tout moment dans les paramètres de votre appareil Android (<em>Paramètres > Google > Annonces</em>).</li>
+      <li>Les autorisations <code>ACCESS_FINE_LOCATION</code> et <code>ACCESS_COARSE_LOCATION</code> sont utilisées <strong>uniquement au premier plan</strong> lorsque vous ouvrez ou actualisez l'onglet GPS.</li>
+      <li>L'application <strong>ne demande jamais</strong> la localisation en arrière-plan (<code>ACCESS_BACKGROUND_LOCATION</code>).</li>
+      <li>Vos coordonnées (latitude / longitude) sont transmises de manière strictement ponctuelle via HTTPS aux services météo publics afin d'obtenir vos prévisions locales, le radar pluie et la vigilance départementale. Elles ne sont jamais enregistrées sur un serveur distant ni liées à votre identité.</li>
+      <li>Vous pouvez révoquer l'accès à la localisation à tout moment depuis les paramètres système Android sans bloquer le reste de l'application.</li>
     </ul>
 
-    <h2>4. Données Techniques</h2>
-    <p>L'Application requiert les autorisations <code>INTERNET</code> et <code>ACCESS_NETWORK_STATE</code> pour interroger les serveurs de prévisions publiques. Aucune donnée d'identification personnelle n'est enregistrée.</p>
-
-    <div class="contact">
-        <strong>Contact support & données personnelles :</strong><br>
-        Pour toute question, vous pouvez écrire directement à : <a href="mailto:amineaboudrar48@gmail.com">amineaboudrar48@gmail.com</a>
+    <h2>3. Services tiers et API publiques consultés</h2>
+    <p>
+      Pour afficher des bulletins scientifiques et un radar en direct, l'application effectue uniquement des requêtes HTTPS chiffrées vers les fournisseurs publics suivants :
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Fournisseur</th>
+            <th>Domaines interrogés</th>
+            <th>Données transmises</th>
+            <th>Finalité</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Open-Meteo</strong></td>
+            <td><code>api.open-meteo.com</code>, <code>air-quality-api.open-meteo.com</code>, <code>archive-api.open-meteo.com</code>, <code>geocoding-api.open-meteo.com</code></td>
+            <td>Coordonnées de la ville consultée ou terme de recherche</td>
+            <td>Prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air &amp; pollens Copernicus CAMS, archives ERA5, recherche mondiale</td>
+          </tr>
+          <tr>
+            <td><strong>Météo-France / MeteoAlarm</strong></td>
+            <td><code>feeds.meteoalarm.org</code></td>
+            <td>Aucune donnée personnelle (flux publics par département)</td>
+            <td>Alertes officielles de vigilance météorologique et bulletins tempêtes/orages</td>
+          </tr>
+          <tr>
+            <td><strong>RainViewer</strong></td>
+            <td><code>api.rainviewer.com</code>, <code>tilecache.rainviewer.com</code></td>
+            <td>Indices de tuiles cartographiques autour de la ville affichée</td>
+            <td>Flux temporel et calques radar de précipitations en direct</td>
+          </tr>
+          <tr>
+            <td><strong>Esri / ArcGIS Online</strong></td>
+            <td><code>services.arcgisonline.com</code></td>
+            <td>Indices de tuiles cartographiques autour de la ville affichée</td>
+            <td>Fonds de carte <em>Dark/Light Gray Canvas</em> et noms de villes (sans clé API)</td>
+          </tr>
+          <tr>
+            <td><strong>API Géo (Gouvernement Français)</strong></td>
+            <td><code>geo.api.gouv.fr</code></td>
+            <td>Nom de commune ou code postal saisi dans la recherche</td>
+            <td>Recherche instantanée parmi les 35 000 communes françaises</td>
+          </tr>
+          <tr>
+            <td><strong>NOAA SWPC</strong></td>
+            <td><code>services.swpc.noaa.gov</code></td>
+            <td>Aucune coordonnée personnelle (flux global planétaire)</td>
+            <td>Indice géomagnétique planétaire Kp et vitesse du vent solaire</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
-</div>
+    <p>
+      Comme pour toute connexion Internet, ces serveurs tiers reçoivent techniquement votre adresse IP afin de renvoyer la réponse réseau, conformément à leurs politiques de confidentialité respectives.
+    </p>
+
+    <h2>4. Autorisations Android demandées</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Autorisation</th>
+            <th>Caractère</th>
+            <th>Justification</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>INTERNET</code></td>
+            <td>Automatique</td>
+            <td>Télécharger les bulletins météo, vigilances, tuiles radar et recherches de communes</td>
+          </tr>
+          <tr>
+            <td><code>ACCESS_NETWORK_STATE</code></td>
+            <td>Automatique</td>
+            <td>Détecter le passage hors-ligne et basculer automatiquement sur le cache local</td>
+          </tr>
+          <tr>
+            <td><code>ACCESS_FINE_LOCATION</code> / <code>ACCESS_COARSE_LOCATION</code></td>
+            <td>Facultative</td>
+            <td>Obtenir les prévisions pour votre position actuelle dans l'onglet GPS (premier plan uniquement)</td>
+          </tr>
+          <tr>
+            <td><code>POST_NOTIFICATIONS</code></td>
+            <td>Facultative</td>
+            <td>Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>5. Stockage 100 % local, Audio DSP, Widget et Partage</h2>
+    <ul>
+      <li><strong>Base locale Room SQLite :</strong> conserve temporairement les derniers bulletins météo de vos villes favorites pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis <strong>Paramètres &rarr; Vider le cache</strong>.</li>
+      <li><strong>Préférences locales (<code>SharedPreferences</code>) :</strong> mémorise vos villes favorites, unités (&deg;C/&deg;F, km/h, hPa/mmHg), thème (Clair/Sombre/Système), modèle actif, préférences d'alertes, icône dynamique, volume audio et option « Sans pub ».</li>
+      <li><strong>Ambiance sonore météo (DSP 4 couches) :</strong> les ambiances sonores (pluie, vent, neige, tonnerre, oiseaux) sont <strong>synthétisées procéduralement à 100 % sur l'appareil</strong>. L'application n'accède jamais au microphone et ne télécharge aucun fichier audio tiers.</li>
+      <li><strong>Widget écran d'accueil (Jetpack Glance) &amp; Alertes locales (WorkManager) :</strong> le widget et les vérifications périodiques d'alertes s'exécutent localement pour la ville configurée et n'utilisent pas votre GPS en arrière-plan.</li>
+      <li><strong>Partage de bulletin météo :</strong> la génération d'une image PNG temporaire via <code>FileProvider</code> n'est déclenchée que lorsque vous appuyez explicitement sur le bouton <strong>Partager</strong>.</li>
+    </ul>
+
+    <h2>6. Publicité et monétisation</h2>
+    <ul>
+      <li><strong>Version actuelle (v3.1.0) :</strong> aucun SDK publicitaire tiers (tel que Google Mobile Ads / AdMob) n'est actif dans cette version. Aucun identifiant publicitaire Android (<code>AD_ID</code>) n'est collecté ni partagé.</li>
+      <li>L'encart partenaire visible dans le tableau de bord est un composant purement local que vous pouvez masquer définitivement en un geste via le bouton <strong>« Sans pub »</strong> ou depuis les <strong>Paramètres</strong>.</li>
+      <li>Si une intégration publicitaire conforme aux règles Google Play venait à être activée dans une future version majeure, cette politique serait mise à jour préalablement et votre consentement explicite (RGPD / UMP) serait recueilli avant tout chargement d'annonce.</li>
+    </ul>
+
+    <h2>7. Sécurité, conformité RGPD et droits des utilisateurs</h2>
+    <ul>
+      <li><strong>Chiffrement en transit :</strong> l'ensemble des échanges avec les API météorologiques et cartographiques s'effectue exclusivement via <strong>HTTPS (TLS)</strong>.</li>
+      <li><strong>Contrôle et suppression immédiate :</strong> aucune donnée n'étant conservée sur des serveurs distants, vider le cache dans les Paramètres ou désinstaller l'application supprime immédiatement toutes vos données locales.</li>
+      <li><strong>Protection des mineurs :</strong> Météo Méru est une application d'information météorologique grand public ne collectant aucune donnée personnelle, y compris auprès des enfants de moins de 13 ans.</li>
+      <li><strong>Droits RGPD (Union européenne) :</strong> pour toute question relative à la protection de vos données, vous pouvez contacter directement le développeur ci-dessous.</li>
+    </ul>
+
+    <h2>8. Modifications et contact</h2>
+    <p>
+      Cette politique de confidentialité peut être mise à jour en cas d'évolution technique ou réglementaire. La date indiquée en haut de page reflète la dernière révision en vigueur.
+    </p>
+    <div class="contact-card">
+      <strong>Contact développeur :</strong> <a href="mailto:amineaboudrar48@gmail.com">amineaboudrar48@gmail.com</a><br />
+      <strong>Code source &amp; documentation :</strong> <a href="https://github.com/Amine2772/Meteo" rel="noopener noreferrer">github.com/Amine2772/Meteo</a>
+    </div>
+
+    <footer>
+      Météo Méru &copy; 2026 — Tous droits réservés
+    </footer>
+  </main>
 </body>
 </html>

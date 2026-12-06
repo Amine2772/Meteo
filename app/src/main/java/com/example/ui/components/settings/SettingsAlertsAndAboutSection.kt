@@ -488,7 +488,7 @@ private fun ChangelogItem(
             Icon(
                 imageVector = Icons.Rounded.ExpandMore,
                 contentDescription = null,
-                tint = if (isCurrent) WeatherCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (isCurrent) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(20.dp)
                     .graphicsLayer { rotationZ = itemArrowRotationState.value }
@@ -533,7 +533,7 @@ private fun ChangelogItem(
                             Text(
                                 text = "•",
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                color = WeatherCyan,
+                                color = ext.accentCyan,
                                 modifier = Modifier.padding(top = 2.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -565,7 +565,7 @@ private fun ChangelogItem(
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
                                 contentDescription = null,
-                                tint = WeatherCyan,
+                                tint = ext.accentCyan,
                                 modifier = Modifier
                                     .size(14.dp)
                                     .graphicsLayer { rotationZ = moreChangesArrowRotationState.value }
@@ -576,7 +576,7 @@ private fun ChangelogItem(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
-                                    color = WeatherCyan
+                                    color = ext.accentCyan
                                 )
                             )
                         }
@@ -609,29 +609,44 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(
-                text = "Politique de Confidentialité",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Politique de Confidentialité",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+                Text(
+                    text = "Mise à jour : 6 décembre 2026 • v${AppVersionInfo.currentVersionName}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Données de localisation & Google Play :",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = WeatherCyan
-                    )
+                PrivacySectionBlock(
+                    title = "1. Zéro compte & localisation au premier plan",
+                    body = "• Aucun compte utilisateur, aucun serveur personnel et aucun suivi comportemental.\n• L'accès GPS (facultatif) n'est utilisé qu'au premier plan sur l'onglet GPS — jamais en arrière-plan.\n• Vos coordonnées ne sont ni stockées sur nos serveurs ni revendues.",
+                    accentColor = ext.accentCyan
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "• Météo Méru est configurée pour délivrer des prévisions ultra-locales à haute résolution (AROME HD 1.3 km Météo-France) spécifiquement pour Méru (60110, Oise).\n• Aucune coordonnée GPS n'est enregistrée sur nos serveurs distants.\n• Vos données de position ne sont jamais vendues, cédées ou pistées en arrière-plan.\n• Les requêtes réseau (INTERNET) servent uniquement au rafraîchissement des bulletins météo publics et du radar de pluie.\n• L'application intègre Google Mobile Ads (AdMob) qui respecte les règles de confidentialité Google pour les annonces.\n• Contact développeur : amineaboudrar48@gmail.com",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                PrivacySectionBlock(
+                    title = "2. Services météo & cartes publics (HTTPS)",
+                    body = "• Open-Meteo : prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens CAMS, archives ERA5 et recherche mondiale.\n• Météo-France / MeteoAlarm : vigilances départementales officielles.\n• RainViewer & Esri ArcGIS Online : radar pluie et fonds de carte publics (sans clé API).\n• API Géo (geo.api.gouv.fr) : recherche des 35 000 communes françaises.\n• NOAA SWPC : indice géomagnétique Kp & vent solaire.",
+                    accentColor = ext.accentCyan
+                )
+                PrivacySectionBlock(
+                    title = "3. Stockage 100 % local, Audio DSP & Widget",
+                    body = "• Le cache hors-ligne (Room SQLite) et vos préférences (favoris, unités, thème, alertes) restent sur votre appareil et peuvent être effacés à tout moment via « Vider le cache ».\n• L'ambiance sonore météo est synthétisée à 100 % en local (aucun accès microphone).\n• Le widget Glance, les alertes locales WorkManager et le partage PNG (FileProvider) fonctionnent uniquement selon vos actions et réglages.",
+                    accentColor = ext.accentCyan
+                )
+                PrivacySectionBlock(
+                    title = "4. Publicité, RGPD & Contact",
+                    body = "• Aucun SDK publicitaire tiers actif dans la v${AppVersionInfo.currentVersionName} et aucun identifiant publicitaire (AD_ID) collecté.\n• L'encart partenaire local peut être masqué définitivement en un geste (« Sans pub »).\n• Contact développeur : amineaboudrar48@gmail.com",
+                    accentColor = ext.accentCyan
                 )
             }
         },
@@ -643,6 +658,29 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
         containerColor = ext.dialogBackground,
         shape = RoundedCornerShape(20.dp)
     )
+}
+
+@Composable
+private fun PrivacySectionBlock(
+    title: String,
+    body: String,
+    accentColor: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.5.sp,
+                color = accentColor
+            )
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.5.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 @Composable

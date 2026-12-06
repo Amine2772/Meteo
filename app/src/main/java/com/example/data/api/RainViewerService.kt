@@ -73,6 +73,13 @@ object RainViewerService {
     const val MAX_MAP_ZOOM = 11
     const val RADAR_COLOR_SCHEME_UNIVERSAL_BLUE = 2
 
+    /**
+     * Computes the next zoom level on double-tap: zooms in by +1 up to [MAX_MAP_ZOOM],
+     * then cycles cleanly back to [DEFAULT_MAP_ZOOM].
+     */
+    fun nextDoubleTapZoom(currentZoom: Int): Int =
+        if (currentZoom < MAX_MAP_ZOOM) currentZoom + 1 else DEFAULT_MAP_ZOOM
+
     private val timelineMutex = Mutex()
     @Volatile
     private var cachedTimeline: RainRadarTimeline? = null

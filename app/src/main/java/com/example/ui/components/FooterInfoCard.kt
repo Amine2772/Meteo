@@ -167,7 +167,7 @@ fun FooterInfoCard(
             }
 
             Text(
-                text = "Échéances 0–48h calculées via AROME HD (1.3 km, Météo-France) et tendance J+2 à J+7 via ARPEGE / Centre Européen (ECMWF). Qualité de l'air & pollens via Copernicus CAMS / Atmo France.",
+                text = "Prévisions AROME HD 1.3 km / ARPEGE (Météo-France) & ECMWF IFS, radar pluie RainViewer & cartes ArcGIS, qualité de l'air & pollens Copernicus CAMS.",
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp

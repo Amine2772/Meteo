@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +49,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -101,6 +104,7 @@ fun DailyForecastSection(
     }
 
     var expandedDayIndex by androidx.compose.runtime.saveable.rememberSaveable(cityName) { mutableStateOf<Int?>(null) }
+    val haptic = LocalHapticFeedback.current
 
     Column(
         modifier = modifier
@@ -177,6 +181,7 @@ fun DailyForecastSection(
                         isExpanded = isExpanded,
                         showBottomDivider = showBottomDivider,
                         onToggleExpand = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             expandedDayIndex = if (isExpanded) null else index
                         },
                         globalMin = globalMin,
@@ -295,7 +300,7 @@ private fun DailyItemRow(
                         fontWeight = if (isFirst) FontWeight.Bold else FontWeight.SemiBold,
                         fontSize = 13.sp
                     ),
-                    color = if (isFirst) WeatherCyan else MaterialTheme.colorScheme.onSurface,
+                    color = if (isFirst) ext.accentCyan else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Visible
@@ -325,6 +330,7 @@ private fun DailyItemRow(
                     animated = false
                 )
                 if (showRainProb) {
+                    val rainTint = if (ext.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
                     Spacer(modifier = Modifier.width(2.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -333,7 +339,7 @@ private fun DailyItemRow(
                         Icon(
                             imageVector = Icons.Rounded.WaterDrop,
                             contentDescription = "Pluie",
-                            tint = Color(0xFF38BDF8),
+                            tint = rainTint,
                             modifier = Modifier.size(9.dp)
                         )
                         val rainFontSize = if (forecast.precipitationProbability >= 100) 9.sp else 9.5.sp
@@ -343,7 +349,7 @@ private fun DailyItemRow(
                                 fontSize = rainFontSize,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = Color(0xFF38BDF8),
+                            color = rainTint,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -569,6 +575,48 @@ private fun DailyItemRow(
                                 fontWeight = FontWeight.Bold
                             ),
                             color = relColor
+                        )
+                    }
+                }
+
+                // Solar ephemeris & max UV summary for the selected day
+                if (forecast.sunrise.isNotBlank() && forecast.sunset.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.WbSunny,
+                                contentDescription = null,
+                                tint = ext.accentAmber,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Lever ${forecast.sunrise} • Coucher ${forecast.sunset}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = ext.textSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        val uvLabel = remember(forecast.uvIndexMax) {
+                            "UV max ${String.format(Locale.FRANCE, "%.1f", forecast.uvIndexMax)}"
+                        }
+                        Text(
+                            text = uvLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (forecast.uvIndexMax >= 6.0) ext.accentAmber else ext.textSecondary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

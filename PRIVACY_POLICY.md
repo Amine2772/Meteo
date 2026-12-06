@@ -1,77 +1,97 @@
 # Politique de Confidentialité — Météo Méru
 
-**Dernière mise à jour :** 7 octobre 2026  
-**Application :** Météo Méru (Android)  
-**Éditeur / Développeur :** Équipe Météo Méru  
-**Contact :** amineaboudrar48@gmail.com  
+- **Dernière mise à jour :** 6 décembre 2026
+- **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v3.1.0)
+- **Éditeur / Développeur :** Amine
+- **Contact :** [amineaboudrar48@gmail.com](mailto:amineaboudrar48@gmail.com)
+
+> **En résumé :** Météo Méru fonctionne **sans création de compte**, **sans serveur personnel**, **sans suivi GPS en arrière-plan**, **sans collecte de données personnelles** et **sans SDK publicitaire tiers actif**. Vos villes favorites, préférences et données hors-ligne restent exclusivement stockés sur votre appareil.
 
 ---
 
-## 1. Introduction
-La présente Politique de Confidentialité décrit la manière dont l'application mobile **Météo Méru** (« l'Application ») traite les données des utilisateurs lors de son utilisation sur le système d'exploitation Android et sur le Google Play Store.
+## 1. Aucune collecte de données personnelles
 
-Nous accordons une importance primordiale au respect de votre vie privée et à la protection de vos données personnelles, conformément au Règlement Général sur la Protection des Données (RGPD) et aux règles de confidentialité de Google Play.
+Météo Méru est conçue selon le principe de minimisation des données (*Privacy by Design*) :
 
----
-
-## 2. Données de Localisation Géographique (Location Data)
-
-### 2.1 Utilisation par défaut
-Par défaut, **Météo Méru** est configurée pour fournir les prévisions météorologiques, les modélisations à haute résolution AROME HD (1.3 km) de Météo-France et les alertes de vigilance spécifiquement pour la ville de **Méru (code postal 60110, département de l'Oise, France)** et ses environs immédiats.  
-Dans ce mode standard, **aucune coordonnée GPS en temps réel n'est collectée** auprès de votre appareil.
-
-### 2.2 Données de localisation approximative ou précise (si activée)
-Si une fonctionnalité optionnelle de géolocalisation automatique est activée par l'utilisateur pour adapter les prévisions lors de déplacements :
-- **Finalité unique :** Les coordonnées de latitude et longitude sont utilisées exclusivement en mémoire volatile sur l'appareil pour interroger les API de prévisions météorologiques (Open-Meteo, Météo-France) correspondant au secteur géographique demandé.
-- **Non-conservation :** Vos coordonnées géographiques précises ne sont **ni enregistrées**, **ni stockées de façon permanente** sur nos serveurs.
-- **Non-partage :** Vos données de position ne sont jamais vendues, cédées, louées ou partagées à des fins de profilage ou de ciblage commercial.
-- **Accès en arrière-plan :** L'Application **ne suit pas** votre position géographique en arrière-plan (Background Location).
+- **Aucun compte utilisateur** : aucune inscription, adresse e-mail, nom, numéro de téléphone ou identifiant personnel n'est demandé.
+- **Aucun serveur développeur** : l'éditeur ne collecte, n'héberge, ne loue ni ne vend aucune donnée utilisateur.
+- **Aucun outil d'analyse ou de pistage comportemental** : l'application n'embarque aucun SDK d'analytics tiers ni traceur publicitaire.
 
 ---
 
-## 3. Données Techniques et Réseau
+## 2. Données de localisation (GPS au premier plan uniquement)
 
-Pour communiquer avec les serveurs météorologiques publics, l'Application utilise les autorisations réseau suivantes :
-- `android.permission.INTERNET` : Permet le téléchargement des bulletins météorologiques, des courbes horaires et des données d'observation.
-- `android.permission.ACCESS_NETWORK_STATE` : Permet de vérifier si l'appareil dispose d'une connexion active (Wi-Fi ou cellulaire) avant d'émettre des requêtes et d'éviter les erreurs réseau.
+L'application vous permet de consulter la météo de Méru (60110), de n'importe quelle commune française ou ville mondiale sans jamais activer la géolocalisation.
 
-Ces requêtes transmettent les en-têtes réseau techniques standards (tels que l'adresse IP temporaire de connexion) directement aux fournisseurs d'infrastructure pour la transmission des paquets HTTP/HTTPS. Aucune donnée d'identification personnelle n'est associée à ces requêtes.
+Si vous choisissez volontairement d'activer l'onglet **Position GPS** :
 
----
-
-## 4. Publicités (Google AdMob / Google Mobile Ads)
-
-L'Application peut intégrer la bibliothèque **Google Mobile Ads SDK (Google AdMob)** pour afficher des bandeaux ou encarts publicitaires non intrusifs :
-- Google AdMob peut collecter et traiter des identifiants anonymisés liés à l'appareil (identifiant publicitaire Android / Advertising ID) ainsi que des données d'interaction publicitaire, conformément aux [Règles de confidentialité de Google](https://policies.google.com/privacy).
-- Vous pouvez à tout moment réinitialiser ou désactiver la personnalisation des annonces directement dans les paramètres de votre smartphone Android :  
-  *Paramètres > Google > Annonces > Réinitialiser l'identifiant publicitaire ou supprimer l'identifiant publicitaire.*
-- Conformément aux exigences du Google Play Store, l'Application déclare sa conformité publicitaire dans la Google Play Console.
+- Les autorisations `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION` sont utilisées **uniquement au premier plan** lorsque vous ouvrez ou actualisez l'onglet GPS.
+- L'application **ne demande jamais** l'autorisation de localisation en arrière-plan (`ACCESS_BACKGROUND_LOCATION`).
+- Vos coordonnées géographiques (latitude / longitude) sont transmises de manière strictement ponctuelle via HTTPS aux services météo publics afin d'obtenir vos prévisions locales, le radar pluie et la vigilance départementale. Elles ne sont jamais enregistrées sur un serveur distant ni liées à votre identité.
+- Vous pouvez révoquer l'accès à la localisation à tout moment depuis les paramètres système d'Android sans affecter le reste de l'application.
 
 ---
 
-## 5. Stockage Local sur l'Appareil
+## 3. Services tiers et API publiques consultés
 
-L'Application conserve uniquement des préférences locales sur le terminal de l'utilisateur (par exemple : activation des effets 3D atmosphériques, modèle météo favori tel qu'AROME HD ou ECMWF).  
-Ces préférences restent cantonnées à l'espace de stockage privé de l'Application (SharedPreferences / DataStore) et sont automatiquement effacées si vous désinstallez l'Application.
+Pour afficher des bulletins météorologiques scientifiques et un radar en direct, l'application effectue uniquement des requêtes HTTPS chiffrées vers les fournisseurs publics suivants :
 
----
+| Fournisseur | Domaines interrogés | Données transmises | Finalité |
+| :--- | :--- | :--- | :--- |
+| **Open-Meteo** | `api.open-meteo.com`, `air-quality-api.open-meteo.com`, `archive-api.open-meteo.com`, `geocoding-api.open-meteo.com` | Coordonnées de la ville consultée ou terme de recherche | Prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens Copernicus CAMS, archives ERA5, recherche mondiale |
+| **Météo-France / MeteoAlarm** | `feeds.meteoalarm.org` | Aucune donnée personnelle (flux publics par département) | Alertes officielles de vigilance météorologique et bulletins tempêtes/orages |
+| **RainViewer** | `api.rainviewer.com`, `tilecache.rainviewer.com` | Indices de tuiles cartographiques autour de la ville affichée | Flux temporel et calques radar de précipitations en direct |
+| **Esri / ArcGIS Online** | `services.arcgisonline.com` | Indices de tuiles cartographiques autour de la ville affichée | Fonds de carte *Dark/Light Gray Canvas* et noms de villes (sans clé API) |
+| **API Géo (Gouvernement Français)** | `geo.api.gouv.fr` | Nom de commune ou code postal saisi dans la recherche | Recherche instantanée parmi les 35 000 communes françaises |
+| **NOAA SWPC** | `services.swpc.noaa.gov` | Aucune coordonnée personnelle (flux global planétaire) | Indice géomagnétique planétaire Kp et vitesse du vent solaire |
 
-## 6. Protection des Enfants
-
-L'Application ne s'adresse pas spécifiquement aux enfants de moins de 13 ans et ne collecte sciemment aucune donnée personnelle auprès de mineurs. Le contenu météorologique est classé tout public (IARC / PEGI 3).
-
----
-
-## 7. Vos Droits
-
-Conformément à la réglementation applicable (RGPD), vous disposez du droit d'accès, de rectification et d'opposition au traitement de toute donnée potentielle.  
-Puisque **Météo Méru** ne requiert aucune création de compte, aucun mot de passe ni identifiant nominatif, aucune donnée privée n'est reliée à votre identité civile.
-
-Pour toute question ou demande concernant la présente Politique de Confidentialité, vous pouvez contacter l'équipe à l'adresse e-mail :  
-📧 **amineaboudrar48@gmail.com**
+Comme pour toute connexion Internet, ces serveurs tiers reçoivent techniquement votre adresse IP afin de renvoyer la réponse réseau, conformément à leurs politiques de confidentialité respectives.
 
 ---
 
-## 8. Modifications de la Politique de Confidentialité
+## 4. Autorisations Android demandées
 
-Nous nous réservons le droit de mettre à jour la présente politique afin de refléter d'éventuelles évolutions techniques, légales ou fonctionnelles de l'Application. La version à jour sera toujours consultable au sein du référentiel et sur la fiche de l'Application sur le Google Play Store.
+| Autorisation | Caractère | Justification |
+| :--- | :--- | :--- |
+| `INTERNET` | Automatique | Télécharger les bulletins météo, vigilances, tuiles radar et recherches de communes |
+| `ACCESS_NETWORK_STATE` | Automatique | Détecter le passage hors-ligne et basculer automatiquement sur le cache local |
+| `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | Facultative | Obtenir les prévisions pour votre position actuelle dans l'onglet GPS (premier plan uniquement) |
+| `POST_NOTIFICATIONS` | Facultative | Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique) |
+
+---
+
+## 5. Stockage 100 % local, Audio DSP, Widget et Partage
+
+Toutes les données de personnalisation et de confort sont stockées **exclusivement sur votre appareil** :
+
+- **Base locale Room SQLite** : conserve temporairement les derniers bulletins météo de vos villes favorites pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis **Paramètres → Vider le cache**.
+- **Préférences locales (`SharedPreferences`)** : mémorise vos villes favorites, unités (°C/°F, km/h/m/s/mph, hPa/mmHg), thème (Clair/Sombre/Système), choix de modèle, préférences d'alertes, icône dynamique, volume audio et option « Sans pub ».
+- **Ambiance sonore météo (DSP 4 couches)** : les sons d'ambiance (pluie, vent, neige, tonnerre, oiseaux) sont **synthétisés procéduralement à 100 % sur l'appareil**. L'application n'accède jamais au microphone et ne télécharge aucun fichier audio tiers.
+- **Widget écran d'accueil (Jetpack Glance) & Alertes locales (WorkManager)** : le widget et les vérifications périodiques d'alertes s'exécutent localement pour la ville configurée et n'utilisent pas votre GPS en arrière-plan.
+- **Partage de bulletin météo** : la génération d'une carte météo PNG temporaire via `FileProvider` n'est déclenchée que lorsque vous appuyez explicitement sur le bouton **Partager**.
+
+---
+
+## 6. Publicité et monétisation
+
+- **Build actuel (v3.1.0)** : aucun SDK publicitaire tiers (tel que Google Mobile Ads / AdMob) n'est actif dans cette version. Aucun identifiant publicitaire Android (`AD_ID`) n'est collecté ni partagé.
+- L'encart partenaire visible dans le tableau de bord est un composant purement local que vous pouvez masquer définitivement en un geste via le bouton **« Sans pub »** ou depuis les **Paramètres**.
+- Si une intégration publicitaire conforme aux règles Google Play venait à être activée dans une future version majeure, cette politique serait mise à jour préalablement et votre consentement explicite (RGPD / UMP) serait recueilli avant tout chargement d'annonce.
+
+---
+
+## 7. Sécurité, conformité RGPD et droits des utilisateurs
+
+- **Chiffrement en transit** : l'ensemble des échanges avec les API météorologiques et cartographiques s'effectue exclusivement via **HTTPS (TLS)**.
+- **Suppression et contrôle total** : puisque aucune donnée n'est stockée sur des serveurs distants, la purge du cache dans les Paramètres ou la désinstallation de l'application efface immédiatement et définitivement toutes les données locales.
+- **Protection des mineurs** : Météo Méru est une application d'information météorologique grand public ne collectant aucune donnée personnelle, y compris auprès des enfants de moins de 13 ans.
+- **Droits RGPD (Union européenne)** : pour toute question relative à la protection de vos données ou demande d'information, vous pouvez nous écrire directement à l'adresse ci-dessous.
+
+---
+
+## 8. Modifications et contact
+
+Cette politique de confidentialité peut être mise à jour en cas d'évolution technique ou réglementaire. La date figurant en haut de cette page indique la dernière révision en vigueur.
+
+- **E-mail développeur :** [amineaboudrar48@gmail.com](mailto:amineaboudrar48@gmail.com)
+- **Dépôt du projet :** [github.com/Amine2772/Meteo](https://github.com/Amine2772/Meteo)
