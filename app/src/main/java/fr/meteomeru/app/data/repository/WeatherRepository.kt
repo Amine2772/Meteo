@@ -165,6 +165,71 @@ class WeatherRepository @JvmOverloads constructor(
             return (round(dewPoint * 10.0) / 10.0).coerceAtMost(tempC)
         }
 
+        /**
+         * Pure deterministic day/night resolver using real sunrise/sunset times against the city's
+         * current local clock. When exact astronomical sunrise & sunset are known, they take priority
+         * over coarse 15-min/hourly API `is_day` flags so daytime never flips prematurely to night.
+         */
+        internal fun resolveAstronomicalIsDay(
+            sunriseIso: String?,
+            sunsetIso: String?,
+            liveLocalHhMm: String,
+            apiIsDay: Int?,
+            cityTz: TimeZone = PARIS_TZ
+        ): Boolean {
+            val astroIsDay = computeIsDayFromSunTimesStatic(sunriseIso, sunsetIso, liveLocalHhMm, cityTz)
+            return when {
+                astroIsDay != null -> astroIsDay
+                apiIsDay != null -> apiIsDay == 1
+                else -> {
+                    val cal = Calendar.getInstance(cityTz)
+                    cal.get(Calendar.HOUR_OF_DAY) in 7..19
+                }
+            }
+        }
+
+        private fun computeIsDayFromSunTimesStatic(
+            sunriseIso: String?,
+            sunsetIso: String?,
+            localHhMm: String,
+            cityTz: TimeZone = PARIS_TZ
+        ): Boolean? {
+            if (sunriseIso.isNullOrBlank() || sunsetIso.isNullOrBlank()) return null
+            val riseMin = parseMinutesFromIsoStatic(sunriseIso, cityTz) ?: return null
+            val setMin = parseMinutesFromIsoStatic(sunsetIso, cityTz) ?: return null
+            val clean = localHhMm.trim().lowercase().replace('h', ':')
+            val parts = clean.split(':')
+            val nowH = parts.getOrNull(0)?.toIntOrNull() ?: return null
+            val nowM = parts.getOrNull(1)?.take(2)?.toIntOrNull() ?: return null
+            if (nowH !in 0..23 || nowM !in 0..59) return null
+            val nowMin = nowH * 60 + nowM
+            return nowMin in riseMin..setMin
+        }
+
+        private fun parseMinutesFromIsoStatic(iso: String, cityTz: TimeZone = PARIS_TZ): Int? {
+            val trimmed = iso.trim()
+            val tIdx = trimmed.indexOf('T')
+            if (tIdx >= 0 && tIdx + 6 <= trimmed.length) {
+                val h = ((trimmed[tIdx + 1] - '0') * 10) + (trimmed[tIdx + 2] - '0')
+                val m = ((trimmed[tIdx + 4] - '0') * 10) + (trimmed[tIdx + 5] - '0')
+                if (h in 0..23 && m in 0..59) return h * 60 + m
+            }
+            val colonOrH = trimmed.lowercase().replace('h', ':')
+            if (colonOrH.length >= 4 && colonOrH.contains(':')) {
+                val parts = colonOrH.split(':')
+                val h = parts.getOrNull(0)?.toIntOrNull()
+                val m = parts.getOrNull(1)?.take(2)?.toIntOrNull()
+                if (h != null && m != null && h in 0..23 && m in 0..59) return h * 60 + m
+            }
+            val epochSec = trimmed.toLongOrNull()
+            if (epochSec != null && epochSec > 100_000_000L) {
+                val offsetMs = cityTz.getOffset(epochSec * 1000L)
+                val localSec = ((epochSec + offsetMs / 1000L) % 86400L + 86400L) % 86400L
+                return (localSec / 60L).toInt()
+            }
+            return null
+        }
+
         internal fun isMetropolitanFrance(location: CityLocation): Boolean {
             if (location.isDefault) return true
             if (location.id.startsWith("int_") || location.region == "Outre-Mer") return false
@@ -189,6 +254,12 @@ class WeatherRepository @JvmOverloads constructor(
     override suspend fun getWeatherForLocation(
         location: fr.meteomeru.app.data.model.CityLocation,
         source: WeatherSource
+    ): MeruWeatherReport = getWeatherForLocation(location, source, forceRefresh = false)
+
+    override suspend fun getWeatherForLocation(
+        location: fr.meteomeru.app.data.model.CityLocation,
+        source: WeatherSource,
+        forceRefresh: Boolean
     ): MeruWeatherReport = coroutineScope {
         // Optimize coordinates to 4 decimal places (~11m accuracy) for data compression & cache efficiency
         val lat = round(location.latitude * 10000.0) / 10000.0
@@ -196,12 +267,32 @@ class WeatherRepository @JvmOverloads constructor(
         val cacheKey = "${location.id}_${source.id}"
         val nowMs = System.currentTimeMillis()
 
-        // Check AROME 3-hour cycle cache (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
-        aromeCycleCache[cacheKey]?.let { (cachedAtMs, cachedReport) ->
-            if (getAromeRunCycleId(nowMs) == getAromeRunCycleId(cachedAtMs) &&
-                (nowMs - cachedAtMs) in 0..AROME_CACHE_MAX_TTL_MS
-            ) {
-                return@coroutineScope cachedReport
+        if (forceRefresh) {
+            // Explicit Pull-to-Refresh / manual refresh MUST bypass the 20-min cycle cache
+            aromeCycleCache.remove(cacheKey)
+        } else {
+            // Check AROME 3-hour cycle cache (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
+            // Also auto-invalidate if live sunrise/sunset crossed since the report was cached
+            aromeCycleCache[cacheKey]?.let { (cachedAtMs, cachedReport) ->
+                if (getAromeRunCycleId(nowMs) == getAromeRunCycleId(cachedAtMs) &&
+                    (nowMs - cachedAtMs) in 0..AROME_CACHE_MAX_TTL_MS
+                ) {
+                    val tz = resolveCityTimeZone(location, cachedReport.timezoneId)
+                    val liveHhMm = SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = tz }.format(Date(nowMs))
+                    val today = cachedReport.daily.firstOrNull()
+                    val expectedIsDay = resolveAstronomicalIsDay(
+                        sunriseIso = today?.sunrise,
+                        sunsetIso = today?.sunset,
+                        liveLocalHhMm = liveHhMm,
+                        apiIsDay = if (cachedReport.current.isDay) 1 else 0,
+                        cityTz = tz
+                    )
+                    if (expectedIsDay == cachedReport.current.isDay) {
+                        return@coroutineScope cachedReport
+                    } else {
+                        aromeCycleCache.remove(cacheKey)
+                    }
+                }
             }
         }
 
@@ -504,13 +595,12 @@ class WeatherRepository @JvmOverloads constructor(
         val timeHFmt = SimpleDateFormat("HH'h'mm", Locale.FRANCE).apply { timeZone = cityTz }
         val isoHourFmt = SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = cityTz }
 
-        val effectiveDate = if (isFromCache && cacheTimestamp != null) Date(cacheTimestamp) else Date()
-        val dtoLocalClock = currentDto?.time?.substringAfter('T', "")?.takeIf { it.length >= 5 }?.take(5)
-        val nowTimeFormatted = if (!isFromCache && dtoLocalClock != null) {
-            dtoLocalClock
-        } else {
-            timeColonFmt.format(effectiveDate)
-        }
+        val liveDate = Date()
+        val effectiveDate = if (isFromCache && cacheTimestamp != null) Date(cacheTimestamp) else liveDate
+        val liveLocalHhMm = timeColonFmt.format(liveDate)
+        val todayIsoDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }.format(liveDate)
+        // Always display & evaluate against the city's actual live local clock (never a stale night cache timestamp!)
+        val nowTimeFormatted = liveLocalHhMm
 
         val tempVal = currentDto?.temperature ?: probDto?.current?.temperature ?: 15.0
         val humVal = currentDto?.relativeHumidity ?: probDto?.current?.relativeHumidity ?: 65
@@ -543,6 +633,20 @@ class WeatherRepository @JvmOverloads constructor(
             }
         }
 
+        val todayDailyIndex = run {
+            val times = dailyDto?.time ?: probDto?.daily?.time ?: emptyList()
+            val match = times.indexOfFirst { it?.startsWith(todayIsoDate) == true }
+            if (match >= 0) match else 0
+        }
+        val todaySunriseIso = dailyDto?.sunrise?.getOrNull(todayDailyIndex)?.takeIf { it.isNotBlank() }
+            ?: probDto?.daily?.sunrise?.getOrNull(todayDailyIndex)?.takeIf { it.isNotBlank() }
+            ?: dailyDto?.sunrise?.firstOrNull { !it.isNullOrBlank() }
+            ?: probDto?.daily?.sunrise?.firstOrNull { !it.isNullOrBlank() }
+        val todaySunsetIso = dailyDto?.sunset?.getOrNull(todayDailyIndex)?.takeIf { it.isNotBlank() }
+            ?: probDto?.daily?.sunset?.getOrNull(todayDailyIndex)?.takeIf { it.isNotBlank() }
+            ?: dailyDto?.sunset?.firstOrNull { !it.isNullOrBlank() }
+            ?: probDto?.daily?.sunset?.firstOrNull { !it.isNullOrBlank() }
+
         val resolvedIsDay = run {
             val hourlyIsDayAtStart = hourlyDto?.isDay?.getOrNull(startHourIndex)
                 ?: probDto?.hourly?.isDay?.getOrNull(startHourIndex)
@@ -551,17 +655,13 @@ class WeatherRepository @JvmOverloads constructor(
             } else {
                 currentDto?.isDay ?: probDto?.current?.isDay ?: hourlyIsDayAtStart
             }
-
-            val todaySunriseIso = dailyDto?.sunrise?.firstOrNull() ?: probDto?.daily?.sunrise?.firstOrNull()
-            val todaySunsetIso = dailyDto?.sunset?.firstOrNull() ?: probDto?.daily?.sunset?.firstOrNull()
-            val astroIsDay = computeIsDayFromSunTimes(todaySunriseIso, todaySunsetIso, nowTimeFormatted, cityTz)
-
-            when {
-                astroIsDay != null && apiCurrentIsDay != null -> (apiCurrentIsDay == 1) && astroIsDay
-                apiCurrentIsDay != null -> apiCurrentIsDay == 1
-                astroIsDay != null -> astroIsDay
-                else -> isDayInTimeZoneNow(cityTz)
-            }
+            resolveAstronomicalIsDay(
+                sunriseIso = todaySunriseIso,
+                sunsetIso = todaySunsetIso,
+                liveLocalHhMm = liveLocalHhMm,
+                apiIsDay = apiCurrentIsDay,
+                cityTz = cityTz
+            )
         }
 
         val hourlyStartPrecip = hourlyDto?.precipitation?.getOrNull(startHourIndex)
@@ -724,8 +824,6 @@ class WeatherRepository @JvmOverloads constructor(
             }
         }
 
-        val todaySunriseIso = dailyDto?.sunrise?.firstOrNull() ?: probDto?.daily?.sunrise?.firstOrNull()
-        val todaySunsetIso = dailyDto?.sunset?.firstOrNull() ?: probDto?.daily?.sunset?.firstOrNull()
         val riseMin = todaySunriseIso?.let { parseMinutesFromIso(it, cityTz) }
         val setMin = todaySunsetIso?.let { parseMinutesFromIso(it, cityTz) }
 
@@ -747,9 +845,8 @@ class WeatherRepository @JvmOverloads constructor(
             } else null
 
             val isDay = when {
-                rawHourIsDay != null && astroHourIsDay != null -> (rawHourIsDay == 1) && astroHourIsDay
-                rawHourIsDay != null -> rawHourIsDay == 1
                 astroHourIsDay != null -> astroHourIsDay
+                rawHourIsDay != null -> rawHourIsDay == 1
                 else -> {
                     val hNum = hourLabel.removeSuffix("h").toIntOrNull() ?: 12
                     hNum in 8..18
@@ -1035,44 +1132,8 @@ class WeatherRepository @JvmOverloads constructor(
         return slots
     }
 
-    private fun computeIsDayFromSunTimes(
-        sunriseIso: String?,
-        sunsetIso: String?,
-        localHhMmOverride: String? = null,
-        cityTz: TimeZone = PARIS_TZ
-    ): Boolean? {
-        if (sunriseIso.isNullOrBlank() || sunsetIso.isNullOrBlank()) return null
-        val riseMin = parseMinutesFromIso(sunriseIso, cityTz) ?: return null
-        val setMin = parseMinutesFromIso(sunsetIso, cityTz) ?: return null
-        val nowHhMm = localHhMmOverride ?: SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = cityTz }.format(Date())
-        val parts = nowHhMm.split(":")
-        val nowH = parts.getOrNull(0)?.toIntOrNull() ?: return null
-        val nowM = parts.getOrNull(1)?.toIntOrNull() ?: return null
-        val nowMin = nowH * 60 + nowM
-        return nowMin in riseMin..setMin
-    }
-
-    private fun parseMinutesFromIso(iso: String, cityTz: TimeZone = PARIS_TZ): Int? {
-        val tIdx = iso.indexOf('T')
-        if (tIdx >= 0 && tIdx + 6 <= iso.length) {
-            val h = ((iso[tIdx + 1] - '0') * 10) + (iso[tIdx + 2] - '0')
-            val m = ((iso[tIdx + 4] - '0') * 10) + (iso[tIdx + 5] - '0')
-            if (h in 0..23 && m in 0..59) return h * 60 + m
-        }
-        val epochSec = iso.toLongOrNull()
-        if (epochSec != null && epochSec > 100_000_000L) {
-            val offsetMs = cityTz.getOffset(epochSec * 1000L)
-            val localSec = ((epochSec + offsetMs / 1000L) % 86400L + 86400L) % 86400L
-            return (localSec / 60L).toInt()
-        }
-        return null
-    }
-
-    private fun isDayInTimeZoneNow(cityTz: TimeZone): Boolean {
-        val cal = java.util.Calendar.getInstance(cityTz)
-        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
-        return hour in 7..19
-    }
+    private fun parseMinutesFromIso(iso: String, cityTz: TimeZone = PARIS_TZ): Int? =
+        parseMinutesFromIsoStatic(iso, cityTz)
 
     internal fun evaluateAlerts(
         current: CurrentConditions,

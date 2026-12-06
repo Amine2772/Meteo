@@ -557,10 +557,14 @@ class WeatherViewModel @JvmOverloads constructor(
             }
         }
 
-        // In-flight deduplication by cityId + source: coalesce duplicate refresh taps or rapid tab switches
+        // In-flight deduplication by cityId + source: coalesce silent duplicate prefetches,
+        // while an explicit user Pull-to-Refresh (forceRefresh=true) ALWAYS supersedes any silent job.
         val runningSameKey = activeFetchJobs[cacheKey]
         if (runningSameKey?.isActive == true) {
-            return
+            if (!forceRefresh) {
+                return
+            }
+            runningSameKey.cancel()
         }
 
         // If switching weather model on the same city, cancel any older source fetch for this city
@@ -572,12 +576,16 @@ class WeatherViewModel @JvmOverloads constructor(
         }
 
         val isSelected = _cities.value.getOrNull(_selectedCityIndex.value)?.id == city.id
+        val didSetRefreshing = forceRefresh || (isSelected && existingReport == null)
+        // Material 3 PullToRefreshBox 1.3.0 contract: set _isRefreshing = true SYNCHRONOUSLY before launch
+        // so the refresh indicator immediately registers the state transition and never freezes!
+        if (didSetRefreshing) {
+            _isRefreshing.value = true
+        }
+        val refreshStartedAtMs = System.currentTimeMillis()
 
         val job = viewModelScope.launch {
             val myJob = coroutineContext[Job]
-            if (isSelected && (forceRefresh || existingReport == null)) {
-                _isRefreshing.value = true
-            }
             if (forceRefresh && _cityErrors.value.containsKey(city.id)) {
                 val cleared = _cityErrors.value.toMutableMap()
                 cleared.remove(city.id)
@@ -585,7 +593,7 @@ class WeatherViewModel @JvmOverloads constructor(
             }
             try {
                 val report = withContext(Dispatchers.IO) {
-                    repository.getWeatherForLocation(city, targetSource)
+                    repository.getWeatherForLocation(city, targetSource, forceRefresh = forceRefresh)
                 }
                 val fetchedAt = report.cacheTimestamp ?: System.currentTimeMillis()
                 lastFetchTimes[cacheKey] = fetchedAt
@@ -658,9 +666,25 @@ class WeatherViewModel @JvmOverloads constructor(
                 if (myJob != null) {
                     activeFetchJobs.remove(cacheKey, myJob)
                 }
-                val currentCity = _cities.value.getOrNull(_selectedCityIndex.value)
-                if (currentCity?.id == city.id || isSelected) {
-                    _isRefreshing.value = false
+                val replacedByNewer = activeFetchJobs[cacheKey]?.let { it !== myJob && it.isActive } == true
+                if (didSetRefreshing && !replacedByNewer) {
+                    // Guarantee Compose observes isRefreshing=true across frames before retracting PullToRefreshBox
+                    if (forceRefresh && coroutineContext[Job]?.isActive == true) {
+                        val remainingMs = 320L - (System.currentTimeMillis() - refreshStartedAtMs)
+                        if (remainingMs > 0L) {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    kotlinx.coroutines.delay(remainingMs)
+                                }
+                            } catch (_: kotlinx.coroutines.CancellationException) {
+                                // Proceed immediately to clear indicator when cancelled
+                            }
+                        }
+                    }
+                    val stillSuperseded = activeFetchJobs[cacheKey]?.let { it !== myJob && it.isActive } == true
+                    if (!stillSuperseded) {
+                        _isRefreshing.value = false
+                    }
                 }
             }
         }

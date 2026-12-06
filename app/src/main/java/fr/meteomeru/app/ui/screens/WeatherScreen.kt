@@ -41,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -571,9 +572,31 @@ fun WeatherScreen(
                     val isPageSettled = pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
                     val isNetworkFallback = pageCity.id in cityNetworkFallbackIds
 
+                    val pullToRefreshState = rememberPullToRefreshState()
+                    val isPageRefreshing = isRefreshing && isCurrentPage
+
+                    // Safety guard against Material 3 1.3.0 PullToRefreshBox stranded indicator after fast refreshes/swipes
+                    LaunchedEffect(isPageRefreshing) {
+                        if (!isPageRefreshing && pullToRefreshState.distanceFraction > 0f) {
+                            pullToRefreshState.animateToHidden()
+                        }
+                    }
+
                     PullToRefreshBox(
-                        isRefreshing = isRefreshing && isCurrentPage,
-                        onRefresh = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) },
+                        state = pullToRefreshState,
+                        isRefreshing = isPageRefreshing,
+                        onRefresh = {
+                            if (pageCity.isGps && isGpsPermissionGranted) {
+                                activeGpsRefreshJob?.cancel()
+                                activeGpsRefreshJob = coroutineScope.launch {
+                                    val loc = LocationServiceHelper.getCurrentLocation(context)
+                                    if (loc != null) {
+                                        viewModel.updateGpsLocation(loc)
+                                    }
+                                }
+                            }
+                            viewModel.loadWeatherForCity(pageCity, forceRefresh = true)
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {

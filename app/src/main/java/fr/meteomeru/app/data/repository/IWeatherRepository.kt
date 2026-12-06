@@ -24,6 +24,16 @@ interface IWeatherRepository {
     suspend fun getWeatherForLocation(location: CityLocation, source: WeatherSource): MeruWeatherReport
 
     /**
+     * Fetches weather report with explicit [forceRefresh] control to bypass in-memory cycle caches
+     * when the user explicitly triggers Pull-to-Refresh or taps the refresh button.
+     */
+    suspend fun getWeatherForLocation(
+        location: CityLocation,
+        source: WeatherSource,
+        forceRefresh: Boolean
+    ): MeruWeatherReport = getWeatherForLocation(location, source)
+
+    /**
      * Retrieves the cached report from local Room storage for an explicit location and source.
      */
     suspend fun getCachedReportForLocation(location: CityLocation, source: WeatherSource): MeruWeatherReport?

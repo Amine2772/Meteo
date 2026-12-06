@@ -450,14 +450,13 @@ internal fun computeSmartWeatherAdvice(
         .toIntOrNull()
     val hourOfDay = parsedLocalHour ?: Calendar.getInstance(TimeZone.getTimeZone("Europe/Paris")).get(Calendar.HOUR_OF_DAY)
 
-    val baseGreeting = if (!current.isDay) {
-        if (hourOfDay in 17..22) "Bonsoir" else "Bonne nuit"
-    } else {
-        when (hourOfDay) {
-            in 5..11 -> "Bonjour"
-            in 12..17 -> "Bon après-midi"
-            else -> "Bonsoir"
-        }
+    // Natural French clock-based greeting so winter early mornings (7h30) or late afternoons (16h55–17h59)
+    // never display "Bonne nuit" or premature "Bonsoir" solely because winter sunset occurs at ~16h53.
+    val baseGreeting = when (hourOfDay) {
+        in 5..11 -> "Bonjour"
+        in 12..17 -> "Bon après-midi"
+        in 18..22 -> "Bonsoir"
+        else -> "Bonne nuit"
     }
     val greeting = if (cityName.isNotBlank()) "$baseGreeting • $cityName" else "$baseGreeting !"
 

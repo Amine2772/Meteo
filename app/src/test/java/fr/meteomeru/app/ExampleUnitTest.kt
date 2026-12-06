@@ -1922,6 +1922,107 @@ class ExampleUnitTest {
     val atMoonY = fr.meteomeru.app.ui.components.resolveSkyColorAtFraction(grad, 0.24f)
     assertTrue("Interpolated moon sky luminance must sit between stop 0 and stop 1", atMoonY.red > 0.1f && atMoonY.red < 0.45f)
   }
+
+  @Test
+  fun testAstronomicalIsDayAndNaturalFrenchGreetings() {
+    // 1. Exact sunrise/sunset overrides stale or coarse API is_day=0 during genuine daytime
+    assertTrue(
+      WeatherRepository.resolveAstronomicalIsDay(
+        sunriseIso = "2026-06-15T05:45",
+        sunsetIso = "2026-06-15T21:55",
+        liveLocalHhMm = "17:17",
+        apiIsDay = 0
+      )
+    )
+    assertTrue(
+      WeatherRepository.resolveAstronomicalIsDay(
+        sunriseIso = "2026-12-06T08:31",
+        sunsetIso = "2026-12-06T16:53",
+        liveLocalHhMm = "16:40",
+        apiIsDay = 0
+      )
+    )
+    // 2. Astronomically after winter sunset (16h53 on Dec 6 in Méru) -> night is true
+    assertTrue(
+      !WeatherRepository.resolveAstronomicalIsDay(
+        sunriseIso = "2026-12-06T08:31",
+        sunsetIso = "2026-12-06T16:53",
+        liveLocalHhMm = "17:17",
+        apiIsDay = 1
+      )
+    )
+    // 3. Natural French greetings follow clock hours (no "Bonne nuit" at 07:30 or 16:55, no early "Bonsoir" at 17:17)
+    val base = createTestSampleReport(WeatherSource.AROME_HD)
+    val earlyWinterMorning = base.current.copy(isDay = false, timeFormatted = "07:30")
+    val lateWinterAfternoon = base.current.copy(isDay = false, timeFormatted = "17:17")
+    val evening = base.current.copy(isDay = false, timeFormatted = "19:30")
+    val deepNight = base.current.copy(isDay = false, timeFormatted = "01:30")
+
+    assertEquals(
+      "Bonjour • Méru",
+      fr.meteomeru.app.ui.components.computeSmartWeatherAdvice(earlyWinterMorning, emptyList(), base.daily.firstOrNull(), "Méru").greeting
+    )
+    assertEquals(
+      "Bon après-midi • Méru",
+      fr.meteomeru.app.ui.components.computeSmartWeatherAdvice(lateWinterAfternoon, emptyList(), base.daily.firstOrNull(), "Méru").greeting
+    )
+    assertEquals(
+      "Bonsoir • Méru",
+      fr.meteomeru.app.ui.components.computeSmartWeatherAdvice(evening, emptyList(), base.daily.firstOrNull(), "Méru").greeting
+    )
+    assertEquals(
+      "Bonne nuit • Méru",
+      fr.meteomeru.app.ui.components.computeSmartWeatherAdvice(deepNight, emptyList(), base.daily.firstOrNull(), "Méru").greeting
+    )
+  }
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  @Test
+  fun testForceRefreshSetsRefreshingSynchronouslyAndForwardsForceFlag() {
+    val testDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+    kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+    try {
+      val sample = createTestSampleReport(WeatherSource.AROME_HD)
+      val forceFlagsSeen = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+      val repo = object : fr.meteomeru.app.data.repository.IWeatherRepository {
+        override suspend fun getMeruWeather(source: WeatherSource) = sample
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport {
+          forceFlagsSeen.add(false)
+          return sample.copy(cityName = location.name)
+        }
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource,
+          forceRefresh: Boolean
+        ): fr.meteomeru.app.data.model.MeruWeatherReport {
+          forceFlagsSeen.add(forceRefresh)
+          return sample.copy(cityName = location.name)
+        }
+        override suspend fun getCachedReportForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ) = sample.copy(cityName = location.name)
+      }
+
+      val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = repo)
+      vm.loadWeatherForCity(fr.meteomeru.app.data.model.CityLocation.MERU, forceRefresh = true)
+      // Material 3 PullToRefreshBox contract: isRefreshing must be true immediately after call!
+      assertTrue("isRefreshing must turn true synchronously on Pull-to-Refresh", vm.isRefreshing.value)
+
+      // Wait for minimum refresh spinner floor (320ms) + IO completion to settle cleanly back to false
+      val deadline = System.currentTimeMillis() + 3000L
+      while (vm.isRefreshing.value && System.currentTimeMillis() < deadline) {
+        Thread.sleep(25)
+      }
+      assertTrue("isRefreshing must cleanly return to false after Pull-to-Refresh completes", !vm.isRefreshing.value)
+      assertTrue("forceRefresh=true must be forwarded to repository to bypass cycle cache", forceFlagsSeen.contains(true))
+    } finally {
+      kotlinx.coroutines.Dispatchers.resetMain()
+    }
+  }
 }
 
 
