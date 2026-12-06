@@ -93,6 +93,7 @@ class WeatherViewModel @JvmOverloads constructor(
     private val lastFetchTimes = ConcurrentHashMap<String, Long>()
     private val activeFetchJobs = ConcurrentHashMap<String, Job>()
     private var neighborPreloadJob: Job? = null
+    private var citySwitchFetchJob: Job? = null
 
     private val isCustomRepository: Boolean = repository !is WeatherRepository
     @Volatile
@@ -405,6 +406,16 @@ class WeatherViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun cancelStaleBackgroundFetches(keepCityIds: Set<String>) {
+        activeFetchJobs.entries.forEach { (key, job) ->
+            val cityId = key.substringBeforeLast("_")
+            if (cityId !in keepCityIds && job.isActive) {
+                job.cancel()
+                activeFetchJobs.remove(key, job)
+            }
+        }
+    }
+
     fun selectCityIndex(index: Int, context: Context? = null) {
         val currentList = _cities.value
         if (index in currentList.indices) {
@@ -416,21 +427,36 @@ class WeatherViewModel @JvmOverloads constructor(
                 }
             }
             val targetCity = currentList[index]
+            // Cancel in-flight fetches for distant cities the user already flicked past (prevents HTTP/GC storms)
+            val keepIds = buildSet {
+                add(targetCity.id)
+                currentList.getOrNull(index - 1)?.id?.let { add(it) }
+                currentList.getOrNull(index + 1)?.id?.let { add(it) }
+            }
+            cancelStaleBackgroundFetches(keepIds)
+
             val existing = _cityReports.value[targetCity.id]
             val existingErr = _cityErrors.value[targetCity.id]
+            citySwitchFetchJob?.cancel()
             when {
                 existing != null -> {
                     _uiState.value = WeatherUiState.Success(existing)
-                    loadWeatherForCity(targetCity, forceRefresh = false)
+                    citySwitchFetchJob = viewModelScope.launch {
+                        if (!isCustomRepository) delay(180L)
+                        loadWeatherForCity(targetCity, forceRefresh = false)
+                    }
                 }
                 existingErr != null -> {
                     _uiState.value = WeatherUiState.Error(existingErr)
-                    loadWeatherForCity(targetCity, forceRefresh = false)
+                    citySwitchFetchJob = viewModelScope.launch {
+                        if (!isCustomRepository) delay(180L)
+                        loadWeatherForCity(targetCity, forceRefresh = false)
+                    }
                 }
                 else -> {
                     _uiState.value = WeatherUiState.Loading
-                    // Instant Room cache lookup (< 50 ms) before deciding if network refresh is needed
-                    viewModelScope.launch {
+                    // Instant Room cache lookup (< 50 ms) before debounced live network refresh
+                    citySwitchFetchJob = viewModelScope.launch {
                         val targetSource = _selectedSource.value
                         val cached = withContext(Dispatchers.IO) {
                             repository.getCachedReportForLocation(targetCity, targetSource)
@@ -446,6 +472,7 @@ class WeatherViewModel @JvmOverloads constructor(
                                 _uiState.value = WeatherUiState.Success(cached)
                             }
                         }
+                        if (!isCustomRepository) delay(180L)
                         loadWeatherForCity(targetCity, forceRefresh = false)
                     }
                 }
@@ -577,10 +604,9 @@ class WeatherViewModel @JvmOverloads constructor(
             }
         }
 
-        val isSelected = _cities.value.getOrNull(_selectedCityIndex.value)?.id == city.id
-        val didSetRefreshing = forceRefresh || (isSelected && existingReport == null)
-        // Material 3 PullToRefreshBox 1.3.0 contract: set _isRefreshing = true SYNCHRONOUSLY before launch
-        // so the refresh indicator immediately registers the state transition and never freezes!
+        // Only activate PullToRefreshBox / RotatingRefreshButton on explicit manual refresh!
+        // Unloaded cities during normal swipes already display LoadingCityCard shimmer skeleton.
+        val didSetRefreshing = forceRefresh
         if (didSetRefreshing) {
             _isRefreshing.value = true
         }

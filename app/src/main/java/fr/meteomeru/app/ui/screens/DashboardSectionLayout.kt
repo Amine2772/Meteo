@@ -49,8 +49,8 @@ data class DashboardSectionLayout(
             hasClimateArchive: Boolean,
             modules: DashboardModulesConfig
         ): DashboardSectionLayout {
-            // Item 0 is always CityTabBar, followed by optional GPS permission card and offline cache banner
-            val baseOffset = 1 + (if (hasGpsBanner) 1 else 0) + (if (showOfflineCacheBanner) 1 else 0)
+            // CityTabBar is pinned once above HorizontalPager; optional GPS banner & offline cache banner lead LazyColumn
+            val baseOffset = (if (hasGpsBanner) 1 else 0) + (if (showOfflineCacheBanner) 1 else 0)
 
             // Section 0 (Synthèse): Hero/Briefing + optional RainNextHour + Alerts + ModelSelector + Hourly
             val section0Count = (if (isWideLayout) 4 else 5) + (if (hasRainNextHour) 1 else 0)

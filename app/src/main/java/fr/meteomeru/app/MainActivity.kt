@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import fr.meteomeru.app.ui.screens.WeatherScreen
 import fr.meteomeru.app.ui.theme.MyApplicationTheme
+import fr.meteomeru.app.ui.util.MotionPolicyMonitor
 import fr.meteomeru.app.util.AppThemeMode
 import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.NetworkConnectivityHelper
@@ -82,6 +83,16 @@ class MainActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     WeatherSoundscapeManager.onAppForegrounded(applicationContext)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    MotionPolicyMonitor.onAppResumed(applicationContext)
+  }
+
+  override fun onPause() {
+    MotionPolicyMonitor.onAppPaused()
+    super.onPause()
   }
 
   override fun onStop() {

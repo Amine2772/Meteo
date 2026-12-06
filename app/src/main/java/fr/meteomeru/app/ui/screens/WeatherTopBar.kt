@@ -41,13 +41,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +85,7 @@ import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.WeatherAmbianceType
 import fr.meteomeru.app.util.WeatherIconType
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -238,52 +235,39 @@ internal fun WeatherTopAppBar(
                         .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                        tooltip = { PlainTooltip { Text("Mes villes & communes (favoris)") } },
-                        state = rememberTooltipState()
+                    IconButton(
+                        onClick = onOpenCityManager,
+                        colors = pillButtonColors,
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(44.dp)
+                            .clip(CircleShape)
+                            .testTag("manage_cities_top_button")
                     ) {
-                        IconButton(
-                            onClick = onOpenCityManager,
-                            colors = pillButtonColors,
-                            modifier = Modifier
-                                .width(36.dp)
-                                .height(44.dp)
-                                .clip(CircleShape)
-                                .testTag("manage_cities_top_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocationCity,
-                                contentDescription = "Gérer mes villes et communes favorites",
-                                tint = ext.accentCyan,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.LocationCity,
+                            contentDescription = "Gérer mes villes et communes favorites",
+                            tint = ext.accentCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
 
-                    if (displayReport != null) {
-                        TooltipBox(
-                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                            tooltip = { PlainTooltip { Text("Partager la météo") } },
-                            state = rememberTooltipState()
-                        ) {
-                            IconButton(
-                                onClick = onShareWeather,
-                                colors = pillButtonColors,
-                                modifier = Modifier
-                                    .width(36.dp)
-                                    .height(44.dp)
-                                    .clip(CircleShape)
-                                    .testTag("share_weather_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = "Partager le bulletin météo",
-                                    tint = ext.accentCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
+                    IconButton(
+                        onClick = onShareWeather,
+                        enabled = displayReport != null,
+                        colors = pillButtonColors,
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(44.dp)
+                            .clip(CircleShape)
+                            .testTag("share_weather_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = "Partager le bulletin météo",
+                            tint = if (displayReport != null) ext.accentCyan else ext.accentCyan.copy(alpha = 0.32f),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
 
                     RotatingRefreshButton(
@@ -291,75 +275,59 @@ internal fun WeatherTopAppBar(
                         onRefresh = onRefresh
                     )
 
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                        tooltip = {
-                            PlainTooltip {
-                                Text(
-                                    if (isSoundEnabled) {
-                                        "Couper l'ambiance sonore (${activeSoundAmbiance.shortLabel})"
-                                    } else {
-                                        "Activer l'ambiance sonore météo (${activeSoundAmbiance.shortLabel})"
-                                    }
-                                )
-                            }
-                        },
-                        state = rememberTooltipState()
+                    IconButton(
+                        onClick = onToggleSound,
+                        colors = pillButtonColors,
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(44.dp)
+                            .clip(CircleShape)
+                            .testTag("sound_toggle_button")
                     ) {
-                        IconButton(
-                            onClick = onToggleSound,
-                            colors = pillButtonColors,
-                            modifier = Modifier
-                                .width(36.dp)
-                                .height(44.dp)
-                                .clip(CircleShape)
-                                .testTag("sound_toggle_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isSoundEnabled) {
-                                        Icons.AutoMirrored.Rounded.VolumeUp
-                                    } else {
-                                        Icons.AutoMirrored.Rounded.VolumeOff
-                                    },
-                                    contentDescription = if (isSoundEnabled) {
-                                        "Couper l'ambiance sonore météo"
-                                    } else {
-                                        "Activer l'ambiance sonore météo"
-                                    },
-                                    tint = if (isSoundEnabled) ext.accentAmber else ext.accentCyan.copy(alpha = 0.78f),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                if (isSoundEnabled) {
-                                    val soundAnimAllowed = rememberAreAnimationsAllowed()
-                                    val pulseState: androidx.compose.runtime.State<Float> = if (soundAnimAllowed) {
-                                        val pulseTransition = rememberInfiniteTransition(label = "sound_dot_pulse")
-                                        pulseTransition.animateFloat(
-                                            initialValue = 0.78f,
-                                            targetValue = 1.22f,
-                                            animationSpec = infiniteRepeatable(
-                                                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-                                                repeatMode = RepeatMode.Reverse
-                                            ),
-                                            label = "sound_dot_scale"
-                                        )
-                                    } else {
-                                        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .size(5.dp)
-                                            .graphicsLayer {
-                                                val s = pulseState.value
-                                                scaleX = s
-                                                scaleY = s
-                                                alpha = (0.65f + (s - 0.78f) * 0.8f).coerceIn(0.6f, 1f)
-                                            }
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF10B981))
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isSoundEnabled) {
+                                    Icons.AutoMirrored.Rounded.VolumeUp
+                                } else {
+                                    Icons.AutoMirrored.Rounded.VolumeOff
+                                },
+                                contentDescription = if (isSoundEnabled) {
+                                    "Couper l'ambiance sonore météo (${activeSoundAmbiance.shortLabel})"
+                                } else {
+                                    "Activer l'ambiance sonore météo (${activeSoundAmbiance.shortLabel})"
+                                },
+                                tint = if (isSoundEnabled) ext.accentAmber else ext.accentCyan.copy(alpha = 0.78f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            if (isSoundEnabled) {
+                                val soundAnimAllowed = rememberAreAnimationsAllowed()
+                                val pulseState: androidx.compose.runtime.State<Float> = if (soundAnimAllowed) {
+                                    val pulseTransition = rememberInfiniteTransition(label = "sound_dot_pulse")
+                                    pulseTransition.animateFloat(
+                                        initialValue = 0.78f,
+                                        targetValue = 1.22f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                                            repeatMode = RepeatMode.Reverse
+                                        ),
+                                        label = "sound_dot_scale"
                                     )
+                                } else {
+                                    remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(5.dp)
+                                        .graphicsLayer {
+                                            val s = pulseState.value
+                                            scaleX = s
+                                            scaleY = s
+                                            alpha = (0.65f + (s - 0.78f) * 0.8f).coerceIn(0.6f, 1f)
+                                        }
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF10B981))
+                                )
                             }
                         }
                     }
@@ -653,6 +621,7 @@ internal fun RotatingRefreshButton(
                     animationSpec = tween(durationMillis = 820, easing = LinearEasing)
                 )
                 rotationAnim.snapTo(rotationAnim.value % 360f)
+                delay(16L)
             }
         } else if (rotationAnim.value % 360f > 0.5f) {
             val currentMod = rotationAnim.value % 360f

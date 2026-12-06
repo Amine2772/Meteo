@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,9 +18,11 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -188,6 +190,7 @@ fun WeatherScreen(
     var activeGpsRefreshJob by remember { mutableStateOf<Job?>(null) }
     var hasAppliedInitialRestore by remember { mutableStateOf(false) }
     var lastSyncedCityId by remember { mutableStateOf<String?>(cities.getOrNull(selectedCityIndex)?.id) }
+    var lastSyncedIndex by remember { mutableIntStateOf(selectedCityIndex) }
     val currentCities by rememberUpdatedState(cities)
     val currentSelectedIndex by rememberUpdatedState(selectedCityIndex)
     val currentGpsPermissionGranted by rememberUpdatedState(isGpsPermissionGranted)
@@ -210,10 +213,14 @@ fun WeatherScreen(
                 isProgrammaticScroll = true
                 activeScrollJob = coroutineScope.launch {
                     try {
-                        if (pagerState.currentPage != targetIndex || pagerState.currentPageOffsetFraction != 0f) {
+                        val pageDistance = abs(targetIndex - pagerState.currentPage)
+                        if (pageDistance > 1) {
+                            // Direct jump avoids composing & disposing intermediate 18-card pages mid-scroll
+                            pagerState.scrollToPage(targetIndex)
+                        } else if (pageDistance == 1 || pagerState.currentPageOffsetFraction != 0f) {
                             pagerState.animateScrollToPage(
                                 page = targetIndex,
-                                animationSpec = IosMotion.PagerSnapSpring
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
                             )
                         }
                     } catch (ce: CancellationException) {
@@ -229,6 +236,7 @@ fun WeatherScreen(
                             val latestList = currentCities
                             if (targetIndex in latestList.indices) {
                                 lastSyncedCityId = latestList[targetIndex].id
+                                lastSyncedIndex = targetIndex
                                 viewModel.selectCityIndex(targetIndex, context)
                                 val active = latestList.getOrNull(targetIndex)
                                 if (active?.isGps == true && currentGpsPermissionGranted) {
@@ -261,6 +269,7 @@ fun WeatherScreen(
                 ) {
                     targetCityIndex = settledPage
                     lastSyncedCityId = list[settledPage].id
+                    lastSyncedIndex = settledPage
                     viewModel.selectCityIndex(settledPage, context)
                     val active = list.getOrNull(settledPage)
                     if (active?.isGps == true && currentGpsPermissionGranted) {
@@ -278,6 +287,13 @@ fun WeatherScreen(
 
     LaunchedEffect(selectedCityIndex, cities.size, isCitiesInitialized) {
         if (selectedCityIndex !in cities.indices) return@LaunchedEffect
+        val targetId = cities.getOrNull(selectedCityIndex)?.id
+        val isColdInitialSnap = isCitiesInitialized && !hasAppliedInitialRestore
+        val isSameCityIndexShift = targetId != null && targetId == lastSyncedCityId && selectedCityIndex != lastSyncedIndex
+        val isExternalCityChange = targetId != null && targetId != lastSyncedCityId
+        if (!isColdInitialSnap && !isSameCityIndexShift && !isExternalCityChange) {
+            return@LaunchedEffect
+        }
         if (pagerState.isScrollInProgress) {
             snapshotFlow { pagerState.isScrollInProgress }.first { !it }
         }
@@ -287,25 +303,24 @@ fun WeatherScreen(
             activeScrollJob?.isActive != true &&
             !pagerState.isScrollInProgress
         ) {
-            val targetId = cities.getOrNull(selectedCityIndex)?.id
-            val isColdInitialSnap = isCitiesInitialized && !hasAppliedInitialRestore
-            val isSameCityIndexShift = targetId != null && targetId == lastSyncedCityId
             if (isCitiesInitialized) {
                 hasAppliedInitialRestore = true
             }
             targetCityIndex = selectedCityIndex
             lastSyncedCityId = targetId
+            lastSyncedIndex = selectedCityIndex
             if (pagerState.currentPage != selectedCityIndex || pagerState.settledPage != selectedCityIndex) {
                 val requestId = scrollCoordinator.beginRequest(selectedCityIndex)
                 isProgrammaticScroll = true
                 activeScrollJob = coroutineScope.launch {
                     try {
-                        if (isColdInitialSnap || isSameCityIndexShift) {
+                        val pageDistance = abs(selectedCityIndex - pagerState.currentPage)
+                        if (isColdInitialSnap || isSameCityIndexShift || pageDistance > 1) {
                             pagerState.scrollToPage(selectedCityIndex)
                         } else {
                             pagerState.animateScrollToPage(
                                 page = selectedCityIndex,
-                                animationSpec = IosMotion.PagerSnapSpring
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
                             )
                         }
                     } catch (ce: CancellationException) {
@@ -401,6 +416,9 @@ fun WeatherScreen(
     val settledReport by remember(cityReports, settledCity) {
         derivedStateOf { cityReports[settledCity.id] }
     }
+    // Drive full-screen 3D atmosphere strictly from settledReport so rapid multi-city flicks
+    // never rebuild sky shaders/gradients mid-swipe.
+    val settledBackgroundReport = settledReport?.also { lastValidReportRef[0] = it } ?: backgroundReport
 
     // Sync weather soundscape strictly AFTER pager has settled (never mid-swipe, never on vertical scroll)
     LaunchedEffect(
@@ -431,7 +449,7 @@ fun WeatherScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         AtmosphereBackgroundLayer(
-            displayReport = backgroundReport,
+            displayReport = settledBackgroundReport,
             effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
             isScrollOrSwipeActiveProvider = { isScrollOrSwipeActive || !activePageHeroVisible }
         )
@@ -562,86 +580,96 @@ fun WeatherScreen(
                     snapAnimationSpec = IosMotion.PagerSnapSpring
                 )
 
-                HorizontalPager(
-                    state = pagerState,
-                    beyondViewportPageCount = 0,
-                    flingBehavior = iosPagerFling,
-                    userScrollEnabled = !isNestedGestureActive,
-                    key = { pageIndex -> cities.getOrNull(pageIndex)?.id ?: pageIndex.toString() },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("cities_horizontal_pager")
-                ) { pageIndex ->
-                    val pageCity = cities.getOrNull(pageIndex) ?: CityLocation.MERU
-                    val pageReport = cityReports[pageCity.id]
-                    val pageError = cityErrors[pageCity.id]
-                        ?: (uiState as? WeatherUiState.Error)?.message?.takeIf { pageIndex == selectedCityIndex && pageReport == null }
-                    // Isolate pagerState reads via derivedStateOf to prevent cross-page recomposition storms during swipes
-                    val isCurrentPage by remember(pageIndex) {
-                        derivedStateOf { pageIndex == pagerState.currentPage }
-                    }
-                    val isPageSettled by remember(pageIndex) {
-                        derivedStateOf { pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress }
-                    }
-                    val isNetworkFallback = pageCity.id in cityNetworkFallbackIds
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Single shared CityTabBar pinned once above HorizontalPager:
+                    // - Zero nested horizontal LazyRow inside vertical LazyColumn inside HorizontalPager
+                    // - Zero CityTabBar destruction/recreation on every city switch
+                    CityTabBar(
+                        cities = cities,
+                        selectedCityIndex = visualTabIndex,
+                        onSelectCity = onSelectCityAction,
+                        onOpenCityManager = onOpenCityManagerCallback,
+                        cityReports = cityReports,
+                        isCompact = false,
+                        enableTestTags = true,
+                        livePageOffsetProvider = {
+                            pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        },
+                        modifier = Modifier.padding(
+                            start = horizontalContentPadding,
+                            end = horizontalContentPadding,
+                            top = 8.dp,
+                            bottom = 4.dp
+                        )
+                    )
 
-                    val pullToRefreshState = rememberPullToRefreshState()
-                    val isPageRefreshing = isRefreshing && isCurrentPage
-
-                    // Safety guard against Material 3 1.3.0 PullToRefreshBox stranded indicator after fast refreshes/swipes
-                    LaunchedEffect(isPageRefreshing) {
-                        if (!isPageRefreshing && pullToRefreshState.distanceFraction > 0f && !pullToRefreshState.isAnimating) {
-                            pullToRefreshState.animateToHidden()
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 0,
+                        flingBehavior = iosPagerFling,
+                        userScrollEnabled = !isNestedGestureActive,
+                        key = { pageIndex -> cities.getOrNull(pageIndex)?.id ?: pageIndex.toString() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("cities_horizontal_pager")
+                    ) { pageIndex ->
+                        val pageCity = cities.getOrNull(pageIndex) ?: CityLocation.MERU
+                        val pageReport = cityReports[pageCity.id]
+                        val pageError = cityErrors[pageCity.id]
+                            ?: (uiState as? WeatherUiState.Error)?.message?.takeIf { pageIndex == selectedCityIndex && pageReport == null }
+                        // Isolate pagerState reads via derivedStateOf to prevent cross-page recomposition storms during swipes
+                        val isCurrentPage by remember(pageIndex) {
+                            derivedStateOf { pageIndex == pagerState.currentPage }
                         }
-                    }
+                        val isPageSettled by remember(pageIndex) {
+                            derivedStateOf { pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress }
+                        }
+                        val isNetworkFallback = pageCity.id in cityNetworkFallbackIds
 
-                    PullToRefreshBox(
-                        state = pullToRefreshState,
-                        isRefreshing = isPageRefreshing,
-                        onRefresh = {
-                            if (pageCity.isGps && isGpsPermissionGranted) {
-                                activeGpsRefreshJob?.cancel()
-                                activeGpsRefreshJob = coroutineScope.launch {
-                                    val loc = LocationServiceHelper.getCurrentLocation(context)
-                                    if (loc != null) {
-                                        viewModel.updateGpsLocation(loc)
+                        val pullToRefreshState = rememberPullToRefreshState()
+                        val isPageRefreshing = isRefreshing && isCurrentPage
+
+                        // Safety guard against Material 3 PullToRefreshBox stranded indicator after fast refreshes/swipes
+                        LaunchedEffect(isPageRefreshing) {
+                            if (!isPageRefreshing && pullToRefreshState.distanceFraction > 0f && !pullToRefreshState.isAnimating) {
+                                pullToRefreshState.animateToHidden()
+                            }
+                        }
+
+                        // Zero full-screen offscreen graphicsLayer alpha layers -> eliminates 20+ MB GPU RenderThread churn per swipe
+                        PullToRefreshBox(
+                            state = pullToRefreshState,
+                            isRefreshing = isPageRefreshing,
+                            onRefresh = {
+                                if (pageCity.isGps && isGpsPermissionGranted) {
+                                    activeGpsRefreshJob?.cancel()
+                                    activeGpsRefreshJob = coroutineScope.launch {
+                                        val loc = LocationServiceHelper.getCurrentLocation(context)
+                                        if (loc != null) {
+                                            viewModel.updateGpsLocation(loc)
+                                        }
                                     }
                                 }
-                            }
-                            viewModel.loadWeatherForCity(pageCity, forceRefresh = true)
-                        },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                // Flagship GPU-only depth & parallax glide during horizontal swipes (0 recompositions, 0 layouts)
-                                val pageOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
-                                val absOffset = abs(pageOffset).coerceIn(0f, 1f)
-                                if (absOffset > 0.001f) {
-                                    val s = 1f - absOffset * 0.036f
-                                    scaleX = s
-                                    scaleY = s
-                                    alpha = 1f - absOffset * 0.16f
-                                    translationX = pageOffset * size.width * 0.045f
-                                } else {
-                                    scaleX = 1f
-                                    scaleY = 1f
-                                    alpha = 1f
-                                    translationX = 0f
-                                }
-                            }
-                            .testTag("weather_pull_to_refresh_$pageIndex")
-                    ) {
-                        if (pageReport != null) {
+                                viewModel.loadWeatherForCity(pageCity, forceRefresh = true)
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("weather_pull_to_refresh_$pageIndex")
+                        ) {
+                            // Single persistent LazyColumn per page prevents teardown/remount inside PullToRefreshBox
                             val listState = rememberLazyListState()
-                            val hasClimateArchive = pageReport.climateArchive != null
-                            val showOfflineCacheBanner = pageReport.isFromCache &&
+                            val hasClimateArchive = pageReport?.climateArchive != null
+                            val showOfflineCacheBanner = pageReport != null &&
+                                pageReport.isFromCache &&
                                 !isRefreshing &&
                                 (!isOnline || isNetworkFallback)
 
                             val hasGpsBanner = pageCity.isGps && !isGpsPermissionGranted
-                            val isNightLayout = !pageReport.current.isDay
-                            val hasRainNextHour = remember(dashboardModules.showRainNextHour, pageReport.minutely15Rain) {
-                                dashboardModules.showRainNextHour &&
+                            val isNightLayout = pageReport?.current?.isDay == false
+                            val hasRainNextHour = remember(dashboardModules.showRainNextHour, pageReport?.minutely15Rain) {
+                                pageReport != null &&
+                                    dashboardModules.showRainNextHour &&
                                     RainNextHourAnalyzer.analyze(pageReport.minutely15Rain) != null
                             }
                             val sectionLayout = remember(
@@ -738,11 +766,12 @@ fun WeatherScreen(
                             }
 
                             // Exact LTPO viewport visibility check for the Hero Card
-                            val isHeroCardVisible by remember(listState, pageCity.id, baseOffset) {
+                            val isHeroCardVisible by remember(listState, pageCity.id, baseOffset, pageReport != null) {
                                 derivedStateOf {
+                                    if (pageReport == null) return@derivedStateOf true
                                     val visible = listState.layoutInfo.visibleItemsInfo
                                     if (visible.isEmpty()) {
-                                        listState.firstVisibleItemIndex <= 3 + baseOffset
+                                        listState.firstVisibleItemIndex <= 2 + baseOffset
                                     } else {
                                         val heroKey = "${pageCity.id}_hero_card"
                                         val heroWideKey = "${pageCity.id}_hero_briefing_wide"
@@ -764,101 +793,58 @@ fun WeatherScreen(
                                 contentPadding = PaddingValues(
                                     start = horizontalContentPadding,
                                     end = horizontalContentPadding,
-                                    top = 8.dp,
+                                    top = 4.dp,
                                     bottom = 28.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                item(key = "${pageCity.id}_city_tab_bar", contentType = "city_tab_bar") {
-                                    CityTabBar(
-                                        cities = cities,
-                                        selectedCityIndex = visualTabIndex,
-                                        onSelectCity = onSelectCityAction,
-                                        onOpenCityManager = onOpenCityManagerCallback,
-                                        cityReports = cityReports,
-                                        isCompact = false,
-                                        enableTestTags = isCurrentPage,
-                                        livePageOffsetProvider = {
-                                            pagerState.currentPage + pagerState.currentPageOffsetFraction
-                                        }
-                                    )
-                                }
-
-                                if (hasGpsBanner) {
-                                    item(key = "${pageCity.id}_gps_permission", contentType = "gps_permission") {
-                                        GpsPermissionCard(
-                                            onRequestPermission = {
-                                                locationPermissionLauncher.launch(
-                                                    arrayOf(
-                                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                if (pageReport != null) {
+                                    if (hasGpsBanner) {
+                                        item(key = "${pageCity.id}_gps_permission", contentType = "gps_permission") {
+                                            GpsPermissionCard(
+                                                onRequestPermission = {
+                                                    locationPermissionLauncher.launch(
+                                                        arrayOf(
+                                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                                        )
                                                     )
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-
-                                weatherDashboardItems(
-                                    city = pageCity,
-                                    report = pageReport,
-                                    isOnline = isOnline,
-                                    showOfflineCacheBanner = showOfflineCacheBanner,
-                                    isWideLayout = isWideLayout,
-                                    isPageSettled = isPageSettled,
-                                    selectedSource = selectedSource,
-                                    effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
-                                    freezeHeroMotion = !isPageSettled || !isHeroCardVisible || isScrollOrSwipeActive,
-                                    modulesConfig = dashboardModules,
-                                    modelComparison = modelComparisons[pageCity.id],
-                                    isLoadingComparison = isLoadingComparison,
-                                    onRequestCompare = { viewModel.loadModelComparison(pageCity) },
-                                    onRefresh = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) },
-                                    onSelectSource = onSelectSourceCallback,
-                                    onOpenAirQuality = onOpenAirQualityCallback,
-                                    onOpenSettings = onOpenSettingsCallback,
-                                    onNestedGestureActiveChange = onNestedGestureActiveChangeCallback
-                                )
-                            }
-                        } else {
-                            LaunchedEffect(isCurrentPage) {
-                                if (isCurrentPage) activePageHeroVisible = true
-                            }
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .navigationBarsPadding(),
-                                contentPadding = PaddingValues(
-                                    start = horizontalContentPadding,
-                                    end = horizontalContentPadding,
-                                    top = 8.dp,
-                                    bottom = 28.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                item(key = "${pageCity.id}_city_tab_bar_empty", contentType = "city_tab_bar") {
-                                    CityTabBar(
-                                        cities = cities,
-                                        selectedCityIndex = visualTabIndex,
-                                        onSelectCity = onSelectCityAction,
-                                        onOpenCityManager = onOpenCityManagerCallback,
-                                        cityReports = cityReports,
-                                        isCompact = false,
-                                        enableTestTags = isCurrentPage,
-                                        livePageOffsetProvider = {
-                                            pagerState.currentPage + pagerState.currentPageOffsetFraction
+                                                }
+                                            )
                                         }
+                                    }
+
+                                    weatherDashboardItems(
+                                        city = pageCity,
+                                        report = pageReport,
+                                        isOnline = isOnline,
+                                        showOfflineCacheBanner = showOfflineCacheBanner,
+                                        isWideLayout = isWideLayout,
+                                        isPageSettled = isPageSettled,
+                                        selectedSource = selectedSource,
+                                        effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
+                                        freezeHeroMotion = !isPageSettled || !isHeroCardVisible || isScrollOrSwipeActive,
+                                        modulesConfig = dashboardModules,
+                                        modelComparison = modelComparisons[pageCity.id],
+                                        isLoadingComparison = isLoadingComparison,
+                                        onRequestCompare = { viewModel.loadModelComparison(pageCity) },
+                                        onRefresh = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) },
+                                        onSelectSource = onSelectSourceCallback,
+                                        onOpenAirQuality = onOpenAirQualityCallback,
+                                        onOpenSettings = onOpenSettingsCallback,
+                                        onNestedGestureActiveChange = onNestedGestureActiveChangeCallback
                                     )
-                                }
-                                item(key = "${pageCity.id}_loading_or_error", contentType = "loading_or_error") {
-                                    if (pageError != null) {
-                                        ErrorCityCard(
-                                            cityName = pageCity.name,
-                                            message = pageError,
-                                            onRetry = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) }
-                                        )
-                                    } else {
-                                        LoadingCityCard(cityName = pageCity.name)
+                                } else {
+                                    item(key = "${pageCity.id}_loading_or_error", contentType = "loading_or_error") {
+                                        if (pageError != null) {
+                                            ErrorCityCard(
+                                                cityName = pageCity.name,
+                                                message = pageError,
+                                                onRetry = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) }
+                                            )
+                                        } else {
+                                            LoadingCityCard(cityName = pageCity.name)
+                                        }
                                     }
                                 }
                             }

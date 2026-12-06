@@ -2090,6 +2090,47 @@ class ExampleUnitTest {
     assertEquals(0, coordinator.latestTargetIndex)
     assertTrue("Latest city switch r3 must commit cleanly", coordinator.completeIfCurrent(r3))
     assertFalse("Coordinator must clear programmatic flag once r3 finishes", coordinator.isProgrammaticScroll)
+
+    // 5. DashboardSectionLayout baseOffset is 0 now that CityTabBar is pinned once above HorizontalPager
+    val layoutNoBanners = fr.meteomeru.app.ui.screens.DashboardSectionLayout.compute(
+      hasGpsBanner = false,
+      showOfflineCacheBanner = false,
+      isWideLayout = false,
+      isNightLayout = false,
+      hasRainNextHour = false,
+      hasClimateArchive = false,
+      modules = fr.meteomeru.app.util.DashboardModulesConfig()
+    )
+    assertEquals("baseOffset must be 0 without banners (CityTabBar lives outside LazyColumn)", 0, layoutNoBanners.baseOffset)
+    assertTrue("Default portrait layout still has >= 16 items for Robolectric scroll tests", layoutNoBanners.totalItemCount >= 16)
+  }
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  @Test
+  fun testCitySwitchNeverTriggersPullToRefreshSpinnerOnlyForceRefreshDoes() {
+    val testDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+    kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+    try {
+      val sample = createTestSampleReport(WeatherSource.AROME_HD)
+      val repo = object : fr.meteomeru.app.data.repository.IWeatherRepository {
+        override suspend fun getMeruWeather(source: WeatherSource) = sample
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ) = sample.copy(cityName = location.name)
+        override suspend fun getCachedReportForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport? = null
+      }
+
+      val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = repo)
+      // Normal city switch to an unloaded city must NOT trigger PullToRefreshBox spinner
+      vm.selectCityIndex(2)
+      assertFalse("Normal city switch must not activate PullToRefreshBox isRefreshing", vm.isRefreshing.value)
+    } finally {
+      kotlinx.coroutines.Dispatchers.resetMain()
+    }
   }
 }
 

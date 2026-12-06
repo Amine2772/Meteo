@@ -100,6 +100,17 @@ class WeatherRepository @JvmOverloads constructor(
 
         private const val AROME_CYCLE_DURATION_MS = 3L * 3600_000L
         private const val AROME_CACHE_MAX_TTL_MS = 20L * 60_000L
+        private const val MAX_MEMORY_CACHE_ENTRIES = 24
+
+        private fun <V> putBounded(map: java.util.concurrent.ConcurrentHashMap<String, V>, key: String, value: V) {
+            if (map.size >= MAX_MEMORY_CACHE_ENTRIES && !map.containsKey(key)) {
+                val iter = map.keys.iterator()
+                if (iter.hasNext()) {
+                    map.remove(iter.next())
+                }
+            }
+            map[key] = value
+        }
 
         fun getAromeRunCycleId(timestampMs: Long): Long = timestampMs / AROME_CYCLE_DURATION_MS
 
@@ -483,7 +494,7 @@ class WeatherRepository @JvmOverloads constructor(
                 )
             }
 
-            aromeCycleCache[cacheKey] = now to report
+            putBounded(aromeCycleCache, cacheKey, now to report)
 
             // Mark online status confirmed since live data was successfully received
             fr.meteomeru.app.util.NetworkConnectivityHelper.markOnline()
@@ -511,7 +522,7 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
-            lastSuccessfulReportsByCityId[cacheKey] = report
+            putBounded(lastSuccessfulReportsByCityId, cacheKey, report)
             report
         } catch (networkEx: Exception) {
             // If offline, retrieve from local Room/memory cache strictly for this exact city.id
