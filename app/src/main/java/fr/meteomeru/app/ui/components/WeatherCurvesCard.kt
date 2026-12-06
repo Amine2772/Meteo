@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,11 +118,9 @@ fun WeatherCurvesCard(
     val units = LocalWeatherUnits.current
     val haptic = LocalHapticFeedback.current
     val latestOnInteractionChange by rememberUpdatedState(onInteractionActiveChange)
-    // Take 25 points (H to H+24 inclusive) via derivedStateOf so the 7 X-axis ticks (0, 4, 8, 12, 16, 20, 24) have 100% regular 4-hour intervals
-    val data24h by remember(hourly) {
-        derivedStateOf {
-            if (hourly.size <= 25) hourly else hourly.take(25)
-        }
+    // Take 25 points (H to H+24 inclusive) so the 7 X-axis ticks (0, 4, 8, 12, 16, 20, 24) have 100% regular 4-hour intervals
+    val data24h = remember(hourly) {
+        if (hourly.size <= 25) hourly else hourly.take(25)
     }
     val latestData24h by rememberUpdatedState(data24h)
     DisposableEffect(data24h) {
@@ -140,17 +137,15 @@ fun WeatherCurvesCard(
         }
     }
 
-    val stats by remember(data24h) {
-        derivedStateOf {
-            CurveStatsSummary(
-                minTemp = data24h.minOfOrNull { it.temperature } ?: 0.0,
-                maxTemp = data24h.maxOfOrNull { it.temperature } ?: 25.0,
-                minHumidity = data24h.minOfOrNull { it.humidity } ?: 40,
-                maxHumidity = data24h.maxOfOrNull { it.humidity } ?: 95,
-                maxPrecipProb = data24h.maxOfOrNull { it.precipitationProbability } ?: 0,
-                totalRain = data24h.take(24).sumOf { it.precipitationAmount }
-            )
-        }
+    val stats = remember(data24h) {
+        CurveStatsSummary(
+            minTemp = data24h.minOfOrNull { it.temperature } ?: 0.0,
+            maxTemp = data24h.maxOfOrNull { it.temperature } ?: 25.0,
+            minHumidity = data24h.minOfOrNull { it.humidity } ?: 40,
+            maxHumidity = data24h.maxOfOrNull { it.humidity } ?: 95,
+            maxPrecipProb = data24h.maxOfOrNull { it.precipitationProbability } ?: 0,
+            totalRain = data24h.take(24).sumOf { it.precipitationAmount }
+        )
     }
     val minTemp = stats.minTemp
     val maxTemp = stats.maxTemp
@@ -158,10 +153,8 @@ fun WeatherCurvesCard(
     val maxHumidity = stats.maxHumidity
     val maxPrecipProb = stats.maxPrecipProb
 
-    val activeItem by remember(data24h) {
-        derivedStateOf {
-            selectedIndex?.let { data24h.getOrNull(it) } ?: data24h.firstOrNull()
-        }
+    val activeItem = remember(data24h, selectedIndex) {
+        selectedIndex?.let { data24h.getOrNull(it) } ?: data24h.firstOrNull()
     }
 
     // Pre-allocated paths reused inside drawWithCache

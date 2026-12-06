@@ -47,7 +47,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -344,23 +343,14 @@ fun WeatherScreen(
         }
     }
 
-    val visualTabIndex by remember(cities.size) {
-        derivedStateOf {
-            if (isProgrammaticScroll) {
-                targetCityIndex.coerceIn(0, (cities.size - 1).coerceAtLeast(0))
-            } else {
-                pagerState.settledPage.coerceIn(0, (cities.size - 1).coerceAtLeast(0))
+    // Zero nested/chained derivedStateOf: avoids Compose Snapshot DerivedSnapshotState re-entrancy cascades
+    var isPagerScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                isPagerScrolling = scrolling
             }
-        }
-    }
-
-    val isScrollOrSwipeActive by remember {
-        derivedStateOf {
-            pagerState.isScrollInProgress ||
-                showSettingsDialog ||
-                showCityFavoritesDialog ||
-                showAirQualityDetails
-        }
     }
 
     LaunchedEffect(pagerState) {
@@ -371,15 +361,14 @@ fun WeatherScreen(
             }
     }
 
-    val activeCity by remember(cities) {
-        derivedStateOf {
-            val idx = visualTabIndex.coerceIn(0, (cities.size - 1).coerceAtLeast(0))
-            cities.getOrNull(idx) ?: CityLocation.MERU
-        }
+    val settledPageIndex = pagerState.settledPage.coerceIn(0, (cities.size - 1).coerceAtLeast(0))
+    val visualTabIndex = if (isProgrammaticScroll) {
+        targetCityIndex.coerceIn(0, (cities.size - 1).coerceAtLeast(0))
+    } else {
+        settledPageIndex
     }
-    val currentReport by remember(cityReports, activeCity) {
-        derivedStateOf { cityReports[activeCity.id] }
-    }
+    val activeCity = cities.getOrNull(visualTabIndex) ?: CityLocation.MERU
+    val currentReport = cityReports[activeCity.id]
 
     // Plain non-state ref prevents backwards state writes during composition on city switch
     val lastValidReportRef = remember { arrayOfNulls<MeruWeatherReport>(1) }
@@ -408,18 +397,8 @@ fun WeatherScreen(
     val soundVolume by WeatherSoundscapeManager.volumeFlow.collectAsStateWithLifecycle()
 
     val activeIsNightLayout = currentReport?.current?.isDay == false
-    val isPagerIdle by remember {
-        derivedStateOf { !pagerState.isScrollInProgress }
-    }
-    val settledCity by remember(cities) {
-        derivedStateOf {
-            val idx = pagerState.settledPage.coerceIn(0, (cities.size - 1).coerceAtLeast(0))
-            cities.getOrNull(idx) ?: CityLocation.MERU
-        }
-    }
-    val settledReport by remember(cityReports, settledCity) {
-        derivedStateOf { cityReports[settledCity.id] }
-    }
+    val settledCity = cities.getOrNull(settledPageIndex) ?: CityLocation.MERU
+    val settledReport = cityReports[settledCity.id]
     // Drive full-screen 3D atmosphere strictly from settledReport so rapid multi-city flicks
     // never rebuild sky shaders/gradients mid-swipe.
     val settledBackgroundReport = settledReport?.also { lastValidReportRef[0] = it } ?: backgroundReport
@@ -428,7 +407,7 @@ fun WeatherScreen(
     LaunchedEffect(
         isFirstFrameSettled,
         settledCity.id,
-        isPagerIdle,
+        isPagerScrolling,
         settledReport?.current?.weatherCode,
         settledReport?.current?.isDay,
         settledReport?.current?.temperature,
@@ -437,7 +416,7 @@ fun WeatherScreen(
         settledReport?.current?.windGusts,
         settledReport?.current?.humidity
     ) {
-        if (!isFirstFrameSettled || !isPagerIdle) return@LaunchedEffect
+        if (!isFirstFrameSettled || isPagerScrolling) return@LaunchedEffect
         val current = settledReport?.current ?: return@LaunchedEffect
         WeatherSoundscapeManager.updateWeatherContext(
             context = context,
@@ -455,7 +434,12 @@ fun WeatherScreen(
         AtmosphereBackgroundLayer(
             displayReport = settledBackgroundReport,
             effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
-            isScrollOrSwipeActiveProvider = { isScrollOrSwipeActive }
+            isScrollOrSwipeActiveProvider = {
+                isPagerScrolling ||
+                    showSettingsDialog ||
+                    showCityFavoritesDialog ||
+                    showAirQualityDetails
+            }
         )
 
         AnimatedVisibility(
@@ -752,13 +736,6 @@ fun WeatherScreen(
                             val pageReport = cityReports[pageCity.id]
                             val pageError = cityErrors[pageCity.id]
                                 ?: (uiState as? WeatherUiState.Error)?.message?.takeIf { pageIndex == selectedCityIndex && pageReport == null }
-                            // Isolate pagerState reads via derivedStateOf to prevent cross-page recomposition storms during swipes
-                            val isCurrentPage by remember(pageIndex) {
-                                derivedStateOf { pageIndex == pagerState.currentPage }
-                            }
-                            val isPageSettled by remember(pageIndex) {
-                                derivedStateOf { pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress }
-                            }
                             val isNetworkFallback = pageCity.id in cityNetworkFallbackIds
 
                             // Single persistent LazyColumn directly inside each HorizontalPager page
@@ -800,19 +777,43 @@ fun WeatherScreen(
                             var programmaticTargetSection by remember { mutableStateOf<Int?>(null) }
                             var sectionScrollJob by remember { mutableStateOf<Job?>(null) }
 
-                            val activeSectionIndex by remember(listState, sectionLayout) {
-                                derivedStateOf {
+                            // Track page settled/section/hero state strictly via snapshotFlow outside composition
+                            // & NEVER read derivedStateOf / listState.layoutInfo inside LazyColumn { ... }!
+                            var isPageSettled by remember {
+                                mutableStateOf(pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress)
+                            }
+                            var pageSectionIdx by remember { mutableIntStateOf(0) }
+                            var isPageHeroVisible by remember { mutableStateOf(true) }
+
+                            LaunchedEffect(pageIndex, pagerState) {
+                                snapshotFlow { pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress }
+                                    .distinctUntilChanged()
+                                    .collect { settled ->
+                                        isPageSettled = settled
+                                    }
+                            }
+
+                            LaunchedEffect(pageIndex, pagerState, listState, sectionLayout, baseOffset, pageReport != null) {
+                                snapshotFlow {
+                                    val isCurrent = pageIndex == pagerState.currentPage
                                     val lockedTarget = programmaticTargetSection
-                                    if (lockedTarget != null) {
+                                    val sec = if (lockedTarget != null) {
                                         lockedTarget.coerceIn(0, sectionLayout.maxSectionIndex)
                                     } else {
                                         sectionLayout.resolveSectionForItem(listState.firstVisibleItemIndex)
                                     }
+                                    val heroVis = pageReport == null || listState.firstVisibleItemIndex <= baseOffset
+                                    Triple(isCurrent, sec, heroVis)
                                 }
-                            }
-
-                            LaunchedEffect(isCurrentPage, activeSectionIndex) {
-                                if (isCurrentPage) activePageSectionIndex = activeSectionIndex
+                                    .distinctUntilChanged()
+                                    .collect { (isCurrent, sec, heroVis) ->
+                                        pageSectionIdx = sec
+                                        isPageHeroVisible = heroVis
+                                        if (isCurrent) {
+                                            activePageSectionIndex = sec
+                                            activePageHeroVisible = heroVis
+                                        }
+                                    }
                             }
 
                             val handleSelectSection: (Int) -> Unit = remember(
@@ -823,9 +824,10 @@ fun WeatherScreen(
                                 { rawSectionIdx ->
                                     val clampedRaw = rawSectionIdx.coerceIn(0, sectionLayout.maxSectionIndex)
                                     // 1-tap scroll-to-top when tapping the already-active section pill
-                                    val sectionIdx = if (clampedRaw == activeSectionIndex && clampedRaw != 0) 0 else clampedRaw
+                                    val sectionIdx = if (clampedRaw == pageSectionIdx && clampedRaw != 0) 0 else clampedRaw
                                     sectionScrollJob?.cancel()
                                     programmaticTargetSection = sectionIdx
+                                    pageSectionIdx = sectionIdx
                                     activePageSectionIndex = sectionIdx
                                     val targetItem = sectionLayout.targetItemForSection(sectionIdx)
                                     sectionScrollJob = coroutineScope.launch {
@@ -862,30 +864,35 @@ fun WeatherScreen(
                                 { handleSelectSection(0) }
                             }
 
-                            LaunchedEffect(isCurrentPage, handleSelectSection, handleScrollToTop) {
-                                if (isCurrentPage) {
-                                    activePageSelectSectionRef[0] = handleSelectSection
-                                    activePageScrollToTopRef[0] = handleScrollToTop
-                                }
-                            }
-
-                            // Exact LTPO viewport visibility check for the Hero Card
-                            val isHeroCardVisible by remember(listState, pageCity.id, baseOffset, pageReport != null) {
-                                derivedStateOf {
-                                    if (pageReport == null) return@derivedStateOf true
-                                    val visible = listState.layoutInfo.visibleItemsInfo
-                                    if (visible.isEmpty()) {
-                                        listState.firstVisibleItemIndex <= 2 + baseOffset
-                                    } else {
-                                        val heroKey = "${pageCity.id}_hero_card"
-                                        val heroWideKey = "${pageCity.id}_hero_briefing_wide"
-                                        visible.any { it.key == heroKey || it.key == heroWideKey }
+                            LaunchedEffect(pageIndex, pagerState, handleSelectSection, handleScrollToTop) {
+                                snapshotFlow { pageIndex == pagerState.currentPage }
+                                    .distinctUntilChanged()
+                                    .collect { isCurrent ->
+                                        if (isCurrent) {
+                                            activePageSelectSectionRef[0] = handleSelectSection
+                                            activePageScrollToTopRef[0] = handleScrollToTop
+                                        }
                                     }
-                                }
                             }
 
-                            LaunchedEffect(isCurrentPage, isHeroCardVisible) {
-                                if (isCurrentPage) activePageHeroVisible = isHeroCardVisible
+                            // Snapshot plain non-delegate values BEFORE entering LazyColumn { ... } so
+                            // LazyListIntervalContent.<init> reads ZERO Compose State/derivedStateOf values!
+                            val pageIsOnline = isOnline
+                            val pageSelectedSource = selectedSource
+                            val pageEffects3D = effects3DEnabled && isFirstFrameSettled
+                            val pageDashboardModules = dashboardModules
+                            val pageModelComparison = modelComparisons[pageCity.id]
+                            val pageIsLoadingComparison = isLoadingComparison
+                            val pageSettledProvider = remember { { isPageSettled } }
+                            val pageFreezeHeroProvider = remember {
+                                {
+                                    !isPageSettled ||
+                                        !isPageHeroVisible ||
+                                        isPagerScrolling ||
+                                        showSettingsDialog ||
+                                        showCityFavoritesDialog ||
+                                        showAirQualityDetails
+                                }
                             }
 
                             LazyColumn(
@@ -921,16 +928,16 @@ fun WeatherScreen(
                                     weatherDashboardItems(
                                         city = pageCity,
                                         report = pageReport,
-                                        isOnline = isOnline,
+                                        isOnline = pageIsOnline,
                                         showOfflineCacheBanner = showOfflineCacheBanner,
                                         isWideLayout = isWideLayout,
-                                        isPageSettled = isPageSettled,
-                                        selectedSource = selectedSource,
-                                        effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
-                                        freezeHeroMotion = !isPageSettled || !isHeroCardVisible || isScrollOrSwipeActive,
-                                        modulesConfig = dashboardModules,
-                                        modelComparison = modelComparisons[pageCity.id],
-                                        isLoadingComparison = isLoadingComparison,
+                                        isPageSettledProvider = pageSettledProvider,
+                                        selectedSource = pageSelectedSource,
+                                        effects3DEnabled = pageEffects3D,
+                                        freezeHeroMotionProvider = pageFreezeHeroProvider,
+                                        modulesConfig = pageDashboardModules,
+                                        modelComparison = pageModelComparison,
+                                        isLoadingComparison = pageIsLoadingComparison,
                                         onRequestCompare = { viewModel.loadModelComparison(pageCity) },
                                         onRefresh = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) },
                                         onSelectSource = onSelectSourceCallback,
@@ -957,14 +964,10 @@ fun WeatherScreen(
                 }
 
                 // Discreet one-handed iOS floating "Back to top" button when scrolled past Hero Card
-                val showBackToTop by remember {
-                    derivedStateOf {
-                        !activePageHeroVisible &&
-                            !showSettingsDialog &&
-                            !showCityFavoritesDialog &&
-                            !showAirQualityDetails
-                    }
-                }
+                val showBackToTop = !activePageHeroVisible &&
+                    !showSettingsDialog &&
+                    !showCityFavoritesDialog &&
+                    !showAirQualityDetails
                 val fabHaptic = LocalHapticFeedback.current
                 AnimatedVisibility(
                     visible = showBackToTop,

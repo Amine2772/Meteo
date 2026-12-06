@@ -25,8 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +68,9 @@ fun MetricsWindSection(
     activeSource: WeatherSource = WeatherSource.AROME_HD,
     modifier: Modifier = Modifier
 ) {
-    val nextHoursRainSum by remember(hourly) {
-        derivedStateOf {
-            val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
-            slice24.sumOf { it.precipitationAmount }
-        }
+    val nextHoursRainSum = remember(hourly) {
+        val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
+        slice24.sumOf { it.precipitationAmount }
     }
     Column(
         modifier = modifier
@@ -122,15 +118,13 @@ fun MetricsPrecipHumidityRow(
     val units = LocalWeatherUnits.current
     val ext = LocalExtendedColors.current
 
-    val hourlyMetrics24h by remember(hourly) {
-        derivedStateOf {
-            val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
-            Triple(
-                slice24.maxOfOrNull { it.precipitationProbability } ?: 0,
-                slice24.firstOrNull()?.precipitationProbability ?: 0,
-                slice24.sumOf { it.precipitationAmount }
-            )
-        }
+    val hourlyMetrics24h = remember(hourly) {
+        val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
+        Triple(
+            slice24.maxOfOrNull { it.precipitationProbability } ?: 0,
+            slice24.firstOrNull()?.precipitationProbability ?: 0,
+            slice24.sumOf { it.precipitationAmount }
+        )
     }
     val (max24hPrecipProb, currentPrecipProb, nextHoursRainSum) = hourlyMetrics24h
 
@@ -149,24 +143,22 @@ fun MetricsPrecipHumidityRow(
         }
     }
 
-    val barometricTrend by remember(current.surfacePressure, hourly, units.pressure, ext.isDark) {
-        derivedStateOf {
-            val pNow = current.surfacePressure
-            val p3hFuture = hourly.getOrNull(3)?.surfacePressure ?: pNow
-            val delta3hHpa = p3hFuture - pNow
-            val trendStr = WeatherFormatters.formatPressureDelta3h(delta3hHpa, units.pressure)
-            val regimeStr = when {
-                pNow < 1010.0 -> "Dépression"
-                pNow <= 1020.0 -> "Normale"
-                else -> "Anticyclonique"
-            }
-            val pColor = when {
-                pNow < 1000.0 || delta3hHpa.roundToInt() <= -3 -> ext.accentAmber
-                pNow > 1020.0 -> emeraldAccent
-                else -> ext.accentCyan
-            }
-            Triple(trendStr, regimeStr, pColor)
+    val barometricTrend = remember(current.surfacePressure, hourly, units.pressure, ext.isDark) {
+        val pNow = current.surfacePressure
+        val p3hFuture = hourly.getOrNull(3)?.surfacePressure ?: pNow
+        val delta3hHpa = p3hFuture - pNow
+        val trendStr = WeatherFormatters.formatPressureDelta3h(delta3hHpa, units.pressure)
+        val regimeStr = when {
+            pNow < 1010.0 -> "Dépression"
+            pNow <= 1020.0 -> "Normale"
+            else -> "Anticyclonique"
         }
+        val pColor = when {
+            pNow < 1000.0 || delta3hHpa.roundToInt() <= -3 -> ext.accentAmber
+            pNow > 1020.0 -> emeraldAccent
+            else -> ext.accentCyan
+        }
+        Triple(trendStr, regimeStr, pColor)
     }
     val (pressureTrendLabel, pressureRegimeLabel, pressureColor) = barometricTrend
 
@@ -416,35 +408,33 @@ fun MetricsDewVisibilityRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val dewStats by remember(todayForecast, hourly, current.temperature, current.dewPoint, ext.isDark) {
-            derivedStateOf {
-                val diff = (current.temperature - current.dewPoint).coerceAtLeast(0.0)
-                val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
-                val hourlyMin = slice24.minOfOrNull { it.temperature } ?: current.temperature
-                val min24 = minOf(todayForecast?.tempMin ?: current.temperature, hourlyMin, current.temperature)
-                val frostPossible = min24 <= 2.0
-                val statusText = when {
-                    current.dewPoint <= 0.0 && frostPossible -> "Risque gelée blanche"
-                    diff <= 2.5 -> "Condensation / Brume"
-                    else -> "Air sain sans buée"
-                }
-                val color = when {
-                    current.dewPoint <= 0.0 && frostPossible -> if (ext.isDark) Color(0xFF67E8F9) else ext.accentCyan
-                    diff <= 2.5 -> if (ext.isDark) Color(0xFFFBBF24) else ext.accentAmber
-                    else -> if (ext.isDark) Color(0xFF34D399) else Color(0xFF059669)
-                }
-                val subtitle = when {
-                    frostPossible -> "Condensation & gel blanc possibles"
-                    diff <= 2.5 -> "Proche de la saturation (buée)"
-                    else -> "Marge saine avant condensation"
-                }
-                DewPointMetrics(
-                    difference = diff,
-                    statusText = statusText,
-                    color = color,
-                    subtitle = subtitle
-                )
+        val dewStats = remember(todayForecast, hourly, current.temperature, current.dewPoint, ext.isDark) {
+            val diff = (current.temperature - current.dewPoint).coerceAtLeast(0.0)
+            val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
+            val hourlyMin = slice24.minOfOrNull { it.temperature } ?: current.temperature
+            val min24 = minOf(todayForecast?.tempMin ?: current.temperature, hourlyMin, current.temperature)
+            val frostPossible = min24 <= 2.0
+            val statusText = when {
+                current.dewPoint <= 0.0 && frostPossible -> "Risque gelée blanche"
+                diff <= 2.5 -> "Condensation / Brume"
+                else -> "Air sain sans buée"
             }
+            val color = when {
+                current.dewPoint <= 0.0 && frostPossible -> if (ext.isDark) Color(0xFF67E8F9) else ext.accentCyan
+                diff <= 2.5 -> if (ext.isDark) Color(0xFFFBBF24) else ext.accentAmber
+                else -> if (ext.isDark) Color(0xFF34D399) else Color(0xFF059669)
+            }
+            val subtitle = when {
+                frostPossible -> "Condensation & gel blanc possibles"
+                diff <= 2.5 -> "Proche de la saturation (buée)"
+                else -> "Marge saine avant condensation"
+            }
+            DewPointMetrics(
+                difference = diff,
+                statusText = statusText,
+                color = color,
+                subtitle = subtitle
+            )
         }
         val dewPointDifference = dewStats.difference
         val dewStatusText = dewStats.statusText
@@ -526,29 +516,27 @@ fun MetricsDewVisibilityRow(
                 }
             }
 
-            // Visibilité horizontale via derivedStateOf
-            val visibilityStats by remember(current.visibilityMeters, ext.isDark) {
-                derivedStateOf {
-                    val visKm = current.visibilityMeters / 1000.0
-                    val display = if (visKm >= 1.0) {
-                        "${String.format(Locale.FRANCE, "%.1f", visKm)} km"
-                    } else {
-                        "${current.visibilityMeters.toInt()} m"
-                    }
-                    val status = when {
-                        visKm >= 10.0 -> "Excellente (Dégagée)"
-                        visKm >= 5.0 -> "Bonne"
-                        visKm >= 1.0 -> "Moyenne (Brume)"
-                        else -> "Faible (Brouillard)"
-                    }
-                    val color = when {
-                        visKm >= 10.0 -> ext.accentCyan
-                        visKm >= 5.0 -> if (ext.isDark) Color(0xFF34D399) else Color(0xFF059669)
-                        visKm >= 1.0 -> if (ext.isDark) Color(0xFFFBBF24) else ext.accentAmber
-                        else -> if (ext.isDark) Color(0xFFF87171) else Color(0xFFDC2626)
-                    }
-                    Triple(display, status, color)
+            // Visibilité horizontale mémorisée par clés simples (sans DerivedSnapshotState inutile)
+            val visibilityStats = remember(current.visibilityMeters, ext.isDark) {
+                val visKm = current.visibilityMeters / 1000.0
+                val display = if (visKm >= 1.0) {
+                    "${String.format(Locale.FRANCE, "%.1f", visKm)} km"
+                } else {
+                    "${current.visibilityMeters.toInt()} m"
                 }
+                val status = when {
+                    visKm >= 10.0 -> "Excellente (Dégagée)"
+                    visKm >= 5.0 -> "Bonne"
+                    visKm >= 1.0 -> "Moyenne (Brume)"
+                    else -> "Faible (Brouillard)"
+                }
+                val color = when {
+                    visKm >= 10.0 -> ext.accentCyan
+                    visKm >= 5.0 -> if (ext.isDark) Color(0xFF34D399) else Color(0xFF059669)
+                    visKm >= 1.0 -> if (ext.isDark) Color(0xFFFBBF24) else ext.accentAmber
+                    else -> if (ext.isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+                }
+                Triple(display, status, color)
             }
             val (visibilityDisplay, visibilityStatus, visibilityColor) = visibilityStats
 

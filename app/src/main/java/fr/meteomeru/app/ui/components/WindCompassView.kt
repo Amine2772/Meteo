@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -196,30 +195,28 @@ fun WindCompassView(
         computeRoadAdherenceStatus(temperature, dewPoint, precipitation, rain24hSum, gustsKmh)
     }
 
-    // Day slots wind analysis restricted to normal commuting hours (06h00 – 21h00) via derivedStateOf
-    val daySlotSummary by remember(hourly, speedKmh, gustsKmh, units.windSpeed) {
-        derivedStateOf {
-            val commutingHours = hourly.take(18).filter { item ->
-                val h = item.hourLabel.removeSuffix("h").toIntOrNull() ?: 12
-                h in 6..21
-            }.ifEmpty { hourly.take(12) }
+    // Day slots wind analysis restricted to normal commuting hours (06h00 – 21h00)
+    val daySlotSummary = remember(hourly, speedKmh, gustsKmh, units.windSpeed) {
+        val commutingHours = hourly.take(18).filter { item ->
+            val h = item.hourLabel.removeSuffix("h").toIntOrNull() ?: 12
+            h in 6..21
+        }.ifEmpty { hourly.take(12) }
 
-            if (commutingHours.isNotEmpty()) {
-                val firstHourNum = hourly.firstOrNull()?.hourLabel?.removeSuffix("h")?.toIntOrNull() ?: 12
-                val isNowCommutingHour = firstHourNum in 6..21
-                val calmest = commutingHours.minByOrNull { it.windSpeed }
-                val peak = commutingHours.maxByOrNull { it.windGusts }
+        if (commutingHours.isNotEmpty()) {
+            val firstHourNum = hourly.firstOrNull()?.hourLabel?.removeSuffix("h")?.toIntOrNull() ?: 12
+            val isNowCommutingHour = firstHourNum in 6..21
+            val calmest = commutingHours.minByOrNull { it.windSpeed }
+            val peak = commutingHours.maxByOrNull { it.windGusts }
 
-                val useCurrentAsBest = isNowCommutingHour && (calmest == null || calmest == hourly.firstOrNull() || speedKmh <= calmest.windSpeed + 0.6)
-                val bestLabel = if (useCurrentAsBest) {
-                    "maintenant (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)})"
-                } else {
-                    "vers ${calmest?.hourLabel ?: "10h"} (${WeatherFormatters.formatWindSpeed(calmest?.windSpeed ?: speedKmh, units.windSpeed)})"
-                }
-                "Meilleur créneau : $bestLabel • Pic : ${peak?.hourLabel ?: "06h"} (${WeatherFormatters.formatWindSpeed(peak?.windGusts ?: gustsKmh, units.windSpeed)})"
+            val useCurrentAsBest = isNowCommutingHour && (calmest == null || calmest == hourly.firstOrNull() || speedKmh <= calmest.windSpeed + 0.6)
+            val bestLabel = if (useCurrentAsBest) {
+                "maintenant (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)})"
             } else {
-                null
+                "vers ${calmest?.hourLabel ?: "10h"} (${WeatherFormatters.formatWindSpeed(calmest?.windSpeed ?: speedKmh, units.windSpeed)})"
             }
+            "Meilleur créneau : $bestLabel • Pic : ${peak?.hourLabel ?: "06h"} (${WeatherFormatters.formatWindSpeed(peak?.windGusts ?: gustsKmh, units.windSpeed)})"
+        } else {
+            null
         }
     }
 

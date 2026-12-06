@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,27 +85,23 @@ fun HourlyForecastRow(
     val haptic = LocalHapticFeedback.current
     val rowListState = rememberLazyListState()
 
-    val hourlyItems by remember(hourly) {
-        derivedStateOf {
-            if (hourly.size <= 24) hourly else hourly.take(24)
-        }
+    val hourlyItems = remember(hourly) {
+        if (hourly.size <= 24) hourly else hourly.take(24)
     }
 
-    val firstTimeKey by remember(hourlyItems) {
-        derivedStateOf { hourlyItems.firstOrNull()?.timeFormatted }
+    val firstTimeKey = remember(hourlyItems) {
+        hourlyItems.firstOrNull()?.timeFormatted
     }
 
-    val midnightRolloverIdx by remember(hourlyItems) {
-        derivedStateOf { HourlyForecastHelper.findMidnightRolloverIndex(hourlyItems) }
+    val midnightRolloverIdx = remember(hourlyItems) {
+        HourlyForecastHelper.findMidnightRolloverIndex(hourlyItems)
     }
 
     var selectedTimeKey by remember(firstTimeKey) { mutableStateOf<String?>(null) }
-    val selectedEntry by remember(hourlyItems) {
-        derivedStateOf {
-            val key = selectedTimeKey ?: return@derivedStateOf null
-            val idx = hourlyItems.indexOfFirst { it.timeFormatted == key }
-            if (idx >= 0) idx to hourlyItems[idx] else null
-        }
+    val selectedEntry = remember(hourlyItems, selectedTimeKey) {
+        val key = selectedTimeKey ?: return@remember null
+        val idx = hourlyItems.indexOfFirst { it.timeFormatted == key }
+        if (idx >= 0) idx to hourlyItems[idx] else null
     }
     // Plain non-state ref avoids backwards Compose state writes during composition while preserving exit animation data
     val lastSelectedEntryRef = remember(firstTimeKey) { arrayOfNulls<Pair<Int, HourlyForecast>>(1) }

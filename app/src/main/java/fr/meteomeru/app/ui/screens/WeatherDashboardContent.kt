@@ -89,10 +89,10 @@ internal fun LazyListScope.weatherDashboardItems(
     isOnline: Boolean = true,
     showOfflineCacheBanner: Boolean = false,
     isWideLayout: Boolean = false,
-    isPageSettled: Boolean = true,
+    isPageSettledProvider: () -> Boolean = { true },
     selectedSource: WeatherSource,
     effects3DEnabled: Boolean,
-    freezeHeroMotion: Boolean = false,
+    freezeHeroMotionProvider: () -> Boolean = { false },
     modulesConfig: DashboardModulesConfig = DashboardModulesConfig(),
     modelComparison: ModelConsensusSummary? = null,
     isLoadingComparison: Boolean = false,
@@ -178,7 +178,7 @@ internal fun LazyListScope.weatherDashboardItems(
                         activeSource = selectedSource,
                         lastUpdated = report.lastUpdated,
                         effects3DEnabled = effects3DEnabled,
-                        freezeHeroMotion = freezeHeroMotion,
+                        freezeHeroMotion = freezeHeroMotionProvider(),
                         city = city,
                         onRefresh = onRefresh
                     )
@@ -229,7 +229,7 @@ internal fun LazyListScope.weatherDashboardItems(
                 activeSource = selectedSource,
                 lastUpdated = report.lastUpdated,
                 effects3DEnabled = effects3DEnabled,
-                freezeHeroMotion = freezeHeroMotion,
+                freezeHeroMotion = freezeHeroMotionProvider(),
                 city = city,
                 onRefresh = onRefresh
             )
@@ -289,7 +289,7 @@ internal fun LazyListScope.weatherDashboardItems(
             RainRadarCard(
                 city = city,
                 timezoneId = report.timezoneId,
-                isActivePage = isPageSettled,
+                isActivePage = isPageSettledProvider(),
                 onInteractionActiveChange = onNestedGestureActiveChange
             )
         }

@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -78,17 +77,15 @@ fun DailyForecastSection(
     cityName: String = "Méru",
     modifier: Modifier = Modifier
 ) {
-    val dailyItems by remember(daily) {
-        derivedStateOf { if (daily.size <= 7) daily else daily.take(7) }
+    val dailyItems = remember(daily) {
+        if (daily.size <= 7) daily else daily.take(7)
     }
 
-    val tempBounds by remember(dailyItems) {
-        derivedStateOf {
-            val min = dailyItems.minOfOrNull { it.tempMin } ?: 0.0
-            val max = dailyItems.maxOfOrNull { it.tempMax } ?: 25.0
-            val span = (max - min).coerceAtLeast(1.0)
-            Triple(min, max, span)
-        }
+    val tempBounds = remember(dailyItems) {
+        val min = dailyItems.minOfOrNull { it.tempMin } ?: 0.0
+        val max = dailyItems.maxOfOrNull { it.tempMax } ?: 25.0
+        val span = (max - min).coerceAtLeast(1.0)
+        Triple(min, max, span)
     }
     val (globalMin, globalMax, range) = tempBounds
 
