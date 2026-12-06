@@ -84,7 +84,6 @@ import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.LocationServiceHelper
-import fr.meteomeru.app.util.MainThreadFreezeWatchdog
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherShareHelper
 import fr.meteomeru.app.util.WeatherSoundscapeManager
@@ -121,7 +120,6 @@ fun WeatherScreen(
     val isLoadingComparison by viewModel.isLoadingComparison.collectAsStateWithLifecycle()
     val isRefreshingAllCities by viewModel.isRefreshingAllCities.collectAsStateWithLifecycle()
     val dashboardModules by WeatherPreferencesManager.dashboardModulesFlow.collectAsStateWithLifecycle()
-    val latestFreezeReport by MainThreadFreezeWatchdog.latestReportFlow.collectAsStateWithLifecycle()
 
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
@@ -208,7 +206,6 @@ fun WeatherScreen(
             isNestedGestureActive = false
             val list = currentCities
             if (targetIndex in list.indices) {
-                MainThreadFreezeWatchdog.recordEvent("UI:tapCity(idx=$targetIndex,id=${list[targetIndex].id})")
                 val requestId = scrollCoordinator.beginRequest(targetIndex)
                 activeScrollJob?.cancel()
                 targetCityIndex = targetIndex
@@ -272,7 +269,6 @@ fun WeatherScreen(
                     targetCityIndex = settledPage
                     lastSyncedCityId = list[settledPage].id
                     lastSyncedIndex = settledPage
-                    MainThreadFreezeWatchdog.recordEvent("UI:pagerSettled(idx=$settledPage,id=${list[settledPage].id})")
                     viewModel.selectCityIndex(settledPage, context)
                     val active = list.getOrNull(settledPage)
                     if (active?.isGps == true && currentGpsPermissionGranted) {
@@ -474,111 +470,10 @@ fun WeatherScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = latestFreezeReport != null,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 18.dp)
-                .zIndex(98f)
-        ) {
-            val reportText = latestFreezeReport
-            if (reportText != null) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ext.dialogBackground,
-                    border = BorderStroke(1.4.dp, ext.accentAmber),
-                    modifier = Modifier.testTag("freeze_report_banner")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "⚠️ Rapport de freeze capturé",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = ext.accentAmber
-                            )
-                            Text(
-                                text = "Copie la trace et colle-la dans le chat",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.textSecondary
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = ext.accentCyan.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, ext.accentCyan),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    val copied = MainThreadFreezeWatchdog.copyReportToClipboard(context, reportText)
-                                    easterEggToast = if (copied) {
-                                        "📋 Rapport de freeze copié ! Colle-le dans le chat."
-                                    } else {
-                                        "Impossible de copier le rapport."
-                                    }
-                                }
-                                .testTag("copy_freeze_report_button")
-                        ) {
-                            Text(
-                                text = "Copier",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = ext.accentCyan,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = ext.subtleSurface,
-                            border = BorderStroke(1.dp, ext.cardBorder),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { MainThreadFreezeWatchdog.clearReport(context) }
-                                .testTag("dismiss_freeze_report_button")
-                        ) {
-                            Text(
-                                text = "✕",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = ext.textSecondary,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        val onSelectSourceCallback = remember(viewModel) {
-            { src: WeatherSource ->
-                MainThreadFreezeWatchdog.recordEvent("UI:selectSource(${src.id})")
-                viewModel.selectSource(src)
-            }
-        }
-        val onOpenAirQualityCallback = remember {
-            {
-                MainThreadFreezeWatchdog.recordEvent("UI:openAqi")
-                showAirQualityDetails = true
-            }
-        }
-        val onOpenSettingsCallback = remember {
-            {
-                MainThreadFreezeWatchdog.recordEvent("UI:openSettings")
-                showSettingsDialog = true
-            }
-        }
-        val onOpenCityManagerCallback = remember {
-            {
-                MainThreadFreezeWatchdog.recordEvent("UI:openCityManager")
-                showCityFavoritesDialog = true
-            }
-        }
+        val onSelectSourceCallback = remember(viewModel) { { src: WeatherSource -> viewModel.selectSource(src) } }
+        val onOpenAirQualityCallback = remember { { showAirQualityDetails = true } }
+        val onOpenSettingsCallback = remember { { showSettingsDialog = true } }
+        val onOpenCityManagerCallback = remember { { showCityFavoritesDialog = true } }
         val onRefreshCallback = remember(viewModel) { { viewModel.loadWeather(forceRefresh = true) } }
         val onNestedGestureActiveChangeCallback = remember { { active: Boolean -> isNestedGestureActive = active } }
         val onSelectSectionCallback = remember { { sectionIdx: Int -> activePageSelectSectionRef[0](sectionIdx) } }
@@ -709,7 +604,6 @@ fun WeatherScreen(
                         isRefreshing = isRefreshing,
                         onRefresh = {
                             val targetCity = activeCity
-                            MainThreadFreezeWatchdog.recordEvent("UI:pullToRefresh(${targetCity.id})")
                             if (targetCity.isGps && currentGpsPermissionGranted) {
                                 activeGpsRefreshJob?.cancel()
                                 viewModel.refreshGpsCity(context, targetCity)

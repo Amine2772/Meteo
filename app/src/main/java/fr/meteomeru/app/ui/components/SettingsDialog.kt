@@ -24,11 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -50,7 +48,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,11 +76,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.DashboardModulesConfig
-import fr.meteomeru.app.util.MainThreadFreezeWatchdog
 import fr.meteomeru.app.util.WeatherPreferencesManager
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private enum class SettingsTab(val label: String) {
@@ -420,8 +413,6 @@ fun SettingsDialog(
                                     }
                                 )
 
-                                FreezeDiagnosticCard()
-
                                 // Privacy Policy
                                 Box(
                                     modifier = Modifier
@@ -744,117 +735,6 @@ private fun StationAndCacheCard(
                         text = if (showCacheConfirmation) "Cache nettoyé avec succès !" else "Forcer une réactualisation immédiate",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = if (showCacheConfirmation) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FreezeDiagnosticCard() {
-    val context = LocalContext.current
-    val ext = LocalExtendedColors.current
-    val scope = rememberCoroutineScope()
-    val latestReport by MainThreadFreezeWatchdog.latestReportFlow.collectAsStateWithLifecycle()
-    var copiedFeedback by remember { mutableStateOf(false) }
-
-    val hasReport = latestReport != null
-    val borderColor = if (hasReport) ext.accentAmber.copy(alpha = 0.65f) else ext.subtleBorder
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(ext.subtleSurface)
-            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
-            .padding(14.dp)
-            .testTag("freeze_diagnostic_settings_card"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.BugReport,
-                contentDescription = null,
-                tint = if (hasReport) ext.accentAmber else ext.accentCyan,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Diagnostic Freeze (Watchdog ANR)",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = when {
-                        copiedFeedback -> "Rapport copié ! Colle-le dans le chat."
-                        hasReport -> "Freeze détecté — prêt à copier (stack trace + breadcrumbs)"
-                        else -> "Actif (seuil 1,5 s) • Copie aussi l'historique ANR Android"
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = when {
-                        copiedFeedback -> Color(0xFF10B981)
-                        hasReport -> ext.accentAmber
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = {
-                    scope.launch {
-                        val text = withContext(Dispatchers.IO) {
-                            MainThreadFreezeWatchdog.getShareableReport(context)
-                        }
-                        copiedFeedback = MainThreadFreezeWatchdog.copyReportToClipboard(context, text)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (hasReport) ext.accentAmber else ext.accentCyan,
-                    contentColor = Color(0xFF0A1628)
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("settings_copy_freeze_report_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (hasReport) "Copier le rapport" else "Copier le diagnostic",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                )
-            }
-
-            if (hasReport) {
-                Button(
-                    onClick = {
-                        MainThreadFreezeWatchdog.clearReport(context)
-                        copiedFeedback = false
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ext.cardBackground,
-                        contentColor = ext.textSecondary
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.testTag("settings_clear_freeze_report_button")
-                ) {
-                    Text(
-                        text = "Effacer",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
             }

@@ -19,7 +19,6 @@ import fr.meteomeru.app.ui.theme.MyApplicationTheme
 import fr.meteomeru.app.ui.util.MotionPolicyMonitor
 import fr.meteomeru.app.util.AppThemeMode
 import fr.meteomeru.app.util.DynamicWeatherIconManager
-import fr.meteomeru.app.util.MainThreadFreezeWatchdog
 import fr.meteomeru.app.util.NetworkConnectivityHelper
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherSoundscapeManager
@@ -30,8 +29,6 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    MainThreadFreezeWatchdog.start(applicationContext)
-    MainThreadFreezeWatchdog.recordEvent("Lifecycle:onCreate")
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -85,25 +82,21 @@ class MainActivity : ComponentActivity() {
 
   override fun onStart() {
     super.onStart()
-    MainThreadFreezeWatchdog.onForeground()
     WeatherSoundscapeManager.onAppForegrounded(applicationContext)
   }
 
   override fun onResume() {
     super.onResume()
-    MainThreadFreezeWatchdog.recordEvent("Lifecycle:onResume")
     MotionPolicyMonitor.onAppResumed(applicationContext)
   }
 
   override fun onPause() {
-    MainThreadFreezeWatchdog.recordEvent("Lifecycle:onPause")
     MotionPolicyMonitor.onAppPaused()
     super.onPause()
   }
 
   override fun onStop() {
     super.onStop()
-    MainThreadFreezeWatchdog.onBackground()
     WeatherSoundscapeManager.onAppBackgrounded()
     DynamicWeatherIconManager.onAppBackgrounded(applicationContext)
   }
@@ -111,7 +104,6 @@ class MainActivity : ComponentActivity() {
   @Suppress("DEPRECATION")
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
-    MainThreadFreezeWatchdog.recordEvent("Lifecycle:onTrimMemory($level)")
     if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
       fr.meteomeru.app.data.api.RainViewerService.clearMemoryCache()
       fr.meteomeru.app.ui.components.WeatherIconSceneCache.clear()
@@ -122,7 +114,6 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
-    MainThreadFreezeWatchdog.recordEvent("Lifecycle:onDestroy")
     super.onDestroy()
     WeatherSoundscapeManager.releaseAllImmediate()
   }
