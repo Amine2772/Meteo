@@ -243,13 +243,16 @@ fun RainRadarCard(
         }
     }
 
-    val frameTimeLabel = remember(activeFrame, currentTimeline, timezoneId) {
+    val frameTimeFormatter = remember(timezoneId) {
+        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = tz }
+    }
+
+    val frameTimeLabel = remember(activeFrame, currentTimeline, frameTimeFormatter) {
         if (activeFrame == null || currentTimeline == null) {
             "Chargement..."
         } else {
-            val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
-            val sdf = SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = tz }
-            val hhmm = sdf.format(Date(activeFrame.timestampSec * 1000L))
+            val hhmm = frameTimeFormatter.format(Date(activeFrame.timestampSec * 1000L))
             val nowTs = currentTimeline.frames.getOrNull(currentTimeline.nowIndex)?.timestampSec ?: activeFrame.timestampSec
             val diffMin = ((activeFrame.timestampSec - nowTs) / 60L).toInt()
             when {

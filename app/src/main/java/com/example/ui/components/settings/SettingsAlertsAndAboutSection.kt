@@ -70,6 +70,7 @@ import com.example.data.model.VersionRelease
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.WeatherAmber
 import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.IosMotion
 import com.example.worker.WeatherNotificationPrefs
 import com.example.worker.WeatherNotificationScheduler
 
@@ -200,7 +201,11 @@ internal fun SettingsAlertsNotificationCard() {
                 )
             }
 
-            AnimatedVisibility(visible = alertsEnabled) {
+            AnimatedVisibility(
+                visible = alertsEnabled,
+                enter = IosMotion.AccordionEnter,
+                exit = IosMotion.AccordionExit
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -359,12 +364,9 @@ internal fun SettingsChangelogSection(
     }
 
     if (AppVersionInfo.releaseHistory.size > 1) {
-        val seeMoreArrowRotation by animateFloatAsState(
+        val seeMoreArrowRotationState = animateFloatAsState(
             targetValue = if (showAllReleases) 180f else 0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            ),
+            animationSpec = IosMotion.SnappyFloatSpring,
             label = "see_more_releases_arrow"
         )
         Box(
@@ -385,7 +387,7 @@ internal fun SettingsChangelogSection(
                     tint = accentCyan,
                     modifier = Modifier
                         .size(18.dp)
-                        .graphicsLayer { rotationZ = seeMoreArrowRotation }
+                        .graphicsLayer { rotationZ = seeMoreArrowRotationState.value }
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -478,12 +480,9 @@ private fun ChangelogItem(
                 }
             }
 
-            val itemArrowRotation by animateFloatAsState(
+            val itemArrowRotationState = animateFloatAsState(
                 targetValue = if (isExpanded) 180f else 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow
-                ),
+                animationSpec = IosMotion.SnappyFloatSpring,
                 label = "changelog_item_arrow_${release.version}"
             )
             Icon(
@@ -492,31 +491,14 @@ private fun ChangelogItem(
                 tint = if (isCurrent) WeatherCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(20.dp)
-                    .graphicsLayer { rotationZ = itemArrowRotation }
+                    .graphicsLayer { rotationZ = itemArrowRotationState.value }
             )
         }
 
         AnimatedVisibility(
             visible = isExpanded,
-            enter = fadeIn(animationSpec = tween(250)) +
-                expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    expandFrom = Alignment.Top
-                ) +
-                scaleIn(
-                    initialScale = 0.95f,
-                    transformOrigin = TransformOrigin(0.5f, 0f),
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ),
-            exit = fadeOut(animationSpec = tween(180)) +
-                shrinkVertically(animationSpec = tween(220), shrinkTowards = Alignment.Top) +
-                scaleOut(targetScale = 0.95f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = tween(180))
+            enter = IosMotion.AccordionEnter,
+            exit = IosMotion.AccordionExit
         ) {
             Column(
                 modifier = Modifier.padding(top = 10.dp),
@@ -566,12 +548,9 @@ private fun ChangelogItem(
                 }
 
                 if (release.changes.size > maxInitialChanges) {
-                    val moreChangesArrowRotation by animateFloatAsState(
+                    val moreChangesArrowRotationState = animateFloatAsState(
                         targetValue = if (showAllChanges) 180f else 0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessLow
-                        ),
+                        animationSpec = IosMotion.SnappyFloatSpring,
                         label = "more_changes_arrow_${release.version}"
                     )
                     Spacer(modifier = Modifier.height(2.dp))
@@ -589,7 +568,7 @@ private fun ChangelogItem(
                                 tint = WeatherCyan,
                                 modifier = Modifier
                                     .size(14.dp)
-                                    .graphicsLayer { rotationZ = moreChangesArrowRotation }
+                                    .graphicsLayer { rotationZ = moreChangesArrowRotationState.value }
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(

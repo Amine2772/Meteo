@@ -76,6 +76,7 @@ import com.example.ui.components.AppBrandLogoBadge
 import com.example.ui.components.AutoResizedText
 import com.example.ui.components.FullScreenWeatherAtmosphereView
 import com.example.ui.theme.LocalExtendedColors
+import com.example.ui.util.IosMotion
 import com.example.ui.util.WeatherFormatters
 import com.example.ui.util.bounceClick
 import com.example.ui.util.rememberAreAnimationsAllowed
@@ -499,7 +500,7 @@ internal fun QuickJumpAnchorBar(
 
     val animatedSectionPos = animateFloatAsState(
         targetValue = activeSection.toFloat(),
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = IosMotion.SnappyFloatSpring,
         label = "quick_jump_sliding_pill"
     )
 
@@ -602,17 +603,17 @@ internal fun RotatingRefreshButton(
 ) {
     val ext = LocalExtendedColors.current
     val animationsAllowed = rememberAreAnimationsAllowed()
-    val rotationAngle = if (isRefreshing && animationsAllowed) {
+    // Keep rotation as State<Float> read strictly inside graphicsLayer -> 0 recompositions at 120 Hz
+    val rotationAngle: androidx.compose.runtime.State<Float> = if (isRefreshing && animationsAllowed) {
         val infiniteTransition = rememberInfiniteTransition(label = "refresh_spin")
-        val angle by infiniteTransition.animateFloat(
+        infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(animation = tween(durationMillis = 900, easing = LinearEasing)),
             label = "spin_angle"
         )
-        angle
     } else {
-        0f
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     }
 
     IconButton(
@@ -633,7 +634,7 @@ internal fun RotatingRefreshButton(
             tint = ext.accentCyan,
             modifier = Modifier
                 .size(18.dp)
-                .graphicsLayer { rotationZ = rotationAngle }
+                .graphicsLayer { rotationZ = rotationAngle.value }
         )
     }
 }

@@ -71,6 +71,7 @@ import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalWeatherUnits
 import com.example.ui.theme.WeatherAmber
 import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.IosMotion
 import com.example.ui.util.WeatherFormatters
 import com.example.ui.util.bounceClick
 import kotlin.math.roundToInt
@@ -191,7 +192,7 @@ fun WeatherCurvesCard(
     // Sliding mode indicator states read strictly inside onDrawBehind (0 layout passes!)
     val animatedModeIndex = animateFloatAsState(
         targetValue = selectedMode.ordinal.toFloat(),
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = IosMotion.SnappyFloatSpring,
         label = "curve_mode_slide"
     )
     val targetModeColor = when (selectedMode) {
@@ -202,7 +203,7 @@ fun WeatherCurvesCard(
     }
     val animatedModeColor = animateColorAsState(
         targetValue = targetModeColor,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = IosMotion.ColorSpring,
         label = "curve_mode_color"
     )
 

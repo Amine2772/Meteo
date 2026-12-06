@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +70,7 @@ import com.example.ui.components.GpsPermissionCard
 import com.example.ui.components.SettingsDialog
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalWeatherUnits
+import com.example.ui.util.IosMotion
 import com.example.util.DynamicWeatherIconManager
 import com.example.util.LocationServiceHelper
 import com.example.util.WeatherShareHelper
@@ -193,7 +197,7 @@ fun WeatherScreen(
                         if (pagerState.currentPage != targetIndex || pagerState.currentPageOffsetFraction != 0f) {
                             pagerState.animateScrollToPage(
                                 page = targetIndex,
-                                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+                                animationSpec = IosMotion.PagerSnapSpring
                             )
                         }
                     } catch (ce: CancellationException) {
@@ -285,10 +289,7 @@ fun WeatherScreen(
                         } else {
                             pagerState.animateScrollToPage(
                                 page = selectedCityIndex,
-                                animationSpec = tween(
-                                    durationMillis = 260,
-                                    easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
-                                )
+                                animationSpec = IosMotion.PagerSnapSpring
                             )
                         }
                     } catch (ce: CancellationException) {
@@ -531,9 +532,16 @@ fun WeatherScreen(
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
 
+                val iosPagerFling = PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    pagerSnapDistance = PagerSnapDistance.atMost(1),
+                    snapAnimationSpec = IosMotion.PagerSnapSpring
+                )
+
                 HorizontalPager(
                     state = pagerState,
                     beyondViewportPageCount = 1,
+                    flingBehavior = iosPagerFling,
                     userScrollEnabled = !isNestedGestureActive,
                     key = { pageIndex -> cities.getOrNull(pageIndex)?.id ?: pageIndex.toString() },
                     modifier = Modifier
@@ -553,6 +561,21 @@ fun WeatherScreen(
                         onRefresh = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) },
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                // GPU-only iOS depth glide during horizontal swipes (0 recompositions, 0 layout passes)
+                                val pageOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
+                                val absOffset = abs(pageOffset).coerceIn(0f, 1f)
+                                if (absOffset > 0.001f) {
+                                    val s = 1f - absOffset * 0.028f
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = 1f - absOffset * 0.14f
+                                } else {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    alpha = 1f
+                                }
+                            }
                             .testTag("weather_pull_to_refresh_$pageIndex")
                     ) {
                         if (pageReport != null) {
@@ -658,7 +681,7 @@ fun WeatherScreen(
                                                 if (deltaToZero != null && abs(deltaToZero) > 1f) {
                                                     listState.animateScrollBy(
                                                         value = deltaToZero,
-                                                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                                                        animationSpec = IosMotion.FluidFloatSpring
                                                     )
                                                 }
                                                 listState.scrollToItem(index = targetItem, scrollOffset = 0)

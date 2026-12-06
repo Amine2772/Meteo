@@ -63,6 +63,7 @@ import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalWeatherUnits
 import com.example.ui.theme.WeatherAmber
 import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.IosMotion
 import com.example.ui.util.WeatherFormatters
 import com.example.ui.util.bounceClick
 import kotlin.math.roundToInt
@@ -76,7 +77,7 @@ private fun AnimatedHeroTemperatureText(
 ) {
     val animatedInt by animateIntAsState(
         targetValue = temperature.roundToInt(),
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = IosMotion.TempIntSpring,
         label = "hero_temp_int"
     )
     Text(
@@ -402,8 +403,8 @@ fun WeatherHeroCard(
                 // Easter egg gentle feedback banner
                 AnimatedVisibility(
                     visible = showEggMessage,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+                    enter = IosMotion.AccordionEnter,
+                    exit = IosMotion.AccordionExit
                 ) {
                     Surface(
                         modifier = Modifier

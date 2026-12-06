@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CityLocation
 import com.example.ui.theme.LocalExtendedColors
+import com.example.ui.util.IosMotion
 import com.example.ui.util.bounceClick
 import kotlin.math.abs
 
@@ -111,13 +112,10 @@ fun CityTabBar(
         }
     }
 
-    // Fallback spring float state when livePageOffsetProvider is not supplied
+    // Fallback iOS spring float state when livePageOffsetProvider is not supplied
     val animatedSelectedPage = animateFloatAsState(
         targetValue = selectedCityIndex.toFloat(),
-        animationSpec = spring(
-            dampingRatio = 0.84f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = IosMotion.SnappyFloatSpring,
         label = "city_dots_indicator"
     )
 
@@ -298,8 +296,8 @@ fun CityTabBar(
         // Zero-layout-pass, zero-recomposition Canvas worm/pill dots indicator with high-contrast glass capsule
         AnimatedVisibility(
             visible = !isCompact && cities.isNotEmpty(),
-            enter = fadeIn(tween(150)) + expandVertically(tween(150)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(120))
+            enter = IosMotion.AccordionEnter,
+            exit = IosMotion.AccordionExit
         ) {
             val activeDotColor = if (ext.isDark) ext.accentCyan else MaterialTheme.colorScheme.primary
             Spacer(

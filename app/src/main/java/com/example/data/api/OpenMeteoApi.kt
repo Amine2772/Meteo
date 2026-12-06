@@ -14,6 +14,8 @@ import retrofit2.http.Query
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -132,8 +134,9 @@ object NetworkClient {
         while (attempt <= MAX_TRANSIENT_RETRIES) {
             try {
                 val response: Response = chain.proceed(request)
-                // Retry only on transient gateway/server overload errors (502, 503, 504), never 4xx
-                if (response.code in listOf(502, 503, 504) && attempt < MAX_TRANSIENT_RETRIES) {
+                // Retry only on transient gateway/server overload errors (502, 503, 504), never 4xx (0 allocation)
+                val code = response.code
+                if ((code == 502 || code == 503 || code == 504) && attempt < MAX_TRANSIENT_RETRIES) {
                     response.close()
                     val backoffMs = 280L shl attempt
                     try { Thread.sleep(backoffMs) } catch (_: InterruptedException) { break }
@@ -159,12 +162,17 @@ object NetworkClient {
     }
 
     val okHttpClient: OkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val httpDispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 48
+            maxRequestsPerHost = 12 // Multiplexes radar & map tiles efficiently over HTTP/2
+        }
         OkHttpClient.Builder()
+            .dispatcher(httpDispatcher)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
             .callTimeout(22, TimeUnit.SECONDS)
-            .connectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
             .retryOnConnectionFailure(true)
             .apply {
                 httpCacheDir?.let { dir ->
@@ -172,9 +180,14 @@ object NetworkClient {
                 }
             }
             .addInterceptor { chain ->
-                val request = chain.request().newBuilder()
-                    .header("User-Agent", "MeteoMeru/${com.example.data.model.AppVersionInfo.currentVersionName} (Android)")
-                    .build()
+                val original = chain.request()
+                val request = if (original.header("User-Agent") == null) {
+                    original.newBuilder()
+                        .header("User-Agent", "MeteoMeru/${com.example.data.model.AppVersionInfo.currentVersionName} (Android)")
+                        .build()
+                } else {
+                    original
+                }
                 chain.proceed(request)
             }
             .addInterceptor(transientRetryInterceptor)
@@ -253,6 +266,7 @@ object NoaaSpaceWeatherService {
     private val KP_REGEX = Regex("""\["\d{4}-\d{2}-\d{2}[^"]*","([0-9.]+)"""")
     private val SOLAR_WIND_REGEX = Regex(""""WindSpeed"\s*:\s*"?(\d+)"?""")
 
+    private val fetchMutex = Mutex()
     @Volatile
     private var cachedSpaceWeather: com.example.data.model.SpaceWeatherInfo? = null
     @Volatile
@@ -265,72 +279,80 @@ object NoaaSpaceWeatherService {
             return@withContext existing
         }
 
-        try {
-            val (kpPair, solarWindSpeed) = coroutineScope {
-                val kpDeferred = async {
-                    var latestKp = 2.3
-                    var max24hKp = 3.0
-                    val kpReq = okhttp3.Request.Builder()
-                        .url("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json")
-                        .build()
-                    NetworkClient.okHttpClient.newCall(kpReq).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            val body = resp.body?.string().orEmpty()
-                            val matches = KP_REGEX.findAll(body)
-                                .mapNotNull { it.groupValues.getOrNull(1)?.toDoubleOrNull() }
-                                .toList()
-                            if (matches.isNotEmpty()) {
-                                latestKp = matches.last().coerceIn(0.0, 9.0)
-                                max24hKp = (matches.takeLast(8).maxOrNull() ?: latestKp).coerceIn(0.0, 9.0)
-                            }
-                        }
-                    }
-                    latestKp to max24hKp
-                }
-
-                val windDeferred = async {
-                    var speed = 420
-                    val windReq = okhttp3.Request.Builder()
-                        .url("https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json")
-                        .build()
-                    NetworkClient.okHttpClient.newCall(windReq).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            val body = resp.body?.string().orEmpty()
-                            val speedMatch = SOLAR_WIND_REGEX.find(body)
-                            val parsed = speedMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
-                            if (parsed != null && parsed in 200..2000) {
-                                speed = parsed
-                            }
-                        }
-                    }
-                    speed
-                }
-
-                kpDeferred.await() to windDeferred.await()
+        fetchMutex.withLock {
+            val recheckNow = System.currentTimeMillis()
+            val recheck = cachedSpaceWeather
+            if (recheck != null && (recheckNow - cachedAtMillis) < 15 * 60 * 1000L) {
+                return@withLock recheck
             }
 
-            val (latestKp, max24hKp) = kpPair
-            val status = formatGeomagStatus(latestKp)
-            val result = com.example.data.model.SpaceWeatherInfo(
-                kpIndex = kotlin.math.round(latestKp * 10.0) / 10.0,
-                kpMax24h = kotlin.math.round(max24hKp * 10.0) / 10.0,
-                solarWindSpeedKms = solarWindSpeed,
-                geomagStatus = status,
-                auroraBortle4Alert = latestKp >= 5.0 || max24hKp >= 5.0,
-                sourceLabel = "NOAA SWPC (Direct)"
-            )
-            cachedSpaceWeather = result
-            cachedAtMillis = now
-            result
-        } catch (_: Exception) {
-            existing ?: com.example.data.model.SpaceWeatherInfo(
-                kpIndex = 2.3,
-                kpMax24h = 3.0,
-                solarWindSpeedKms = 415,
-                geomagStatus = "Calme (G0)",
-                auroraBortle4Alert = false,
-                sourceLabel = "NOAA SWPC"
-            )
+            try {
+                val (kpPair, solarWindSpeed) = coroutineScope {
+                    val kpDeferred = async {
+                        var latestKp = 2.3
+                        var max24hKp = 3.0
+                        val kpReq = okhttp3.Request.Builder()
+                            .url("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json")
+                            .build()
+                        NetworkClient.okHttpClient.newCall(kpReq).execute().use { resp ->
+                            if (resp.isSuccessful) {
+                                val body = resp.body?.string().orEmpty()
+                                val matches = KP_REGEX.findAll(body)
+                                    .mapNotNull { it.groupValues.getOrNull(1)?.toDoubleOrNull() }
+                                    .toList()
+                                if (matches.isNotEmpty()) {
+                                    latestKp = matches.last().coerceIn(0.0, 9.0)
+                                    max24hKp = (matches.takeLast(8).maxOrNull() ?: latestKp).coerceIn(0.0, 9.0)
+                                }
+                            }
+                        }
+                        latestKp to max24hKp
+                    }
+
+                    val windDeferred = async {
+                        var speed = 420
+                        val windReq = okhttp3.Request.Builder()
+                            .url("https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json")
+                            .build()
+                        NetworkClient.okHttpClient.newCall(windReq).execute().use { resp ->
+                            if (resp.isSuccessful) {
+                                val body = resp.body?.string().orEmpty()
+                                val speedMatch = SOLAR_WIND_REGEX.find(body)
+                                val parsed = speedMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                if (parsed != null && parsed in 200..2000) {
+                                    speed = parsed
+                                }
+                            }
+                        }
+                        speed
+                    }
+
+                    kpDeferred.await() to windDeferred.await()
+                }
+
+                val (latestKp, max24hKp) = kpPair
+                val status = formatGeomagStatus(latestKp)
+                val result = com.example.data.model.SpaceWeatherInfo(
+                    kpIndex = kotlin.math.round(latestKp * 10.0) / 10.0,
+                    kpMax24h = kotlin.math.round(max24hKp * 10.0) / 10.0,
+                    solarWindSpeedKms = solarWindSpeed,
+                    geomagStatus = status,
+                    auroraBortle4Alert = latestKp >= 5.0 || max24hKp >= 5.0,
+                    sourceLabel = "NOAA SWPC (Direct)"
+                )
+                cachedSpaceWeather = result
+                cachedAtMillis = recheckNow
+                result
+            } catch (_: Exception) {
+                recheck ?: com.example.data.model.SpaceWeatherInfo(
+                    kpIndex = 2.3,
+                    kpMax24h = 3.0,
+                    solarWindSpeedKms = 415,
+                    geomagStatus = "Calme (G0)",
+                    auroraBortle4Alert = false,
+                    sourceLabel = "NOAA SWPC"
+                )
+            }
         }
     }
 

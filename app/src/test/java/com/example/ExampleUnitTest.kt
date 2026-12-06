@@ -1444,6 +1444,13 @@ class ExampleUnitTest {
     val cropZ9 = com.example.data.api.RainViewerService.computeRadarSubTileCrop(259, 175, zoom = 9, imageWidth = 256, imageHeight = 256)
     assertEquals(com.example.data.api.RadarSubTileCrop(192, 192, 64, 64), cropZ9)
   }
+
+  @Test
+  fun testIosMotionSpringsAreCriticallySmoothAndPreAllocated() {
+    assertTrue("Pager spring damping must stay smooth without bouncy oscillation", com.example.ui.util.IosMotion.PagerSnapSpring.dampingRatio >= 0.85f)
+    assertTrue("Accordion spring damping must stay smooth without overshoot", com.example.ui.util.IosMotion.AccordionSizeSpring.dampingRatio >= 0.85f)
+    assertTrue("Snappy spring stiffness should respond faster than fluid spring", com.example.ui.util.IosMotion.SnappyFloatSpring.stiffness > com.example.ui.util.IosMotion.FluidFloatSpring.stiffness)
+  }
 }
 
 

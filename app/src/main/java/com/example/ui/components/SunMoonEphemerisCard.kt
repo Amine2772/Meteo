@@ -76,6 +76,7 @@ import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalWeatherUnits
 import com.example.ui.theme.WeatherAmber
 import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.IosMotion
 import com.example.ui.util.WeatherFormatters
 import com.example.util.WeatherUnits
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -437,8 +438,8 @@ fun SunCyclesAndMoonCard(
             // Subtle Astronomy Easter Egg
             AnimatedVisibility(
                 visible = showMoonEgg,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                enter = IosMotion.AccordionEnter,
+                exit = IosMotion.AccordionExit
             ) {
                 Box(
                     modifier = Modifier
@@ -938,15 +939,12 @@ fun AstroNightSkyCard(
             }
             val astroArrowRotationState = animateFloatAsState(
                 targetValue = if (showAstroDetails) 180f else 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = Spring.StiffnessMedium
-                ),
+                animationSpec = IosMotion.SnappyFloatSpring,
                 label = "astro_arrow_rotation"
             )
             val astroBorderColorState = animateColorAsState(
                 targetValue = if (showAstroDetails) ext.accentCyan.copy(alpha = 0.42f) else ext.accentCyan.copy(alpha = 0.24f),
-                animationSpec = tween(200),
+                animationSpec = IosMotion.ColorSpring,
                 label = "astro_border_color"
             )
 
@@ -1092,16 +1090,8 @@ fun AstroNightSkyCard(
 
                     AnimatedVisibility(
                         visible = showAstroDetails,
-                        enter = fadeIn(animationSpec = tween(180)) +
-                                expandVertically(
-                                    animationSpec = tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                    expandFrom = Alignment.Top
-                                ),
-                        exit = fadeOut(animationSpec = tween(130)) +
-                               shrinkVertically(
-                                   animationSpec = tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                   shrinkTowards = Alignment.Top
-                               )
+                        enter = IosMotion.AccordionEnter,
+                        exit = IosMotion.AccordionExit
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),

@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -693,20 +694,19 @@ private fun ShimmerGlassCard(
                 val borderSize = Size(size.width - strokeW, size.height - strokeW)
                 val borderStroke = Stroke(width = strokeW)
                 val sweepWidth = size.width * 0.48f
-                val shimmerColors = listOf(Color.Transparent, pillHighlight, pillBase, Color.Transparent)
+                val shimmerBrush = Brush.linearGradient(
+                    colors = listOf(Color.Transparent, pillHighlight, pillBase, Color.Transparent),
+                    start = Offset.Zero,
+                    end = Offset(sweepWidth, size.height * 0.35f)
+                )
+                val sweepSize = Size(sweepWidth, size.height)
                 onDrawBehind {
                     drawRoundRect(color = cardBg, cornerRadius = radius)
                     val p = shimmerProgress.value
                     val startX = p * size.width - sweepWidth * 0.5f
-                    val endX = startX + sweepWidth
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = shimmerColors,
-                            start = Offset(startX, 0f),
-                            end = Offset(endX, size.height * 0.35f)
-                        ),
-                        cornerRadius = radius
-                    )
+                    translate(left = startX) {
+                        drawRect(brush = shimmerBrush, size = sweepSize)
+                    }
                     drawRoundRect(
                         color = cardBorder,
                         topLeft = borderOffset,

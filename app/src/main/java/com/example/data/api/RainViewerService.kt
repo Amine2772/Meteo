@@ -5,8 +5,6 @@ import android.graphics.BitmapFactory
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -80,10 +78,7 @@ object RainViewerService {
     private var cachedTimeline: RainRadarTimeline? = null
 
     private val mapsAdapter by lazy {
-        Moshi.Builder()
-            .addLast(KotlinJsonAdapterFactory())
-            .build()
-            .adapter(RainViewerMapsDto::class.java)
+        NetworkClient.moshi.adapter(RainViewerMapsDto::class.java)
     }
 
     private data class CachedTileEntry(

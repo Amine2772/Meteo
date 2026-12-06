@@ -51,6 +51,7 @@ import com.example.data.model.WeatherSource
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.WeatherCyan
 import com.example.ui.theme.WeatherCyanLight
+import com.example.ui.util.IosMotion
 import com.example.ui.util.bounceClick
 
 private val DarkSegmentSelectedBgTop = Color(0xFF163D5E)
@@ -77,13 +78,10 @@ fun ModelSelectorBar(
     var showExplanationDialog by remember { mutableStateOf(false) }
     val sources = remember { WeatherSource.entries }
 
-    // Smooth sliding spring indicator index read strictly inside onDrawBehind (0 layout passes!)
+    // Smooth sliding iOS spring indicator index read strictly inside onDrawBehind (0 layout passes!)
     val animatedSegmentIndex = animateFloatAsState(
         targetValue = currentSource.ordinal.toFloat(),
-        animationSpec = spring(
-            dampingRatio = 0.80f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = IosMotion.SnappyFloatSpring,
         label = "model_sliding_pill"
     )
 

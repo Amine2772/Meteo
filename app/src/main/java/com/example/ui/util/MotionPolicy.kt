@@ -16,6 +16,58 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Process-wide singleton cache for Android Power Save Mode and Animator Duration Scale.
+ * Registers a SINGLE BroadcastReceiver on `applicationContext` instead of one per composable,
+ * completely eliminating Binder IPC stalls and receiver churn during 120 Hz LazyColumn / Pager scrolls.
+ */
+private object GlobalMotionSettingsMonitor {
+    private val lock = Any()
+    @Volatile
+    private var isRegistered = false
+
+    private val _isPowerSaveModeFlow = MutableStateFlow(false)
+    val isPowerSaveModeFlow: StateFlow<Boolean> = _isPowerSaveModeFlow.asStateFlow()
+
+    private val _isAnimatorEnabledFlow = MutableStateFlow(true)
+    val isAnimatorEnabledFlow: StateFlow<Boolean> = _isAnimatorEnabledFlow.asStateFlow()
+
+    fun ensureInitialized(context: Context) {
+        if (isRegistered) return
+        val appContext = context.applicationContext ?: context
+        synchronized(lock) {
+            if (isRegistered) return
+            _isPowerSaveModeFlow.value = queryPowerSaveMode(appContext)
+            _isAnimatorEnabledFlow.value = queryAnimatorDurationScaleEnabled(appContext)
+
+            val powerReceiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
+                        _isPowerSaveModeFlow.value = queryPowerSaveMode(appContext)
+                    }
+                }
+            }
+            runCatching {
+                appContext.registerReceiver(
+                    powerReceiver,
+                    IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                )
+            }
+            isRegistered = true
+        }
+    }
+
+    fun refresh(context: Context) {
+        val appContext = context.applicationContext ?: context
+        _isPowerSaveModeFlow.value = queryPowerSaveMode(appContext)
+        _isAnimatorEnabledFlow.value = queryAnimatorDurationScaleEnabled(appContext)
+    }
+}
 
 /**
  * LTPO & Battery-aware motion policy for Jetpack Compose animations.
@@ -25,54 +77,38 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  * 2. The device is NOT in Android Power Save Mode (`PowerManager.isPowerSaveMode`),
  * 3. System animations are NOT disabled (`Settings.Global.ANIMATOR_DURATION_SCALE != 0f`).
  *
- * Stopping infinite transitions when any of these conditions fails lets LTPO (1–120 Hz) displays
- * drop smoothly to low refresh rates and eliminates background GPU/battery drain.
+ * Uses a single process-wide [GlobalMotionSettingsMonitor] so calling this composable inside
+ * multiple cards triggers zero Binder IPCs and zero BroadcastReceiver registrations while scrolling.
  */
 @Composable
 fun rememberAreAnimationsAllowed(): Boolean {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    remember(context) {
+        GlobalMotionSettingsMonitor.ensureInitialized(context)
+        true
+    }
+
+    val isPowerSaveMode by GlobalMotionSettingsMonitor.isPowerSaveModeFlow.collectAsStateWithLifecycle()
+    val isAnimatorEnabled by GlobalMotionSettingsMonitor.isAnimatorEnabledFlow.collectAsStateWithLifecycle()
+
     var isResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
-    var isPowerSaveMode by remember(context) {
-        mutableStateOf(queryPowerSaveMode(context))
-    }
-    var isAnimatorEnabled by remember(context) {
-        mutableStateOf(queryAnimatorDurationScaleEnabled(context))
-    }
 
-    DisposableEffect(lifecycleOwner, context) {
+    DisposableEffect(lifecycleOwner) {
         val lifecycleObserver = LifecycleEventObserver { _, _ ->
             val resumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             isResumed = resumed
             if (resumed) {
                 // Re-read system settings when returning from Android Settings / Quick Settings
-                isPowerSaveMode = queryPowerSaveMode(context)
-                isAnimatorEnabled = queryAnimatorDurationScaleEnabled(context)
+                GlobalMotionSettingsMonitor.refresh(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
-
-        val powerReceiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
-                    isPowerSaveMode = queryPowerSaveMode(context)
-                }
-            }
-        }
-        val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-        val registered = runCatching {
-            context.applicationContext.registerReceiver(powerReceiver, filter)
-            true
-        }.getOrDefault(false)
-
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
-            if (registered) {
-                runCatching { context.applicationContext.unregisterReceiver(powerReceiver) }
-            }
         }
     }
 

@@ -74,6 +74,7 @@ import com.example.data.model.HourlyForecast
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalWeatherUnits
 import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.IosMotion
 import com.example.ui.util.WeatherFormatters
 import com.example.util.WeatherUnits
 import java.util.Calendar
@@ -704,8 +705,8 @@ fun PollenAllergyCard(
 
             AnimatedVisibility(
                 visible = isExpandedInLowSeason,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                enter = IosMotion.AccordionEnter,
+                exit = IosMotion.AccordionExit
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
                     // 3. LES 3 GRANDES FAMILLES DU MOMENT EN UN COUP D'ŒIL
@@ -724,20 +725,17 @@ fun PollenAllergyCard(
             // 4. COMMENT VOS YEUX ET VOTRE CORPS PEUVENT RÉAGIR (ACCORDÉON REPLIÉ PAR DÉFAUT AVEC ANIMATION MODERNE)
             val bodyEffectsArrowRotationState = animateFloatAsState(
                 targetValue = if (showBodyEffects) 180f else 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = Spring.StiffnessMedium
-                ),
+                animationSpec = IosMotion.SnappyFloatSpring,
                 label = "body_effects_arrow_rotation"
             )
             val bodyEffectsBgState = animateColorAsState(
                 targetValue = if (showBodyEffects) Color(0xFF38BDF8).copy(alpha = 0.10f) else ext.subtleSurface,
-                animationSpec = tween(200),
+                animationSpec = IosMotion.ColorSpring,
                 label = "body_effects_bg"
             )
             val bodyEffectsBorderState = animateColorAsState(
                 targetValue = if (showBodyEffects) Color(0xFF38BDF8).copy(alpha = 0.42f) else ext.divider,
-                animationSpec = tween(200),
+                animationSpec = IosMotion.ColorSpring,
                 label = "body_effects_border"
             )
 
@@ -831,16 +829,8 @@ fun PollenAllergyCard(
 
                     AnimatedVisibility(
                         visible = showBodyEffects,
-                        enter = fadeIn(animationSpec = tween(180)) +
-                                expandVertically(
-                                    animationSpec = tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                    expandFrom = Alignment.Top
-                                ),
-                        exit = fadeOut(animationSpec = tween(130)) +
-                               shrinkVertically(
-                                   animationSpec = tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                   shrinkTowards = Alignment.Top
-                               )
+                        enter = IosMotion.AccordionEnter,
+                        exit = IosMotion.AccordionExit
                     ) {
                         Column(
                             modifier = Modifier.padding(top = 10.dp),
@@ -874,20 +864,17 @@ fun PollenAllergyCard(
             // 5. BONS RÉFLEXES DU JOUR (DÉPLIABLE AVEC ANIMATION MODERNE)
             val tipsArrowRotationState = animateFloatAsState(
                 targetValue = if (showSimpleTips) 180f else 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = Spring.StiffnessMedium
-                ),
+                animationSpec = IosMotion.SnappyFloatSpring,
                 label = "tips_arrow_rotation"
             )
             val tipsBgState = animateColorAsState(
                 targetValue = if (showSimpleTips) Color(0xFF10B981).copy(alpha = 0.10f) else ext.subtleSurface,
-                animationSpec = tween(200),
+                animationSpec = IosMotion.ColorSpring,
                 label = "tips_bg"
             )
             val tipsBorderState = animateColorAsState(
                 targetValue = if (showSimpleTips) Color(0xFF10B981).copy(alpha = 0.42f) else ext.divider,
-                animationSpec = tween(200),
+                animationSpec = IosMotion.ColorSpring,
                 label = "tips_border"
             )
 
@@ -981,16 +968,8 @@ fun PollenAllergyCard(
 
                     AnimatedVisibility(
                         visible = showSimpleTips,
-                        enter = fadeIn(animationSpec = tween(180)) +
-                                expandVertically(
-                                    animationSpec = tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                    expandFrom = Alignment.Top
-                                ),
-                        exit = fadeOut(animationSpec = tween(130)) +
-                               shrinkVertically(
-                                   animationSpec = tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                   shrinkTowards = Alignment.Top
-                               )
+                        enter = IosMotion.AccordionEnter,
+                        exit = IosMotion.AccordionExit
                     ) {
                         Column(
                             modifier = Modifier.padding(top = 10.dp),

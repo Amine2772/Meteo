@@ -63,6 +63,7 @@ import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalWeatherUnits
 import com.example.ui.theme.WeatherAmber
 import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.IosMotion
 import com.example.ui.util.WeatherFormatters
 import kotlin.math.cos
 import kotlin.math.pow
@@ -146,9 +147,10 @@ fun WindCompassView(
     val units = LocalWeatherUnits.current
     val ext = LocalExtendedColors.current
 
-    val animatedDegrees by animateFloatAsState(
+    // Keep compass rotation as State<Float> read strictly inside onDrawBehind (0 recompositions at 120 Hz!)
+    val animatedDegreesState = animateFloatAsState(
         targetValue = degrees.toFloat(),
-        animationSpec = tween(durationMillis = 600),
+        animationSpec = IosMotion.FluidFloatSpring,
         label = "wind_rotation"
     )
 
@@ -307,6 +309,23 @@ fun WindCompassView(
                             val tailDotRadius = 2.8.dp.toPx()
                             val centerDotRadius = 2.5.dp.toPx()
 
+                            val tickStartOffsets = Array(CARDINAL_ANGLES.size) { i ->
+                                val rad = Math.toRadians(CARDINAL_ANGLES[i].toDouble())
+                                Offset(
+                                    (center.x + (radius - tickInset) * sin(rad)).toFloat(),
+                                    (center.y - (radius - tickInset) * cos(rad)).toFloat()
+                                )
+                            }
+                            val tickEndOffsets = Array(CARDINAL_ANGLES.size) { i ->
+                                val rad = Math.toRadians(CARDINAL_ANGLES[i].toDouble())
+                                Offset(
+                                    (center.x + radius * sin(rad)).toFloat(),
+                                    (center.y - radius * cos(rad)).toFloat()
+                                )
+                            }
+                            val shaftColor = compassAccent.copy(alpha = 0.85f)
+                            val tailDotColor = compassAccent.copy(alpha = 0.65f)
+
                             arrowHeadPath.rewind()
                             arrowHeadPath.moveTo(center.x, tipY)
                             arrowHeadPath.lineTo(center.x - 5.5.dp.toPx(), tipY + 9.dp.toPx())
@@ -322,35 +341,26 @@ fun WindCompassView(
                                     style = ringStroke
                                 )
 
-                                for (angle in CARDINAL_ANGLES) {
-                                    val rad = Math.toRadians(angle.toDouble())
-                                    val start = Offset(
-                                        (center.x + (radius - tickInset) * sin(rad)).toFloat(),
-                                        (center.y - (radius - tickInset) * cos(rad)).toFloat()
-                                    )
-                                    val end = Offset(
-                                        (center.x + radius * sin(rad)).toFloat(),
-                                        (center.y - radius * cos(rad)).toFloat()
-                                    )
+                                for (i in CARDINAL_ANGLES.indices) {
                                     drawLine(
-                                        color = if (angle == 0f) compassAccent else tickColor,
-                                        start = start,
-                                        end = end,
+                                        color = if (i == 0) compassAccent else tickColor,
+                                        start = tickStartOffsets[i],
+                                        end = tickEndOffsets[i],
                                         strokeWidth = ringStrokeWidth
                                     )
                                 }
 
-                                val flowDirectionDegrees = (animatedDegrees + 180f) % 360f
+                                val flowDirectionDegrees = (animatedDegreesState.value + 180f) % 360f
                                 rotate(degrees = flowDirectionDegrees, pivot = center) {
                                     drawLine(
-                                        color = compassAccent.copy(alpha = 0.85f),
+                                        color = shaftColor,
                                         start = shaftStartOffset,
                                         end = shaftEndOffset,
                                         strokeWidth = shaftStrokeWidth
                                     )
 
                                     drawCircle(
-                                        color = compassAccent.copy(alpha = 0.65f),
+                                        color = tailDotColor,
                                         radius = tailDotRadius,
                                         center = shaftStartOffset
                                     )
@@ -393,20 +403,17 @@ fun WindCompassView(
 
         val mobilityArrowRotationState = animateFloatAsState(
             targetValue = if (showMobilityDetails) 180f else 0f,
-            animationSpec = spring(
-                dampingRatio = 0.80f,
-                stiffness = Spring.StiffnessMedium
-            ),
+            animationSpec = IosMotion.SnappyFloatSpring,
             label = "mobility_arrow_rotation"
         )
         val mobilityBgColorState = animateColorAsState(
             targetValue = if (showMobilityDetails) mobilityColor.copy(alpha = 0.09f) else ext.subtleSurface,
-            animationSpec = tween(200),
+            animationSpec = IosMotion.ColorSpring,
             label = "mobility_bg_color"
         )
         val mobilityBorderColorState = animateColorAsState(
             targetValue = if (showMobilityDetails) mobilityColor.copy(alpha = 0.50f) else mobilityColor.copy(alpha = 0.30f),
-            animationSpec = tween(200),
+            animationSpec = IosMotion.ColorSpring,
             label = "mobility_border_color"
         )
 
@@ -599,16 +606,8 @@ fun WindCompassView(
 
                 AnimatedVisibility(
                     visible = showMobilityDetails,
-                    enter = fadeIn(animationSpec = tween(180)) +
-                            expandVertically(
-                                animationSpec = tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                expandFrom = Alignment.Top
-                            ),
-                    exit = fadeOut(animationSpec = tween(130)) +
-                           shrinkVertically(
-                               animationSpec = tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                               shrinkTowards = Alignment.Top
-                           )
+                    enter = IosMotion.AccordionEnter,
+                    exit = IosMotion.AccordionExit
                 ) {
                     Column(modifier = Modifier.padding(top = 6.dp)) {
                         Text(

@@ -60,6 +60,7 @@ import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalWeatherUnits
 import com.example.ui.theme.WeatherAmber
 import com.example.ui.theme.WeatherCyan
+import com.example.ui.util.IosMotion
 import com.example.ui.util.WeatherFormatters
 import java.util.Locale
 
@@ -237,20 +238,20 @@ private fun DailyItemRow(
     val gustsLabel = rowMetrics.gustsLabel
     val relLabel = rowMetrics.relLabel
 
-    // GPU-only chevron rotation (0f -> 180f) & draw-phase range bar ratios (0 layout passes!)
+    // GPU-only iOS spring chevron rotation & draw-phase range bar ratios (0 layout passes!)
     val chevronRotation = animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = IosMotion.SnappyFloatSpring,
         label = "daily_chevron_rot"
     )
     val animatedStartRatio = animateFloatAsState(
         targetValue = startRatio,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = IosMotion.FluidFloatSpring,
         label = "daily_bar_start"
     )
     val animatedEndRatio = animateFloatAsState(
         targetValue = endRatio,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = IosMotion.FluidFloatSpring,
         label = "daily_bar_end"
     )
 
@@ -419,15 +420,11 @@ private fun DailyItemRow(
             }
         }
 
-        // Expandable Daily Detail Block with smooth spring physics
+        // Expandable Daily Detail Block with smooth iOS spring physics
         AnimatedVisibility(
             visible = isExpanded,
-            enter = fadeIn(tween(170)) + expandVertically(
-                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-            ),
-            exit = fadeOut(tween(120)) + shrinkVertically(
-                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
-            )
+            enter = IosMotion.AccordionEnter,
+            exit = IosMotion.AccordionExit
         ) {
             Column(
                 modifier = Modifier

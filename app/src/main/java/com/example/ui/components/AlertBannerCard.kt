@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.VigilanceLevel
 import com.example.data.model.WeatherAlert
 import com.example.ui.theme.LocalExtendedColors
+import com.example.ui.util.IosMotion
 
 @Composable
 fun AlertBannerCard(
@@ -88,17 +89,15 @@ fun AlertBannerCard(
         }
     }
 
-    val arrowRotation by animateFloatAsState(
+    // Deferred to GPU draw/graphicsLayer phases -> 0 recompositions of AlertBannerCard during expand/collapse
+    val arrowRotationState = animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
+        animationSpec = IosMotion.SnappyFloatSpring,
         label = "alert_arrow_rotation"
     )
-    val animatedBorderTopAlpha by animateFloatAsState(
-        targetValue = if (isExpanded || hasAlerts) 0.68f else 0.45f,
-        animationSpec = tween(250),
+    val borderIntensityState = animateFloatAsState(
+        targetValue = if (isExpanded || hasAlerts) 1f else 0.66f,
+        animationSpec = IosMotion.FluidFloatSpring,
         label = "alert_border_top_alpha"
     )
 
@@ -113,6 +112,9 @@ fun AlertBannerCard(
                 val cr = CornerRadius(22.dp.toPx())
                 val sw = 1.dp.toPx()
                 val hs = sw / 2f
+                val borderTopLeft = Offset(hs, hs)
+                val borderSize = Size(size.width - sw, size.height - sw)
+                val borderStroke = Stroke(width = sw)
                 val fillBrush = Brush.verticalGradient(
                     colors = listOf(
                         bannerColor.copy(alpha = if (hasAlerts) 0.22f else 0.14f),
@@ -121,8 +123,8 @@ fun AlertBannerCard(
                 )
                 val borderBrush = Brush.verticalGradient(
                     colors = listOf(
-                        bannerColor.copy(alpha = animatedBorderTopAlpha),
-                        bannerColor.copy(alpha = if (hasAlerts) 0.28f else 0.16f)
+                        bannerColor.copy(alpha = 0.68f),
+                        bannerColor.copy(alpha = if (hasAlerts) 0.28f else 0.22f)
                     )
                 )
                 onDrawBehind {
@@ -130,10 +132,11 @@ fun AlertBannerCard(
                     drawRoundRect(brush = fillBrush, cornerRadius = cr)
                     drawRoundRect(
                         brush = borderBrush,
-                        topLeft = Offset(hs, hs),
-                        size = Size(size.width - sw, size.height - sw),
+                        topLeft = borderTopLeft,
+                        size = borderSize,
                         cornerRadius = cr,
-                        style = Stroke(width = sw)
+                        alpha = borderIntensityState.value,
+                        style = borderStroke
                     )
                 }
             }
@@ -227,7 +230,7 @@ fun AlertBannerCard(
                                     tint = bannerColor,
                                     modifier = Modifier
                                         .size(16.dp)
-                                        .graphicsLayer { rotationZ = arrowRotation }
+                                        .graphicsLayer { rotationZ = arrowRotationState.value }
                                 )
                             }
                         }
@@ -356,41 +359,17 @@ fun AlertBannerCard(
                                 tint = bannerColor,
                                 modifier = Modifier
                                     .size(20.dp)
-                                    .graphicsLayer { rotationZ = arrowRotation }
+                                    .graphicsLayer { rotationZ = arrowRotationState.value }
                             )
                         }
                     }
                 }
 
-                // Expanded vigilance / alert details with spring + scale + fade animation
+                // Expanded vigilance / alert details with smooth iOS spring physics
                 AnimatedVisibility(
                     visible = isExpanded,
-                    enter = fadeIn(animationSpec = tween(250)) +
-                            expandVertically(
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
-                                expandFrom = Alignment.Top
-                            ) +
-                            scaleIn(
-                                initialScale = 0.95f,
-                                transformOrigin = TransformOrigin(0.5f, 0f),
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ),
-                    exit = fadeOut(animationSpec = tween(180)) +
-                           shrinkVertically(
-                               animationSpec = tween(220),
-                               shrinkTowards = Alignment.Top
-                           ) +
-                           scaleOut(
-                               targetScale = 0.95f,
-                               transformOrigin = TransformOrigin(0.5f, 0f),
-                               animationSpec = tween(180)
-                           )
+                    enter = IosMotion.AccordionEnter,
+                    exit = IosMotion.AccordionExit
                 ) {
                     Column(
                         modifier = Modifier
