@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -67,9 +68,8 @@ import fr.meteomeru.app.data.api.NetworkClient
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
-import fr.meteomeru.app.ui.theme.WeatherAmber
-import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.CityFavoritesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -81,8 +81,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.text.Normalizer
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 
@@ -420,6 +419,19 @@ object CitySearchEngine {
 }
 
 /**
+ * Lightweight local HH:mm clock formatter avoiding per-row SimpleDateFormat allocations.
+ */
+private fun formatCityLocalClock(timezoneId: String?): String? {
+    if (timezoneId.isNullOrBlank()) return null
+    return try {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone(timezoneId))
+        String.format(Locale.FRANCE, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
  * Dialog to view, search, add and manage favorite cities and switch active location.
  */
 @Composable
@@ -427,6 +439,8 @@ fun CityFavoritesDialog(
     cities: List<CityLocation>,
     selectedCityIndex: Int,
     cityReports: Map<String, MeruWeatherReport> = emptyMap(),
+    isRefreshingAll: Boolean = false,
+    onRefreshAllCities: (() -> Unit)? = null,
     onSelectCity: (Int) -> Unit,
     onAddCity: (CityLocation) -> Unit,
     onRemoveCity: (String) -> Unit,
@@ -790,15 +804,64 @@ fun CityFavoritesDialog(
                         }
                     } else {
                         item(key = "favorites_header") {
-                            Text(
-                                text = "MES FAVORIS (${cities.size})",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
-                                    fontSize = 11.sp
-                                ),
-                                color = accentCyan
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "MES FAVORIS (${cities.size})",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = accentCyan
+                                )
+                                if (onRefreshAllCities != null && cities.size > 1) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(accentCyan.copy(alpha = 0.14f))
+                                            .border(1.dp, accentCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                            .bounceClick(pressedScale = 0.94f) {
+                                                if (!isRefreshingAll) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onRefreshAllCities()
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            .testTag("refresh_all_favorites_button"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isRefreshingAll) {
+                                            CircularProgressIndicator(
+                                                color = accentCyan,
+                                                strokeWidth = 1.6.dp,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = "Actualiser toutes mes villes",
+                                                tint = accentCyan,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = if (isRefreshingAll) "Actualisation…" else "Tout actualiser",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp
+                                            ),
+                                            color = accentCyan,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                         }
 
@@ -814,11 +877,19 @@ fun CityFavoritesDialog(
                                 }
                             }
                             val liveLocalClock = remember(liveReport?.timezoneId) {
-                                liveReport?.timezoneId?.let { tzId ->
-                                    try {
-                                        val tz = TimeZone.getTimeZone(tzId)
-                                        SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = tz }.format(Date())
-                                    } catch (_: Exception) { null }
+                                formatCityLocalClock(liveReport?.timezoneId)
+                            }
+                            val liveRangeAndCond = remember(liveReport, units.temperature) {
+                                liveReport?.let { rep ->
+                                    val today = rep.daily.firstOrNull()
+                                    val desc = WeatherFormatters.getWeatherDescription(rep.current.weatherCode, rep.current.isDay)
+                                    if (today != null) {
+                                        val minS = WeatherFormatters.formatTemperature(today.tempMin, units.temperature, showUnitSymbol = false)
+                                        val maxS = WeatherFormatters.formatTemperature(today.tempMax, units.temperature, showUnitSymbol = false)
+                                        "↓$minS ↑$maxS • $desc"
+                                    } else {
+                                        desc
+                                    }
                                 }
                             }
                             Row(
@@ -924,10 +995,14 @@ fun CityFavoritesDialog(
                                                 append(liveLocalClock)
                                                 append(" • ")
                                             }
-                                            append(city.department)
-                                            if (city.postalCode.isNotBlank()) {
-                                                append(" • ")
-                                                append(city.postalCode)
+                                            if (liveRangeAndCond != null) {
+                                                append(liveRangeAndCond)
+                                            } else {
+                                                append(city.department)
+                                                if (city.postalCode.isNotBlank()) {
+                                                    append(" • ")
+                                                    append(city.postalCode)
+                                                }
                                             }
                                         }
                                         Text(

@@ -90,7 +90,11 @@ object WeatherShareHelper {
         val minMax = if (today != null) {
             " • Min ${WeatherFormatters.formatTemperature(today.tempMin, units.temperature)} / Max ${WeatherFormatters.formatTemperature(today.tempMax, units.temperature)}"
         } else ""
-        return "Météo ${city.name} (${report.department}) : $tempStr — $condStr$minMax • Vent $windStr • Humidité ${current.humidity}% (Modèle ${report.activeSource.shortName}, ${report.lastUpdated})."
+        val vigPart = if (report.generalVigilance != VigilanceLevel.VERT) {
+            " • Vigilance ${report.generalVigilance.label}"
+        } else ""
+        val aqiPart = " • Air ${report.airQuality.levelName} (EAQI ${report.airQuality.eaqi})"
+        return "Météo ${city.name} (${report.department}) : $tempStr — $condStr$minMax • Vent $windStr • Humidité ${current.humidity}%$aqiPart$vigPart (Modèle ${report.activeSource.shortName}, ${report.lastUpdated})."
     }
 
     private fun renderWeatherCardBitmap(
@@ -99,7 +103,7 @@ object WeatherShareHelper {
         units: WeatherUnits
     ): Bitmap {
         val width = 1080
-        val height = 1280
+        val height = 1480
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
@@ -181,9 +185,38 @@ object WeatherShareHelper {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
 
-        // 3. Header Brand & Timestamp
-        canvas.drawText("MÉTÉO MÉRU • BULLETIN EN DIRECT", 120f, 150f, brandPaint)
-        canvas.drawText("${report.activeSource.displayName} • ${report.lastUpdated}", 120f, 198f, subtitlePaint)
+        // 3. Header Brand, Timestamp & Air Quality Pill (non-overlapping bounded header)
+        canvas.drawText("MÉTÉO MÉRU • DIRECT", 120f, 150f, brandPaint)
+        drawEllipsizedText(canvas, "${report.activeSource.displayName} • ${report.lastUpdated}", 120f, 198f, width - 240f, subtitlePaint)
+
+        val aqi = report.airQuality
+        val aqiHex = when {
+            aqi.eaqi <= 25 -> "#10B981"
+            aqi.eaqi <= 40 -> "#38BDF8"
+            aqi.eaqi <= 60 -> "#EAB308"
+            aqi.eaqi <= 80 -> "#F97316"
+            else -> "#EF4444"
+        }
+        val aqiColorInt = Color.parseColor(aqiHex)
+        val aqiText = "Air ${aqi.levelName} (${aqi.eaqi})"
+        val aqiTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = aqiColorInt
+            textSize = 25f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val aqiTextW = aqiTextPaint.measureText(aqiText)
+        val aqiPillRect = RectF(width - 120f - aqiTextW - 36f, 114f, width - 120f, 162f)
+        val aqiPillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(46, Color.red(aqiColorInt), Color.green(aqiColorInt), Color.blue(aqiColorInt))
+        }
+        val aqiPillBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = aqiColorInt
+        }
+        canvas.drawRoundRect(aqiPillRect, 18f, 18f, aqiPillBg)
+        canvas.drawRoundRect(aqiPillRect, 18f, 18f, aqiPillBorder)
+        canvas.drawText(aqiText, aqiPillRect.left + 18f, aqiPillRect.top + 33f, aqiTextPaint)
 
         // 4. City Name & Department (bounded cleanly inside card width)
         drawEllipsizedText(canvas, city.name, 120f, 308f, width - 240f, cityPaint)
@@ -225,13 +258,13 @@ object WeatherShareHelper {
             pillTextPaint.color = badgeColor
             val alertSummary = report.alerts.firstOrNull()?.phenomenon ?: "Vigilance ${report.generalVigilance.label}"
             drawEllipsizedText(canvas, "⚠ $alertSummary", 150f, 777f, width - 300f, pillTextPaint)
-            gridTop = 834f
+            gridTop = 830f
         }
 
         // 7. Four Glass Stat Tiles (2x2)
-        val tileGap = 24f
+        val tileGap = 20f
         val tileW = (width - 240f - tileGap) / 2f
-        val tileH = 148f
+        val tileH = 140f
         val stats = listOf(
             Triple("VENT & RAFALES", WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed), "Raf. ${WeatherFormatters.formatWindSpeed(current.windGusts, units.windSpeed)}"),
             Triple("HUMIDITÉ", "${current.humidity}%", "Point rosée ${WeatherFormatters.formatTemperature(current.dewPoint, units.temperature)}"),
@@ -268,9 +301,65 @@ object WeatherShareHelper {
             val rect = RectF(left, top, left + tileW, top + tileH)
             canvas.drawRoundRect(rect, 28f, 28f, tileFill)
             canvas.drawRoundRect(rect, 28f, 28f, tileStroke)
-            canvas.drawText(label, left + 26f, top + 44f, tileLabelPaint)
-            canvas.drawText(value, left + 26f, top + 96f, tileValPaint)
-            canvas.drawText(sub, left + 26f, top + 132f, tileSubPaint)
+            canvas.drawText(label, left + 26f, top + 40f, tileLabelPaint)
+            canvas.drawText(value, left + 26f, top + 90f, tileValPaint)
+            canvas.drawText(sub, left + 26f, top + 124f, tileSubPaint)
+        }
+
+        // 7b. 6-Hour Mini Forecast Strip (Studio-Grade Visual Preview)
+        val upcoming6h = report.hourly.drop(1).take(6)
+        if (upcoming6h.isNotEmpty()) {
+            val stripTop = gridTop + 2f * (tileH + tileGap) + 8f
+            val stripHeight = 144f
+            val stripRect = RectF(120f, stripTop, width - 120f, stripTop + stripHeight)
+            canvas.drawRoundRect(stripRect, 28f, 28f, tileFill)
+            canvas.drawRoundRect(stripRect, 28f, 28f, tileStroke)
+
+            val stripTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#38BDF8")
+                textSize = 22f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            canvas.drawText("PROCHAINES 6 HEURES", stripRect.left + 26f, stripTop + 34f, stripTitlePaint)
+
+            val slotCount = upcoming6h.size
+            val innerWidth = stripRect.width() - 40f
+            val slotW = innerWidth / slotCount
+            val hourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#94A3B8")
+                textSize = 24f
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            val slotTempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 34f
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            val rainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#38BDF8")
+                textSize = 20f
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            val dryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#64748B")
+                textSize = 20f
+                textAlign = Paint.Align.CENTER
+            }
+
+            upcoming6h.forEachIndexed { idx, slot ->
+                val cx = stripRect.left + 20f + slotW * (idx + 0.5f)
+                canvas.drawText(slot.hourLabel, cx, stripTop + 68f, hourPaint)
+                val slotTempStr = WeatherFormatters.formatTemperature(slot.temperature, units.temperature, showUnitSymbol = false)
+                canvas.drawText(slotTempStr, cx, stripTop + 106f, slotTempPaint)
+                if (slot.precipitationProbability >= 15) {
+                    canvas.drawText("${slot.precipitationProbability}% pl.", cx, stripTop + 132f, rainPaint)
+                } else {
+                    canvas.drawText("Sec", cx, stripTop + 132f, dryPaint)
+                }
+            }
         }
 
         // 8. Footer Attribution
@@ -279,7 +368,7 @@ object WeatherShareHelper {
             textSize = 26f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
-        canvas.drawText("Partagé depuis l'application Météo Méru • Météo-France / Open-Meteo", 120f, height - 100f, footerPaint)
+        canvas.drawText("Partagé depuis l'application Météo Méru • Météo-France / Open-Meteo", 120f, height - 96f, footerPaint)
 
         return bitmap
     }

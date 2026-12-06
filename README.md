@@ -12,14 +12,15 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 
 ## Fonctionnalités principales
 
-- **Prévisions haute précision multi-modèles** : bascule instantanée entre **AROME HD 1.3 km / ARPEGE 10 km** (Météo-France), **Fusion Multi-Sources** et **ECMWF IFS 25 km**.
-- **Radar Pluie en Direct** : superposition des précipitations **RainViewer** sur fond de carte **ArcGIS Canvas** (Dark / Light) avec noms de villes nets au premier plan, glisser, pincement, double-tap, contrôle de vitesse (`1×` / `2×`) et sur-zoom précis jusqu'au niveau 11.
-- **Carrousel horaire 24h & Courbes interactives** : inspection tactile par heure (température, humidité, probabilité et cumul de pluie, rafales, pression) avec retour haptique et splines de Bézier.
-- **Prévisions 7 jours détaillées** : répartition Matin / Après-midi / Soir, cumuls, rafales, éphéméride solaire, indice UV max et taux de fiabilité par modèle.
+- **Prévisions haute précision multi-modèles & Consensus** : bascule instantanée entre **AROME HD 1.3 km / ARPEGE 10 km** (Météo-France), **Fusion Multi-Sources** et **ECMWF IFS 25 km**, avec comparateur 3 modèles côte à côte et score de consensus.
+- **Pluie dans l'heure (15 min) & Radar Pluie Plein Écran** : bandeau contextuel *nowcast* par tranches de 15 minutes et superposition **RainViewer** sur fond de carte **ArcGIS Canvas** (Dark / Light) avec vue modale plein écran, glisser illimité, pincement, double-tap, contrôle de vitesse (`1×` / `2×`) et sur-zoom précis jusqu'au niveau 11.
+- **Carrousel horaire 24h & Courbes interactives** : inspection tactile par heure (température, humidité, probabilité et cumul de pluie, rafales, pression) avec marqueur minuit (`J+1`), retour haptique et splines de Bézier.
+- **Prévisions 7 jours détaillées** : répartition Matin / Après-midi / Soir, découpage heure par heure sur 72h (J0–J+2), cumuls, rafales, éphéméride solaire, indice UV max et taux de fiabilité par modèle.
+- **Planificateur d'Activités (24h) & Garde-Robe Intelligente** : calcul automatique des meilleurs créneaux horaires pour **Course, Vélo, Séchage du linge, Jardin/Auto et Photo (Golden Hour)**, accompagné de micro-badges vestimentaires contextuels.
 - **Vigilance officielle & Santé** : alertes départementales **Météo-France / MeteoAlarm**, détection des tempêtes nommées, qualité de l'air européenne (**EAQI**) et pollens **Copernicus CAMS** (6 taxons, indice RAEP).
 - **Mobilité, Habitat & Micro-climat** : conseils vélo/route, conseiller d'aération VMC (humidité absolue en g/m³), alerte fenêtres de toit, état des sentiers forestiers et détection d'inversion thermique dans la cuvette de l'Esches.
 - **Astronomie, Espace & Climat** : trajectoire solaire, Lune 3D procédurale, frise de vraie nuit noire, classe de Bortle, météo spatiale **NOAA SWPC** (indice Kp & aurores) et archives climatiques **ERA5 (1991–2020)**.
-- **Immersion & Ergonomie** : atmosphère 3D adaptative, synthétiseur d'ambiance sonore **DSP 4 couches** 100 % local, gestion multi-villes avec recherche sur les 35 000 communes françaises + monde, icône d'application dynamique, widget **Jetpack Glance**, alertes locales **WorkManager** et partage d'image PNG en un clic.
+- **Immersion, Personnalisation & Partage Studio** : tableau de bord modulable par carte, onglets villes avec températures en direct et rafraîchissement global des favoris, atmosphère 3D adaptative, synthétiseur d'ambiance sonore **DSP 4 couches** 100 % local, icône d'application dynamique, widget **Jetpack Glance** adaptatif (2×2 / 4×2 / 4×3) sur la ville de votre choix, alertes locales **WorkManager** et partage d'image PNG enrichie (qualité de l'air + prévisions 6h).
 
 ---
 

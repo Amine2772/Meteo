@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +51,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,8 +64,6 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
-import fr.meteomeru.app.ui.theme.WeatherAmber
-import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
@@ -103,10 +104,12 @@ fun WeatherHeroCard(
     effects3DEnabled: Boolean = true,
     freezeHeroMotion: Boolean = false,
     city: CityLocation = CityLocation.MERU,
+    onRefresh: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
+    val haptic = LocalHapticFeedback.current
     val weatherDesc = remember(current.weatherCode, current.isDay) {
         WeatherFormatters.getWeatherDescription(current.weatherCode, current.isDay)
     }
@@ -627,13 +630,37 @@ fun WeatherHeroCard(
 
                     Spacer(modifier = Modifier.width(6.dp))
 
-                    Text(
-                        text = "MAJ $lastUpdated",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = ext.textTertiary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(
+                                if (onRefresh != null) {
+                                    Modifier.bounceClick(pressedScale = 0.94f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onRefresh()
+                                    }
+                                } else Modifier
+                            )
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onRefresh != null) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Actualiser",
+                                tint = ext.accentCyan.copy(alpha = 0.85f),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                        }
+                        Text(
+                            text = "MAJ $lastUpdated",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = ext.textTertiary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
     }

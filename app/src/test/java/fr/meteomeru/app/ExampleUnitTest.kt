@@ -1541,6 +1541,213 @@ class ExampleUnitTest {
       repo.parseMinutely15Rain(staleDto, parisTz, nowMs = twoHoursLaterMs).isEmpty()
     )
   }
+
+  @Test
+  fun testOutdoorActivityPlannerScoringAndWindows() {
+    val base = createTestSampleReport(WeatherSource.AROME_HD)
+
+    // 1. Calm sunny mild day -> high scores across all 5 activities
+    val sunnyHours = (0 until 16).map { idx ->
+      val h = (8 + idx) % 24
+      val isDaySlot = h in 7..20
+      fr.meteomeru.app.data.model.HourlyForecast(
+        timeFormatted = "2026-05-15T${String.format("%02d", h)}:00",
+        hourLabel = "${String.format("%02d", h)}h",
+        temperature = if (isDaySlot) 17.5 else 11.0,
+        precipitationProbability = 5,
+        precipitationAmount = 0.0,
+        weatherCode = 1,
+        windSpeed = 12.0,
+        windGusts = 18.0,
+        humidity = if (isDaySlot) 52 else 82,
+        isDay = isDaySlot,
+        surfacePressure = 1020.0
+      )
+    }
+    val sunnyPlan = fr.meteomeru.app.ui.components.OutdoorActivityPlanner.compute(
+      hourly = sunnyHours,
+      current = base.current.copy(temperature = 17.5, humidity = 52, windSpeed = 12.0, windGusts = 18.0, weatherCode = 1),
+      airQuality = AirQuality.fromEaqi(15),
+      todayForecast = base.daily.first().copy(sunrise = "06h15", sunset = "21h20")
+    )
+    assertEquals(5, sunnyPlan.recommendations.size)
+    assertNotNull(sunnyPlan.bestOverallActivity)
+    sunnyPlan.recommendations.forEach { rec ->
+      assertTrue("Activity ${rec.type} should score >= 75 on ideal sunny day, got ${rec.score}", rec.score >= 75)
+      assertTrue("Best window should contain '–', got ${rec.bestWindowLabel}", rec.bestWindowLabel.contains("–"))
+      assertTrue(rec.slots.any { it.isBestWindow })
+    }
+
+    // 2. Severe thunderstorm & heavy rain -> all activities strongly discouraged
+    val stormyHours = sunnyHours.map {
+      it.copy(
+        weatherCode = 95,
+        precipitationProbability = 95,
+        precipitationAmount = 5.5,
+        windSpeed = 48.0,
+        windGusts = 72.0,
+        humidity = 94
+      )
+    }
+    val stormyPlan = fr.meteomeru.app.ui.components.OutdoorActivityPlanner.compute(
+      hourly = stormyHours,
+      current = base.current.copy(weatherCode = 95, precipitation = 5.5, windSpeed = 48.0, windGusts = 72.0),
+      airQuality = AirQuality.fromEaqi(30),
+      todayForecast = base.daily.first()
+    )
+    stormyPlan.recommendations.forEach { rec ->
+      assertTrue("Activity ${rec.type} must score <= 20 during thunderstorm, got ${rec.score}", rec.score <= 20)
+      assertEquals("Déconseillé", rec.verdict)
+    }
+  }
+
+  @Test
+  fun testSmartOutfitAdvisorBadges() {
+    val base = createTestSampleReport(WeatherSource.AROME_HD)
+
+    // 1. Freezing rainy windy conditions
+    val coldRainy = base.current.copy(
+      temperature = 0.5,
+      apparentTemperature = -2.5,
+      precipitation = 1.4,
+      windGusts = 54.0,
+      isDay = true
+    )
+    val coldBadges = fr.meteomeru.app.ui.components.SmartOutfitAdvisor.compute(
+      current = coldRainy,
+      hourly = base.hourly,
+      today = base.daily.first(),
+      uvIndex = 1.0
+    ).map { it.label }
+    assertTrue(coldBadges.contains("Grand froid"))
+    assertTrue(coldBadges.contains("Parapluie"))
+    assertTrue(coldBadges.contains("Coupe-vent"))
+
+    // 2. Hot sunny dry UV day
+    val hotSunny = base.current.copy(
+      temperature = 28.0,
+      apparentTemperature = 29.0,
+      precipitation = 0.0,
+      windGusts = 14.0,
+      weatherCode = 0,
+      isDay = true
+    )
+    val dryHours = base.hourly.map { it.copy(precipitationProbability = 5, precipitationAmount = 0.0, windGusts = 14.0) }
+    val hotBadges = fr.meteomeru.app.ui.components.SmartOutfitAdvisor.compute(
+      current = hotSunny,
+      hourly = dryHours,
+      today = base.daily.first().copy(tempMin = 15.0, tempMax = 29.0, uvIndexMax = 7.5),
+      uvIndex = 7.0
+    ).map { it.label }
+    assertTrue(hotBadges.contains("Air respirant"))
+    assertTrue(hotBadges.contains("Lunettes UV"))
+    assertFalse(hotBadges.contains("Parapluie"))
+  }
+
+  @Test
+  fun testDashboardSectionLayoutAllCombinations() {
+    val defaultModules = fr.meteomeru.app.util.DashboardModulesConfig()
+    val noAstroModules = defaultModules.copy(showAstroSpace = false)
+    val minimalModules = fr.meteomeru.app.util.DashboardModulesConfig(
+      showRainNextHour = false,
+      showRadar = false,
+      showClimateArchive = false,
+      showActivityPlanner = false,
+      showThermalInversion = false,
+      showHomeAndForest = false,
+      showAstroSpace = false,
+      showPollen = false
+    )
+
+    // Verify default portrait Robolectric baseline has >= 16 items so scroll indices 3..15 never fail
+    val defaultPortrait = fr.meteomeru.app.ui.screens.DashboardSectionLayout.compute(
+      hasGpsBanner = false,
+      showOfflineCacheBanner = false,
+      isWideLayout = false,
+      isNightLayout = false,
+      hasRainNextHour = false,
+      hasClimateArchive = false,
+      modules = defaultModules
+    )
+    assertTrue("Default portrait layout must contain >= 16 items, got ${defaultPortrait.totalItemCount}", defaultPortrait.totalItemCount >= 16)
+    assertEquals(4, defaultPortrait.maxSectionIndex)
+    assertNotNull(defaultPortrait.section4Index)
+
+    // Round-trip invariant across all combinations: resolveSectionForItem(targetItemForSection(s)) == s
+    val moduleSets = listOf(defaultModules, noAstroModules, minimalModules)
+    for (mods in moduleSets) {
+      for (wide in listOf(false, true)) {
+        for (night in listOf(false, true)) {
+          for (rain in listOf(false, true)) {
+            for (archive in listOf(false, true)) {
+              val layout = fr.meteomeru.app.ui.screens.DashboardSectionLayout.compute(
+                hasGpsBanner = false,
+                showOfflineCacheBanner = false,
+                isWideLayout = wide,
+                isNightLayout = night,
+                hasRainNextHour = rain,
+                hasClimateArchive = archive,
+                modules = mods
+              )
+              if (!mods.showAstroSpace) {
+                assertEquals(3, layout.maxSectionIndex)
+                assertEquals(null, layout.section4Index)
+              } else {
+                assertEquals(4, layout.maxSectionIndex)
+                assertNotNull(layout.section4Index)
+              }
+              for (sec in 0..layout.maxSectionIndex) {
+                val target = layout.targetItemForSection(sec)
+                assertEquals(
+                  "Section round-trip failed for sec=$sec (wide=$wide, night=$night, mods=$mods)",
+                  sec,
+                  layout.resolveSectionForItem(target)
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  fun testWidgetAlertCityResolutionAndShareCaption() {
+    val presets = fr.meteomeru.app.data.model.CityLocation.DEFAULT_PRESETS
+    val paris = presets.first { !it.isGps && !it.isDefault }
+    val gps = presets.first { it.isGps }
+
+    // 1. Null preference resolves to default city (Méru), never GPS
+    val defaultTarget = fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(presets, null)
+    assertEquals(fr.meteomeru.app.data.model.CityLocation.MERU.id, defaultTarget.id)
+
+    // 2. Explicit favorite city ID resolves to that city
+    val parisTarget = fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(presets, paris.id)
+    assertEquals(paris.id, parisTarget.id)
+
+    // 3. GPS pseudo-city ID or deleted city ID falls back safely to Méru (never background GPS)
+    assertEquals(
+      fr.meteomeru.app.data.model.CityLocation.MERU.id,
+      fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(presets, gps.id).id
+    )
+    assertEquals(
+      fr.meteomeru.app.data.model.CityLocation.MERU.id,
+      fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(presets, "removed_city_id").id
+    )
+
+    // 4. Share caption includes city, EAQI quality, and active Vigilance label
+    val alertReport = createTestSampleReport(WeatherSource.AROME_HD).copy(
+      generalVigilance = fr.meteomeru.app.data.model.VigilanceLevel.ORANGE
+    )
+    val caption = fr.meteomeru.app.util.WeatherShareHelper.buildShareCaption(
+      city = fr.meteomeru.app.data.model.CityLocation.MERU,
+      report = alertReport,
+      units = fr.meteomeru.app.util.WeatherUnits()
+    )
+    assertTrue(caption.contains("Méru"))
+    assertTrue(caption.contains("EAQI"))
+    assertTrue(caption.contains("Vigilance Orange"))
+  }
 }
 
 

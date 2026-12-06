@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
-import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.util.AppThemeMode
 import fr.meteomeru.app.util.PressureUnit
 import fr.meteomeru.app.util.TemperatureUnit
@@ -339,7 +338,7 @@ internal fun Settings3DEffectsCard(
                 Icon(
                     imageVector = Icons.Rounded.ViewInAr,
                     contentDescription = null,
-                    tint = WeatherCyan,
+                    tint = ext.accentCyan,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -356,7 +355,7 @@ internal fun Settings3DEffectsCard(
                             "Effets désactivés (mode statique)"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = if (effects3DEnabled) WeatherCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (effects3DEnabled) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -364,8 +363,8 @@ internal fun Settings3DEffectsCard(
                 checked = effects3DEnabled,
                 onCheckedChange = onToggleEffects3D,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = WeatherCyan,
-                    checkedTrackColor = WeatherCyan.copy(alpha = 0.35f)
+                    checkedThumbColor = ext.accentCyan,
+                    checkedTrackColor = ext.accentCyan.copy(alpha = 0.35f)
                 )
             )
         }

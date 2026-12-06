@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Park
@@ -58,6 +59,13 @@ import java.util.TimeZone
 import kotlin.math.roundToInt
 
 @Immutable
+data class SmartOutfitBadge(
+    val label: String,
+    val icon: ImageVector,
+    val isAlertTone: Boolean = false
+)
+
+@Immutable
 data class SmartWeatherAdvice(
     val greeting: String,
     val headline: String,
@@ -67,8 +75,72 @@ data class SmartWeatherAdvice(
     val icon: ImageVector,
     val rainIcon: ImageVector = Icons.Rounded.Umbrella,
     val activityIcon: ImageVector = Icons.Rounded.Checkroom,
-    val activityAccentColor: Color = WeatherAmber
+    val activityAccentColor: Color = WeatherAmber,
+    val outfitBadges: List<SmartOutfitBadge> = emptyList()
 )
+
+/**
+ * Pure deterministic wardrobe & comfort advisor computing 2–4 concise micro-badges
+ * from apparent temperature, 12h rain risk, gusts, UV index, and daily thermal amplitude.
+ */
+object SmartOutfitAdvisor {
+    fun compute(
+        current: CurrentConditions,
+        hourly: List<HourlyForecast>,
+        today: DailyForecast?,
+        uvIndex: Double = 0.0,
+        units: WeatherUnits = WeatherUnits()
+    ): List<SmartOutfitBadge> {
+        val badges = ArrayList<SmartOutfitBadge>(4)
+        val feelsC = current.apparentTemperature
+        val next12h = hourly.take(12)
+        val maxRainProb12h = next12h.maxOfOrNull { it.precipitationProbability } ?: 0
+        val maxGust12h = maxOf(current.windGusts, next12h.maxOfOrNull { it.windGusts } ?: 0.0)
+        val effectiveUv = maxOf(uvIndex, today?.uvIndexMax ?: 0.0)
+
+        // 1. Primary clothing layer based on apparent temperature (concise labels for 360dp+ screens)
+        badges.add(
+            when {
+                feelsC <= 2.0 -> SmartOutfitBadge("Grand froid", Icons.Rounded.AcUnit, isAlertTone = true)
+                feelsC <= 9.5 -> SmartOutfitBadge("Manteau", Icons.Rounded.Checkroom)
+                feelsC <= 16.5 -> SmartOutfitBadge("Veste légère", Icons.Rounded.Checkroom)
+                feelsC <= 24.5 -> SmartOutfitBadge("Tenue légère", Icons.Rounded.Checkroom)
+                else -> SmartOutfitBadge("Air respirant", Icons.Rounded.WbSunny, isAlertTone = true)
+            }
+        )
+
+        // 2. Rain gear if raining or significant rain risk within 12h
+        if (current.precipitation >= 0.1 || maxRainProb12h >= 40) {
+            badges.add(SmartOutfitBadge("Parapluie", Icons.Rounded.Umbrella, isAlertTone = true))
+        }
+
+        // 3. Windbreaker for strong gusts
+        if (badges.size < 3 && maxGust12h >= 42.0) {
+            badges.add(SmartOutfitBadge("Coupe-vent", Icons.Rounded.Air, isAlertTone = maxGust12h >= 55.0))
+        }
+
+        // 4. Sun / UV protection during daytime
+        if (badges.size < 3 && current.isDay && (effectiveUv >= 3.5 || (current.weatherCode in 0..1 && current.temperature >= 18.0))) {
+            badges.add(SmartOutfitBadge("Lunettes UV", Icons.Rounded.WbSunny))
+        }
+
+        // 5. Large daily thermal swing warning (cold morning -> mild afternoon or vice versa)
+        if (badges.size < 3 && today != null) {
+            val swingC = (today.tempMax - today.tempMin).coerceAtLeast(0.0)
+            if (swingC >= 10.0) {
+                val swingStr = WeatherFormatters.formatTemperatureDelta(
+                    deltaC = swingC,
+                    unit = units.temperature,
+                    decimals = 0,
+                    includeSign = false
+                )
+                badges.add(SmartOutfitBadge("Écart $swingStr", Icons.Rounded.DeviceThermostat))
+            }
+        }
+
+        return badges.take(3)
+    }
+}
 
 /**
  * Natural conversational weather briefing localized to the active city.
@@ -80,6 +152,7 @@ fun SmartDailyBriefingCard(
     hourly: List<HourlyForecast>,
     todayForecast: DailyForecast?,
     cityName: String = "Méru",
+    uvIndex: Double = 0.0,
     modifier: Modifier = Modifier
 ) {
     val units = LocalWeatherUnits.current
@@ -91,8 +164,8 @@ fun SmartDailyBriefingCard(
     val tagBadgeBg = ext.accentCyan.copy(alpha = 0.16f)
     val tagBadgeBorder = ext.accentCyan.copy(alpha = 0.36f)
 
-    val advice = remember(current, hourly, todayForecast, cityName, units) {
-        computeSmartWeatherAdvice(current, hourly, todayForecast, cityName, units)
+    val advice = remember(current, hourly, todayForecast, cityName, uvIndex, units) {
+        computeSmartWeatherAdvice(current, hourly, todayForecast, cityName, units, uvIndex)
     }
 
     Box(
@@ -285,10 +358,18 @@ fun SmartDailyBriefingCard(
                         .padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val adaptedActivityTint = remember(advice.activityAccentColor, ext.isDark) {
+                        when {
+                            ext.isDark -> advice.activityAccentColor
+                            advice.activityAccentColor == WeatherAmber -> ext.accentAmber
+                            advice.activityAccentColor == WeatherCyan || advice.activityAccentColor == Color(0xFF38BDF8) -> ext.accentCyan
+                            else -> advice.activityAccentColor
+                        }
+                    }
                     Icon(
                         imageVector = advice.activityIcon,
                         contentDescription = null,
-                        tint = advice.activityAccentColor,
+                        tint = adaptedActivityTint,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -306,6 +387,49 @@ fun SmartDailyBriefingCard(
                     )
                 }
             }
+
+            // Smart Outfit & Comfort Micro-Badges (2–4 glanceable contextual chips)
+            if (advice.outfitBadges.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("smart_outfit_badges_row"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    advice.outfitBadges.forEach { badge ->
+                        val tint = if (badge.isAlertTone) ext.accentAmber else ext.accentCyan
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(tint.copy(alpha = if (ext.isDark) 0.12f else 0.10f))
+                                .padding(horizontal = 7.dp, vertical = 4.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = badge.icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            AutoResizedText(
+                                text = badge.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                minFontSize = 8.sp,
+                                color = ext.textPrimary.copy(alpha = 0.92f),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -315,7 +439,8 @@ internal fun computeSmartWeatherAdvice(
     hourly: List<HourlyForecast>,
     today: DailyForecast?,
     cityName: String = "Méru",
-    units: WeatherUnits = WeatherUnits()
+    units: WeatherUnits = WeatherUnits(),
+    uvIndex: Double = 0.0
 ): SmartWeatherAdvice {
     // Parse the city's local hour from current.timeFormatted ("HH:mm" or "HHhMM") before falling back to Paris TZ
     val parsedLocalHour = current.timeFormatted
@@ -519,6 +644,7 @@ internal fun computeSmartWeatherAdvice(
         icon = icon,
         rainIcon = rainIcon,
         activityIcon = activityIcon,
-        activityAccentColor = activityAccentColor
+        activityAccentColor = activityAccentColor,
+        outfitBadges = SmartOutfitAdvisor.compute(current, hourly, today, uvIndex, units)
     )
 }

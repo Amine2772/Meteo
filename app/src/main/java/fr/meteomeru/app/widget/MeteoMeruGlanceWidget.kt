@@ -426,7 +426,8 @@ class RefreshWeatherWidgetAction : ActionCallback {
                 val appCtx = context.applicationContext
                 fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appCtx)
                 val savedCities = CityFavoritesManager.getFavoriteCities(appCtx)
-                val targetCity = savedCities.firstOrNull { it.isDefault } ?: CityLocation.MERU
+                val preferredCityId = WeatherPreferencesManager.getWidgetAlertCityId(appCtx)
+                val targetCity = WeatherPreferencesManager.resolveWidgetTargetCity(savedCities, preferredCityId)
                 val savedSource = WeatherPreferencesManager.getWeatherSource(appCtx)
                 val cacheDao = AppDatabase.getInstance(appCtx).weatherCacheDao()
                 val repo = WeatherRepository(cacheDao = cacheDao)

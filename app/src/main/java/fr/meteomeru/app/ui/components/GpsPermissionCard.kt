@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
-import fr.meteomeru.app.ui.theme.WeatherAmber
 
 @Composable
 fun GpsPermissionCard(
@@ -46,6 +45,7 @@ fun GpsPermissionCard(
 ) {
     val ext = LocalExtendedColors.current
     val cardBg = ext.cardBackground
+    val accentAmber = ext.accentAmber
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -53,7 +53,7 @@ fun GpsPermissionCard(
                 val cr = CornerRadius(20.dp.toPx())
                 val sw = 1.dp.toPx()
                 val hs = sw / 2f
-                val border = WeatherAmber.copy(alpha = 0.45f)
+                val border = accentAmber.copy(alpha = 0.45f)
                 onDrawBehind {
                     drawRoundRect(color = cardBg, cornerRadius = cr)
                     drawRoundRect(
@@ -77,14 +77,14 @@ fun GpsPermissionCard(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(CircleShape)
-                    .background(WeatherAmber.copy(alpha = 0.20f))
-                    .border(1.dp, WeatherAmber.copy(alpha = 0.45f), CircleShape),
+                    .background(accentAmber.copy(alpha = 0.20f))
+                    .border(1.dp, accentAmber.copy(alpha = 0.45f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MyLocation,
                     contentDescription = null,
-                    tint = WeatherAmber,
+                    tint = accentAmber,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -116,13 +116,13 @@ fun GpsPermissionCard(
 
             Button(
                 onClick = onRequestPermission,
-                colors = ButtonDefaults.buttonColors(containerColor = WeatherAmber),
+                colors = ButtonDefaults.buttonColors(containerColor = accentAmber),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.testTag("request_gps_button")
             ) {
                 Text(
                     text = "Autoriser ma position",
-                    color = Color(0xFF0F172A),
+                    color = if (ext.isDark) Color(0xFF0F172A) else Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                 )

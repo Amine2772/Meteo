@@ -69,6 +69,7 @@ import fr.meteomeru.app.ui.components.MetricsDewVisibilityRow
 import fr.meteomeru.app.ui.components.MetricsPrecipHumidityRow
 import fr.meteomeru.app.ui.components.MetricsWindSection
 import fr.meteomeru.app.ui.components.ModelSelectorBar
+import fr.meteomeru.app.ui.components.OutdoorActivityPlannerCard
 import fr.meteomeru.app.ui.components.PollenAllergyCard
 import fr.meteomeru.app.ui.components.RainNextHourAnalyzer
 import fr.meteomeru.app.ui.components.RainNextHourCard
@@ -96,6 +97,7 @@ internal fun LazyListScope.weatherDashboardItems(
     modelComparison: ModelConsensusSummary? = null,
     isLoadingComparison: Boolean = false,
     onRequestCompare: () -> Unit = {},
+    onRefresh: (() -> Unit)? = null,
     onSelectSource: (WeatherSource) -> Unit,
     onOpenAirQuality: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -177,7 +179,8 @@ internal fun LazyListScope.weatherDashboardItems(
                         lastUpdated = report.lastUpdated,
                         effects3DEnabled = effects3DEnabled,
                         freezeHeroMotion = freezeHeroMotion,
-                        city = city
+                        city = city,
+                        onRefresh = onRefresh
                     )
                 }
                 Box(modifier = Modifier.weight(0.9f)) {
@@ -185,7 +188,8 @@ internal fun LazyListScope.weatherDashboardItems(
                         current = report.current,
                         hourly = report.hourly,
                         todayForecast = report.daily.firstOrNull(),
-                        cityName = report.cityName
+                        cityName = report.cityName,
+                        uvIndex = report.airQuality.uvIndex
                     )
                 }
             }
@@ -224,7 +228,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 lastUpdated = report.lastUpdated,
                 effects3DEnabled = effects3DEnabled,
                 freezeHeroMotion = freezeHeroMotion,
-                city = city
+                city = city,
+                onRefresh = onRefresh
             )
         }
         if (hasRainNextHour) {
@@ -245,7 +250,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 current = report.current,
                 hourly = report.hourly,
                 todayForecast = report.daily.firstOrNull(),
-                cityName = report.cityName
+                cityName = report.cityName,
+                uvIndex = report.airQuality.uvIndex
             )
         }
         item(key = "${city.id}_model_selector", contentType = "model_selector") {
@@ -323,6 +329,17 @@ internal fun LazyListScope.weatherDashboardItems(
             hourly = report.hourly,
             todayForecast = report.daily.firstOrNull()
         )
+    }
+
+    if (modulesConfig.showActivityPlanner) {
+        item(key = "${city.id}_activity_planner", contentType = "activity_planner") {
+            OutdoorActivityPlannerCard(
+                hourly = report.hourly,
+                current = report.current,
+                airQuality = report.airQuality,
+                todayForecast = report.daily.firstOrNull()
+            )
+        }
     }
 
     if (modulesConfig.showThermalInversion) {

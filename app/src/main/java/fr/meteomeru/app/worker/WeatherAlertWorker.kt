@@ -67,7 +67,8 @@ class WeatherAlertWorker(
 
         return try {
             val cities = CityFavoritesManager.getFavoriteCities(ctx)
-            val anchorCity = cities.firstOrNull { it.isDefault } ?: CityLocation.MERU
+            val preferredWidgetCityId = WeatherPreferencesManager.getWidgetAlertCityId(ctx)
+            val anchorCity = WeatherPreferencesManager.resolveWidgetTargetCity(cities, preferredWidgetCityId)
             val savedSource = WeatherPreferencesManager.getWeatherSource(ctx)
             val cacheDao = AppDatabase.getInstance(ctx).weatherCacheDao()
             val repo = WeatherRepository(cacheDao = cacheDao)

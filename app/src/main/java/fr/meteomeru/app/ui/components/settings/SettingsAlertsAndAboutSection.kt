@@ -29,12 +29,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material3.AlertDialog
@@ -65,13 +68,108 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.meteomeru.app.data.model.AppVersionInfo
+import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.VersionRelease
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
-import fr.meteomeru.app.ui.theme.WeatherAmber
-import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.worker.WeatherNotificationPrefs
 import fr.meteomeru.app.worker.WeatherNotificationScheduler
+
+@Composable
+internal fun SettingsWidgetCityCard(
+    cities: List<CityLocation>,
+    onWidgetCitySelected: ((String?) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val ext = LocalExtendedColors.current
+    val accentCyan = ext.accentCyan
+    val preferredCityId by WeatherPreferencesManager.widgetAlertCityIdFlow.collectAsStateWithLifecycle()
+    val selectableCities = remember(cities) { cities.filter { !it.isGps } }
+    val resolvedTarget = remember(cities, preferredCityId) {
+        WeatherPreferencesManager.resolveWidgetTargetCity(cities, preferredCityId)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ext.subtleSurface)
+            .border(1.dp, ext.subtleBorder, RoundedCornerShape(16.dp))
+            .padding(14.dp)
+            .testTag("settings_widget_city_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.LocationOn,
+                contentDescription = null,
+                tint = accentCyan,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = "Ville du Widget & des Alertes",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Suivie en arrière-plan : ${resolvedTarget.name} (${resolvedTarget.department})",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = accentCyan
+                )
+            }
+        }
+
+        if (selectableCities.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(selectableCities, key = { "widget_city_${it.id}" }) { city ->
+                    val isSelected = city.id == resolvedTarget.id
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isSelected) accentCyan.copy(alpha = 0.22f)
+                                else ext.cardBackground.copy(alpha = 0.55f)
+                            )
+                            .border(
+                                1.dp,
+                                if (isSelected) accentCyan else ext.subtleBorder,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .bounceClick(pressedScale = 0.95f) {
+                                val nextId = if (city.isDefault) null else city.id
+                                if (onWidgetCitySelected != null) {
+                                    onWidgetCitySelected(nextId)
+                                } else {
+                                    WeatherPreferencesManager.setWidgetAlertCityId(context, nextId)
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("widget_city_option_${city.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (city.isDefault) "${city.name} (Défaut)" else city.name,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 11.sp
+                            ),
+                            color = if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SettingsAlertsNotificationCard() {
@@ -280,8 +378,8 @@ private fun NotificationSubToggleRow(
             onCheckedChange = onCheckedChange,
             modifier = Modifier.testTag(testTag),
             colors = SwitchDefaults.colors(
-                checkedThumbColor = WeatherCyan,
-                checkedTrackColor = WeatherCyan.copy(alpha = 0.32f)
+                checkedThumbColor = ext.accentCyan,
+                checkedTrackColor = ext.accentCyan.copy(alpha = 0.32f)
             )
         )
     }

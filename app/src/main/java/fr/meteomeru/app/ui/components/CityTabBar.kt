@@ -49,8 +49,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import kotlin.math.abs
 
@@ -67,12 +70,14 @@ fun CityTabBar(
     selectedCityIndex: Int,
     onSelectCity: (Int) -> Unit,
     onOpenCityManager: () -> Unit,
+    cityReports: Map<String, MeruWeatherReport> = emptyMap(),
     isCompact: Boolean = false,
     enableTestTags: Boolean = true,
     livePageOffsetProvider: (() -> Float)? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
+    val units = LocalWeatherUnits.current
     val listState = rememberLazyListState()
 
     val selectedTabBg = if (ext.isDark) Color(0xF2152842) else Color(0xF5E0F2FE)
@@ -147,6 +152,13 @@ fun CityTabBar(
                     val isSelected = index == selectedCityIndex
                     val bgColor = if (isSelected) selectedTabBg else idleTabBg
                     val borderColor = if (isSelected) ext.accentCyan else idleTabBorder
+                    val liveTempLabel = cityReports[city.id]?.let { rep ->
+                        WeatherFormatters.formatTemperature(
+                            tempC = rep.current.temperature,
+                            unit = units.temperature,
+                            showUnitSymbol = false
+                        )
+                    }
 
                     if (city.isGps) {
                         Row(
@@ -192,6 +204,19 @@ fun CityTabBar(
                                 maxLines = 1,
                                 softWrap = false
                             )
+                            if (liveTempLabel != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = liveTempLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = if (isCompact) 10.sp else 10.5.sp
+                                    ),
+                                    color = if (isSelected) ext.accentAmber else ext.onCardSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     } else {
                         Row(
@@ -237,6 +262,19 @@ fun CityTabBar(
                                 maxLines = 1,
                                 softWrap = false
                             )
+                            if (liveTempLabel != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = liveTempLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = if (isCompact) 10.sp else 10.5.sp
+                                    ),
+                                    color = if (isSelected) ext.accentCyan else ext.onCardMuted,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }

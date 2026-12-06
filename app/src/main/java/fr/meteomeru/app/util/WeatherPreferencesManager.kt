@@ -76,6 +76,7 @@ data class DashboardModulesConfig(
     val showRainNextHour: Boolean = true,
     val showRadar: Boolean = true,
     val showClimateArchive: Boolean = true,
+    val showActivityPlanner: Boolean = true,
     val showThermalInversion: Boolean = true,
     val showHomeAndForest: Boolean = true,
     val showAstroSpace: Boolean = true,
@@ -101,10 +102,12 @@ object WeatherPreferencesManager {
     private const val KEY_MOD_RAIN_1H = "pref_mod_rain_next_hour"
     private const val KEY_MOD_RADAR = "pref_mod_radar"
     private const val KEY_MOD_ARCHIVE = "pref_mod_climate_archive"
+    private const val KEY_MOD_ACTIVITY_PLANNER = "pref_mod_activity_planner"
     private const val KEY_MOD_INVERSION = "pref_mod_thermal_inversion"
     private const val KEY_MOD_HOME_FOREST = "pref_mod_home_forest"
     private const val KEY_MOD_ASTRO = "pref_mod_astro_space"
     private const val KEY_MOD_POLLEN = "pref_mod_pollen"
+    private const val KEY_WIDGET_ALERT_CITY_ID = "pref_widget_alert_city_id"
 
     const val DEFAULT_AUDIO_VOLUME = 0.30f
 
@@ -132,6 +135,9 @@ object WeatherPreferencesManager {
     private val _dashboardModulesFlow = MutableStateFlow(DashboardModulesConfig())
     val dashboardModulesFlow: StateFlow<DashboardModulesConfig> = _dashboardModulesFlow.asStateFlow()
 
+    private val _widgetAlertCityIdFlow = MutableStateFlow<String?>(null)
+    val widgetAlertCityIdFlow: StateFlow<String?> = _widgetAlertCityIdFlow.asStateFlow()
+
     fun init(context: Context) {
         if (isInitialized) return
         val appContext = context.applicationContext ?: context
@@ -150,11 +156,13 @@ object WeatherPreferencesManager {
                 showRainNextHour = prefs.getBoolean(KEY_MOD_RAIN_1H, true),
                 showRadar = prefs.getBoolean(KEY_MOD_RADAR, true),
                 showClimateArchive = prefs.getBoolean(KEY_MOD_ARCHIVE, true),
+                showActivityPlanner = prefs.getBoolean(KEY_MOD_ACTIVITY_PLANNER, true),
                 showThermalInversion = prefs.getBoolean(KEY_MOD_INVERSION, true),
                 showHomeAndForest = prefs.getBoolean(KEY_MOD_HOME_FOREST, true),
                 showAstroSpace = prefs.getBoolean(KEY_MOD_ASTRO, true),
                 showPollen = prefs.getBoolean(KEY_MOD_POLLEN, true)
             )
+            val savedWidgetCityId = prefs.getString(KEY_WIDGET_ALERT_CITY_ID, null)?.takeIf { it.isNotBlank() }
 
             _unitsFlow.value = WeatherUnits(
                 temperature = temp,
@@ -166,6 +174,7 @@ object WeatherPreferencesManager {
             _audioAcousticsModeFlow.value = acoustics
             _audioVolumeFlow.value = volume
             _dashboardModulesFlow.value = modules
+            _widgetAlertCityIdFlow.value = savedWidgetCityId
             isInitialized = true
         }
     }
@@ -271,11 +280,47 @@ object WeatherPreferencesManager {
                 putBoolean(KEY_MOD_RAIN_1H, updated.showRainNextHour)
                 putBoolean(KEY_MOD_RADAR, updated.showRadar)
                 putBoolean(KEY_MOD_ARCHIVE, updated.showClimateArchive)
+                putBoolean(KEY_MOD_ACTIVITY_PLANNER, updated.showActivityPlanner)
                 putBoolean(KEY_MOD_INVERSION, updated.showThermalInversion)
                 putBoolean(KEY_MOD_HOME_FOREST, updated.showHomeAndForest)
                 putBoolean(KEY_MOD_ASTRO, updated.showAstroSpace)
                 putBoolean(KEY_MOD_POLLEN, updated.showPollen)
             }
         }
+    }
+
+    fun getWidgetAlertCityId(context: Context): String? {
+        init(context)
+        return _widgetAlertCityIdFlow.value
+    }
+
+    fun setWidgetAlertCityId(context: Context, cityId: String?) {
+        val normalized = cityId?.takeIf { it.isNotBlank() }
+        _widgetAlertCityIdFlow.value = normalized
+        val appContext = context.applicationContext
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                if (normalized == null) remove(KEY_WIDGET_ALERT_CITY_ID)
+                else putString(KEY_WIDGET_ALERT_CITY_ID, normalized)
+            }
+        }
+    }
+
+    /**
+     * Pure deterministic resolution of the target city monitored by the Glance home widget
+     * and WorkManager background alerts. Ignores GPS pseudo-entries (no background location)
+     * and falls back cleanly to the default city (Méru) if the saved city was removed.
+     */
+    fun resolveWidgetTargetCity(
+        cities: List<fr.meteomeru.app.data.model.CityLocation>,
+        preferredCityId: String?
+    ): fr.meteomeru.app.data.model.CityLocation {
+        val eligible = cities.filter { !it.isGps }
+        if (!preferredCityId.isNullOrBlank()) {
+            eligible.firstOrNull { it.id == preferredCityId }?.let { return it }
+        }
+        return eligible.firstOrNull { it.isDefault }
+            ?: eligible.firstOrNull()
+            ?: fr.meteomeru.app.data.model.CityLocation.MERU
     }
 }

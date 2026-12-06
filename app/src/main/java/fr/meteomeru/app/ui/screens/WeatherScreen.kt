@@ -118,6 +118,7 @@ fun WeatherScreen(
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val modelComparisons by viewModel.modelComparisons.collectAsStateWithLifecycle()
     val isLoadingComparison by viewModel.isLoadingComparison.collectAsStateWithLifecycle()
+    val isRefreshingAllCities by viewModel.isRefreshingAllCities.collectAsStateWithLifecycle()
     val dashboardModules by WeatherPreferencesManager.dashboardModulesFlow.collectAsStateWithLifecycle()
 
     val ext = LocalExtendedColors.current
@@ -601,92 +602,43 @@ fun WeatherScreen(
                                 !isRefreshing &&
                                 (!isOnline || isNetworkFallback)
 
-                            val bannerOffsets by remember(
-                                pageCity.isGps,
-                                isGpsPermissionGranted,
-                                showOfflineCacheBanner,
-                                pageReport.current.isDay
-                            ) {
-                                derivedStateOf {
-                                    val gpsBanner = pageCity.isGps && !isGpsPermissionGranted
-                                    val offset = 1 + (if (gpsBanner) 1 else 0) + (if (showOfflineCacheBanner) 1 else 0)
-                                    Triple(gpsBanner, offset, !pageReport.current.isDay)
-                                }
-                            }
-                            val (hasGpsBanner, baseOffset, isNightLayout) = bannerOffsets
+                            val hasGpsBanner = pageCity.isGps && !isGpsPermissionGranted
+                            val isNightLayout = !pageReport.current.isDay
                             val hasRainNextHour = remember(dashboardModules.showRainNextHour, pageReport.minutely15Rain) {
                                 dashboardModules.showRainNextHour &&
                                     RainNextHourAnalyzer.analyze(pageReport.minutely15Rain) != null
                             }
-                            val rainOffset = if (hasRainNextHour) 1 else 0
-                            val radarOffset = if (dashboardModules.showRadar) 1 else 0
-                            val archiveOffset = if (dashboardModules.showClimateArchive && hasClimateArchive) 1 else 0
-                            // Section 0 ends after Hourly; Section 1 includes Curves + optional Radar + Daily + optional Archive
-                            val graphsIndex = (if (isWideLayout) 4 else 5) + baseOffset + rainOffset
-                            val mobilityIndex = graphsIndex + 2 + radarOffset + archiveOffset
-                            val homeForestCount = if (dashboardModules.showHomeAndForest) {
-                                if (isWideLayout) 1 else 2
-                            } else 0
-                            val mobilityCount = 3 +
-                                (if (dashboardModules.showThermalInversion) 1 else 0) +
-                                homeForestCount
-                            val astroNightCount = if (dashboardModules.showAstroSpace) {
-                                if (isWideLayout) 1 else 2
-                            } else 0
-                            val airDayCount = (if (isWideLayout) 1 else 2) +
-                                (if (dashboardModules.showPollen) 1 else 0)
+                            val sectionLayout = remember(
+                                hasGpsBanner,
+                                showOfflineCacheBanner,
+                                isWideLayout,
+                                isNightLayout,
+                                hasRainNextHour,
+                                hasClimateArchive,
+                                dashboardModules
+                            ) {
+                                DashboardSectionLayout.compute(
+                                    hasGpsBanner = hasGpsBanner,
+                                    showOfflineCacheBanner = showOfflineCacheBanner,
+                                    isWideLayout = isWideLayout,
+                                    isNightLayout = isNightLayout,
+                                    hasRainNextHour = hasRainNextHour,
+                                    hasClimateArchive = hasClimateArchive,
+                                    modules = dashboardModules
+                                )
+                            }
+                            val baseOffset = sectionLayout.baseOffset
 
                             var programmaticTargetSection by remember { mutableStateOf<Int?>(null) }
                             var sectionScrollJob by remember { mutableStateOf<Job?>(null) }
 
-                            val showAstroSection = dashboardModules.showAstroSpace
-                            val activeSectionIndex by remember(
-                                listState,
-                                graphsIndex,
-                                mobilityIndex,
-                                mobilityCount,
-                                astroNightCount,
-                                airDayCount,
-                                isNightLayout,
-                                showAstroSection,
-                                isWideLayout
-                            ) {
+                            val activeSectionIndex by remember(listState, sectionLayout) {
                                 derivedStateOf {
                                     val lockedTarget = programmaticTargetSection
-                                    val maxSection = if (showAstroSection) 4 else 3
                                     if (lockedTarget != null) {
-                                        lockedTarget.coerceIn(0, maxSection)
+                                        lockedTarget.coerceIn(0, sectionLayout.maxSectionIndex)
                                     } else {
-                                        val effectiveIdx = listState.firstVisibleItemIndex
-                                        if (!showAstroSection) {
-                                            val airStart = mobilityIndex + mobilityCount
-                                            when {
-                                                effectiveIdx < graphsIndex -> 0
-                                                effectiveIdx < mobilityIndex -> 1
-                                                effectiveIdx < airStart -> 2
-                                                else -> 3
-                                            }
-                                        } else if (isNightLayout) {
-                                            val astroStart = mobilityIndex + mobilityCount
-                                            val airStart = astroStart + astroNightCount
-                                            when {
-                                                effectiveIdx < graphsIndex -> 0
-                                                effectiveIdx < mobilityIndex -> 1
-                                                effectiveIdx < astroStart -> 2
-                                                effectiveIdx < airStart -> 3
-                                                else -> 4
-                                            }
-                                        } else {
-                                            val airStart = mobilityIndex + mobilityCount
-                                            val astroStart = airStart + airDayCount
-                                            when {
-                                                effectiveIdx < graphsIndex -> 0
-                                                effectiveIdx < mobilityIndex -> 1
-                                                effectiveIdx < airStart -> 2
-                                                effectiveIdx < astroStart -> 3
-                                                else -> 4
-                                            }
-                                        }
+                                        sectionLayout.resolveSectionForItem(listState.firstVisibleItemIndex)
                                     }
                                 }
                             }
@@ -697,35 +649,17 @@ fun WeatherScreen(
 
                             val handleSelectSection: (Int) -> Unit = remember(
                                 listState,
-                                graphsIndex,
-                                mobilityIndex,
-                                mobilityCount,
-                                astroNightCount,
-                                airDayCount,
-                                isNightLayout,
-                                showAstroSection,
-                                isWideLayout,
+                                sectionLayout,
                                 coroutineScope
                             ) {
                                 { rawSectionIdx ->
-                                    val maxSection = if (showAstroSection) 4 else 3
-                                    val clampedRaw = rawSectionIdx.coerceIn(0, maxSection)
+                                    val clampedRaw = rawSectionIdx.coerceIn(0, sectionLayout.maxSectionIndex)
                                     // 1-tap scroll-to-top when tapping the already-active section pill
                                     val sectionIdx = if (clampedRaw == activeSectionIndex && clampedRaw != 0) 0 else clampedRaw
                                     sectionScrollJob?.cancel()
                                     programmaticTargetSection = sectionIdx
                                     activePageSectionIndex = sectionIdx
-                                    val targetItem = when (sectionIdx) {
-                                        0 -> 0
-                                        1 -> graphsIndex
-                                        2 -> mobilityIndex
-                                        3 -> mobilityIndex + mobilityCount
-                                        else -> if (isNightLayout) {
-                                            mobilityIndex + mobilityCount + astroNightCount
-                                        } else {
-                                            mobilityIndex + mobilityCount + airDayCount
-                                        }
-                                    }
+                                    val targetItem = sectionLayout.targetItemForSection(sectionIdx)
                                     sectionScrollJob = coroutineScope.launch {
                                         try {
                                             val currentFirst = listState.firstVisibleItemIndex
@@ -805,6 +739,7 @@ fun WeatherScreen(
                                         selectedCityIndex = visualTabIndex,
                                         onSelectCity = onSelectCityAction,
                                         onOpenCityManager = onOpenCityManagerCallback,
+                                        cityReports = cityReports,
                                         isCompact = false,
                                         enableTestTags = isCurrentPage,
                                         livePageOffsetProvider = {
@@ -842,6 +777,7 @@ fun WeatherScreen(
                                     modelComparison = modelComparisons[pageCity.id],
                                     isLoadingComparison = isLoadingComparison,
                                     onRequestCompare = { viewModel.loadModelComparison(pageCity) },
+                                    onRefresh = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) },
                                     onSelectSource = onSelectSourceCallback,
                                     onOpenAirQuality = onOpenAirQualityCallback,
                                     onOpenSettings = onOpenSettingsCallback,
@@ -870,6 +806,7 @@ fun WeatherScreen(
                                         selectedCityIndex = visualTabIndex,
                                         onSelectCity = onSelectCityAction,
                                         onOpenCityManager = onOpenCityManagerCallback,
+                                        cityReports = cityReports,
                                         isCompact = false,
                                         enableTestTags = isCurrentPage,
                                         livePageOffsetProvider = {
@@ -965,7 +902,9 @@ fun WeatherScreen(
                     currentWeatherCode = displayReport?.current?.weatherCode ?: 1,
                     currentIsDay = displayReport?.current?.isDay ?: true,
                     activeCity = activeCity,
-                    selectedSource = selectedSource
+                    selectedSource = selectedSource,
+                    cities = cities,
+                    onWidgetCitySelected = { cityId -> viewModel.syncWidgetForSelectedCity(context, cityId) }
                 )
             }
 
@@ -974,6 +913,8 @@ fun WeatherScreen(
                     cities = cities,
                     selectedCityIndex = targetCityIndex,
                     cityReports = cityReports,
+                    isRefreshingAll = isRefreshingAllCities,
+                    onRefreshAllCities = { viewModel.refreshAllFavoriteCities() },
                     onSelectCity = { idx -> onSelectCityAction(idx) },
                     onAddCity = { newCity -> viewModel.addFavoriteCity(newCity, context) },
                     onRemoveCity = { cityId -> viewModel.removeFavoriteCity(cityId, context) },

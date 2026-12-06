@@ -72,7 +72,11 @@ class WeatherViewModel @JvmOverloads constructor(
     private val _isLoadingComparison = MutableStateFlow(false)
     val isLoadingComparison: StateFlow<Boolean> = _isLoadingComparison.asStateFlow()
 
+    private val _isRefreshingAllCities = MutableStateFlow(false)
+    val isRefreshingAllCities: StateFlow<Boolean> = _isRefreshingAllCities.asStateFlow()
+
     private var comparisonJob: Job? = null
+    private var allFavoritesRefreshJob: Job? = null
 
     private val _currentGpsLocation = MutableStateFlow<CityLocation?>(null)
     val currentGpsLocation: StateFlow<CityLocation?> = _currentGpsLocation.asStateFlow()
@@ -296,6 +300,109 @@ class WeatherViewModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Refreshes all saved favorite cities in parallel so the user can compare live temperatures
+     * across every city in CityFavoritesDialog and CityTabBar with a single tap.
+     */
+    fun refreshAllFavoriteCities() {
+        allFavoritesRefreshJob?.cancel()
+        allFavoritesRefreshJob = viewModelScope.launch {
+            val myJob = coroutineContext[Job]
+            _isRefreshingAllCities.value = true
+            try {
+                val targetSource = _selectedSource.value
+                val targets = _cities.value.filter { !it.isGps || _isGpsPermissionGranted.value }
+                if (targets.isEmpty()) return@launch
+
+                val fetchedPairs = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        targets.map { city ->
+                            async {
+                                val rep = try {
+                                    repository.getWeatherForLocation(city, targetSource)
+                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                    throw ce
+                                } catch (_: Exception) {
+                                    repository.getCachedReportForLocation(city, targetSource)
+                                }
+                                city to rep
+                            }
+                        }.awaitAll()
+                    }
+                }
+
+                val mergedReports = _cityReports.value.toMutableMap()
+                val clearedErrors = _cityErrors.value.toMutableMap()
+                var updatedFallbacks = _cityNetworkFallbackIds.value
+                val activeCityId = _cities.value.getOrNull(_selectedCityIndex.value)?.id
+                val widgetTarget = fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(
+                    cities = _cities.value,
+                    preferredCityId = fr.meteomeru.app.util.WeatherPreferencesManager.widgetAlertCityIdFlow.value
+                )
+                var widgetReport: MeruWeatherReport? = null
+
+                fetchedPairs.forEach { (city, rep) ->
+                    if (rep != null) {
+                        val ts = rep.cacheTimestamp ?: System.currentTimeMillis()
+                        lastFetchTimes["${city.id}_${targetSource.id}"] = ts
+                        mergedReports[city.id] = rep
+                        clearedErrors.remove(city.id)
+                        if (!rep.isFromCache && city.id in updatedFallbacks) {
+                            updatedFallbacks = updatedFallbacks - city.id
+                        }
+                        if (city.id == activeCityId) {
+                            _uiState.value = WeatherUiState.Success(rep)
+                        }
+                        if (city.id == widgetTarget.id) {
+                            widgetReport = rep
+                        }
+                    }
+                }
+
+                _cityReports.value = mergedReports
+                _cityErrors.value = clearedErrors
+                _cityNetworkFallbackIds.value = updatedFallbacks
+
+                val ctx = appContextRef
+                val reportForWidget = widgetReport
+                if (ctx != null && reportForWidget != null) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        try {
+                            fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidgetNow(ctx, widgetTarget, reportForWidget)
+                        } catch (_: Throwable) {}
+                    }
+                }
+            } finally {
+                if (allFavoritesRefreshJob === myJob) {
+                    _isRefreshingAllCities.value = false
+                }
+            }
+        }
+    }
+
+    /**
+     * Updates the city monitored by the Glance home widget and WorkManager background alerts,
+     * syncing the home widget immediately if a report for that city is already available.
+     */
+    fun syncWidgetForSelectedCity(context: Context, preferredCityId: String?) {
+        val appCtx = context.applicationContext ?: context
+        fr.meteomeru.app.util.WeatherPreferencesManager.setWidgetAlertCityId(appCtx, preferredCityId)
+        val targetCity = fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(
+            cities = _cities.value,
+            preferredCityId = preferredCityId
+        )
+        val existingReport = _cityReports.value[targetCity.id]
+        if (existingReport != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidgetNow(appCtx, targetCity, existingReport)
+                } catch (_: Throwable) {}
+            }
+        } else {
+            loadWeatherForCity(targetCity, forceRefresh = false)
+        }
+    }
+
     fun selectCityIndex(index: Int, context: Context? = null) {
         val currentList = _cities.value
         if (index in currentList.indices) {
@@ -500,13 +607,19 @@ class WeatherViewModel @JvmOverloads constructor(
                     _uiState.value = WeatherUiState.Success(report)
                 }
 
-                // Sync Glance home screen widget whenever Méru (anchor) or the active city updates
+                // Sync Glance home screen widget strictly for the user's configured widget/alerts city
                 val ctx = appContextRef
-                if (ctx != null && (city.isDefault || currentCity?.id == city.id)) {
-                    viewModelScope.launch(Dispatchers.IO) {
-                        try {
-                            fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidget(ctx, city, report)
-                        } catch (_: Throwable) {}
+                if (ctx != null) {
+                    val widgetTarget = fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(
+                        cities = _cities.value,
+                        preferredCityId = fr.meteomeru.app.util.WeatherPreferencesManager.widgetAlertCityIdFlow.value
+                    )
+                    if (city.id == widgetTarget.id) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            try {
+                                fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidget(ctx, city, report)
+                            } catch (_: Throwable) {}
+                        }
                     }
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {

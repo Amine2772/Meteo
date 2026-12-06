@@ -98,7 +98,9 @@ fun SettingsDialog(
     currentWeatherCode: Int = 1,
     currentIsDay: Boolean = true,
     activeCity: CityLocation = CityLocation.MERU,
-    selectedSource: WeatherSource = WeatherSource.AROME_HD
+    selectedSource: WeatherSource = WeatherSource.AROME_HD,
+    cities: List<CityLocation> = CityLocation.DEFAULT_PRESETS,
+    onWidgetCitySelected: ((String?) -> Unit)? = null
 ) {
     val ext = LocalExtendedColors.current
     val haptic = LocalHapticFeedback.current
@@ -324,7 +326,11 @@ fun SettingsDialog(
                             SettingsTab.ALERTS_AUDIO -> {
                                 SettingsCategoryHeader(
                                     icon = Icons.Rounded.NotificationsActive,
-                                    title = "Alertes Météo Locales"
+                                    title = "Alertes & Widget Écran d'Accueil"
+                                )
+                                SettingsWidgetCityCard(
+                                    cities = cities,
+                                    onWidgetCitySelected = onWidgetCitySelected
                                 )
                                 SettingsAlertsNotificationCard()
 
@@ -554,6 +560,15 @@ private fun SettingsDashboardModulesCard(
             accentColor = accentCyan,
             onCheckedChange = { checked ->
                 WeatherPreferencesManager.updateDashboardModules(context) { it.copy(showClimateArchive = checked) }
+            }
+        )
+        ModuleToggleRow(
+            title = "Créneaux & Activités (24h)",
+            subtitle = "Meilleur créneau course, vélo, linge, jardin & photo",
+            checked = config.showActivityPlanner,
+            accentColor = accentCyan,
+            onCheckedChange = { checked ->
+                WeatherPreferencesManager.updateDashboardModules(context) { it.copy(showActivityPlanner = checked) }
             }
         )
         ModuleToggleRow(
