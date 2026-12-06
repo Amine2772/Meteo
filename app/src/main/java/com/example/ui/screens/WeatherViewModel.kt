@@ -68,11 +68,15 @@ class WeatherViewModel @JvmOverloads constructor(
     private val _isGpsPermissionGranted = MutableStateFlow(false)
     val isGpsPermissionGranted: StateFlow<Boolean> = _isGpsPermissionGranted.asStateFlow()
 
+    private val _isCitiesInitialized = MutableStateFlow(repository !is WeatherRepository)
+    val isCitiesInitialized: StateFlow<Boolean> = _isCitiesInitialized.asStateFlow()
+
     // Real-time Internet connectivity state from NetworkConnectivityHelper
     val isOnline: StateFlow<Boolean> = com.example.util.NetworkConnectivityHelper.isOnline
 
     private val lastFetchTimes = ConcurrentHashMap<String, Long>()
     private val activeFetchJobs = ConcurrentHashMap<String, Job>()
+    private var neighborPreloadJob: Job? = null
 
     private val isCustomRepository: Boolean = repository !is WeatherRepository
     @Volatile
@@ -130,6 +134,7 @@ class WeatherViewModel @JvmOverloads constructor(
             _selectedSource.value = savedSource
             _cities.value = saved
             _selectedCityIndex.value = validIdx
+            _isCitiesInitialized.value = true
 
             // Stale-While-Revalidate (TTL 10 min): display local Room cache immediately (< 50 ms)
             // and trigger a silent background network refresh ONLY if missing or older than 10 min.
@@ -161,7 +166,7 @@ class WeatherViewModel @JvmOverloads constructor(
             // instead of fetching all favorite cities on startup (saves battery, bandwidth & API quota).
             viewModelScope.launch {
                 delay(1400L)
-                preloadImmediateNeighbors(validIdx)
+                preloadImmediateNeighbors(_selectedCityIndex.value)
             }
         }
     }
@@ -174,9 +179,14 @@ class WeatherViewModel @JvmOverloads constructor(
             .map { list[it] }
             .filter { !it.isGps || _isGpsPermissionGranted.value }
 
-        if (neighborCities.isEmpty()) return
+        if (neighborCities.isEmpty()) {
+            neighborPreloadJob?.cancel()
+            neighborPreloadJob = null
+            return
+        }
 
-        viewModelScope.launch {
+        neighborPreloadJob?.cancel()
+        neighborPreloadJob = viewModelScope.launch {
             val cachedNeighbors = withContext(Dispatchers.IO) {
                 buildMap {
                     neighborCities.forEach { city ->

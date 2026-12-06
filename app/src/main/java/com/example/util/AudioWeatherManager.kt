@@ -16,12 +16,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
 import kotlin.math.exp
@@ -487,7 +489,11 @@ object AudioWeatherManager {
     const val DEFAULT_DISCREET_VOLUME = WeatherPreferencesManager.DEFAULT_AUDIO_VOLUME
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val dspScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Single-threaded DSP dispatcher guarantees two AudioTrack render loops can NEVER overlap on rapid toggles
+    private val dspDispatcher = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "MeteoMeru-DSP").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+    private val dspScope = CoroutineScope(SupervisorJob() + dspDispatcher)
 
     private val _isSoundEnabledFlow = MutableStateFlow(false)
     val isSoundEnabledFlow: StateFlow<Boolean> = _isSoundEnabledFlow.asStateFlow()
@@ -515,6 +521,9 @@ object AudioWeatherManager {
 
     @Volatile
     private var isInitialized = false
+
+    @Volatile
+    private var userInteractedBeforeInit = false
 
     @Volatile
     private var isAppInForeground = true
@@ -558,19 +567,24 @@ object AudioWeatherManager {
                 pausedByTransientFocusLoss = false
                 if (shouldResume) {
                     appContextRef?.let { ensureEngineRunning(it) }
-                } else if (renderJob?.isActive == true) {
-                    _playbackStatusFlow.value = AudioPlaybackStatus.PLAYING
+                } else {
+                    val isRunning = synchronized(engineLock) { renderJob?.isActive == true }
+                    if (isRunning && hasAudioFocus) {
+                        _playbackStatusFlow.value = AudioPlaybackStatus.PLAYING
+                    }
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 focusDuckMultiplier = 0.25f
-                if (renderJob?.isActive == true) {
+                val isRunning = synchronized(engineLock) { renderJob?.isActive == true }
+                if (isRunning) {
                     _playbackStatusFlow.value = AudioPlaybackStatus.DUCKED
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 hasAudioFocus = false
-                if (_isSoundEnabledFlow.value && renderJob?.isActive == true) {
+                val isRunning = synchronized(engineLock) { renderJob?.isActive == true }
+                if (_isSoundEnabledFlow.value && isRunning) {
                     pausedByTransientFocusLoss = true
                     stopEngineLocked(abandonFocus = false, newStatus = AudioPlaybackStatus.PAUSED_FOCUS)
                 }
@@ -587,7 +601,7 @@ object AudioWeatherManager {
                         }
                     }
                 }
-                stopEngineLocked(abandonFocus = true, newStatus = AudioPlaybackStatus.PAUSED_FOCUS)
+                stopEngineLocked(abandonFocus = true, newStatus = AudioPlaybackStatus.IDLE)
             }
         }
     }
@@ -595,8 +609,10 @@ object AudioWeatherManager {
     fun init(context: Context) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
-        if (isInitialized) return
-        isInitialized = true
+        synchronized(engineLock) {
+            if (isInitialized) return
+            isInitialized = true
+        }
 
         ioScope.launch {
             WeatherPreferencesManager.init(appContext)
@@ -610,6 +626,9 @@ object AudioWeatherManager {
 
             val savedAcoustics = WeatherPreferencesManager.getAudioAcousticsMode(appContext)
             val savedVolume = WeatherPreferencesManager.getAudioVolume(appContext)
+
+            // Do not overwrite settings if the user already toggled controls before async IO restore completed
+            if (userInteractedBeforeInit) return@launch
 
             _isAutoSyncFlow.value = savedAutoSync
             _acousticsModeFlow.value = savedAcoustics
@@ -652,6 +671,7 @@ object AudioWeatherManager {
     fun setSoundEnabled(context: Context, enabled: Boolean) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
+        userInteractedBeforeInit = true
         _isSoundEnabledFlow.value = enabled
         pausedByTransientFocusLoss = false
 
@@ -674,6 +694,7 @@ object AudioWeatherManager {
     fun setVolume(context: Context, volume: Float) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
+        userInteractedBeforeInit = true
         val clamped = volume.coerceIn(0f, 1f)
         _volumeFlow.value = clamped
         WeatherPreferencesManager.setAudioVolume(appContext, clamped)
@@ -682,6 +703,7 @@ object AudioWeatherManager {
     fun setAutoSync(context: Context, autoSync: Boolean) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
+        userInteractedBeforeInit = true
         _isAutoSyncFlow.value = autoSync
 
         ioScope.launch {
@@ -723,6 +745,7 @@ object AudioWeatherManager {
     fun setAcousticsMode(context: Context, mode: AudioAcousticsMode) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
+        userInteractedBeforeInit = true
         if (_acousticsModeFlow.value == mode) return
         _acousticsModeFlow.value = mode
         WeatherPreferencesManager.setAudioAcousticsMode(appContext, mode)
@@ -749,6 +772,7 @@ object AudioWeatherManager {
     fun selectManualAmbiance(context: Context, type: WeatherAmbianceType, autoEnableSound: Boolean = true) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
+        userInteractedBeforeInit = true
         _isAutoSyncFlow.value = false
         _activeAmbianceFlow.value = type
 
@@ -879,12 +903,12 @@ object AudioWeatherManager {
         synchronized(engineLock) {
             jobToCancel = renderJob
             renderJob = null
+            if (abandonFocus) {
+                appContextRef?.let { abandonAudioFocus(it) }
+            }
+            _playbackStatusFlow.value = newStatus
         }
         jobToCancel?.cancel()
-        if (abandonFocus) {
-            appContextRef?.let { abandonAudioFocus(it) }
-        }
-        _playbackStatusFlow.value = newStatus
     }
 
     @Suppress("DEPRECATION")
@@ -969,8 +993,26 @@ object AudioWeatherManager {
                 .build()
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to create AudioTrack", t)
-            _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
-            abandonAudioFocus(context)
+            synchronized(engineLock) {
+                if (renderJob === coroutineContext[Job]) {
+                    renderJob = null
+                }
+                abandonAudioFocus(context)
+                _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
+            }
+            return
+        }
+
+        if (audioTrack.state != AudioTrack.STATE_INITIALIZED) {
+            Log.e(TAG, "AudioTrack created in uninitialized state (${audioTrack.state})")
+            runCatching { audioTrack.release() }
+            synchronized(engineLock) {
+                if (renderJob === coroutineContext[Job]) {
+                    renderJob = null
+                }
+                abandonAudioFocus(context)
+                _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
+            }
             return
         }
 
@@ -1414,6 +1456,7 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
         if (target.sparseDropsEnabled) {
             sparseDropCountdownSec -= dtSec
             if (sparseDropCountdownSec <= 0f) {
+                sparseDropPhase = 0f
                 sparseDropEnv = 0.45f + rng.nextFloat() * 0.55f
                 sparseDropFreq = 1100f + rng.nextFloat() * 750f
                 val pan = 0.15f + rng.nextFloat() * 0.70f

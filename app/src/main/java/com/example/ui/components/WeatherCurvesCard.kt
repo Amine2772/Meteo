@@ -119,14 +119,15 @@ fun WeatherCurvesCard(
     val units = LocalWeatherUnits.current
     val haptic = LocalHapticFeedback.current
     val latestOnInteractionChange by rememberUpdatedState(onInteractionActiveChange)
-    DisposableEffect(Unit) {
-        onDispose { latestOnInteractionChange(false) }
-    }
     // Take 25 points (H to H+24 inclusive) via derivedStateOf so the 7 X-axis ticks (0, 4, 8, 12, 16, 20, 24) have 100% regular 4-hour intervals
     val data24h by remember(hourly) {
         derivedStateOf {
             if (hourly.size <= 25) hourly else hourly.take(25)
         }
+    }
+    val latestData24h by rememberUpdatedState(data24h)
+    DisposableEffect(data24h) {
+        onDispose { latestOnInteractionChange(false) }
     }
     if (data24h.isEmpty()) return
 
@@ -642,53 +643,64 @@ fun WeatherCurvesCard(
             // Main Interactive Bezier Curves Box:
             // Layer 1 (Static cached curves & histogram) is completely decoupled from Layer 2 (Tactile scrubbing cursor overlay)
             // so dragging the finger across the 24h chart never invalidates or redraws the Bezier curves!
+            val tempCurveColor = ext.accentAmber
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(180.dp)
-                    .pointerInput(data24h) {
+                    .pointerInput(Unit) {
                         detectTapGestures { offset ->
+                            val points = latestData24h
+                            if (points.isEmpty()) return@detectTapGestures
                             val width = size.width.toFloat()
                             val padLeft = 44.dp.toPx()
                             val padRight = 44.dp.toPx()
                             val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
-                            val step = innerW / (data24h.size - 1).coerceAtLeast(1)
-                            val idx = ((offset.x - padLeft) / step).roundToInt().coerceIn(0, data24h.size - 1)
+                            val step = innerW / (points.size - 1).coerceAtLeast(1)
+                            val idx = ((offset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
                             selectedIndex = if (selectedIndex == idx) null else idx
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     }
-                    .pointerInput(data24h) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { startOffset ->
-                                latestOnInteractionChange(true)
-                                val width = size.width.toFloat()
-                                val padLeft = 44.dp.toPx()
-                                val padRight = 44.dp.toPx()
-                                val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
-                                val step = innerW / (data24h.size - 1).coerceAtLeast(1)
-                                val idx = ((startOffset.x - padLeft) / step).roundToInt().coerceIn(0, data24h.size - 1)
-                                if (selectedIndex != idx) {
-                                    selectedIndex = idx
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    .pointerInput(Unit) {
+                        try {
+                            detectHorizontalDragGestures(
+                                onDragStart = { startOffset ->
+                                    val points = latestData24h
+                                    if (points.isEmpty()) return@detectHorizontalDragGestures
+                                    latestOnInteractionChange(true)
+                                    val width = size.width.toFloat()
+                                    val padLeft = 44.dp.toPx()
+                                    val padRight = 44.dp.toPx()
+                                    val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
+                                    val step = innerW / (points.size - 1).coerceAtLeast(1)
+                                    val idx = ((startOffset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
+                                    if (selectedIndex != idx) {
+                                        selectedIndex = idx
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                },
+                                onDragEnd = { latestOnInteractionChange(false) },
+                                onDragCancel = { latestOnInteractionChange(false) },
+                                onHorizontalDrag = { change, _ ->
+                                    val points = latestData24h
+                                    if (points.isEmpty()) return@detectHorizontalDragGestures
+                                    change.consume()
+                                    val width = size.width.toFloat()
+                                    val padLeft = 44.dp.toPx()
+                                    val padRight = 44.dp.toPx()
+                                    val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
+                                    val step = innerW / (points.size - 1).coerceAtLeast(1)
+                                    val idx = ((change.position.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
+                                    if (selectedIndex != idx) {
+                                        selectedIndex = idx
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
                                 }
-                            },
-                            onDragEnd = { latestOnInteractionChange(false) },
-                            onDragCancel = { latestOnInteractionChange(false) },
-                            onHorizontalDrag = { change, _ ->
-                                change.consume()
-                                val width = size.width.toFloat()
-                                val padLeft = 44.dp.toPx()
-                                val padRight = 44.dp.toPx()
-                                val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
-                                val step = innerW / (data24h.size - 1).coerceAtLeast(1)
-                                val idx = ((change.position.x - padLeft) / step).roundToInt().coerceIn(0, data24h.size - 1)
-                                if (selectedIndex != idx) {
-                                    selectedIndex = idx
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            }
-                        )
+                            )
+                        } finally {
+                            latestOnInteractionChange(false)
+                        }
                     }
                     .testTag("curves_canvas_box")
             ) {
@@ -891,7 +903,7 @@ fun WeatherCurvesCard(
                                         }
                                         drawPath(
                                             path = tempPath,
-                                            color = WeatherAmber,
+                                            color = tempCurveColor,
                                             style = if (mode == CurveMode.TEMPERATURE) tempStrokePrimary else tempStrokeCombined
                                         )
                                     }
@@ -960,9 +972,9 @@ fun WeatherCurvesCard(
                                         val interpT = data24h[i0].temperature + (data24h[i1].temperature - data24h[i0].temperature) * frac
                                         val normT = ((interpT - paddedMinTemp) / paddedTempRange).toFloat().coerceIn(0f, 1f)
                                         val ptY = padTop + innerH * (1f - normT)
-                                        drawCircle(color = WeatherAmber.copy(alpha = 0.25f), radius = haloDotR, center = Offset(exactX, ptY))
+                                        drawCircle(color = tempCurveColor.copy(alpha = 0.25f), radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))
-                                        drawCircle(color = WeatherAmber, radius = innerDotR, center = Offset(exactX, ptY))
+                                        drawCircle(color = tempCurveColor, radius = innerDotR, center = Offset(exactX, ptY))
                                     }
                                     if (selectedMode == CurveMode.HUMIDITY || selectedMode == CurveMode.COMBINED) {
                                         val interpH = data24h[i0].humidity + (data24h[i1].humidity - data24h[i0].humidity) * frac

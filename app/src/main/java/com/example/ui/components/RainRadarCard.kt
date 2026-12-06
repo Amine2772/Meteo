@@ -69,7 +69,6 @@ import com.example.data.api.RainRadarTimeline
 import com.example.data.api.RainViewerService
 import com.example.data.model.CityLocation
 import com.example.ui.theme.LocalExtendedColors
-import com.example.ui.theme.WeatherAmber
 import com.example.ui.theme.WeatherCyan
 import com.example.ui.util.rememberAreAnimationsAllowed
 import kotlinx.coroutines.async
@@ -99,9 +98,6 @@ fun RainRadarCard(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val latestOnInteractionChange by rememberUpdatedState(onInteractionActiveChange)
-    DisposableEffect(Unit) {
-        onDispose { latestOnInteractionChange(false) }
-    }
 
     var timeline by remember { mutableStateOf<RainRadarTimeline?>(null) }
     var isLoadingTimeline by remember { mutableStateOf(true) }
@@ -113,7 +109,14 @@ fun RainRadarCard(
     var panOffsetX by remember(city.id) { mutableFloatStateOf(0f) }
     var panOffsetY by remember(city.id) { mutableFloatStateOf(0f) }
 
-    val loadedTiles = remember { mutableStateMapOf<String, ImageBitmap>() }
+    DisposableEffect(city.id, zoom) {
+        onDispose { latestOnInteractionChange(false) }
+    }
+
+    val loadedTiles = remember(city.id) { mutableStateMapOf<String, ImageBitmap>() }
+    DisposableEffect(city.id) {
+        onDispose { loadedTiles.clear() }
+    }
 
     // Pause animation automatically when backgrounded, in Power Save Mode, or with animations disabled
     val areAnimationsAllowed = rememberAreAnimationsAllowed()
@@ -161,6 +164,13 @@ fun RainRadarCard(
                 }
             }.awaitAll()
         }
+        // Prune stale basemap tiles from other zooms or opposite theme to avoid unbounded ImageBitmap retention
+        val keepBasemap = urls.toHashSet()
+        loadedTiles.keys.toList().forEach { key ->
+            if (key.contains("basemaps.cartocdn.com") && key !in keepBasemap) {
+                loadedTiles.remove(key)
+            }
+        }
     }
 
     // Preload radar tiles strictly when this page is active & settled
@@ -193,6 +203,30 @@ fun RainRadarCard(
                     if (bmp != null) loadedTiles[url] = bmp
                 }
             }.awaitAll()
+        }
+        // Prune stale radar overlay tiles from past zooms or distant frames (retain only prev / current / next frame)
+        val keepRadarKeys = HashSet<String>(36)
+        val retainFrames = buildList {
+            tl.frames.getOrNull(frameIndex)?.let { add(it) }
+            if (tl.frames.size > 1) {
+                add(tl.frames[(frameIndex + 1) % tl.frames.size])
+                add(tl.frames[(frameIndex - 1 + tl.frames.size) % tl.frames.size])
+            }
+        }
+        for (frame in retainFrames) {
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    val ty = centerTileY + dy
+                    if (RainViewerService.isValidTileY(ty, zoom)) {
+                        keepRadarKeys.add(RainViewerService.buildRadarTileUrl(tl.host, frame.path, zoom, centerTileX + dx, ty))
+                    }
+                }
+            }
+        }
+        loadedTiles.keys.toList().forEach { key ->
+            if (!key.contains("basemaps.cartocdn.com") && key !in keepRadarKeys) {
+                loadedTiles.remove(key)
+            }
         }
     }
 
@@ -227,6 +261,7 @@ fun RainRadarCard(
     val cardBg = ext.cardBackground
     val cardBorder = ext.cardBorder
     val accentCyan = ext.accentCyan
+    val accentAmber = ext.accentAmber
 
     Box(
         modifier = modifier
@@ -267,13 +302,13 @@ fun RainRadarCard(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(WeatherCyan.copy(alpha = 0.18f)),
+                            .background(accentCyan.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Radar,
                             contentDescription = "Radar précipitations",
-                            tint = WeatherCyan,
+                            tint = accentCyan,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -301,12 +336,12 @@ fun RainRadarCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(
-                            if (isNowcast) WeatherAmber.copy(alpha = 0.20f)
+                            if (isNowcast) accentAmber.copy(alpha = 0.20f)
                             else accentCyan.copy(alpha = 0.18f)
                         )
                         .border(
                             1.dp,
-                            if (isNowcast) WeatherAmber.copy(alpha = 0.55f) else accentCyan.copy(alpha = 0.45f),
+                            if (isNowcast) accentAmber.copy(alpha = 0.55f) else accentCyan.copy(alpha = 0.45f),
                             RoundedCornerShape(10.dp)
                         )
                         .padding(horizontal = 9.dp, vertical = 4.dp)
@@ -317,7 +352,7 @@ fun RainRadarCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.5.sp
                         ),
-                        color = if (isNowcast) WeatherAmber else accentCyan,
+                        color = if (isNowcast) accentAmber else accentCyan,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -335,17 +370,21 @@ fun RainRadarCard(
                     .background(if (ext.isDark) Color(0xFF0A1424) else Color(0xFFDDE8F4))
                     .border(1.dp, ext.cardBorder, RoundedCornerShape(18.dp))
                     .pointerInput(city.id, zoom) {
-                        detectDragGestures(
-                            onDragStart = { latestOnInteractionChange(true) },
-                            onDragEnd = { latestOnInteractionChange(false) },
-                            onDragCancel = { latestOnInteractionChange(false) },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                val maxPan = 220f
-                                panOffsetX = (panOffsetX + dragAmount.x).coerceIn(-maxPan, maxPan)
-                                panOffsetY = (panOffsetY + dragAmount.y).coerceIn(-maxPan, maxPan)
-                            }
-                        )
+                        try {
+                            detectDragGestures(
+                                onDragStart = { latestOnInteractionChange(true) },
+                                onDragEnd = { latestOnInteractionChange(false) },
+                                onDragCancel = { latestOnInteractionChange(false) },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val maxPan = 220f
+                                    panOffsetX = (panOffsetX + dragAmount.x).coerceIn(-maxPan, maxPan)
+                                    panOffsetY = (panOffsetY + dragAmount.y).coerceIn(-maxPan, maxPan)
+                                }
+                            )
+                        } finally {
+                            latestOnInteractionChange(false)
+                        }
                     }
                     .testTag("rain_radar_viewport")
             ) {
@@ -415,7 +454,7 @@ fun RainRadarCard(
                     // 3. Draw Crisp City Location Pin
                     val pinCenter = Offset(cityScreenX, cityScreenY)
                     drawCircle(
-                        color = WeatherCyan.copy(alpha = 0.28f),
+                        color = accentCyan.copy(alpha = 0.28f),
                         radius = 15.dp.toPx(),
                         center = pinCenter
                     )
@@ -425,7 +464,7 @@ fun RainRadarCard(
                         center = pinCenter
                     )
                     drawCircle(
-                        color = WeatherCyan,
+                        color = accentCyan,
                         radius = 4.2.dp.toPx(),
                         center = pinCenter
                     )

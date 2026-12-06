@@ -62,19 +62,27 @@ object LocationServiceHelper {
                 fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
                     .addOnSuccessListener { loc ->
                         if (loc != null) {
-                            cont.resume(loc)
+                            if (cont.isActive) cont.resume(loc)
                         } else {
                             // Fallback to last known location
-                            fusedClient.lastLocation.addOnSuccessListener { lastLoc ->
-                                cont.resume(lastLoc)
-                            }.addOnFailureListener {
-                                cont.resume(null)
-                            }
+                            fusedClient.lastLocation
+                                .addOnSuccessListener { lastLoc ->
+                                    if (cont.isActive) cont.resume(lastLoc)
+                                }
+                                .addOnFailureListener {
+                                    if (cont.isActive) cont.resume(null)
+                                }
+                                .addOnCanceledListener {
+                                    if (cont.isActive) cont.resume(null)
+                                }
                         }
                     }
                     .addOnFailureListener { e ->
                         Log.w(TAG, "Fused location error: ${e.message}")
-                        cont.resume(null)
+                        if (cont.isActive) cont.resume(null)
+                    }
+                    .addOnCanceledListener {
+                        if (cont.isActive) cont.resume(null)
                     }
 
                 cont.invokeOnCancellation {
@@ -84,6 +92,7 @@ object LocationServiceHelper {
 
             if (fusedLocation != null) return fusedLocation
         } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
             Log.w(TAG, "FusedLocationProviderClient fallback: ${t.message}")
         }
 

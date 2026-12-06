@@ -72,6 +72,22 @@ data class AirQuality(
     val olivePollen: Double? = null,
     val ragweedPollen: Double? = null
 ) {
+    /**
+     * Returns a WCAG-readable badge tint tailored for Dark or Light surfaces
+     * (avoids low-contrast bright yellow text over white Light-Mode cards/dialogs).
+     */
+    fun readableBadgeColor(isDark: Boolean): Color = if (isDark) {
+        badgeColor
+    } else {
+        when {
+            eaqi <= 25 -> Color(0xFF059669)
+            eaqi <= 40 -> Color(0xFF1D4ED8)
+            eaqi <= 60 -> Color(0xFFB45309)
+            eaqi <= 80 -> Color(0xFFC2410C)
+            else -> Color(0xFFDC2626)
+        }
+    }
+
     companion object {
         fun fromEaqi(
             eaqi: Int,

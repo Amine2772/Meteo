@@ -76,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -97,6 +98,7 @@ fun WeatherScreen(
     val cityErrors by viewModel.cityErrors.collectAsStateWithLifecycle()
     val cityNetworkFallbackIds by viewModel.cityNetworkFallbackIds.collectAsStateWithLifecycle()
     val isGpsPermissionGranted by viewModel.isGpsPermissionGranted.collectAsStateWithLifecycle()
+    val isCitiesInitialized by viewModel.isCitiesInitialized.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
 
     val ext = LocalExtendedColors.current
@@ -165,6 +167,8 @@ fun WeatherScreen(
     var isProgrammaticScroll by remember { mutableStateOf(false) }
     var activeScrollJob by remember { mutableStateOf<Job?>(null) }
     var activeGpsRefreshJob by remember { mutableStateOf<Job?>(null) }
+    var hasAppliedInitialRestore by remember { mutableStateOf(false) }
+    var lastSyncedCityId by remember { mutableStateOf<String?>(cities.getOrNull(selectedCityIndex)?.id) }
     val currentCities by rememberUpdatedState(cities)
     val currentSelectedIndex by rememberUpdatedState(selectedCityIndex)
     val currentGpsPermissionGranted by rememberUpdatedState(isGpsPermissionGranted)
@@ -204,6 +208,7 @@ fun WeatherScreen(
                             activeScrollJob = null
                             val latestList = currentCities
                             if (targetIndex in latestList.indices) {
+                                lastSyncedCityId = latestList[targetIndex].id
                                 viewModel.selectCityIndex(targetIndex, context)
                                 val active = latestList.getOrNull(targetIndex)
                                 if (active?.isGps == true && currentGpsPermissionGranted) {
@@ -235,6 +240,7 @@ fun WeatherScreen(
                     settledPage != currentSelectedIndex
                 ) {
                     targetCityIndex = settledPage
+                    lastSyncedCityId = list[settledPage].id
                     viewModel.selectCityIndex(settledPage, context)
                     val active = list.getOrNull(settledPage)
                     if (active?.isGps == true && currentGpsPermissionGranted) {
@@ -250,26 +256,41 @@ fun WeatherScreen(
             }
     }
 
-    LaunchedEffect(selectedCityIndex, cities.size) {
+    LaunchedEffect(selectedCityIndex, cities.size, isCitiesInitialized) {
+        if (selectedCityIndex !in cities.indices) return@LaunchedEffect
+        if (pagerState.isScrollInProgress) {
+            snapshotFlow { pagerState.isScrollInProgress }.first { !it }
+        }
         if (selectedCityIndex in cities.indices &&
             !scrollCoordinator.isProgrammaticScroll &&
             !isProgrammaticScroll &&
             activeScrollJob?.isActive != true &&
             !pagerState.isScrollInProgress
         ) {
+            val targetId = cities.getOrNull(selectedCityIndex)?.id
+            val isColdInitialSnap = isCitiesInitialized && !hasAppliedInitialRestore
+            val isSameCityIndexShift = targetId != null && targetId == lastSyncedCityId
+            if (isCitiesInitialized) {
+                hasAppliedInitialRestore = true
+            }
             targetCityIndex = selectedCityIndex
+            lastSyncedCityId = targetId
             if (pagerState.currentPage != selectedCityIndex || pagerState.settledPage != selectedCityIndex) {
                 val requestId = scrollCoordinator.beginRequest(selectedCityIndex)
                 isProgrammaticScroll = true
                 activeScrollJob = coroutineScope.launch {
                     try {
-                        pagerState.animateScrollToPage(
-                            page = selectedCityIndex,
-                            animationSpec = tween(
-                                durationMillis = 260,
-                                easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+                        if (isColdInitialSnap || isSameCityIndexShift) {
+                            pagerState.scrollToPage(selectedCityIndex)
+                        } else {
+                            pagerState.animateScrollToPage(
+                                page = selectedCityIndex,
+                                animationSpec = tween(
+                                    durationMillis = 260,
+                                    easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+                                )
                             )
-                        )
+                        }
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (_: Exception) {
@@ -321,11 +342,13 @@ fun WeatherScreen(
     }
 
     var lastValidReport by remember { mutableStateOf<MeruWeatherReport?>(null) }
-    val displayReport = currentReport?.also { lastValidReport = it } ?: lastValidReport
+    // Keep background sky gradient smooth during brief loading, while TopAppBar & Share strictly use the active city's report
+    val backgroundReport = currentReport?.also { lastValidReport = it } ?: lastValidReport
+    val displayReport = currentReport
 
-    val anchorReport = remember(cityReports, cities, displayReport) {
+    val anchorReport = remember(cityReports, cities, backgroundReport) {
         val anchorCity = cities.firstOrNull { it.isDefault } ?: cities.firstOrNull()
-        anchorCity?.let { cityReports[it.id] } ?: displayReport
+        anchorCity?.let { cityReports[it.id] } ?: backgroundReport
     }
     val isIconAutoSync by DynamicWeatherIconManager.isAutoSyncFlow.collectAsStateWithLifecycle()
     LaunchedEffect(isFirstFrameSettled, anchorReport?.current?.weatherCode, anchorReport?.current?.isDay, isIconAutoSync) {
@@ -384,7 +407,7 @@ fun WeatherScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         AtmosphereBackgroundLayer(
-            displayReport = displayReport,
+            displayReport = backgroundReport,
             effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
             isScrollOrSwipeActiveProvider = { isScrollOrSwipeActive || !activePageHeroVisible }
         )
@@ -439,9 +462,9 @@ fun WeatherScreen(
                 }
             }
         }
-        val onShareWeatherCallback = remember(activeCity, currentReport, displayReport, units, context, coroutineScope) {
+        val onShareWeatherCallback = remember(activeCity, currentReport, units, context, coroutineScope) {
             {
-                val reportToShare = currentReport ?: displayReport
+                val reportToShare = currentReport
                 if (reportToShare != null) {
                     coroutineScope.launch {
                         val ok = WeatherShareHelper.shareWeatherCard(
@@ -454,6 +477,8 @@ fun WeatherScreen(
                             easterEggToast = "Impossible de préparer le partage pour le moment."
                         }
                     }
+                } else {
+                    easterEggToast = "Chargement de la météo de ${activeCity.name} en cours…"
                 }
             }
         }

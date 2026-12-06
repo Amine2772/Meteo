@@ -40,8 +40,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.theme.LocalExtendedColors
-import com.example.ui.theme.WeatherAmber
-import com.example.ui.theme.WeatherCyan
 import com.example.ui.util.WeatherFormatters
 import com.example.util.AudioAcousticsMode
 import com.example.util.DynamicWeatherIconManager
@@ -110,7 +108,7 @@ internal fun SettingsDynamicIconCard(
                     Text(
                         text = if (isAutoSync) "$liveConditionName • Synchronisé en direct" else "${dynamicIcon.displayName} • ${dynamicIcon.description}",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = WeatherCyan
+                        color = accentCyan
                     )
                 }
             }
@@ -147,8 +145,8 @@ internal fun SettingsDynamicIconCard(
                         }
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = WeatherCyan,
-                        checkedTrackColor = WeatherCyan.copy(alpha = 0.35f)
+                        checkedThumbColor = accentCyan,
+                        checkedTrackColor = accentCyan.copy(alpha = 0.35f)
                     )
                 )
             }
@@ -282,7 +280,7 @@ internal fun SettingsSoundscapeCard() {
                                 Icons.AutoMirrored.Rounded.VolumeOff
                             },
                             contentDescription = if (isSoundEnabled) "Son météo actif" else "Son météo désactivé",
-                            tint = if (isSoundEnabled) WeatherAmber else WeatherCyan,
+                            tint = if (isSoundEnabled) accentAmber else accentCyan,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -296,7 +294,7 @@ internal fun SettingsSoundscapeCard() {
                         Text(
                             text = "${activeAmbiance.emoji} ${playbackStatus.label}",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = if (isSoundEnabled) WeatherAmber else WeatherCyan
+                            color = if (isSoundEnabled) accentAmber else accentCyan
                         )
                     }
                 }
@@ -307,8 +305,8 @@ internal fun SettingsSoundscapeCard() {
                     },
                     modifier = Modifier.testTag("toggle_sound_ambiance_switch"),
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = WeatherAmber,
-                        checkedTrackColor = WeatherAmber.copy(alpha = 0.35f)
+                        checkedThumbColor = accentAmber,
+                        checkedTrackColor = accentAmber.copy(alpha = 0.35f)
                     )
                 )
             }
@@ -339,7 +337,7 @@ internal fun SettingsSoundscapeCard() {
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = if (isSoundEnabled) WeatherAmber else WeatherCyan
+                        color = if (isSoundEnabled) accentAmber else accentCyan
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -359,7 +357,7 @@ internal fun SettingsSoundscapeCard() {
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Medium
                 ),
-                color = WeatherCyan.copy(alpha = 0.78f),
+                color = accentCyan.copy(alpha = 0.85f),
                 modifier = Modifier.padding(top = 6.dp)
             )
 
@@ -380,7 +378,7 @@ internal fun SettingsSoundscapeCard() {
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = WeatherCyan
+                        color = accentCyan
                     ),
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))

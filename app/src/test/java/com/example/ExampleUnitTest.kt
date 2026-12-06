@@ -1395,6 +1395,20 @@ class ExampleUnitTest {
     assertEquals(com.example.util.AtmosphericBedType.MILD_NIGHT_CRICKETS, mildSummerNight.bedType)
     assertTrue("Mild dry summer night (>= 14°C) should enable subtle crickets", mildSummerNight.cricketGain > 0.05f)
   }
+
+  @Test
+  fun testAirQualityReadableBadgeColorInLightMode() {
+    val degradedAqi = com.example.data.model.AirQuality.fromEaqi(eaqi = 52)
+    assertEquals(
+      "Dark mode must preserve original badgeColor",
+      degradedAqi.badgeColor,
+      degradedAqi.readableBadgeColor(isDark = true)
+    )
+    assertTrue(
+      "Light mode must darken bright yellow degraded AQI badge for legible contrast on white cards",
+      degradedAqi.readableBadgeColor(isDark = false) != degradedAqi.badgeColor
+    )
+  }
 }
 
 

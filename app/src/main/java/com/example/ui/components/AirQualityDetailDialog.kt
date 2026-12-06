@@ -48,6 +48,7 @@ fun AirQualityDetailDialog(
     onDismiss: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
+    val aqiColor = airQuality.readableBadgeColor(ext.isDark)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -56,13 +57,13 @@ fun AirQualityDetailDialog(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(airQuality.badgeColor.copy(alpha = 0.2f)),
+                        .background(aqiColor.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.HealthAndSafety,
                         contentDescription = null,
-                        tint = airQuality.badgeColor,
+                        tint = aqiColor,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -93,7 +94,7 @@ fun AirQualityDetailDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(ext.subtleSurface)
-                        .border(1.dp, airQuality.badgeColor.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                        .border(1.dp, aqiColor.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                         .padding(16.dp)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -101,7 +102,7 @@ fun AirQualityDetailDialog(
                             text = "Indice : ${airQuality.eaqi} • ${airQuality.levelName}",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = airQuality.badgeColor
+                                color = aqiColor
                             )
                         )
                         Spacer(modifier = Modifier.height(6.dp))

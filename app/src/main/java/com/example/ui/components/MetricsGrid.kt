@@ -50,8 +50,6 @@ import com.example.data.model.HourlyForecast
 import com.example.data.model.WeatherSource
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalWeatherUnits
-import com.example.ui.theme.WeatherAmber
-import com.example.ui.theme.WeatherCyan
 import com.example.ui.util.WeatherFormatters
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -133,10 +131,11 @@ fun MetricsWindSection(
             modifier = Modifier.padding(horizontal = 4.dp)
         )
 
+        val ext = LocalExtendedColors.current
         MetricCard(
             title = "Vent & Rafales (${activeSource.shortName})",
             icon = Icons.Rounded.Air,
-            accentColor = WeatherCyan,
+            accentColor = ext.accentCyan,
             modifier = Modifier.testTag("wind_metric_card")
         ) {
             WindCompassView(
@@ -174,18 +173,22 @@ fun MetricsPrecipHumidityRow(
     }
     val (max24hPrecipProb, currentPrecipProb, nextHoursRainSum) = hourlyMetrics24h
 
-    val (rainBadgeLabel, rainBadgeColor) = remember(current.precipitation, nextHoursRainSum, max24hPrecipProb) {
+    val rainAccent = if (ext.isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+    val humidityAccent = if (ext.isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
+    val emeraldAccent = if (ext.isDark) Color(0xFF34D399) else Color(0xFF059669)
+
+    val (rainBadgeLabel, rainBadgeColor) = remember(current.precipitation, nextHoursRainSum, max24hPrecipProb, ext.isDark) {
         when {
-            nextHoursRainSum >= 12.0 && current.precipitation >= 0.1 -> "Pluie continue • Cumul élevé" to Color(0xFF38BDF8)
-            nextHoursRainSum >= 12.0 -> "Pluie marquée • Cumul élevé" to Color(0xFF38BDF8)
-            current.precipitation >= 1.5 || nextHoursRainSum >= 5.0 -> "Pluie modérée • Sols saturés" to Color(0xFF38BDF8)
-            current.precipitation >= 0.1 || nextHoursRainSum >= 0.5 -> "Pluie faible • Averses" to Color(0xFF60A5FA)
-            max24hPrecipProb >= 40 -> "Risque d'averses (24h)" to Color(0xFF60A5FA)
-            else -> "Temps sec • Aucun cumul" to Color(0xFF10B981)
+            nextHoursRainSum >= 12.0 && current.precipitation >= 0.1 -> "Pluie continue • Cumul élevé" to ext.accentCyan
+            nextHoursRainSum >= 12.0 -> "Pluie marquée • Cumul élevé" to ext.accentCyan
+            current.precipitation >= 1.5 || nextHoursRainSum >= 5.0 -> "Pluie modérée • Sols saturés" to ext.accentCyan
+            current.precipitation >= 0.1 || nextHoursRainSum >= 0.5 -> "Pluie faible • Averses" to rainAccent
+            max24hPrecipProb >= 40 -> "Risque d'averses (24h)" to rainAccent
+            else -> "Temps sec • Aucun cumul" to emeraldAccent
         }
     }
 
-    val barometricTrend by remember(current.surfacePressure, hourly, units.pressure) {
+    val barometricTrend by remember(current.surfacePressure, hourly, units.pressure, ext.isDark) {
         derivedStateOf {
             val pNow = current.surfacePressure
             val p3hFuture = hourly.getOrNull(3)?.surfacePressure ?: pNow
@@ -197,9 +200,9 @@ fun MetricsPrecipHumidityRow(
                 else -> "Anticyclonique"
             }
             val pColor = when {
-                pNow < 1000.0 || delta3hHpa.roundToInt() <= -3 -> WeatherAmber
-                pNow > 1020.0 -> Color(0xFF34D399)
-                else -> WeatherCyan
+                pNow < 1000.0 || delta3hHpa.roundToInt() <= -3 -> ext.accentAmber
+                pNow > 1020.0 -> emeraldAccent
+                else -> ext.accentCyan
             }
             Triple(trendStr, regimeStr, pColor)
         }
@@ -214,7 +217,7 @@ fun MetricsPrecipHumidityRow(
             MetricCard(
                 title = "Précipitations",
                 icon = Icons.Rounded.WaterDrop,
-                accentColor = Color(0xFF60A5FA),
+                accentColor = rainAccent,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("precipitation_metric_card")
@@ -251,7 +254,7 @@ fun MetricsPrecipHumidityRow(
                                 fontWeight = FontWeight.SemiBold
                             ),
                             minFontSize = 8.5.sp,
-                            color = if (nextHoursRainSum >= 0.1) Color(0xFF60A5FA) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (nextHoursRainSum >= 0.1) rainAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .padding(bottom = 3.dp)
@@ -261,6 +264,7 @@ fun MetricsPrecipHumidityRow(
                     // Lightweight static progress bar cached via drawWithCache
                     val precipFraction = (max24hPrecipProb / 100f).coerceIn(0f, 1f)
                     val trackColor = ext.divider
+                    val precipBarColor = ext.accentCyan
                     Spacer(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -277,7 +281,7 @@ fun MetricsPrecipHumidityRow(
                                     )
                                     if (fillW > 0f) {
                                         drawRoundRect(
-                                            color = Color(0xFF38BDF8),
+                                            color = precipBarColor,
                                             size = fillSize,
                                             cornerRadius = corner
                                         )
@@ -335,7 +339,7 @@ fun MetricsPrecipHumidityRow(
             MetricCard(
                 title = "Humidité",
                 icon = Icons.Rounded.Opacity,
-                accentColor = Color(0xFF2DD4BF),
+                accentColor = humidityAccent,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("humidity_metric_card")
@@ -389,7 +393,7 @@ fun MetricsPrecipHumidityRow(
                                     )
                                     if (fillW > 0f) {
                                         drawRoundRect(
-                                            color = Color(0xFF2DD4BF),
+                                            color = humidityAccent,
                                             size = fillSize,
                                             cornerRadius = corner
                                         )
@@ -440,11 +444,12 @@ fun MetricsDewVisibilityRow(
     todayForecast: DailyForecast? = null,
     modifier: Modifier = Modifier
 ) {
+    val ext = LocalExtendedColors.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val dewStats by remember(todayForecast, hourly, current.temperature, current.dewPoint) {
+        val dewStats by remember(todayForecast, hourly, current.temperature, current.dewPoint, ext.isDark) {
             derivedStateOf {
                 val diff = (current.temperature - current.dewPoint).coerceAtLeast(0.0)
                 val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
@@ -457,9 +462,9 @@ fun MetricsDewVisibilityRow(
                     else -> "Air sain sans buée"
                 }
                 val color = when {
-                    current.dewPoint <= 0.0 && frostPossible -> Color(0xFF67E8F9)
-                    diff <= 2.5 -> Color(0xFFFBBF24)
-                    else -> Color(0xFF34D399)
+                    current.dewPoint <= 0.0 && frostPossible -> if (ext.isDark) Color(0xFF67E8F9) else ext.accentCyan
+                    diff <= 2.5 -> if (ext.isDark) Color(0xFFFBBF24) else ext.accentAmber
+                    else -> if (ext.isDark) Color(0xFF34D399) else Color(0xFF059669)
                 }
                 val subtitle = when {
                     frostPossible -> "Condensation & gel blanc possibles"
@@ -555,7 +560,7 @@ fun MetricsDewVisibilityRow(
             }
 
             // Visibilité horizontale via derivedStateOf
-            val visibilityStats by remember(current.visibilityMeters) {
+            val visibilityStats by remember(current.visibilityMeters, ext.isDark) {
                 derivedStateOf {
                     val visKm = current.visibilityMeters / 1000.0
                     val display = if (visKm >= 1.0) {
@@ -570,10 +575,10 @@ fun MetricsDewVisibilityRow(
                         else -> "Faible (Brouillard)"
                     }
                     val color = when {
-                        visKm >= 10.0 -> Color(0xFF38BDF8)
-                        visKm >= 5.0 -> Color(0xFF34D399)
-                        visKm >= 1.0 -> Color(0xFFFBBF24)
-                        else -> Color(0xFFF87171)
+                        visKm >= 10.0 -> ext.accentCyan
+                        visKm >= 5.0 -> if (ext.isDark) Color(0xFF34D399) else Color(0xFF059669)
+                        visKm >= 1.0 -> if (ext.isDark) Color(0xFFFBBF24) else ext.accentAmber
+                        else -> if (ext.isDark) Color(0xFFF87171) else Color(0xFFDC2626)
                     }
                     Triple(display, status, color)
                 }
@@ -680,10 +685,12 @@ fun AirQualityMetricCard(
     onOpenAirQualityDetails: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ext = LocalExtendedColors.current
+    val aqiColor = airQuality.readableBadgeColor(ext.isDark)
     MetricCard(
         title = "Qualité de l'Air (AQI Européen)",
         icon = Icons.Rounded.FilterDrama,
-        accentColor = airQuality.badgeColor,
+        accentColor = aqiColor,
         modifier = modifier.testTag("aqi_metric_card")
     ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -699,14 +706,14 @@ fun AirQualityMetricCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(airQuality.badgeColor.copy(alpha = 0.2f))
+                                .background(aqiColor.copy(alpha = 0.2f))
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             AutoResizedText(
                                 text = "EAQI ${airQuality.eaqi}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 minFontSize = 9.sp,
-                                color = airQuality.badgeColor
+                                color = aqiColor
                             )
                         }
 
@@ -723,7 +730,6 @@ fun AirQualityMetricCard(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    val ext = LocalExtendedColors.current
                     Surface(
                         onClick = onOpenAirQualityDetails,
                         shape = RoundedCornerShape(8.dp),

@@ -404,7 +404,7 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
-            lastSuccessfulReportsByCityId[location.id] = report
+            lastSuccessfulReportsByCityId[cacheKey] = report
             report
         } catch (networkEx: Exception) {
             // If offline, retrieve from local Room/memory cache strictly for this exact city.id
@@ -433,9 +433,10 @@ class WeatherRepository @JvmOverloads constructor(
                 if (forecastDto != null) {
                     val probDto = entity.probJson?.let { forecastAdapter.fromJson(it) }
                     val aqiDto = entity.aqiJson?.let { aqiAdapter.fromJson(it) }
+                    val actualCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
                     return@withContext buildReportFromDtos(
                         location = location,
-                        source = source,
+                        source = actualCachedSource,
                         lat = lat,
                         lon = lon,
                         forecastDto = forecastDto,
@@ -447,9 +448,17 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             } catch (_: Exception) {}
         }
-        val memoryCached = lastSuccessfulReportsByCityId[location.id]
-        if (memoryCached != null) {
-            return@withContext memoryCached.copy(isFromCache = true, activeSource = source)
+        // Strict per-(cityId, source) lookup first; if falling back to another source for this exact city,
+        // preserve its truthful activeSource instead of mislabeling AROME HD data as ECMWF.
+        val exactMemoryCached = lastSuccessfulReportsByCityId[key]
+        if (exactMemoryCached != null) {
+            return@withContext exactMemoryCached.copy(isFromCache = true)
+        }
+        val sameCityOtherSource = WeatherSource.entries
+            .mapNotNull { candidate -> lastSuccessfulReportsByCityId["${location.id}_${candidate.id}"] }
+            .maxByOrNull { it.cacheTimestamp ?: 0L }
+        if (sameCityOtherSource != null) {
+            return@withContext sameCityOtherSource.copy(isFromCache = true)
         }
         null
     }

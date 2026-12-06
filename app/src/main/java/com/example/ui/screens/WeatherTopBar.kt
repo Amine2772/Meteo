@@ -123,8 +123,8 @@ internal fun WeatherTopAppBar(
             WeatherIconType.SNOWY -> 71 to activeIsDay
         }
     }
-    val activeConditionText = remember(activeWeatherCode, activeIsDay) {
-        WeatherFormatters.getWeatherDescription(activeWeatherCode, activeIsDay)
+    val activeConditionText = remember(displayReport?.current?.weatherCode, displayReport?.current?.isDay) {
+        displayReport?.current?.let { WeatherFormatters.getWeatherDescription(it.weatherCode, it.isDay) }.orEmpty()
     }
 
     Column(

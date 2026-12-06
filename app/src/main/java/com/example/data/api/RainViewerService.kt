@@ -247,6 +247,9 @@ object RainViewerService {
                     putCachedTile(url, img, byteCount)
                     img
                 }
+            } catch (_: OutOfMemoryError) {
+                clearMemoryCache()
+                null
             } catch (_: Exception) {
                 null
             }
