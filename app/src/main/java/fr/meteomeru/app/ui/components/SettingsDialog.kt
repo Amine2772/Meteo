@@ -2,10 +2,6 @@ package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -281,12 +277,10 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Scrollable Tab Body
+                // Scrollable Tab Body with flagship subtle scale + fade depth transition
                 AnimatedContent(
                     targetState = activeTab,
-                    transitionSpec = {
-                        fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(110))
-                    },
+                    transitionSpec = { IosMotion.ContentSwapTransition },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),

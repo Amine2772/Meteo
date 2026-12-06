@@ -1,10 +1,10 @@
 package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.WeatherUnits
@@ -632,78 +634,104 @@ fun OutdoorActivityPlannerCard(
                 }
             }
 
-            // Selected Activity Detail Panel
-            AnimatedContent(
-                targetState = selectedRec,
-                transitionSpec = {
-                    fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(110))
-                },
-                label = "activity_detail_content"
-            ) { rec ->
-                val scoreColor = activityScoreColor(rec.score, ext.isDark)
-                val trackColor = ext.divider
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(ext.subtleSurface)
-                        .border(1.dp, scoreColor.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            // Selected Activity Detail Panel with GPU-phase spring ring, rolling score & animated 12h bars
+            val targetScoreColor = activityScoreColor(selectedRec.score, ext.isDark)
+            val animatedScoreColor = animateColorAsState(
+                targetValue = targetScoreColor,
+                animationSpec = IosMotion.ColorSpring,
+                label = "activity_score_color"
+            )
+            val animatedArcFraction = animateFloatAsState(
+                targetValue = (selectedRec.score / 100f).coerceIn(0f, 1f),
+                animationSpec = IosMotion.FluidFloatSpring,
+                label = "activity_arc_sweep"
+            )
+            val animatedScoreInt by animateIntAsState(
+                targetValue = selectedRec.score,
+                animationSpec = IosMotion.TempIntSpring,
+                label = "activity_score_int"
+            )
+            val barRevealProgress = remember { Animatable(1f) }
+            var hasRenderedBars by remember { mutableStateOf(false) }
+            LaunchedEffect(selectedRec.type) {
+                if (!hasRenderedBars) {
+                    hasRenderedBars = true
+                } else {
+                    barRevealProgress.snapTo(0.28f)
+                    barRevealProgress.animateTo(1f, animationSpec = IosMotion.FluidFloatSpring)
+                }
+            }
+            val trackColor = ext.divider
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ext.subtleSurface)
+                    .border(1.dp, animatedScoreColor.value.copy(alpha = 0.32f), RoundedCornerShape(16.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    // Persistent Circular Score Ring (smoothly glides across activity switches!)
+                    Box(
+                        modifier = Modifier.size(56.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        // Circular Score Ring
-                        Box(
-                            modifier = Modifier.size(56.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Canvas(modifier = Modifier.size(56.dp)) {
-                                val sw = 5.5.dp.toPx()
-                                val inset = sw / 2f
-                                val arcSize = Size(size.width - sw, size.height - sw)
-                                drawArc(
-                                    color = trackColor,
-                                    startAngle = -90f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    topLeft = Offset(inset, inset),
-                                    size = arcSize,
-                                    style = Stroke(width = sw, cap = StrokeCap.Round)
-                                )
-                                drawArc(
-                                    color = scoreColor,
-                                    startAngle = -90f,
-                                    sweepAngle = (rec.score / 100f) * 360f,
-                                    useCenter = false,
-                                    topLeft = Offset(inset, inset),
-                                    size = arcSize,
-                                    style = Stroke(width = sw, cap = StrokeCap.Round)
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "${rec.score}",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 15.sp
-                                    ),
-                                    color = scoreColor
-                                )
-                                Text(
-                                    text = "/100",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-                                    color = ext.textTertiary
-                                )
-                            }
+                        Canvas(modifier = Modifier.size(56.dp)) {
+                            val sw = 5.5.dp.toPx()
+                            val inset = sw / 2f
+                            val arcSize = Size(size.width - sw, size.height - sw)
+                            drawArc(
+                                color = trackColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = sw, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = animatedScoreColor.value,
+                                startAngle = -90f,
+                                sweepAngle = animatedArcFraction.value * 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = sw, cap = StrokeCap.Round)
+                            )
                         }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "$animatedScoreInt",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp
+                                ),
+                                color = animatedScoreColor.value
+                            )
+                            Text(
+                                text = "/100",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                                color = ext.textTertiary
+                            )
+                        }
+                    }
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
 
+                    AnimatedContent(
+                        targetState = selectedRec,
+                        transitionSpec = { IosMotion.ContentSwapTransition },
+                        modifier = Modifier.weight(1f),
+                        label = "activity_detail_text"
+                    ) { rec ->
+                        val recColor = activityScoreColor(rec.score, ext.isDark)
                         Column(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Row(
@@ -727,7 +755,7 @@ fun OutdoorActivityPlannerCard(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(7.dp))
-                                        .background(scoreColor.copy(alpha = 0.18f))
+                                        .background(recColor.copy(alpha = 0.18f))
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
@@ -736,7 +764,7 @@ fun OutdoorActivityPlannerCard(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp
                                         ),
-                                        color = scoreColor,
+                                        color = recColor,
                                         maxLines = 1,
                                         softWrap = false
                                     )
@@ -749,7 +777,7 @@ fun OutdoorActivityPlannerCard(
                                 Icon(
                                     imageVector = Icons.Rounded.Schedule,
                                     contentDescription = null,
-                                    tint = scoreColor,
+                                    tint = recColor,
                                     modifier = Modifier.size(12.dp)
                                 )
                                 AutoResizedText(
@@ -759,7 +787,7 @@ fun OutdoorActivityPlannerCard(
                                         fontSize = 11.sp
                                     ),
                                     minFontSize = 9.sp,
-                                    color = scoreColor,
+                                    color = recColor,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -782,59 +810,60 @@ fun OutdoorActivityPlannerCard(
                             )
                         }
                     }
+                }
 
-                    // Compact 12-hour visual quality timeline bar (single-node Canvas for 120Hz scrolling)
-                    if (rec.slots.size >= 4) {
-                        val slotColors = remember(rec.slots, ext.isDark) {
-                            rec.slots.map { slot ->
-                                val base = activityScoreColor(slot.score, ext.isDark)
-                                if (slot.isBestWindow) base else base.copy(alpha = 0.36f)
+                // Compact 12-hour visual quality timeline bar (single-node Canvas with spring growth)
+                if (selectedRec.slots.size >= 4) {
+                    val slotColors = remember(selectedRec.slots, ext.isDark) {
+                        selectedRec.slots.map { slot ->
+                            val base = activityScoreColor(slot.score, ext.isDark)
+                            if (slot.isBestWindow) base else base.copy(alpha = 0.36f)
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                        ) {
+                            val count = selectedRec.slots.size
+                            val gap = 3.dp.toPx()
+                            val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                            val cr = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                            val reveal = barRevealProgress.value
+                            for (i in 0 until count) {
+                                val frac = (selectedRec.slots[i].score / 100f).coerceIn(0.18f, 1f) * reveal
+                                val barH = (size.height * frac).coerceAtLeast(3f)
+                                drawRoundRect(
+                                    color = slotColors[i],
+                                    topLeft = Offset(i * (barW + gap), size.height - barH),
+                                    size = Size(barW, barH),
+                                    cornerRadius = cr
+                                )
                             }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(22.dp)
-                            ) {
-                                val count = rec.slots.size
-                                val gap = 3.dp.toPx()
-                                val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
-                                val cr = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                                for (i in 0 until count) {
-                                    val frac = (rec.slots[i].score / 100f).coerceIn(0.18f, 1f)
-                                    val barH = size.height * frac
-                                    drawRoundRect(
-                                        color = slotColors[i],
-                                        topLeft = Offset(i * (barW + gap), size.height - barH),
-                                        size = Size(barW, barH),
-                                        cornerRadius = cr
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                val firstLbl = rec.slots.first().hourLabel
-                                val midLbl = rec.slots[rec.slots.size / 2].hourLabel
-                                val lastLbl = rec.slots.last().hourLabel
-                                Text(
-                                    text = firstLbl,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    color = ext.textTertiary
-                                )
-                                Text(
-                                    text = midLbl,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    color = ext.textTertiary
-                                )
-                                Text(
-                                    text = lastLbl,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    color = ext.textTertiary
-                                )
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            val firstLbl = selectedRec.slots.first().hourLabel
+                            val midLbl = selectedRec.slots[selectedRec.slots.size / 2].hourLabel
+                            val lastLbl = selectedRec.slots.last().hourLabel
+                            Text(
+                                text = firstLbl,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                color = ext.textTertiary
+                            )
+                            Text(
+                                text = midLbl,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                color = ext.textTertiary
+                            )
+                            Text(
+                                text = lastLbl,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                color = ext.textTertiary
+                            )
                         }
                     }
                 }

@@ -2,22 +2,7 @@ package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,16 +19,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stars
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,7 +49,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,14 +62,9 @@ import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
-import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.WeatherUnits
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.WaterDrop
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.PI
@@ -260,41 +242,6 @@ fun calculateSunTime(
     )
 }
 
-/**
- * Carte Éphéméride Solaire & Lunaire complète :
- * 1. Heure de lever et de coucher du soleil.
- * 2. Durée du jour restante (avec progression solaire).
- * 3. Phase actuelle de la lune (avec pourcentage d'illumination et rendu 3D de la lune).
- * 4. Score d'observation astronomique (Stargazing Index & Indice de Bortle officiel).
- */
-@Composable
-fun SunMoonEphemerisCard(
-    todayForecast: DailyForecast?,
-    current: CurrentConditions,
-    hourly: List<HourlyForecast> = emptyList(),
-    city: fr.meteomeru.app.data.model.CityLocation = fr.meteomeru.app.data.model.CityLocation.MERU,
-    spaceWeather: fr.meteomeru.app.data.model.SpaceWeatherInfo = fr.meteomeru.app.data.model.SpaceWeatherInfo(),
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        SunCyclesAndMoonCard(
-            todayForecast = todayForecast,
-            current = current,
-            city = city
-        )
-        AstroNightSkyCard(
-            todayForecast = todayForecast,
-            current = current,
-            hourly = hourly,
-            city = city,
-            spaceWeather = spaceWeather
-        )
-    }
-}
-
 @Composable
 fun SunCyclesAndMoonCard(
     todayForecast: DailyForecast?,
@@ -323,7 +270,16 @@ fun SunCyclesAndMoonCard(
         Brush.horizontalGradient(listOf(Color(0xFF818CF8), Color(0xFFE2E8F0)))
     }
 
-    val subtlePulse = 1.0f
+    val targetArcT = if (sunCalc.isDaytime) {
+        sunCalc.sunProgressFraction.coerceIn(0.03f, 0.97f)
+    } else {
+        sunCalc.nightProgressFraction.coerceIn(0.04f, 0.96f)
+    }
+    val animatedArcT = animateFloatAsState(
+        targetValue = targetArcT,
+        animationSpec = IosMotion.FluidFloatSpring,
+        label = "ephemeris_orb_arc"
+    )
 
     val ext = LocalExtendedColors.current
     val cardBg = ext.cardBackground
@@ -573,12 +529,12 @@ fun SunCyclesAndMoonCard(
                         }
                     }
 
-                    // Trajectoire en arc temps réel (Arc Solaire doré le jour / Arc Nocturne argenté la nuit) via Modifier.drawWithCache
+                    // Trajectoire en arc temps réel (Arc Solaire doré le jour / Arc Nocturne argenté la nuit)
+                    // Spring-animated cursor read strictly inside onDrawBehind (0 recompositions, zero empty graphicsLayer)
                     Spacer(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
-                            .graphicsLayer()
                             .drawWithCache {
                                 val w = size.width
                                 val h = size.height
@@ -602,19 +558,16 @@ fun SunCyclesAndMoonCard(
                                 }
                                 val trackStroke = Stroke(width = 2.5f, cap = StrokeCap.Round)
                                 val passedStroke = Stroke(width = 3.8f, cap = StrokeCap.Round)
+                                val dayGlowColor = Color(0xFFFFD166).copy(alpha = 0.34f)
+                                val nightGlowColor = Color(0xFFC7D2FE).copy(alpha = 0.36f)
 
-                                val activeT = if (isDayArc) {
-                                    sunCalc.sunProgressFraction.coerceIn(0.03f, 0.97f)
-                                } else {
-                                    sunCalc.nightProgressFraction.coerceIn(0.04f, 0.96f)
-                                }
+                                onDrawBehind {
+                                    val activeT = animatedArcT.value.coerceIn(0.03f, 0.97f)
+                                    val oneMinusT = 1f - activeT
+                                    val cursorX = oneMinusT * oneMinusT * p0X + 2f * oneMinusT * activeT * p1X + activeT * activeT * p2X
+                                    val cursorY = oneMinusT * oneMinusT * p0Y + 2f * oneMinusT * activeT * p1Y + activeT * activeT * p2Y
+                                    val cursorCenter = Offset(cursorX, cursorY)
 
-                                val oneMinusT = 1f - activeT
-                                val cursorX = oneMinusT * oneMinusT * p0X + 2f * oneMinusT * activeT * p1X + activeT * activeT * p2X
-                                val cursorY = oneMinusT * oneMinusT * p0Y + 2f * oneMinusT * activeT * p1Y + activeT * activeT * p2Y
-                                val cursorCenter = Offset(cursorX, cursorY)
-
-                                if (activeT > 0f) {
                                     passedPath.rewind()
                                     passedPath.moveTo(p0X, p0Y)
                                     val steps = 28
@@ -625,27 +578,7 @@ fun SunCyclesAndMoonCard(
                                         val sy = omt * omt * p0Y + 2f * omt * frac * p1Y + frac * frac * p2Y
                                         passedPath.lineTo(sx, sy)
                                     }
-                                }
 
-                                val cursorGlowBrush = if (isDayArc) {
-                                    Brush.radialGradient(
-                                        colors = listOf(Color(0xFFFFD166).copy(alpha = 0.75f), Color.Transparent),
-                                        center = cursorCenter,
-                                        radius = 18f
-                                    )
-                                } else {
-                                    Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFFC7D2FE).copy(alpha = 0.78f),
-                                            Color(0xFF818CF8).copy(alpha = 0.35f),
-                                            Color.Transparent
-                                        ),
-                                        center = cursorCenter,
-                                        radius = 19f
-                                    )
-                                }
-
-                                onDrawBehind {
                                     // Horizon line
                                     drawLine(
                                         color = horizonLineColor,
@@ -660,18 +593,16 @@ fun SunCyclesAndMoonCard(
                                         style = trackStroke
                                     )
 
-                                    if (activeT > 0f) {
-                                        drawPath(
-                                            path = passedPath,
-                                            brush = if (isDayArc) sunArcGradient else nightArcGradient,
-                                            style = passedStroke
-                                        )
-                                    }
+                                    drawPath(
+                                        path = passedPath,
+                                        brush = if (isDayArc) sunArcGradient else nightArcGradient,
+                                        style = passedStroke
+                                    )
 
                                     if (isDayArc) {
                                         drawCircle(
-                                            brush = cursorGlowBrush,
-                                            radius = 18f,
+                                            color = dayGlowColor,
+                                            radius = 16f,
                                             center = cursorCenter
                                         )
                                         drawCircle(
@@ -686,8 +617,8 @@ fun SunCyclesAndMoonCard(
                                         )
                                     } else {
                                         drawCircle(
-                                            brush = cursorGlowBrush,
-                                            radius = 19f,
+                                            color = nightGlowColor,
+                                            radius = 17f,
                                             center = cursorCenter
                                         )
                                         drawCircle(
@@ -841,7 +772,7 @@ fun SunCyclesAndMoonCard(
                                 val illumination = moonInfo.illuminationPercent
 
                                 val auraBrush = Brush.radialGradient(
-                                    colors = listOf(Color(0xFF818CF8).copy(alpha = 0.35f * subtlePulse), Color.Transparent),
+                                    colors = listOf(Color(0xFF818CF8).copy(alpha = 0.35f), Color.Transparent),
                                     center = center,
                                     radius = radius * 1.55f
                                 )

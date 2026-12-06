@@ -1,5 +1,6 @@
 package fr.meteomeru.app.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,13 +44,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
-import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -61,46 +62,6 @@ private data class DewPointMetrics(
     val color: Color,
     val subtitle: String
 )
-
-@Composable
-fun MetricsGrid(
-    current: CurrentConditions,
-    hourly: List<HourlyForecast>,
-    airQuality: AirQuality,
-    todayForecast: DailyForecast? = null,
-    onOpenAirQualityDetails: () -> Unit,
-    nightAstronomyContent: (@Composable () -> Unit)? = null,
-    includeUvAndAqi: Boolean = true,
-    city: CityLocation = CityLocation.MERU,
-    activeSource: WeatherSource = WeatherSource.AROME_HD,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        MetricsWindSection(current = current, hourly = hourly, activeSource = activeSource)
-        MetricsPrecipHumidityRow(current = current, hourly = hourly)
-        MetricsDewVisibilityRow(current = current, hourly = hourly, todayForecast = todayForecast)
-        HomeAndForestTelemetrySection(
-            current = current,
-            hourly = hourly,
-            todayForecast = todayForecast,
-            city = city
-        )
-        if (!current.isDay && nightAstronomyContent != null) {
-            nightAstronomyContent()
-        }
-        if (includeUvAndAqi) {
-            UvAndAirQualitySection(
-                current = current,
-                airQuality = airQuality,
-                todayForecast = todayForecast,
-                onOpenAirQualityDetails = onOpenAirQualityDetails
-            )
-        }
-    }
-}
 
 @Composable
 fun MetricsWindSection(
@@ -261,8 +222,12 @@ fun MetricsPrecipHumidityRow(
                         )
                     }
 
-                    // Lightweight static progress bar cached via drawWithCache
-                    val precipFraction = (max24hPrecipProb / 100f).coerceIn(0f, 1f)
+                    // Draw-phase spring progress bar (0 recompositions during city/model switches!)
+                    val animatedPrecipFraction = animateFloatAsState(
+                        targetValue = (max24hPrecipProb / 100f).coerceIn(0f, 1f),
+                        animationSpec = IosMotion.FluidFloatSpring,
+                        label = "precip_bar_fraction"
+                    )
                     val trackColor = ext.divider
                     val precipBarColor = ext.accentCyan
                     Spacer(
@@ -271,18 +236,17 @@ fun MetricsPrecipHumidityRow(
                             .height(6.dp)
                             .drawWithCache {
                                 val corner = CornerRadius(size.height / 2f, size.height / 2f)
-                                val fillW = size.width * precipFraction
-                                val fillSize = Size(fillW, size.height)
                                 onDrawBehind {
                                     drawRoundRect(
                                         color = trackColor,
                                         size = size,
                                         cornerRadius = corner
                                     )
-                                    if (fillW > 0f) {
+                                    val fillW = size.width * animatedPrecipFraction.value
+                                    if (fillW > 0.5f) {
                                         drawRoundRect(
                                             color = precipBarColor,
-                                            size = fillSize,
+                                            size = Size(fillW, size.height),
                                             cornerRadius = corner
                                         )
                                     }
@@ -374,8 +338,12 @@ fun MetricsPrecipHumidityRow(
                         )
                     }
 
-                    // Lightweight static progress bar cached via drawWithCache
-                    val humFraction = (current.humidity / 100f).coerceIn(0f, 1f)
+                    // Draw-phase spring progress bar (0 recompositions during city/model switches!)
+                    val animatedHumFraction = animateFloatAsState(
+                        targetValue = (current.humidity / 100f).coerceIn(0f, 1f),
+                        animationSpec = IosMotion.FluidFloatSpring,
+                        label = "humidity_bar_fraction"
+                    )
                     val humTrackColor = ext.divider
                     Spacer(
                         modifier = Modifier
@@ -383,18 +351,17 @@ fun MetricsPrecipHumidityRow(
                             .height(6.dp)
                             .drawWithCache {
                                 val corner = CornerRadius(size.height / 2f, size.height / 2f)
-                                val fillW = size.width * humFraction
-                                val fillSize = Size(fillW, size.height)
                                 onDrawBehind {
                                     drawRoundRect(
                                         color = humTrackColor,
                                         size = size,
                                         cornerRadius = corner
                                     )
-                                    if (fillW > 0f) {
+                                    val fillW = size.width * animatedHumFraction.value
+                                    if (fillW > 0.5f) {
                                         drawRoundRect(
                                             color = humidityAccent,
-                                            size = fillSize,
+                                            size = Size(fillW, size.height),
                                             cornerRadius = corner
                                         )
                                     }
@@ -653,30 +620,6 @@ fun MetricsDewVisibilityRow(
                 }
             }
         }
-}
-
-@Composable
-fun UvAndAirQualitySection(
-    current: CurrentConditions,
-    airQuality: AirQuality,
-    todayForecast: DailyForecast? = null,
-    onOpenAirQualityDetails: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        UvIndexCard(
-            airQuality = airQuality,
-            todayForecast = todayForecast,
-            isDay = current.isDay
-        )
-        AirQualityMetricCard(
-            airQuality = airQuality,
-            onOpenAirQualityDetails = onOpenAirQualityDetails
-        )
-    }
 }
 
 @Composable

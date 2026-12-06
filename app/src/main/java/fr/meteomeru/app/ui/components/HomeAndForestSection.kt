@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Forest
@@ -449,24 +448,6 @@ fun computeForestAndSoilTelemetry(
         residualRiskPeakGustKmh = peakGust12h,
         residualRiskBadge = residualBadge
     )
-}
-
-@Composable
-fun HomeAndForestTelemetrySection(
-    current: CurrentConditions,
-    hourly: List<HourlyForecast>,
-    todayForecast: DailyForecast?,
-    city: CityLocation = CityLocation.MERU,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        ThermalInversionCard(current = current, hourly = hourly, city = city)
-        HomeComfortCard(current = current, hourly = hourly)
-        ForestTrailsCard(current = current, hourly = hourly, todayForecast = todayForecast)
-    }
 }
 
 @Composable

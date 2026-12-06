@@ -1,8 +1,10 @@
 package fr.meteomeru.app.ui.util
 
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
@@ -10,19 +12,36 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -73,27 +92,138 @@ object IosMotion {
         stiffness = 420f
     )
 
-    /** Critically smooth vertical size spring for iOS-style accordions and expandable cards. */
+    /** Flagship critically smooth vertical size spring for iOS-style accordions and expandable cards. */
     val AccordionSizeSpring: SpringSpec<IntSize> = spring(
         dampingRatio = 0.88f,
         stiffness = 390f
     )
 
-    /** Pre-allocated iOS-like vertical accordion enter transition (interruptible spring + subtle fade). */
+    /** Snappy flagship offset spring for directional rolling numbers & headers. */
+    val SlideOffsetSpring: SpringSpec<IntOffset> = spring(
+        dampingRatio = 0.88f,
+        stiffness = 480f
+    )
+
+    /** Top-anchored optical pivot so accordions bloom naturally downward without jitter. */
+    private val TopAnchorOrigin = TransformOrigin(0.5f, 0f)
+
+    /** Pre-allocated flagship vertical accordion enter transition (spring unfold + optical scale + fade). */
     val AccordionEnter: EnterTransition =
-        fadeIn(animationSpec = tween(durationMillis = 200)) +
+        fadeIn(animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)) +
+            scaleIn(
+                initialScale = 0.985f,
+                transformOrigin = TopAnchorOrigin,
+                animationSpec = SnappyFloatSpring
+            ) +
             expandVertically(
                 animationSpec = AccordionSizeSpring,
                 expandFrom = Alignment.Top
             )
 
-    /** Pre-allocated iOS-like vertical accordion exit transition. */
+    /** Pre-allocated flagship vertical accordion exit transition. */
     val AccordionExit: ExitTransition =
-        fadeOut(animationSpec = tween(durationMillis = 140)) +
+        fadeOut(animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing)) +
+            scaleOut(
+                targetScale = 0.985f,
+                transformOrigin = TopAnchorOrigin,
+                animationSpec = tween(durationMillis = 130)
+            ) +
             shrinkVertically(
                 animationSpec = AccordionSizeSpring,
                 shrinkTowards = Alignment.Top
             )
+
+    /** Pre-allocated flagship tab & panel swap transition (clean depth crossfade, zero layout jank). */
+    val ContentSwapTransition: ContentTransform =
+        (fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+            scaleIn(initialScale = 0.975f, animationSpec = SnappyFloatSpring))
+            .togetherWith(
+                fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)) +
+                    scaleOut(targetScale = 0.985f, animationSpec = tween(durationMillis = 110))
+            )
+
+    private val RollingUpTransition: ContentTransform =
+        (slideInVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.42f).toInt() } +
+            fadeIn(animationSpec = tween(durationMillis = 190)))
+            .togetherWith(
+                slideOutVertically(animationSpec = SlideOffsetSpring) { h -> -(h * 0.42f).toInt() } +
+                    fadeOut(animationSpec = tween(durationMillis = 130))
+            )
+
+    private val RollingDownTransition: ContentTransform =
+        (slideInVertically(animationSpec = SlideOffsetSpring) { h -> -(h * 0.42f).toInt() } +
+            fadeIn(animationSpec = tween(durationMillis = 190)))
+            .togetherWith(
+                slideOutVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.42f).toInt() } +
+                    fadeOut(animationSpec = tween(durationMillis = 130))
+            )
+
+    /** Pre-allocated directional odometer transition for flagship counters (Hero temperature, scores). */
+    fun rollingNumberTransition(goingUp: Boolean): ContentTransform =
+        if (goingUp) RollingUpTransition else RollingDownTransition
+
+    /** Pre-allocated subtle header title/subtitle crossfade when swiping cities. */
+    val HeaderTitleTransition: ContentTransform =
+        (fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
+            slideInVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.25f).toInt() })
+            .togetherWith(
+                fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)) +
+                    slideOutVertically(animationSpec = tween(durationMillis = 120)) { h -> -(h * 0.20f).toInt() }
+            )
+
+    /**
+     * Computes the cumulative compass angle closest to [currentAngle] for [targetDegrees] (0..359),
+     * preventing ugly 350° backwards spins across the North (0° / 360°) meridian.
+     */
+    fun shortestCompassTargetAngle(currentAngle: Float, targetDegrees: Int): Float {
+        val currentMod = ((currentAngle % 360f) + 360f) % 360f
+        val targetMod = ((targetDegrees % 360) + 360) % 360
+        var delta = targetMod.toFloat() - currentMod
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+        return currentAngle + delta
+    }
+}
+
+/**
+ * Zero-recomposition, GPU-only one-shot diagonal specular glass highlight sweep.
+ * Draws nothing when [progressProvider] is outside (0f, 1f), costing 0% CPU/GPU at rest.
+ */
+fun Modifier.glassSheenSweep(
+    progressProvider: () -> Float,
+    cornerDp: Dp,
+    sheenColor: Color
+): Modifier = this.drawWithCache {
+    val radius = cornerDp.toPx()
+    val clipRoundPath = Path().apply {
+        addRoundRect(
+            RoundRect(
+                rect = Rect(Offset.Zero, size),
+                cornerRadius = CornerRadius(radius, radius)
+            )
+        )
+    }
+    val bandWidth = (size.width * 0.44f).coerceAtLeast(1f)
+    val sheenBrush = Brush.linearGradient(
+        colors = listOf(Color.Transparent, sheenColor, Color.Transparent),
+        start = Offset.Zero,
+        end = Offset(bandWidth, size.height * 0.38f)
+    )
+    val bandSize = androidx.compose.ui.geometry.Size(bandWidth, size.height)
+
+    onDrawWithContent {
+        drawContent()
+        val p = progressProvider()
+        if (p > 0.001f && p < 0.999f) {
+            val travel = size.width + bandWidth
+            val offsetX = -bandWidth + travel * p
+            clipPath(clipRoundPath) {
+                translate(left = offsetX) {
+                    drawRect(brush = sheenBrush, size = bandSize)
+                }
+            }
+        }
+    }
 }
 
 /**

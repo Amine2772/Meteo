@@ -1,13 +1,10 @@
 package fr.meteomeru.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +65,8 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.ui.util.glassSheenSweep
+import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import kotlin.math.roundToInt
 
 @Composable
@@ -76,23 +76,41 @@ private fun AnimatedHeroTemperatureText(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val animatedInt by animateIntAsState(
-        targetValue = temperature.roundToInt(),
-        animationSpec = IosMotion.TempIntSpring,
-        label = "hero_temp_int"
+    val targetTempInt = temperature.roundToInt()
+    val animationsAllowed = rememberAreAnimationsAllowed()
+    val heroStyle = MaterialTheme.typography.displayLarge.copy(
+        fontSize = fontSize,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-2.5).sp
     )
-    Text(
-        text = "$animatedInt",
-        style = MaterialTheme.typography.displayLarge.copy(
-            fontSize = fontSize,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-2.5).sp
-        ),
-        color = color,
-        maxLines = 1,
-        softWrap = false,
-        modifier = modifier
-    )
+
+    if (!animationsAllowed) {
+        Text(
+            text = "$targetTempInt",
+            style = heroStyle,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = modifier
+        )
+    } else {
+        AnimatedContent(
+            targetState = targetTempInt,
+            transitionSpec = {
+                IosMotion.rollingNumberTransition(goingUp = targetState >= initialState)
+            },
+            label = "hero_temp_odometer",
+            modifier = modifier
+        ) { tempVal ->
+            Text(
+                text = "$tempVal",
+                style = heroStyle,
+                color = color,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
 }
 
 @Composable
@@ -142,6 +160,23 @@ fun WeatherHeroCard(
     val cardBorder = ext.cardBorder
     val sheenTop = if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
     val sheenBottom = if (ext.isDark) Color.White.copy(alpha = 0.02f) else Color.White.copy(alpha = 0.05f)
+    val sweepSheenColor = if (ext.isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.34f)
+
+    // One-shot diagonal specular glass sweep strictly on city change or live refresh (0% idle cost)
+    val animationsAllowed = rememberAreAnimationsAllowed()
+    val glassSweepProgress = remember { Animatable(1f) }
+    var hasPlayedInitialSweep by remember { mutableStateOf(false) }
+    LaunchedEffect(city.id, lastUpdated, activeSource) {
+        if (!hasPlayedInitialSweep) {
+            hasPlayedInitialSweep = true
+        } else if (animationsAllowed && !freezeHeroMotion) {
+            glassSweepProgress.snapTo(0f)
+            glassSweepProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 760, easing = FastOutSlowInEasing)
+            )
+        }
+    }
 
     Box(
         modifier = modifier
@@ -167,6 +202,11 @@ fun WeatherHeroCard(
                     )
                 }
             }
+            .glassSheenSweep(
+                progressProvider = { glassSweepProgress.value },
+                cornerDp = 28.dp,
+                sheenColor = sweepSheenColor
+            )
             .testTag("weather_hero_card")
     ) {
         Column(

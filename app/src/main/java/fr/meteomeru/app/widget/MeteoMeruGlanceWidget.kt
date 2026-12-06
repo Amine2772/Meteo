@@ -37,7 +37,6 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import fr.meteomeru.app.MainActivity
 import fr.meteomeru.app.data.local.AppDatabase
-import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.repository.WeatherRepository
 import fr.meteomeru.app.ui.util.WeatherFormatters

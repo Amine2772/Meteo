@@ -436,24 +436,31 @@ fun WeatherAtmosphere3DView(
     val lightningPath = remember { Path() }
     val godRayPath = remember { Path() }
 
-    // Continuous animation is active ONLY for falling precipitation & thunderstorm states
-    // AND when LTPO/battery/accessibility policy permits motion (RESUMED, not PowerSaveMode, animator scale > 0).
-    // Uses a single stable frame clock (zero rememberInfiniteTransition mount/unmount during swipe!).
+    // Continuous 60/120 Hz animation runs for falling precipitation/storm;
+    // Ultra-lightweight LTPO-throttled (~20 fps) ambient breathing runs for sunny god-rays & starry night skies
+    // STRICTLY when the Hero Card is visible, unpaused, and battery/accessibility policy allows motion.
     // Reading `clockSecondsState.floatValue` strictly inside `onDrawBehind` guarantees 0 recompositions & 0 layouts.
     val isMotionAllowed = fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed()
     val needsContinuousParticles = isRain || isThunderstorm || isSnow || isHailOrFreezing
+    val needsAmbientAtmosphere = !needsContinuousParticles && (isClearOrSunny || isStarryNight)
     val clockSecondsState = remember { mutableFloatStateOf(12.4f) }
 
-    LaunchedEffect(needsContinuousParticles, isPaused, isMotionAllowed) {
-        if (!needsContinuousParticles || isPaused || !isMotionAllowed) return@LaunchedEffect
+    LaunchedEffect(needsContinuousParticles, needsAmbientAtmosphere, isPaused, isMotionAllowed) {
+        if ((!needsContinuousParticles && !needsAmbientAtmosphere) || isPaused || !isMotionAllowed) return@LaunchedEffect
+        val minStepNanos = if (needsContinuousParticles) 0L else 48_000_000L // ~20 fps ultra-low-power cap for sun/stars
         var lastFrameNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
-                if (lastFrameNanos != 0L) {
-                    val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    clockSecondsState.floatValue = (clockSecondsState.floatValue + dtSec) % 3600f
+                if (lastFrameNanos == 0L) {
+                    lastFrameNanos = frameNanos
+                } else {
+                    val deltaNanos = frameNanos - lastFrameNanos
+                    if (deltaNanos >= minStepNanos) {
+                        val dtSec = (deltaNanos / 1_000_000_000f).coerceIn(0f, 0.064f)
+                        clockSecondsState.floatValue = (clockSecondsState.floatValue + dtSec) % 3600f
+                        lastFrameNanos = frameNanos
+                    }
                 }
-                lastFrameNanos = frameNanos
             }
         }
     }
@@ -463,8 +470,8 @@ fun WeatherAtmosphere3DView(
     }
     val currentAtmosphereKey = (weatherCode shl 1) or (if (isDay) 1 else 0)
 
-    LaunchedEffect(needsContinuousParticles, isPaused, isMotionAllowed, currentAtmosphereKey) {
-        if (!needsContinuousParticles && !isPaused && isMotionAllowed && lastAtmosphereKey.intValue != currentAtmosphereKey) {
+    LaunchedEffect(needsContinuousParticles, needsAmbientAtmosphere, isPaused, isMotionAllowed, currentAtmosphereKey) {
+        if (!needsContinuousParticles && !needsAmbientAtmosphere && !isPaused && isMotionAllowed && lastAtmosphereKey.intValue != currentAtmosphereKey) {
             lastAtmosphereKey.intValue = currentAtmosphereKey
             val anim = Animatable(clockSecondsState.floatValue)
             anim.animateTo(
@@ -1075,6 +1082,52 @@ private fun DrawScope.drawUltraRealisticNightCosmos(
             color = Color.White.copy(alpha = a),
             radius = sz,
             center = Offset(px, py)
+        )
+    }
+
+    // Delicate periodic shooting star (zero allocations — pure modular math on elapsed clock)
+    val meteorCycle = 8.5f
+    val meteorPhase = elapsed % meteorCycle
+    if (meteorPhase in 0.8f..1.55f) {
+        val t = (meteorPhase - 0.8f) / 0.75f
+        val meteorIdx = (elapsed / meteorCycle).toInt() % 3
+        val startX = width * when (meteorIdx) {
+            0 -> 0.16f
+            1 -> 0.56f
+            else -> 0.34f
+        }
+        val startY = height * when (meteorIdx) {
+            0 -> 0.10f
+            1 -> 0.07f
+            else -> 0.15f
+        }
+        val travelX = width * 0.34f
+        val travelY = height * 0.11f
+        val headX = startX + travelX * t
+        val headY = startY + travelY * t
+        val tailFrac = (t - 0.24f).coerceAtLeast(0f)
+        val tailX = startX + travelX * tailFrac
+        val tailY = startY + travelY * tailFrac
+        val envAlpha = (sin(t * PI_F)).coerceIn(0f, 1f) * 0.82f
+
+        drawLine(
+            color = Color(0xFFBAE6FD).copy(alpha = envAlpha * 0.45f),
+            start = Offset(tailX, tailY),
+            end = Offset(headX, headY),
+            strokeWidth = 2.6f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = Color.White.copy(alpha = envAlpha),
+            start = Offset((tailX + headX) * 0.5f, (tailY + headY) * 0.5f),
+            end = Offset(headX, headY),
+            strokeWidth = 1.4f,
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = envAlpha),
+            radius = 2.1f,
+            center = Offset(headX, headY)
         )
     }
 }

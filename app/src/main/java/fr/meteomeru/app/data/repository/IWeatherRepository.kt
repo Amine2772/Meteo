@@ -1,6 +1,5 @@
 package fr.meteomeru.app.data.repository
 
-import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.WeatherSource

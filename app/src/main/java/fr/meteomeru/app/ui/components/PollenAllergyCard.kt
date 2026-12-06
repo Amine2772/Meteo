@@ -2,16 +2,7 @@ package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.LocalFlorist
@@ -59,7 +49,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -73,7 +62,6 @@ import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
-import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.WeatherUnits
@@ -655,12 +643,9 @@ fun PollenAllergyCard(
                     )
 
                     if (isOutOfSeasonLowRisk) {
-                        val lowSeasonChevronRotation = androidx.compose.animation.core.animateFloatAsState(
+                        val lowSeasonChevronRotation = animateFloatAsState(
                             targetValue = if (isExpandedInLowSeason) 180f else 0f,
-                            animationSpec = androidx.compose.animation.core.spring(
-                                dampingRatio = 0.80f,
-                                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
-                            ),
+                            animationSpec = IosMotion.SnappyFloatSpring,
                             label = "pollen_low_season_chevron"
                         )
                         Row(
@@ -729,12 +714,12 @@ fun PollenAllergyCard(
                 label = "body_effects_arrow_rotation"
             )
             val bodyEffectsBgState = animateColorAsState(
-                targetValue = if (showBodyEffects) Color(0xFF38BDF8).copy(alpha = 0.10f) else ext.subtleSurface,
+                targetValue = if (showBodyEffects) ext.accentCyan.copy(alpha = 0.10f) else ext.subtleSurface,
                 animationSpec = IosMotion.ColorSpring,
                 label = "body_effects_bg"
             )
             val bodyEffectsBorderState = animateColorAsState(
-                targetValue = if (showBodyEffects) Color(0xFF38BDF8).copy(alpha = 0.42f) else ext.divider,
+                targetValue = if (showBodyEffects) ext.accentCyan.copy(alpha = 0.42f) else ext.divider,
                 animationSpec = IosMotion.ColorSpring,
                 label = "body_effects_border"
             )

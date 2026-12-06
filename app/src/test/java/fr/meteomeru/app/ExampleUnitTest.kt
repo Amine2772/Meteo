@@ -1748,6 +1748,27 @@ class ExampleUnitTest {
     assertTrue(caption.contains("EAQI"))
     assertTrue(caption.contains("Vigilance Orange"))
   }
+
+  @Test
+  fun testShortestCompassAngleAndFlagshipMotionPrimitives() {
+    // 1. Crossing North clockwise (350° -> 10°) takes +20° arc to 370°, NOT -340° backwards spin
+    assertEquals(370f, fr.meteomeru.app.ui.util.IosMotion.shortestCompassTargetAngle(350f, 10), 0.01f)
+    // 2. Crossing North counter-clockwise (10° -> 350°) takes -20° arc to -10°
+    assertEquals(-10f, fr.meteomeru.app.ui.util.IosMotion.shortestCompassTargetAngle(10f, 350), 0.01f)
+    // 3. Normal turn (90° -> 180°) moves +90°
+    assertEquals(180f, fr.meteomeru.app.ui.util.IosMotion.shortestCompassTargetAngle(90f, 180), 0.01f)
+    // 4. Cumulative rotation continuity from 370° -> 30° moves +20° to 390°
+    assertEquals(390f, fr.meteomeru.app.ui.util.IosMotion.shortestCompassTargetAngle(370f, 30), 0.01f)
+
+    // 5. Flagship pre-allocated ContentTransform tokens are non-null & distinct for up/down rolling
+    assertNotNull(fr.meteomeru.app.ui.util.IosMotion.ContentSwapTransition)
+    assertNotNull(fr.meteomeru.app.ui.util.IosMotion.HeaderTitleTransition)
+    val rollUp = fr.meteomeru.app.ui.util.IosMotion.rollingNumberTransition(goingUp = true)
+    val rollDown = fr.meteomeru.app.ui.util.IosMotion.rollingNumberTransition(goingUp = false)
+    assertNotNull(rollUp)
+    assertNotNull(rollDown)
+    assertTrue("Up and down odometer transitions should be distinct", rollUp !== rollDown)
+  }
 }
 
 

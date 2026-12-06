@@ -2,17 +2,7 @@ package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,7 +40,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,8 +50,6 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
-import fr.meteomeru.app.ui.theme.WeatherAmber
-import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import kotlin.math.cos
@@ -147,9 +134,16 @@ fun WindCompassView(
     val units = LocalWeatherUnits.current
     val ext = LocalExtendedColors.current
 
-    // Keep compass rotation as State<Float> read strictly inside onDrawBehind (0 recompositions at 120 Hz!)
+    // Shortest-arc cumulative rotation prevents 350° backwards spins across North (0°/360°),
+    // tracked in a plain FloatArray(1) with zero extra recompositions and read strictly inside onDrawBehind!
+    val angleTracker = remember { FloatArray(1) { degrees.toFloat() } }
+    val shortestTarget = remember(degrees) {
+        val next = IosMotion.shortestCompassTargetAngle(angleTracker[0], degrees)
+        angleTracker[0] = next
+        next
+    }
     val animatedDegreesState = animateFloatAsState(
-        targetValue = degrees.toFloat(),
+        targetValue = shortestTarget,
         animationSpec = IosMotion.FluidFloatSpring,
         label = "wind_rotation"
     )
@@ -350,7 +344,7 @@ fun WindCompassView(
                                     )
                                 }
 
-                                val flowDirectionDegrees = (animatedDegreesState.value + 180f) % 360f
+                                val flowDirectionDegrees = animatedDegreesState.value + 180f
                                 rotate(degrees = flowDirectionDegrees, pivot = center) {
                                     drawLine(
                                         color = shaftColor,
@@ -388,7 +382,7 @@ fun WindCompassView(
                 Text(
                     text = "Rafales jusqu'à ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)}",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = if (gustsKmh >= 50.0) WeatherAmber else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (gustsKmh >= 50.0) ext.accentAmber else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -521,7 +515,7 @@ fun WindCompassView(
                         Icon(
                             imageVector = Icons.Rounded.Schedule,
                             contentDescription = null,
-                            tint = WeatherCyan,
+                            tint = ext.accentCyan,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -532,7 +526,7 @@ fun WindCompassView(
                                 fontWeight = FontWeight.Medium
                             ),
                             minFontSize = 8.5.sp,
-                            color = WeatherCyan,
+                            color = ext.accentCyan,
                             modifier = Modifier.weight(1f)
                         )
                     }

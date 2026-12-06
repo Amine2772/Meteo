@@ -4,8 +4,6 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -579,18 +577,20 @@ fun WeatherScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                // GPU-only iOS depth glide during horizontal swipes (0 recompositions, 0 layout passes)
+                                // Flagship GPU-only depth & parallax glide during horizontal swipes (0 recompositions, 0 layouts)
                                 val pageOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
                                 val absOffset = abs(pageOffset).coerceIn(0f, 1f)
                                 if (absOffset > 0.001f) {
-                                    val s = 1f - absOffset * 0.028f
+                                    val s = 1f - absOffset * 0.036f
                                     scaleX = s
                                     scaleY = s
-                                    alpha = 1f - absOffset * 0.14f
+                                    alpha = 1f - absOffset * 0.16f
+                                    translationX = pageOffset * size.width * 0.045f
                                 } else {
                                     scaleX = 1f
                                     scaleY = 1f
                                     alpha = 1f
+                                    translationX = 0f
                                 }
                             }
                             .testTag("weather_pull_to_refresh_$pageIndex")
@@ -866,9 +866,8 @@ fun WeatherScreen(
                             }
                             .testTag("scroll_to_top_fab"),
                         shape = CircleShape,
-                        color = ext.dialogBackground.copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, ext.accentCyan.copy(alpha = 0.45f)),
-                        shadowElevation = 6.dp
+                        color = ext.dialogBackground.copy(alpha = 0.94f),
+                        border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.55f))
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(

@@ -1,7 +1,8 @@
 package fr.meteomeru.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +26,6 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.util.IosMotion
 import java.util.Locale
 
 @androidx.compose.runtime.Immutable
@@ -150,11 +151,18 @@ fun UvIndexCard(
     val maxUv = todayForecast?.uvIndexMax ?: uvValue
     val category = remember(uvValue, isDay) { UvIndexHelper.getCategory(uvValue, isDay) }
     var expandedAtNight by androidx.compose.runtime.saveable.rememberSaveable(isDay) { mutableStateOf(false) }
+    val showCompactNight = !isDay && !expandedAtNight
 
-    if (!isDay && !expandedAtNight) {
+    AnimatedContent(
+        targetState = showCompactNight,
+        transitionSpec = { IosMotion.ContentSwapTransition },
+        label = "uv_night_expand_transition",
+        modifier = modifier.fillMaxWidth()
+    ) { isCompact ->
+    if (isCompact) {
         // Smart Nocturnal Compact 1-Line Strip
         Box(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .drawWithCache {
@@ -233,11 +241,9 @@ fun UvIndexCard(
                 }
             }
         }
-        return
-    }
-
+    } else {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .drawWithCache {
@@ -366,7 +372,11 @@ fun UvIndexCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            val normalizedRatio = (uvValue.toFloat() / 12f).coerceIn(0f, 1f)
+            val animatedUvRatio = animateFloatAsState(
+                targetValue = (uvValue.toFloat() / 12f).coerceIn(0f, 1f),
+                animationSpec = IosMotion.FluidFloatSpring,
+                label = "uv_spectrum_pin"
+            )
             val pinColor = category.color
             Spacer(
                 modifier = Modifier
@@ -389,8 +399,8 @@ fun UvIndexCard(
                         )
                         val pinRadius = 7.dp.toPx()
                         val innerPinRadius = pinRadius - 1.dp.toPx()
-                        val pinCenterX = pinRadius + (size.width - pinRadius * 2f).coerceAtLeast(0f) * normalizedRatio
-                        val pinCenter = Offset(pinCenterX, size.height / 2f)
+                        val usableWidth = (size.width - pinRadius * 2f).coerceAtLeast(0f)
+                        val centerY = size.height / 2f
                         val pinStroke = Stroke(width = 2.dp.toPx())
 
                         onDrawBehind {
@@ -400,6 +410,7 @@ fun UvIndexCard(
                                 size = trackSize,
                                 cornerRadius = corner
                             )
+                            val pinCenter = Offset(pinRadius + usableWidth * animatedUvRatio.value, centerY)
                             drawCircle(
                                 color = Color.White,
                                 radius = pinRadius,
@@ -490,5 +501,7 @@ fun UvIndexCard(
                 }
             }
         }
+    }
+    }
     }
 }

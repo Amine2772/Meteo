@@ -103,6 +103,13 @@ class WeatherRepository @JvmOverloads constructor(
         fun getAromeRunCycleId(timestampMs: Long): Long = timestampMs / AROME_CYCLE_DURATION_MS
 
         private val PARIS_TZ: TimeZone = TimeZone.getTimeZone("Europe/Paris")
+        private val FRENCH_DAYS_OF_WEEK = arrayOf(
+            "Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"
+        )
+        private val FRENCH_MONTHS_SHORT = arrayOf(
+            "janv.", "févr.", "mars", "avr.", "mai", "juin",
+            "juil.", "août", "sept.", "oct.", "nov.", "déc."
+        )
 
         /**
          * Resolves the true local TimeZone for a city using the Open-Meteo `timezone` IANA field
@@ -1102,19 +1109,24 @@ class WeatherRepository @JvmOverloads constructor(
 
     private fun formatDailyDate(isoDate: String, cityTz: TimeZone = PARIS_TZ): Pair<String, String> {
         return try {
-            val isoParser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }
-            val dowFmt = SimpleDateFormat("EEEE", Locale.FRANCE).apply { timeZone = cityTz }
-            val dmFmt = SimpleDateFormat("d MMM", Locale.FRANCE).apply { timeZone = cityTz }
+            val cal = Calendar.getInstance(cityTz)
             val epochSec = isoDate.toLongOrNull()
-            val date = if (epochSec != null && epochSec > 100_000_000L) {
-                Date(epochSec * 1000L)
+            if (epochSec != null && epochSec > 100_000_000L) {
+                cal.timeInMillis = epochSec * 1000L
+            } else if (isoDate.length >= 10 && isoDate[4] == '-' && isoDate[7] == '-') {
+                val y = isoDate.substring(0, 4).toInt()
+                val m = isoDate.substring(5, 7).toInt() - 1
+                val d = isoDate.substring(8, 10).toInt()
+                cal.set(y, m, d, 12, 0, 0)
             } else {
-                isoParser.parse(isoDate) ?: Date()
+                val isoParser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }
+                cal.time = isoParser.parse(isoDate) ?: Date()
             }
-            val dayOfWeek = dowFmt.format(date).replaceFirstChar { it.uppercase() }
-            val dateLabel = dmFmt.format(date)
-            dayOfWeek to dateLabel
-        } catch (e: Exception) {
+            val dowIdx = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY).coerceIn(0, 6)
+            val monthIdx = cal.get(Calendar.MONTH).coerceIn(0, 11)
+            val dayNum = cal.get(Calendar.DAY_OF_MONTH)
+            FRENCH_DAYS_OF_WEEK[dowIdx] to "$dayNum ${FRENCH_MONTHS_SHORT[monthIdx]}"
+        } catch (_: Exception) {
             isoDate to isoDate
         }
     }

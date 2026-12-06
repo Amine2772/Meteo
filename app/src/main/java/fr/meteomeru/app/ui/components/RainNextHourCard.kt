@@ -1,5 +1,7 @@
 package fr.meteomeru.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.MinutelyRainSlot
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import java.util.Locale
 
 @Immutable
@@ -208,47 +213,70 @@ fun RainNextHourCard(
             }
         }
 
-        // 8-bar 15-minute intensity timeline
+        // 8-bar 15-minute intensity timeline (single-node GPU Canvas + spring reveal)
         val maxMm = remember(summary.slots) {
             summary.slots.maxOfOrNull { it.precipitationMm }?.coerceAtLeast(0.6) ?: 1.0
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            summary.slots.forEachIndexed { idx, slot ->
+        val animationsAllowed = rememberAreAnimationsAllowed()
+        val barReveal = remember { Animatable(if (animationsAllowed) 0.15f else 1f) }
+        LaunchedEffect(summary.headline, animationsAllowed) {
+            if (animationsAllowed) {
+                barReveal.snapTo(0.15f)
+                barReveal.animateTo(1f, animationSpec = IosMotion.FluidFloatSpring)
+            } else {
+                barReveal.snapTo(1f)
+            }
+        }
+        val barMeta = remember(summary.slots, maxMm, accentBlue) {
+            summary.slots.map { slot ->
                 val ratio = (slot.precipitationMm / maxMm).toFloat().coerceIn(0f, 1f)
-                val barColor = when {
+                val color = when {
                     slot.precipitationMm >= 2.0 -> Color(0xFFEF4444)
                     slot.precipitationMm >= 0.8 -> Color(0xFFF59E0B)
                     slot.precipitationMm >= 0.08 -> accentBlue
                     else -> Color.Transparent
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(trackBg),
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        if (ratio > 0f) {
-                            val barHeightDp = (32f * ratio).coerceAtLeast(5f).dp
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(barHeightDp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(barColor)
-                            )
-                        }
+                ratio to color
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(32.dp)
+            ) {
+                val count = barMeta.size.coerceAtLeast(1)
+                val gap = 5.dp.toPx()
+                val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                val cr = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                val minFillH = 5.dp.toPx()
+                val reveal = barReveal.value
+                for (i in 0 until count) {
+                    val left = i * (barW + gap)
+                    drawRoundRect(
+                        color = trackBg,
+                        topLeft = Offset(left, 0f),
+                        size = Size(barW, size.height),
+                        cornerRadius = cr
+                    )
+                    val (ratio, color) = barMeta[i]
+                    if (ratio > 0f && color != Color.Transparent) {
+                        val barH = (size.height * ratio * reveal).coerceAtLeast(minFillH)
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(left, size.height - barH),
+                            size = Size(barW, barH),
+                            cornerRadius = cr
+                        )
                     }
-                    Spacer(modifier = Modifier.height(3.dp))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                summary.slots.forEachIndexed { idx, slot ->
                     val showLabel = idx == 0 || idx == 2 || idx == 4 || idx == 6 || idx == summary.slots.lastIndex
                     Text(
                         text = if (showLabel) slot.label else "",
@@ -259,7 +287,8 @@ fun RainNextHourCard(
                         color = if (idx == 0) accentBlue else ext.textTertiary,
                         maxLines = 1,
                         softWrap = false,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }

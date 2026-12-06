@@ -1,12 +1,14 @@
 package fr.meteomeru.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -156,19 +158,25 @@ internal fun WeatherTopAppBar(
                             }
                             .testTag("top_bar_title_scroll_top")
                     ) {
-                        AutoResizedText(
-                            text = "Météo ${activeCity.name}",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                letterSpacing = (-0.2).sp
-                            ),
-                            minFontSize = 11.sp,
-                            color = ext.textPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        AnimatedContent(
+                            targetState = activeCity.name,
+                            transitionSpec = { IosMotion.HeaderTitleTransition },
+                            label = "top_bar_city_title"
+                        ) { cityTitle ->
+                            AutoResizedText(
+                                text = "Météo $cityTitle",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    letterSpacing = (-0.2).sp
+                                ),
+                                minFontSize = 11.sp,
+                                color = ext.textPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         Spacer(modifier = Modifier.height(1.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -325,10 +333,31 @@ internal fun WeatherTopAppBar(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 if (isSoundEnabled) {
+                                    val soundAnimAllowed = rememberAreAnimationsAllowed()
+                                    val pulseState: androidx.compose.runtime.State<Float> = if (soundAnimAllowed) {
+                                        val pulseTransition = rememberInfiniteTransition(label = "sound_dot_pulse")
+                                        pulseTransition.animateFloat(
+                                            initialValue = 0.78f,
+                                            targetValue = 1.22f,
+                                            animationSpec = infiniteRepeatable(
+                                                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                                                repeatMode = RepeatMode.Reverse
+                                            ),
+                                            label = "sound_dot_scale"
+                                        )
+                                    } else {
+                                        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
                                             .size(5.dp)
+                                            .graphicsLayer {
+                                                val s = pulseState.value
+                                                scaleX = s
+                                                scaleY = s
+                                                alpha = (0.65f + (s - 0.78f) * 0.8f).coerceIn(0.6f, 1f)
+                                            }
                                             .clip(CircleShape)
                                             .background(Color(0xFF10B981))
                                     )
@@ -608,17 +637,32 @@ internal fun RotatingRefreshButton(
 ) {
     val ext = LocalExtendedColors.current
     val animationsAllowed = rememberAreAnimationsAllowed()
-    // Keep rotation as State<Float> read strictly inside graphicsLayer -> 0 recompositions at 120 Hz
-    val rotationAngle: androidx.compose.runtime.State<Float> = if (isRefreshing && animationsAllowed) {
-        val infiniteTransition = rememberInfiniteTransition(label = "refresh_spin")
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(animation = tween(durationMillis = 900, easing = LinearEasing)),
-            label = "spin_angle"
-        )
-    } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // Continuous GPU-only Animatable spin that smoothly decelerates to the next full 360° turn on completion
+    val rotationAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(isRefreshing, animationsAllowed) {
+        if (!animationsAllowed) {
+            rotationAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (isRefreshing) {
+            while (true) {
+                val base = rotationAnim.value
+                rotationAnim.animateTo(
+                    targetValue = base + 360f,
+                    animationSpec = tween(durationMillis = 820, easing = LinearEasing)
+                )
+                rotationAnim.snapTo(rotationAnim.value % 360f)
+            }
+        } else if (rotationAnim.value % 360f > 0.5f) {
+            val currentMod = rotationAnim.value % 360f
+            rotationAnim.snapTo(currentMod)
+            rotationAnim.animateTo(
+                targetValue = 360f,
+                animationSpec = IosMotion.FluidFloatSpring
+            )
+            rotationAnim.snapTo(0f)
+        }
     }
 
     IconButton(
@@ -639,7 +683,7 @@ internal fun RotatingRefreshButton(
             tint = ext.accentCyan,
             modifier = Modifier
                 .size(18.dp)
-                .graphicsLayer { rotationZ = rotationAngle.value }
+                .graphicsLayer { rotationZ = rotationAnim.value }
         )
     }
 }

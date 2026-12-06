@@ -1,6 +1,8 @@
 package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -425,12 +428,23 @@ private fun HourlyItemCard(
     } else {
         ext.cardBackground
     }
-    val borderColor = when {
+    val targetBorderColor = when {
         isSelected -> ext.accentCyan
         isFirst -> ext.accentCyan.copy(alpha = 0.55f)
         isMidnightMarker -> ext.accentAmber.copy(alpha = 0.50f)
         else -> ext.cardBorder
     }
+    // GPU-only spring lift and border glow when selecting an hour card (0 layout passes)
+    val animatedBorderColor = animateColorAsState(
+        targetValue = targetBorderColor,
+        animationSpec = IosMotion.ColorSpring,
+        label = "hourly_border_color"
+    )
+    val selectedScale = animateFloatAsState(
+        targetValue = if (isSelected) 1.03f else 1f,
+        animationSpec = IosMotion.SnappyFloatSpring,
+        label = "hourly_selected_scale"
+    )
     val borderWidthDp = if (isSelected) 1.6.dp else 1.dp
     val rainTint = if (ext.isDark) RainPillTintDark else RainPillTint
     val rainBg = rainTint.copy(alpha = 0.16f)
@@ -439,6 +453,13 @@ private fun HourlyItemCard(
         modifier = modifier
             .width(cardWidth)
             .height(142.dp)
+            .graphicsLayer {
+                val s = selectedScale.value
+                if (s != 1f) {
+                    scaleX = s
+                    scaleY = s
+                }
+            }
             .clip(RoundedCornerShape(18.dp))
             .bounceClick(pressedScale = 0.95f, onClick = onClick)
             .drawWithCache {
@@ -455,7 +476,7 @@ private fun HourlyItemCard(
                         cornerRadius = cornerRadius
                     )
                     drawRoundRect(
-                        color = borderColor,
+                        color = animatedBorderColor.value,
                         topLeft = borderTopLeft,
                         size = borderSize,
                         cornerRadius = cornerRadius,
