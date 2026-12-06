@@ -23,7 +23,7 @@ object AppVersionInfo {
             title = "Audit Hiérarchie Compose, Modifier.drawWithCache, derivedStateOf & SurfaceSyncGroup <16ms",
             isMajor = true,
             changes = listOf(
-                "🔴 [CORRECTIF] Résolution du Timeout SurfaceSyncGroup (MainActivityAliasDefault) : Engagement immédiat de la 1re frame Compose (setContent) et report post-frame des gestionnaires (AdMob, Connectivité, Icône dynamique)",
+                "🔴 [CORRECTIF] Résolution du Timeout SurfaceSyncGroup (MainActivityAliasDefault) : Engagement immédiat de la 1re frame Compose (setContent) et report post-frame des gestionnaires (Préférences, Connectivité, Icône dynamique)",
                 "⚡ [COMPOSE] Implémentation de Modifier.drawWithCache : Mise en cache des Path de Bézier, Brush, Stroke et géométries sur les courbes 24h, les barres thermiques 7 jours, les cartes horaires, la boussole éolienne, la trajectoire solaire/lunaire, la frise de nuit noire et les jauges UV/pluie/humidité",
                 "⚡ [ÉTATS DÉRIVÉS] Optimisation par derivedStateOf sur les Listes de Prévisions : Isolation des tranches horaires 24h, des bornes min/max sur 7 jours, des cumuls/tendances barométriques et des offsets de bannières pour éliminer les recompositions inutiles au défilement",
                 "⚡ [DÉMARRAGE] Initialisation Lazy de Retrofit & Moshi + Déport IO de Room SQLite : Suppression de la réflexion et des accès disque sur le thread principal lors de la frame 0",

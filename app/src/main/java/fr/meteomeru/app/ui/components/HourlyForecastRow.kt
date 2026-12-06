@@ -108,9 +108,10 @@ fun HourlyForecastRow(
             if (idx >= 0) idx to hourlyItems[idx] else null
         }
     }
-    var lastSelectedEntry by remember(firstTimeKey) { mutableStateOf<Pair<Int, HourlyForecast>?>(null) }
+    // Plain non-state ref avoids backwards Compose state writes during composition while preserving exit animation data
+    val lastSelectedEntryRef = remember(firstTimeKey) { arrayOfNulls<Pair<Int, HourlyForecast>>(1) }
     if (selectedEntry != null) {
-        lastSelectedEntry = selectedEntry
+        lastSelectedEntryRef[0] = selectedEntry
     }
 
     Column(
@@ -184,7 +185,7 @@ fun HourlyForecastRow(
             enter = IosMotion.AccordionEnter,
             exit = IosMotion.AccordionExit
         ) {
-            val detailPair = selectedEntry ?: lastSelectedEntry
+            val detailPair = selectedEntry ?: lastSelectedEntryRef[0]
             if (detailPair != null) {
                 val (detailIndex, detailForecast) = detailPair
                 val isTomorrow = midnightRolloverIdx > 0 && detailIndex >= midnightRolloverIdx
@@ -226,8 +227,10 @@ private fun HourlyDetailStrip(
         else -> "Aujourd'hui • "
     }
     val timeTitle = if (isCurrent) "$dayPrefix${forecast.hourLabel})" else "$dayPrefix${forecast.hourLabel}"
-    val conditionDesc = remember(forecast.weatherCode, forecast.isDay) {
-        WeatherFormatters.getWeatherDescription(forecast.weatherCode, forecast.isDay)
+    val conditionDesc = remember(forecast.weatherCode, forecast.isDay, forecast.cloudCoverPercent) {
+        val base = WeatherFormatters.getWeatherDescription(forecast.weatherCode, forecast.isDay)
+        val cloudPct = forecast.cloudCoverPercent
+        if (cloudPct != null) "$base • Nuages $cloudPct%" else base
     }
     val tempStr = remember(forecast.temperature, units.temperature) {
         WeatherFormatters.formatTemperature(forecast.temperature, units.temperature)

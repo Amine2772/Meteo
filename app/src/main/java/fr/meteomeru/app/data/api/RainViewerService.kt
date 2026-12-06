@@ -97,6 +97,7 @@ object RainViewerService {
     private val tileCacheLock = Any()
     private var currentTileCacheBytes: Long = 0L
     private val tileCache = LinkedHashMap<String, CachedTileEntry>(MAX_CACHED_TILES, 0.75f, true)
+    private val inFlightTileLoads = fr.meteomeru.app.data.repository.InFlightRequestDeduplicator<String, ImageBitmap?>()
 
     fun clearMemoryCache() {
         synchronized(tileCacheLock) {
@@ -238,6 +239,8 @@ object RainViewerService {
                         cachedTimeline = parsed
                         parsed
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (_: Exception) {
                     cachedTimeline
                 }
@@ -280,30 +283,35 @@ object RainViewerService {
      */
     suspend fun loadTile(url: String, isOpaqueBasemap: Boolean = false): ImageBitmap? {
         getCachedTile(url)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            try {
-                val req = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", TILE_USER_AGENT)
-                    .build()
-                NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@withContext null
-                    val bytes = resp.body?.bytes() ?: return@withContext null
-                    if (bytes.isEmpty()) return@withContext null
-                    val options = BitmapFactory.Options().apply {
-                        inPreferredConfig = if (isOpaqueBasemap) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        return inFlightTileLoads.execute(url) {
+            getCachedTile(url)?.let { return@execute it }
+            withContext(Dispatchers.IO) {
+                try {
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", TILE_USER_AGENT)
+                        .build()
+                    NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@withContext null
+                        val bytes = resp.body?.bytes() ?: return@withContext null
+                        if (bytes.isEmpty()) return@withContext null
+                        val options = BitmapFactory.Options().apply {
+                            inPreferredConfig = if (isOpaqueBasemap) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+                        }
+                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@withContext null
+                        val byteCount = bmp.allocationByteCount.toLong()
+                        val img = bmp.asImageBitmap()
+                        putCachedTile(url, img, byteCount)
+                        img
                     }
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@withContext null
-                    val byteCount = bmp.allocationByteCount.toLong()
-                    val img = bmp.asImageBitmap()
-                    putCachedTile(url, img, byteCount)
-                    img
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: OutOfMemoryError) {
+                    clearMemoryCache()
+                    null
+                } catch (_: Exception) {
+                    null
                 }
-            } catch (_: OutOfMemoryError) {
-                clearMemoryCache()
-                null
-            } catch (_: Exception) {
-                null
             }
         }
     }

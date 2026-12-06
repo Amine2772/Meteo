@@ -56,7 +56,9 @@ object WeatherFormatters {
         decimals: Int = 1,
         includeSign: Boolean = true
     ): String {
-        val converted = convertTemperatureDelta(deltaC, unit)
+        val rawConverted = convertTemperatureDelta(deltaC, unit)
+        val zeroThreshold = if (decimals <= 0) 0.5 else 0.5 / Math.pow(10.0, decimals.toDouble())
+        val converted = if (kotlin.math.abs(rawConverted) < zeroThreshold) 0.0 else rawConverted
         val sign = if (includeSign && converted >= 0.0) "+" else ""
         val valueStr = if (decimals <= 0) {
             converted.roundToInt().toString()
@@ -152,8 +154,8 @@ object WeatherFormatters {
             2 -> Icons.Rounded.WbCloudy
             3 -> Icons.Rounded.Cloud
             45, 48 -> Icons.Rounded.Air
-            51, 53, 55 -> Icons.Rounded.Grain
-            61, 63, 65, 80, 81, 82 -> Icons.Rounded.WaterDrop
+            51, 53, 55, 56, 57 -> Icons.Rounded.Grain
+            61, 63, 65, 66, 67, 80, 81, 82 -> Icons.Rounded.WaterDrop
             71, 73, 75, 77, 85, 86 -> Icons.Rounded.Grain
             95, 96, 99 -> Icons.Rounded.Thunderstorm
             else -> Icons.Rounded.Cloud
@@ -182,7 +184,7 @@ object WeatherFormatters {
             normalized in 113..157 -> "vent de sud-est"
             normalized in 158..202 -> "vent de sud"
             normalized in 203..247 -> "vent de sud-ouest"
-            normalized in 248..292 -> "vent d'ouest établi"
+            normalized in 248..292 -> "vent d'ouest"
             normalized in 293..337 -> "vent de nord-ouest"
             else -> "vent de nord"
         }

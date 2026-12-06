@@ -343,12 +343,12 @@ object CitySearchEngine {
                                 val firstPostal = if (postcodes != null && postcodes.length() > 0) {
                                     postcodes.optString(0, "")
                                 } else ""
-                                val countryCode = dto.optString("country_code", "FR")
-                                val postal = firstPostal.ifBlank { countryCode.ifBlank { "FR" } }
+                                val countryCode = dto.optString("country_code", "").trim()
+                                val postal = firstPostal.ifBlank { countryCode }
 
                                 val admin2 = dto.optString("admin2", "").trim()
                                 val admin1 = dto.optString("admin1", "").trim()
-                                val country = dto.optString("country", "France").trim()
+                                val country = dto.optString("country", "").trim()
 
                                 val dept = when {
                                     admin2.isNotBlank() && countryCode.equals("FR", ignoreCase = true) -> admin2
@@ -356,9 +356,9 @@ object CitySearchEngine {
                                     admin2.isNotBlank() -> admin2
                                     admin1.isNotBlank() -> admin1
                                     country.isNotBlank() -> country
-                                    else -> "France"
+                                    else -> ""
                                 }
-                                val reg = admin1.ifBlank { country.ifBlank { "France" } }
+                                val reg = admin1.ifBlank { country }
                                 val idVal = dto.optLong("id", 0L)
                                 val id = if (idVal != 0L) {
                                     "geo_$idVal"
@@ -383,6 +383,8 @@ object CitySearchEngine {
                     }
                 }
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Exception) {
             // Fall through to Retrofit geocodingApi fallback
         }
@@ -394,7 +396,7 @@ object CitySearchEngine {
                 val lat = dto.latitude ?: return@mapNotNull null
                 val lon = dto.longitude ?: return@mapNotNull null
                 val postal = dto.postcodes?.firstOrNull().orEmpty().ifBlank {
-                    dto.countryCode.orEmpty().ifBlank { "FR" }
+                    dto.countryCode.orEmpty()
                 }
                 val dept = dto.admin2?.takeIf { it.isNotBlank() }
                     ?: dto.admin1?.takeIf { it.isNotBlank() }

@@ -214,7 +214,12 @@ class WeatherRepository @JvmOverloads constructor(
             val nowM = parts.getOrNull(1)?.take(2)?.toIntOrNull() ?: return null
             if (nowH !in 0..23 || nowM !in 0..59) return null
             val nowMin = nowH * 60 + nowM
-            return nowMin in riseMin..setMin
+            return if (riseMin <= setMin) {
+                nowMin in riseMin..setMin
+            } else {
+                // Sunset wraps past local midnight (e.g. high-latitude summer / shifted civil timezone)
+                nowMin >= riseMin || nowMin <= setMin
+            }
         }
 
         private fun parseMinutesFromIsoStatic(iso: String, cityTz: TimeZone = PARIS_TZ): Int? {
@@ -244,9 +249,25 @@ class WeatherRepository @JvmOverloads constructor(
         internal fun isMetropolitanFrance(location: CityLocation): Boolean {
             if (location.isDefault) return true
             if (location.id.startsWith("int_") || location.region == "Outre-Mer") return false
+            val deptLower = "${location.department} ${location.region}".lowercase(Locale.FRANCE)
+            val nonFrenchMarkers = listOf(
+                "royaume-uni", "angleterre", "england", "united kingdom",
+                "belgique", "belgium", "suisse", "switzerland",
+                "italie", "italy", "espagne", "spain", "allemagne", "germany",
+                "luxembourg", "pays-bas", "netherlands"
+            )
+            if (nonFrenchMarkers.any { deptLower.contains(it) }) return false
             val inFranceBounds = location.latitude in 41.2..51.3 && location.longitude in -5.3..9.8
-            val hasFrenchPostal = location.postalCode.length == 5 && location.postalCode.all { it.isDigit() } && !location.postalCode.startsWith("97")
-            return inFranceBounds && (hasFrenchPostal || location.isGps)
+            if (!inFranceBounds) return false
+            // Exclude South-East England / Channel coast north of 50.1°N & west of 1.5°E for unnamed GPS points
+            if (location.isGps && location.latitude > 50.1 && location.longitude < 1.5) return false
+            val hasFrenchDept = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(location)
+                ?.let { !it.startsWith("97") && it != "AND" } == true
+            if (hasFrenchDept) return true
+            val hasFrenchPostal = location.postalCode.length == 5 &&
+                location.postalCode.all { it.isDigit() } &&
+                !location.postalCode.startsWith("97")
+            return hasFrenchPostal || location.isGps
         }
     }
 
@@ -344,7 +365,9 @@ class WeatherRepository @JvmOverloads constructor(
             val aqiDeferred = async {
                 try {
                     airQualityApi.getAirQuality(latitude = lat, longitude = lon, timezone = targetTimezone)
-                } catch (e: Exception) {
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
                     null
                 }
             }
@@ -357,7 +380,9 @@ class WeatherRepository @JvmOverloads constructor(
                             if (isFrenchCity) {
                                 try {
                                     weatherApi.getMeteoFranceForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
-                                } catch (e: Exception) {
+                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                    throw ce
+                                } catch (_: Exception) {
                                     weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
                                 }
                             } else {
@@ -378,12 +403,16 @@ class WeatherRepository @JvmOverloads constructor(
                                     minutely15 = null,
                                     forecastMinutely15 = null
                                 )
-                            } catch (e: Exception) {
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
                                 weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
                             }
                         }
                     }
-                } catch (firstTryEx: Exception) {
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
                     // Resilient auto-retry on temporary network glitch
                     kotlinx.coroutines.delay(400)
                     weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
@@ -395,7 +424,9 @@ class WeatherRepository @JvmOverloads constructor(
                 if (source == WeatherSource.AROME_HD && isFrenchCity) {
                     try {
                         weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
-                    } catch (e: Exception) {
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
                         null
                     }
                 } else {
@@ -415,6 +446,8 @@ class WeatherRepository @JvmOverloads constructor(
                             elevation = 200.0,
                             timezone = targetTimezone
                         )
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
                     } catch (_: Exception) {
                         null
                     }
@@ -428,6 +461,8 @@ class WeatherRepository @JvmOverloads constructor(
                 if (isFrenchCity) {
                     try {
                         fr.meteomeru.app.data.api.MeteoFranceVigilanceService.fetchRemoteDepartmentAlerts(location)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
                     } catch (_: Exception) {
                         emptyList()
                     }
@@ -440,8 +475,10 @@ class WeatherRepository @JvmOverloads constructor(
             val spaceWeatherDeferred = async {
                 try {
                     fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (_: Exception) {
-                    fr.meteomeru.app.data.model.SpaceWeatherInfo()
+                    fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
                 }
             }
 
@@ -450,6 +487,8 @@ class WeatherRepository @JvmOverloads constructor(
             val archivePrefetchDeferred = async {
                 try {
                     fr.meteomeru.app.data.api.ClimateArchiveService.prefetchHistoricalMonthArchive(location, estimatedCityTz)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (_: Exception) {
                     null
                 }

@@ -1,6 +1,9 @@
 package fr.meteomeru.app.util
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -10,6 +13,7 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import androidx.compose.runtime.Immutable
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -546,6 +550,24 @@ object AudioWeatherManager {
     private val engineLock = Any()
     private var renderJob: Job? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var noisyReceiverRegistered: Boolean = false
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                Log.d(TAG, "Audio becoming noisy (headphones/Bluetooth disconnected) -> pausing soundscape")
+                val ctx = context?.applicationContext ?: appContextRef
+                if (ctx != null) {
+                    setSoundEnabled(ctx, false)
+                } else {
+                    _isSoundEnabledFlow.value = false
+                    ioScope.launch {
+                        stopEngineLocked(abandonFocus = true, newStatus = AudioPlaybackStatus.IDLE)
+                    }
+                }
+            }
+        }
+    }
 
     private data class LiveWeatherAudioSnapshot(
         val weatherCode: Int,
@@ -910,11 +932,35 @@ object AudioWeatherManager {
 
             focusDuckMultiplier = 1.0f
             _playbackStatusFlow.value = AudioPlaybackStatus.PLAYING
+            registerBecomingNoisyReceiverLocked(context)
 
             renderJob = dspScope.launch {
                 runDspAudioLoop(context)
             }
         }
+    }
+
+    private fun registerBecomingNoisyReceiverLocked(context: Context) {
+        if (noisyReceiverRegistered) return
+        val appCtx = context.applicationContext ?: context
+        runCatching {
+            ContextCompat.registerReceiver(
+                appCtx,
+                becomingNoisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            noisyReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterBecomingNoisyReceiverLocked() {
+        if (!noisyReceiverRegistered) return
+        val appCtx = appContextRef ?: return
+        runCatching {
+            appCtx.unregisterReceiver(becomingNoisyReceiver)
+        }
+        noisyReceiverRegistered = false
     }
 
     private fun stopEngineLocked(
@@ -927,6 +973,7 @@ object AudioWeatherManager {
             if (abortIfActiveNow && _isSoundEnabledFlow.value && isAppInForeground) return
             jobToCancel = renderJob
             renderJob = null
+            unregisterBecomingNoisyReceiverLocked()
             if (abandonFocus) {
                 appContextRef?.let { abandonAudioFocus(it) }
             }
@@ -1020,6 +1067,7 @@ object AudioWeatherManager {
             synchronized(engineLock) {
                 if (renderJob === coroutineContext[Job]) {
                     renderJob = null
+                    unregisterBecomingNoisyReceiverLocked()
                 }
                 abandonAudioFocus(context)
                 _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
@@ -1033,6 +1081,7 @@ object AudioWeatherManager {
             synchronized(engineLock) {
                 if (renderJob === coroutineContext[Job]) {
                     renderJob = null
+                    unregisterBecomingNoisyReceiverLocked()
                 }
                 abandonAudioFocus(context)
                 _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
@@ -1081,6 +1130,7 @@ object AudioWeatherManager {
             synchronized(engineLock) {
                 if (renderJob === coroutineContext[Job]) {
                     renderJob = null
+                    unregisterBecomingNoisyReceiverLocked()
                 }
             }
         }

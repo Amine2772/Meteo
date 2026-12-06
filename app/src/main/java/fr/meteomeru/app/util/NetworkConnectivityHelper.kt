@@ -45,7 +45,9 @@ object NetworkConnectivityHelper {
                 ?: return true
             val network = cm.activeNetwork ?: return false
             val capabilities = cm.getNetworkCapabilities(network) ?: return false
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val isCaptivePortal = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+            hasInternet && !isCaptivePortal
         } catch (_: Exception) {
             true // Optimistic default to avoid flickering on sandbox/permission edge-cases
         }
@@ -120,12 +122,25 @@ object NetworkConnectivityHelper {
 
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                     val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    if (hasInternet) {
+                    val isCaptivePortal = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                    if (hasInternet && !isCaptivePortal) {
                         synchronized(monitorLock) {
                             pendingLostJob?.cancel()
                             pendingLostJob = null
                         }
                         _isOnline.value = true
+                    } else {
+                        // Wi-Fi router lost upstream connectivity or entered a captive portal: debounce before offline
+                        synchronized(monitorLock) {
+                            pendingLostJob?.cancel()
+                            pendingLostJob = scope.launch {
+                                delay(1500)
+                                if (!checkIsOnline(appContext)) {
+                                    Log.d(TAG, "Network capabilities lost internet after debounce -> OFFLINE")
+                                    _isOnline.value = false
+                                }
+                            }
+                        }
                     }
                 }
             }

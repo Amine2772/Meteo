@@ -2354,6 +2354,124 @@ class ExampleUnitTest {
         .contains("Aucun essaim majeur actif")
     )
   }
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  @Test
+  fun testViewModelFetchKeyDelimitsUnderscoresAndSilentGpsUpdate() {
+    // 1. Pipe-delimited fetch keys never break on underscores inside city IDs or source IDs
+    val bestMatchKey = fr.meteomeru.app.ui.screens.WeatherViewModel.fetchKey("city_meru", WeatherSource.BEST_MATCH.id)
+    val ecmwfKey = fr.meteomeru.app.ui.screens.WeatherViewModel.fetchKey("city_meru", WeatherSource.ECMWF.id)
+    assertEquals("city_meru|best_match", bestMatchKey)
+    assertEquals("city_meru", fr.meteomeru.app.ui.screens.WeatherViewModel.cityIdFromFetchKey(bestMatchKey))
+    assertEquals("city_meru", fr.meteomeru.app.ui.screens.WeatherViewModel.cityIdFromFetchKey(ecmwfKey))
+
+    // 2. Background GPS lock refreshes weather silently without triggering the manual PullToRefreshBox spinner
+    val testDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+    kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+    try {
+      val sample = createTestSampleReport(WeatherSource.AROME_HD)
+      val repo = object : fr.meteomeru.app.data.repository.IWeatherRepository {
+        override suspend fun getMeruWeather(source: WeatherSource) = sample
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ) = sample.copy(cityName = location.name)
+        override suspend fun getCachedReportForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport? = null
+      }
+      val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = repo)
+      vm.selectCityIndex(0)
+      val gpsFix = fr.meteomeru.app.data.model.CityLocation(
+        id = "city_gps",
+        name = "Beauvais",
+        postalCode = "60000",
+        department = "Oise (60)",
+        region = "Hauts-de-France",
+        latitude = 49.4295,
+        longitude = 2.0807,
+        isGps = true
+      )
+      vm.updateGpsLocation(gpsFix, showRefreshSpinner = false)
+      assertFalse("Background GPS update must not activate manual pull-to-refresh spinner", vm.isRefreshing.value)
+    } finally {
+      kotlinx.coroutines.Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun testHighLatitudeMidnightSunsetIsDayAndForeignBorderExclusion() {
+    // 1. Sub-arctic summer sunset wrapping past midnight (sunrise 03:40, sunset 00:15): 14:00 is daytime, 01:30 is night
+    assertTrue(
+      WeatherRepository.resolveAstronomicalIsDay(
+        sunriseIso = "2026-06-21T03:40",
+        sunsetIso = "2026-06-21T00:15",
+        liveLocalHhMm = "14:00",
+        apiIsDay = 0
+      )
+    )
+    assertTrue(
+      WeatherRepository.resolveAstronomicalIsDay(
+        sunriseIso = "2026-06-21T03:40",
+        sunsetIso = "2026-06-21T00:15",
+        liveLocalHhMm = "23:55",
+        apiIsDay = 0
+      )
+    )
+    assertFalse(
+      WeatherRepository.resolveAstronomicalIsDay(
+        sunriseIso = "2026-06-21T03:40",
+        sunsetIso = "2026-06-21T00:15",
+        liveLocalHhMm = "01:30",
+        apiIsDay = 1
+      )
+    )
+
+    // 2. Bordering foreign cities inside the France lat/lon bounding box must NOT be misclassified as Metropolitan France
+    val milan = fr.meteomeru.app.data.model.CityLocation(
+      id = "geo_3173435",
+      name = "Milan",
+      postalCode = "20121",
+      department = "Lombardie • Italie",
+      region = "Lombardie",
+      latitude = 45.4642,
+      longitude = 9.1900
+    )
+    assertFalse("Milan must not be classified as Metropolitan France", WeatherRepository.isMetropolitanFrance(milan))
+
+    val brightonGps = fr.meteomeru.app.data.model.CityLocation(
+      id = "city_gps",
+      name = "Brighton",
+      postalCode = "GPS",
+      department = "Position GPS",
+      region = "En direct",
+      latitude = 50.8225,
+      longitude = -0.1372,
+      isGps = true
+    )
+    assertFalse("SE England GPS must not be classified as Metropolitan France", WeatherRepository.isMetropolitanFrance(brightonGps))
+  }
+
+  @Test
+  fun testFormattersFreezingRainIconsNegativeZeroAndWestWind() {
+    // 1. Negative zero prevention in temperature delta formatting
+    assertEquals(
+      "+0,0°C",
+      WeatherFormatters.formatTemperatureDelta(-0.02, fr.meteomeru.app.util.TemperatureUnit.CELSIUS, decimals = 1)
+    )
+    assertEquals(
+      "+0°C",
+      WeatherFormatters.formatTemperatureDelta(-0.2, fr.meteomeru.app.util.TemperatureUnit.CELSIUS, decimals = 0)
+    )
+
+    // 2. Freezing drizzle & freezing rain map to precipitation icons (not generic Cloud)
+    assertEquals(WeatherFormatters.getWeatherIcon(51), WeatherFormatters.getWeatherIcon(56))
+    assertEquals(WeatherFormatters.getWeatherIcon(61), WeatherFormatters.getWeatherIcon(67))
+
+    // 3. West wind description without unwarranted "établi" qualifier
+    assertEquals("vent d'ouest", WeatherFormatters.getWindDirectionFullName(270))
+  }
 }
 
 

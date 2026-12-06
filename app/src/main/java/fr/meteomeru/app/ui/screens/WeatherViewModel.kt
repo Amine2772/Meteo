@@ -94,6 +94,7 @@ class WeatherViewModel @JvmOverloads constructor(
     private val activeFetchJobs = ConcurrentHashMap<String, Job>()
     private var neighborPreloadJob: Job? = null
     private var citySwitchFetchJob: Job? = null
+    private var manualGpsRefreshJob: Job? = null
 
     private val isCustomRepository: Boolean = repository !is WeatherRepository
     @Volatile
@@ -132,7 +133,10 @@ class WeatherViewModel @JvmOverloads constructor(
             val (saved, validIdx, effectsEnabled, savedSource) = withContext(Dispatchers.IO) {
                 if (!isCustomRepository) {
                     val db = fr.meteomeru.app.data.local.AppDatabase.getInstance(appContext)
-                    repository = WeatherRepository(cacheDao = db.weatherCacheDao())
+                    val dao = db.weatherCacheDao()
+                    repository = WeatherRepository(cacheDao = dao)
+                    // Prune SQLite cache entries older than 7 days once per cold start
+                    runCatching { dao.clearExpired(System.currentTimeMillis() - 7L * 24L * 3600_000L) }
                     fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appContext)
                     fr.meteomeru.app.data.api.NetworkClient.warmUp()
                 }
@@ -166,7 +170,7 @@ class WeatherViewModel @JvmOverloads constructor(
                     _cityReports.value = initialMap
                     _uiState.value = WeatherUiState.Success(activeCached)
                     activeCached.cacheTimestamp?.let { ts ->
-                        lastFetchTimes["${activeCity.id}_${_selectedSource.value.id}"] = ts
+                        lastFetchTimes[fetchKey(activeCity.id, _selectedSource.value.id)] = ts
                     }
                 }
                 if (activeCached == null || shouldRevalidateCache(
@@ -347,7 +351,7 @@ class WeatherViewModel @JvmOverloads constructor(
                 fetchedPairs.forEach { (city, rep) ->
                     if (rep != null) {
                         val ts = rep.cacheTimestamp ?: System.currentTimeMillis()
-                        lastFetchTimes["${city.id}_${targetSource.id}"] = ts
+                        lastFetchTimes[fetchKey(city.id, targetSource.id)] = ts
                         mergedReports[city.id] = rep
                         clearedErrors.remove(city.id)
                         if (!rep.isFromCache && city.id in updatedFallbacks) {
@@ -408,7 +412,7 @@ class WeatherViewModel @JvmOverloads constructor(
 
     private fun cancelStaleBackgroundFetches(keepCityIds: Set<String>) {
         activeFetchJobs.entries.forEach { (key, job) ->
-            val cityId = key.substringBeforeLast("_")
+            val cityId = cityIdFromFetchKey(key)
             if (cityId !in keepCityIds && job.isActive) {
                 job.cancel()
                 activeFetchJobs.remove(key, job)
@@ -466,7 +470,7 @@ class WeatherViewModel @JvmOverloads constructor(
                             merged[targetCity.id] = cached
                             _cityReports.value = merged
                             cached.cacheTimestamp?.let { ts ->
-                                lastFetchTimes["${targetCity.id}_${targetSource.id}"] = ts
+                                lastFetchTimes[fetchKey(targetCity.id, targetSource.id)] = ts
                             }
                             if (_cities.value.getOrNull(_selectedCityIndex.value)?.id == targetCity.id) {
                                 _uiState.value = WeatherUiState.Success(cached)
@@ -481,25 +485,84 @@ class WeatherViewModel @JvmOverloads constructor(
         }
     }
 
-    fun updateGpsLocation(location: CityLocation) {
+    /**
+     * Single-flow manual Pull-to-Refresh for the GPS tab:
+     * Sets `isRefreshing = true` synchronously (Material 3 PullToRefreshBox contract),
+     * resolves fresh GPS coordinates first, then runs a single forced weather fetch without racing.
+     */
+    fun refreshGpsCity(context: Context, fallbackCity: CityLocation) {
+        val appCtx = context.applicationContext ?: context
+        _isRefreshing.value = true
+        manualGpsRefreshJob?.cancel()
+        manualGpsRefreshJob = viewModelScope.launch {
+            val myJob = coroutineContext[Job]
+            var delegatedToLoad = false
+            try {
+                val freshLoc = fr.meteomeru.app.util.LocationServiceHelper.getCurrentLocation(appCtx)
+                val targetCity = if (freshLoc != null) {
+                    _currentGpsLocation.value = freshLoc
+                    val currentList = _cities.value.toMutableList()
+                    val gpsIdx = currentList.indexOfFirst { it.isGps }
+                    if (gpsIdx >= 0) {
+                        currentList[gpsIdx] = freshLoc
+                        _cities.value = currentList
+                    }
+                    val gpsPrefix = "${freshLoc.id}|"
+                    lastFetchTimes.keys.filter { it.startsWith(gpsPrefix) }.forEach { lastFetchTimes.remove(it) }
+                    freshLoc
+                } else {
+                    fallbackCity
+                }
+                delegatedToLoad = true
+                loadWeatherForCity(targetCity, forceRefresh = true)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } finally {
+                if (manualGpsRefreshJob === myJob) {
+                    manualGpsRefreshJob = null
+                    if (!delegatedToLoad) {
+                        _isRefreshing.value = false
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateGpsLocation(location: CityLocation, showRefreshSpinner: Boolean = false) {
         _currentGpsLocation.value = location
         val currentList = _cities.value.toMutableList()
         val gpsIdx = currentList.indexOfFirst { it.isGps }
         if (gpsIdx >= 0) {
             currentList[gpsIdx] = location
             _cities.value = currentList
+            // Invalidate prior GPS TTL timestamps so the newly resolved coordinates always fetch fresh weather
+            val gpsPrefix = "${location.id}|"
+            lastFetchTimes.keys.filter { it.startsWith(gpsPrefix) }.forEach { lastFetchTimes.remove(it) }
             if (_selectedCityIndex.value == gpsIdx) {
-                loadWeatherForCity(location, forceRefresh = true)
+                loadWeatherForCity(
+                    city = location,
+                    forceRefresh = showRefreshSpinner,
+                    bypassCacheTtl = true
+                )
             }
         }
     }
 
     fun addFavoriteCity(city: CityLocation, context: Context) {
-        val updated = CityFavoritesManager.addFavoriteCity(context, city)
+        val current = _cities.value
+        val updated = if (current.none { CityFavoritesManager.isSameCity(it, city) }) {
+            current + city
+        } else {
+            current
+        }
         _cities.value = updated
+        val appCtx = context.applicationContext ?: context
+        viewModelScope.launch(Dispatchers.IO) {
+            CityFavoritesManager.saveFavoriteCities(appCtx, updated)
+        }
         val newIdx = updated.indexOfFirst { CityFavoritesManager.isSameCity(it, city) }
         if (newIdx >= 0) {
-            selectCityIndex(newIdx, context)
+            selectCityIndex(newIdx, appCtx)
         }
     }
 
@@ -514,14 +577,39 @@ class WeatherViewModel @JvmOverloads constructor(
         val removedIdx = previousList.indexOfFirst { it.id == cityId }
         val oldSelectedIdx = _selectedCityIndex.value
 
-        val updated = CityFavoritesManager.removeFavoriteCity(context, cityId)
+        val updated = previousList.filterNot { it.id == cityId && !it.isDefault && !it.isGps }
+        if (updated.size == previousList.size) return
         _cities.value = updated
 
+        val appCtx = context.applicationContext ?: context
+        viewModelScope.launch(Dispatchers.IO) {
+            CityFavoritesManager.saveFavoriteCities(appCtx, updated)
+        }
+
+        // Cancel any in-flight jobs and reclaim memory caches for the removed city
+        val removedPrefix = "$cityId|"
+        activeFetchJobs.entries.forEach { (key, job) ->
+            if (key.startsWith(removedPrefix)) {
+                job.cancel()
+                activeFetchJobs.remove(key, job)
+            }
+        }
+        lastFetchTimes.keys.filter { it.startsWith(removedPrefix) }.forEach { lastFetchTimes.remove(it) }
+        if (_cityReports.value.containsKey(cityId)) {
+            val nextReports = _cityReports.value.toMutableMap()
+            nextReports.remove(cityId)
+            _cityReports.value = nextReports
+        }
         val nextErrors = _cityErrors.value.toMutableMap()
         nextErrors.remove(cityId)
         _cityErrors.value = nextErrors
         if (cityId in _cityNetworkFallbackIds.value) {
             _cityNetworkFallbackIds.value = _cityNetworkFallbackIds.value - cityId
+        }
+        if (_modelComparisons.value.containsKey(cityId)) {
+            val nextComp = _modelComparisons.value.toMutableMap()
+            nextComp.remove(cityId)
+            _modelComparisons.value = nextComp
         }
 
         if (updated.isEmpty()) return
@@ -533,10 +621,9 @@ class WeatherViewModel @JvmOverloads constructor(
         )
 
         if (removedIdx == oldSelectedIdx || oldSelectedIdx >= updated.size) {
-            selectCityIndex(nextIndex, context)
+            selectCityIndex(nextIndex, appCtx)
         } else if (nextIndex != oldSelectedIdx) {
             _selectedCityIndex.value = nextIndex
-            val appCtx = context.applicationContext ?: context
             viewModelScope.launch(Dispatchers.IO) {
                 CityFavoritesManager.setLastSelectedCityIndex(appCtx, nextIndex)
             }
@@ -549,15 +636,18 @@ class WeatherViewModel @JvmOverloads constructor(
     fun moveFavoriteCity(fromIndex: Int, toIndex: Int, context: Context) {
         val previousList = _cities.value
         val activeCityId = previousList.getOrNull(_selectedCityIndex.value)?.id
-        val updated = CityFavoritesManager.reorderFavoriteCity(context, fromIndex, toIndex)
+        val updated = CityFavoritesManager.reorderListPreservingGps(previousList, fromIndex, toIndex)
         if (updated == previousList) return
 
         _cities.value = updated
+        val appCtx = context.applicationContext ?: context
+        viewModelScope.launch(Dispatchers.IO) {
+            CityFavoritesManager.saveFavoriteCities(appCtx, updated)
+        }
         if (activeCityId != null) {
             val newSelectedIdx = updated.indexOfFirst { it.id == activeCityId }
             if (newSelectedIdx in updated.indices && newSelectedIdx != _selectedCityIndex.value) {
                 _selectedCityIndex.value = newSelectedIdx
-                val appCtx = context.applicationContext ?: context
                 viewModelScope.launch(Dispatchers.IO) {
                     CityFavoritesManager.setLastSelectedCityIndex(appCtx, newSelectedIdx)
                 }
@@ -565,11 +655,16 @@ class WeatherViewModel @JvmOverloads constructor(
         }
     }
 
-    fun loadWeatherForCity(city: CityLocation, forceRefresh: Boolean = false) {
+    fun loadWeatherForCity(
+        city: CityLocation,
+        forceRefresh: Boolean = false,
+        bypassCacheTtl: Boolean = false
+    ) {
         val targetSource = _selectedSource.value
-        val cacheKey = "${city.id}_${targetSource.id}"
+        val cacheKey = fetchKey(city.id, targetSource.id)
         val now = System.currentTimeMillis()
         val existingReport = _cityReports.value[city.id]
+        val shouldBypassTtl = forceRefresh || bypassCacheTtl
 
         // Stale-While-Revalidate (10 min TTL): skip network fetch when data for this city + source is still fresh
         if (existingReport != null && existingReport.activeSource == targetSource) {
@@ -577,7 +672,7 @@ class WeatherViewModel @JvmOverloads constructor(
                 lastFetchTimes[cacheKey] ?: 0L,
                 existingReport.cacheTimestamp ?: 0L
             ).takeIf { it > 0L }
-            if (!shouldRevalidateCache(effectiveTimestamp, now, forceRefresh)) {
+            if (!shouldRevalidateCache(effectiveTimestamp, now, shouldBypassTtl)) {
                 val currentCity = _cities.value.getOrNull(_selectedCityIndex.value)
                 if (currentCity?.id == city.id) {
                     _uiState.value = WeatherUiState.Success(existingReport)
@@ -586,18 +681,18 @@ class WeatherViewModel @JvmOverloads constructor(
             }
         }
 
-        // In-flight deduplication by cityId + source: coalesce silent duplicate prefetches,
-        // while an explicit user Pull-to-Refresh (forceRefresh=true) ALWAYS supersedes any silent job.
+        // In-flight deduplication by cityId | source: coalesce silent duplicate prefetches,
+        // while an explicit user Pull-to-Refresh or fresh GPS lock ALWAYS supersedes any silent job.
         val runningSameKey = activeFetchJobs[cacheKey]
         if (runningSameKey?.isActive == true) {
-            if (!forceRefresh) {
+            if (!shouldBypassTtl) {
                 return
             }
             runningSameKey.cancel()
         }
 
         // If switching weather model on the same city, cancel any older source fetch for this city
-        val cityPrefix = "${city.id}_"
+        val cityPrefix = "${city.id}|"
         activeFetchJobs.entries.forEach { (key, job) ->
             if (key.startsWith(cityPrefix) && key != cacheKey && job.isActive) {
                 job.cancel()
@@ -605,7 +700,7 @@ class WeatherViewModel @JvmOverloads constructor(
         }
 
         // Only activate PullToRefreshBox / RotatingRefreshButton on explicit manual refresh!
-        // Unloaded cities during normal swipes already display LoadingCityCard shimmer skeleton.
+        // Unloaded cities during normal swipes or background GPS fixes never hijack the manual spinner.
         val didSetRefreshing = forceRefresh
         if (didSetRefreshing) {
             _isRefreshing.value = true
@@ -614,14 +709,14 @@ class WeatherViewModel @JvmOverloads constructor(
 
         val job = viewModelScope.launch {
             val myJob = coroutineContext[Job]
-            if (forceRefresh && _cityErrors.value.containsKey(city.id)) {
+            if (shouldBypassTtl && _cityErrors.value.containsKey(city.id)) {
                 val cleared = _cityErrors.value.toMutableMap()
                 cleared.remove(city.id)
                 _cityErrors.value = cleared
             }
             try {
                 val report = withContext(Dispatchers.IO) {
-                    repository.getWeatherForLocation(city, targetSource, forceRefresh = forceRefresh)
+                    repository.getWeatherForLocation(city, targetSource, forceRefresh = shouldBypassTtl)
                 }
                 val fetchedAt = report.cacheTimestamp ?: System.currentTimeMillis()
                 lastFetchTimes[cacheKey] = fetchedAt
@@ -743,6 +838,14 @@ class WeatherViewModel @JvmOverloads constructor(
 
     companion object {
         const val STALE_WHILE_REVALIDATE_TTL_MS = 10L * 60L * 1000L
+
+        /**
+         * Collision-safe composite key (`cityId|sourceId`) that never breaks on underscores inside
+         * city IDs (`city_meru`) or weather source IDs (`best_match`, `ecmwf_ifs025`).
+         */
+        internal fun fetchKey(cityId: String, sourceId: String): String = "$cityId|$sourceId"
+
+        internal fun cityIdFromFetchKey(key: String): String = key.substringBefore("|")
 
         /**
          * Stale-While-Revalidate cache freshness rule (10-minute TTL):

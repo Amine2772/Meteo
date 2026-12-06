@@ -451,7 +451,7 @@ fun WeatherScreen(
         AtmosphereBackgroundLayer(
             displayReport = settledBackgroundReport,
             effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
-            isScrollOrSwipeActiveProvider = { isScrollOrSwipeActive || !activePageHeroVisible }
+            isScrollOrSwipeActiveProvider = { isScrollOrSwipeActive }
         )
 
         AnimatedVisibility(
@@ -632,7 +632,7 @@ fun WeatherScreen(
 
                         // Safety guard against Material 3 PullToRefreshBox stranded indicator after fast refreshes/swipes
                         LaunchedEffect(isPageRefreshing) {
-                            if (!isPageRefreshing && pullToRefreshState.distanceFraction > 0f && !pullToRefreshState.isAnimating) {
+                            if (!isPageRefreshing && pullToRefreshState.distanceFraction > 0f) {
                                 pullToRefreshState.animateToHidden()
                             }
                         }
@@ -644,14 +644,10 @@ fun WeatherScreen(
                             onRefresh = {
                                 if (pageCity.isGps && isGpsPermissionGranted) {
                                     activeGpsRefreshJob?.cancel()
-                                    activeGpsRefreshJob = coroutineScope.launch {
-                                        val loc = LocationServiceHelper.getCurrentLocation(context)
-                                        if (loc != null) {
-                                            viewModel.updateGpsLocation(loc)
-                                        }
-                                    }
+                                    viewModel.refreshGpsCity(context, pageCity)
+                                } else {
+                                    viewModel.loadWeatherForCity(pageCity, forceRefresh = true)
                                 }
-                                viewModel.loadWeatherForCity(pageCity, forceRefresh = true)
                             },
                             modifier = Modifier
                                 .fillMaxSize()

@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,9 +82,11 @@ object MotionPolicyMonitor {
                     }
                 }
                 runCatching {
-                    appContext.registerReceiver(
+                    ContextCompat.registerReceiver(
+                        appContext,
                         powerReceiver,
-                        IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                        IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                        ContextCompat.RECEIVER_NOT_EXPORTED
                     )
                 }
                 refreshOffMainThread(appContext, force = true)

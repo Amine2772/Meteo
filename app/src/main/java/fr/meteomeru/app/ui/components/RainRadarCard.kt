@@ -138,16 +138,23 @@ fun RainRadarCard(
     // Pause animation automatically when backgrounded, in Power Save Mode, or with animations disabled
     val areAnimationsAllowed = rememberAreAnimationsAllowed()
 
-    // Fetch RainViewer timeline strictly when this page is active & settled (never on pre-composed neighbor pages)
+    // Fetch RainViewer timeline strictly when this page is active & settled (never on pre-composed neighbor pages),
+    // and silently refresh if the cached timeline is older than 6 minutes.
     LaunchedEffect(isActivePage) {
-        if (!isActivePage || timeline != null) return@LaunchedEffect
-        isLoadingTimeline = true
-        hasTimelineError = false
-        val fetched = RainViewerService.fetchTimeline(forceRefresh = false)
-        timeline = fetched
+        if (!isActivePage) return@LaunchedEffect
+        val existing = timeline
+        val isStale = existing != null && (System.currentTimeMillis() - existing.fetchedAtMs) > 6L * 60_000L
+        if (existing != null && !isStale) return@LaunchedEffect
+        if (existing == null) {
+            isLoadingTimeline = true
+            hasTimelineError = false
+        }
+        val fetched = RainViewerService.fetchTimeline(forceRefresh = isStale)
         if (fetched != null) {
+            timeline = fetched
+            hasTimelineError = false
             frameIndex = fetched.nowIndex.coerceIn(0, (fetched.frames.size - 1).coerceAtLeast(0))
-        } else {
+        } else if (existing == null) {
             hasTimelineError = true
         }
         isLoadingTimeline = false
