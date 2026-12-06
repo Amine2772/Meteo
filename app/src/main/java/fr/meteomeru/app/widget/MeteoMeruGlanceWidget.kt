@@ -1,0 +1,445 @@
+package fr.meteomeru.app.widget
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import fr.meteomeru.app.MainActivity
+import fr.meteomeru.app.data.local.AppDatabase
+import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.VigilanceLevel
+import fr.meteomeru.app.data.repository.WeatherRepository
+import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.AppThemeMode
+import fr.meteomeru.app.util.CityFavoritesManager
+import fr.meteomeru.app.util.WeatherPreferencesManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Responsive Jetpack Glance Home Screen Widget for Météo Méru.
+ * Adapts across Compact (2x2), Medium (4x2), and Wide/Expanded (4x2+ / 4x3 with 4-hour forecast strip),
+ * and honors Light / Dark / System theme settings dynamically.
+ */
+class MeteoMeruGlanceWidget : GlanceAppWidget() {
+
+    companion object {
+        private val COMPACT_SIZE = DpSize(140.dp, 90.dp)
+        private val MEDIUM_SIZE = DpSize(240.dp, 110.dp)
+        private val EXPANDED_SIZE = DpSize(260.dp, 155.dp)
+    }
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(COMPACT_SIZE, MEDIUM_SIZE, EXPANDED_SIZE)
+    )
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        WeatherPreferencesManager.init(context.applicationContext)
+        val snapshot = WeatherWidgetUpdater.loadSnapshot(context.applicationContext)
+        val units = WeatherPreferencesManager.unitsFlow.value
+        val themeMode = WeatherPreferencesManager.themeModeFlow.value
+
+        provideContent {
+            GlanceTheme {
+                WidgetCardContent(
+                    snapshot = snapshot,
+                    units = units,
+                    themeMode = themeMode
+                )
+            }
+        }
+    }
+}
+
+private fun adaptiveColorProvider(
+    themeMode: AppThemeMode,
+    light: Color,
+    dark: Color
+): ColorProvider = when (themeMode) {
+    AppThemeMode.LIGHT -> ColorProvider(light)
+    AppThemeMode.DARK -> ColorProvider(dark)
+    AppThemeMode.SYSTEM -> androidx.glance.color.ColorProvider(day = light, night = dark)
+}
+
+@Composable
+private fun WidgetCardContent(
+    snapshot: WeatherWidgetSnapshot?,
+    units: fr.meteomeru.app.util.WeatherUnits,
+    themeMode: AppThemeMode
+) {
+    val size = LocalSize.current
+    val isCompact = size.width < 220.dp
+    val showHourlyStrip = size.width >= 240.dp && size.height >= 145.dp
+
+    val bgPrimary = adaptiveColorProvider(themeMode, light = Color(0xFFF8FAFC), dark = Color(0xFF0D1D38))
+    val bgChip = adaptiveColorProvider(themeMode, light = Color(0xFFE2E8F0), dark = Color(0xFF172D52))
+    val accentCyan = adaptiveColorProvider(themeMode, light = Color(0xFF0284C7), dark = Color(0xFF38BDF8))
+    val textPrimary = adaptiveColorProvider(themeMode, light = Color(0xFF0F172A), dark = Color(0xFFF8FAFC))
+    val textSecondary = adaptiveColorProvider(themeMode, light = Color(0xFF475569), dark = Color(0xFF94A3B8))
+
+    Box(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .cornerRadius(22.dp)
+            .background(bgPrimary)
+            .clickable(actionStartActivity<MainActivity>())
+            .padding(if (isCompact) 11.dp else 14.dp)
+    ) {
+        if (snapshot == null) {
+            Column(
+                modifier = GlanceModifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Météo Méru",
+                    style = TextStyle(
+                        color = textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+                Spacer(modifier = GlanceModifier.height(4.dp))
+                Text(
+                    text = "Ouvrir l'app pour synchroniser",
+                    style = TextStyle(
+                        color = textSecondary,
+                        fontSize = 11.5.sp
+                    )
+                )
+            }
+        } else {
+            val tempStr = WeatherFormatters.formatTemperature(snapshot.temperatureC, units.temperature)
+            val minStr = WeatherFormatters.formatTemperature(snapshot.minTempC, units.temperature, showUnitSymbol = false)
+            val maxStr = WeatherFormatters.formatTemperature(snapshot.maxTempC, units.temperature, showUnitSymbol = false)
+            val windStr = WeatherFormatters.formatWindSpeed(snapshot.windSpeedKmh, units.windSpeed)
+            val symbol = weatherCodeToGlyph(snapshot.weatherCode, snapshot.isDay)
+
+            if (isCompact) {
+                // Compact 2x2 Layout
+                Column(
+                    modifier = GlanceModifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = snapshot.cityName,
+                            style = TextStyle(
+                                color = textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1,
+                            modifier = GlanceModifier.defaultWeight()
+                        )
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(8.dp)
+                                .background(bgChip)
+                                .clickable(actionRunCallback<RefreshWeatherWidgetAction>())
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "↻",
+                                style = TextStyle(
+                                    color = accentCyan,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+                    Spacer(modifier = GlanceModifier.height(4.dp))
+                    Text(
+                        text = "$symbol $tempStr",
+                        style = TextStyle(
+                            color = textPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Text(
+                        text = "↓$minStr ↑$maxStr • ${snapshot.conditionLabel}",
+                        style = TextStyle(
+                            color = textSecondary,
+                            fontSize = 10.5.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+            } else {
+                // Medium (4x2) & Expanded (4x2+ / 4x3 with 4-hour forecast strip)
+                Column(
+                    modifier = GlanceModifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Top Row: City Name & Refresh Trigger
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = GlanceModifier.defaultWeight()) {
+                            Text(
+                                text = snapshot.cityName,
+                                style = TextStyle(
+                                    color = textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = snapshot.conditionLabel,
+                                style = TextStyle(
+                                    color = accentCyan,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                maxLines = 1
+                            )
+                        }
+
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(12.dp)
+                                .background(bgChip)
+                                .clickable(actionRunCallback<RefreshWeatherWidgetAction>())
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "↻ ${snapshot.lastUpdated.ifBlank { "MAJ" }}",
+                                style = TextStyle(
+                                    color = accentCyan,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = GlanceModifier.height(6.dp))
+
+                    // Center Row: Hero Temp + Min/Max + Wind
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "$symbol $tempStr",
+                            style = TextStyle(
+                                color = textPrimary,
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1
+                        )
+                        Spacer(modifier = GlanceModifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "↓ $minStr  ↑ $maxStr",
+                                style = TextStyle(
+                                    color = textSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "Vent $windStr",
+                                style = TextStyle(
+                                    color = textSecondary,
+                                    fontSize = 11.sp
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    // Optional 4-hour forecast strip on wider/taller widgets
+                    if (showHourlyStrip && snapshot.nextHours.isNotEmpty()) {
+                        Spacer(modifier = GlanceModifier.height(8.dp))
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .cornerRadius(12.dp)
+                                .background(bgChip)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            snapshot.nextHours.take(4).forEach { slot ->
+                                val slotTemp = WeatherFormatters.formatTemperature(slot.tempC, units.temperature, showUnitSymbol = false)
+                                val slotGlyph = weatherCodeToGlyph(slot.weatherCode, slot.isDay)
+                                Column(
+                                    modifier = GlanceModifier.defaultWeight(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = slot.hourLabel,
+                                        style = TextStyle(
+                                            color = textSecondary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = "$slotGlyph $slotTemp",
+                                        style = TextStyle(
+                                            color = textPrimary,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    if (slot.precipProb >= 20) {
+                                        Text(
+                                            text = "💧${slot.precipProb}%",
+                                            style = TextStyle(
+                                                color = accentCyan,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom Alert / Inversion Pill (if active)
+                    val alertLevel = try {
+                        VigilanceLevel.valueOf(snapshot.vigilanceLevelName)
+                    } catch (_: Exception) {
+                        VigilanceLevel.VERT
+                    }
+
+                    if (alertLevel != VigilanceLevel.VERT && snapshot.vigilanceLabel.isNotBlank()) {
+                        Spacer(modifier = GlanceModifier.height(6.dp))
+                        val pillColor = when (alertLevel) {
+                            VigilanceLevel.ROUGE -> Color(0xFFEF4444)
+                            VigilanceLevel.ORANGE -> Color(0xFFF97316)
+                            VigilanceLevel.JAUNE -> Color(0xFFD97706)
+                            VigilanceLevel.VERT -> Color(0xFF10B981)
+                        }
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .cornerRadius(10.dp)
+                                .background(pillColor.copy(alpha = 0.22f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "⚠ ${snapshot.vigilanceLabel} • ${snapshot.department}",
+                                style = TextStyle(
+                                    color = ColorProvider(pillColor),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    } else if (snapshot.isInversionActive && !showHourlyStrip) {
+                        Spacer(modifier = GlanceModifier.height(6.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .cornerRadius(10.dp)
+                                .background(bgChip)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "🌫 ${snapshot.inversionHint}",
+                                style = TextStyle(
+                                    color = accentCyan,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun weatherCodeToGlyph(code: Int, isDay: Boolean): String = when (code) {
+    0 -> if (isDay) "☀" else "🌙"
+    1, 2 -> if (isDay) "⛅" else "☁"
+    3 -> "☁"
+    45, 48 -> "🌫"
+    51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> "🌧"
+    71, 73, 75, 77, 85, 86 -> "❄"
+    95, 96, 99 -> "⛈"
+    else -> if (isDay) "⛅" else "🌙"
+}
+
+class RefreshWeatherWidgetAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        withContext(Dispatchers.IO) {
+            try {
+                val appCtx = context.applicationContext
+                fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appCtx)
+                val savedCities = CityFavoritesManager.getFavoriteCities(appCtx)
+                val targetCity = savedCities.firstOrNull { it.isDefault } ?: CityLocation.MERU
+                val savedSource = WeatherPreferencesManager.getWeatherSource(appCtx)
+                val cacheDao = AppDatabase.getInstance(appCtx).weatherCacheDao()
+                val repo = WeatherRepository(cacheDao = cacheDao)
+                val report = repo.getWeatherForLocation(
+                    location = targetCity,
+                    source = savedSource
+                )
+                WeatherWidgetUpdater.saveAndRefreshWidgetNow(appCtx, targetCity, report)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                MeteoMeruGlanceWidget().updateAll(context.applicationContext)
+            }
+        }
+    }
+}

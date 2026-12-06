@@ -1,0 +1,562 @@
+package fr.meteomeru.app.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FilterDrama
+import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.meteomeru.app.data.model.HourlyForecast
+import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.bounceClick
+import java.util.Locale
+
+private val ActiveHourlyCardBgDark = Color(0xF2152E4A)
+private val ActiveHourlyCardBgLight = Color(0xFFE0F2FE)
+private val RainPillTint = Color(0xFF0284C7)
+private val RainPillTintDark = Color(0xFF38BDF8)
+
+object HourlyForecastHelper {
+    /**
+     * Returns the index where the 24h strip rolls over to the next calendar day ("00h" after index 0),
+     * or -1 if the list starts at midnight or never crosses midnight.
+     */
+    fun findMidnightRolloverIndex(hourly: List<HourlyForecast>): Int {
+        for (i in 1 until hourly.size) {
+            if (hourly[i].hourLabel == "00h") return i
+        }
+        return -1
+    }
+}
+
+@Composable
+fun HourlyForecastRow(
+    hourly: List<HourlyForecast>,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val rowListState = rememberLazyListState()
+
+    val hourlyItems by remember(hourly) {
+        derivedStateOf {
+            if (hourly.size <= 24) hourly else hourly.take(24)
+        }
+    }
+
+    val firstTimeKey by remember(hourlyItems) {
+        derivedStateOf { hourlyItems.firstOrNull()?.timeFormatted }
+    }
+
+    val midnightRolloverIdx by remember(hourlyItems) {
+        derivedStateOf { HourlyForecastHelper.findMidnightRolloverIndex(hourlyItems) }
+    }
+
+    var selectedTimeKey by remember(firstTimeKey) { mutableStateOf<String?>(null) }
+    val selectedEntry by remember(hourlyItems) {
+        derivedStateOf {
+            val key = selectedTimeKey ?: return@derivedStateOf null
+            val idx = hourlyItems.indexOfFirst { it.timeFormatted == key }
+            if (idx >= 0) idx to hourlyItems[idx] else null
+        }
+    }
+    var lastSelectedEntry by remember(firstTimeKey) { mutableStateOf<Pair<Int, HourlyForecast>?>(null) }
+    if (selectedEntry != null) {
+        lastSelectedEntry = selectedEntry
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("hourly_forecast_row")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Prévisions Heure par Heure",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.3.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            AutoResizedText(
+                text = "24h • Touchez une heure",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                minFontSize = 9.sp,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        val cardWidth = 78.dp
+        val spacing = 8.dp
+
+        LazyRow(
+            state = rowListState,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            contentPadding = PaddingValues(horizontal = 0.dp)
+        ) {
+            itemsIndexed(
+                items = hourlyItems,
+                key = { _, item -> item.timeFormatted },
+                contentType = { _, _ -> "hourly_forecast_card" }
+            ) { index, item ->
+                val isSelected = selectedTimeKey == item.timeFormatted
+                HourlyItemCard(
+                    forecast = item,
+                    isFirst = item.timeFormatted == firstTimeKey,
+                    isSelected = isSelected,
+                    isMidnightMarker = index == midnightRolloverIdx,
+                    cardWidth = cardWidth,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTimeKey = if (isSelected) null else item.timeFormatted
+                    },
+                    modifier = Modifier.testTag("hourly_card_${item.hourLabel}")
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = selectedEntry != null,
+            enter = IosMotion.AccordionEnter,
+            exit = IosMotion.AccordionExit
+        ) {
+            val detailPair = selectedEntry ?: lastSelectedEntry
+            if (detailPair != null) {
+                val (detailIndex, detailForecast) = detailPair
+                val isTomorrow = midnightRolloverIdx > 0 && detailIndex >= midnightRolloverIdx
+                HourlyDetailStrip(
+                    forecast = detailForecast,
+                    isCurrent = detailIndex == 0,
+                    isTomorrow = isTomorrow,
+                    onClose = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTimeKey = null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HourlyDetailStrip(
+    forecast: HourlyForecast,
+    isCurrent: Boolean,
+    isTomorrow: Boolean,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val units = LocalWeatherUnits.current
+    val cardBg = ext.cardBackground
+    val borderColor = ext.accentCyan.copy(alpha = 0.45f)
+    val rainColor = if (ext.isDark) RainPillTintDark else RainPillTint
+    val humidityColor = if (ext.isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
+
+    val dayPrefix = when {
+        isCurrent -> "Actuel ("
+        isTomorrow -> "Demain • "
+        else -> "Aujourd'hui • "
+    }
+    val timeTitle = if (isCurrent) "$dayPrefix${forecast.hourLabel})" else "$dayPrefix${forecast.hourLabel}"
+    val conditionDesc = remember(forecast.weatherCode, forecast.isDay) {
+        WeatherFormatters.getWeatherDescription(forecast.weatherCode, forecast.isDay)
+    }
+    val tempStr = remember(forecast.temperature, units.temperature) {
+        WeatherFormatters.formatTemperature(forecast.temperature, units.temperature)
+    }
+    val gustSpeed = maxOf(forecast.windGusts, forecast.windSpeed)
+    val windDetailStr = remember(gustSpeed, units.windSpeed) {
+        WeatherFormatters.formatWindSpeed(gustSpeed, units.windSpeed)
+    }
+    val pressureStr = remember(forecast.surfacePressure, units.pressure) {
+        WeatherFormatters.formatPressure(forecast.surfacePressure, units.pressure)
+    }
+    val rainStr = remember(forecast.precipitationProbability, forecast.precipitationAmount) {
+        if (forecast.precipitationAmount >= 0.1) {
+            "${forecast.precipitationProbability}% (${String.format(Locale.FRANCE, "%.1f", forecast.precipitationAmount)} mm)"
+        } else {
+            "${forecast.precipitationProbability}%"
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .drawWithCache {
+                val cr = CornerRadius(16.dp.toPx())
+                val sw = 1.dp.toPx()
+                val hs = sw / 2f
+                onDrawBehind {
+                    drawRoundRect(color = cardBg, cornerRadius = cr)
+                    drawRoundRect(
+                        color = borderColor,
+                        topLeft = Offset(hs, hs),
+                        size = Size(size.width - sw, size.height - sw),
+                        cornerRadius = cr,
+                        style = Stroke(width = sw)
+                    )
+                }
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("hourly_detail_strip"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                ModernWeatherIcon(
+                    weatherCode = forecast.weatherCode,
+                    isDay = forecast.isDay,
+                    size = 22.dp,
+                    animated = false
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "$timeTitle • $tempStr",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        ),
+                        color = ext.accentCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = conditionDesc,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        color = ext.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(ext.pillBackground)
+                    .clickable(onClick = onClose)
+                    .testTag("hourly_detail_close_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Fermer le détail horaire",
+                    tint = ext.textSecondary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.WaterDrop,
+                    contentDescription = null,
+                    tint = rainColor,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = rainStr,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
+                    color = rainColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Air,
+                    contentDescription = null,
+                    tint = if (gustSpeed >= 50.0) ext.accentAmber else ext.accentCyan,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = "Raf. $windDetailStr",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                    color = if (gustSpeed >= 50.0) ext.accentAmber else ext.textPrimary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Opacity,
+                    contentDescription = null,
+                    tint = humidityColor,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Text(
+                    text = "${forecast.humidity}%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                    color = humidityColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.FilterDrama,
+                    contentDescription = null,
+                    tint = ext.textSecondary,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = pressureStr,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontSize = 10.5.sp),
+                    color = ext.textSecondary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HourlyItemCard(
+    forecast: HourlyForecast,
+    isFirst: Boolean,
+    isSelected: Boolean,
+    isMidnightMarker: Boolean,
+    cardWidth: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val units = LocalWeatherUnits.current
+    val tempLabel = remember(forecast.temperature, units.temperature) {
+        WeatherFormatters.formatTemperature(forecast.temperature, units.temperature, showUnitSymbol = false)
+    }
+    val windLabel = remember(forecast.windSpeed, units.windSpeed) {
+        WeatherFormatters.formatWindSpeed(forecast.windSpeed, units.windSpeed)
+    }
+    val precipLabel = remember(forecast.precipitationProbability) { "${forecast.precipitationProbability}%" }
+    val hasNotableRain = forecast.precipitationProbability > 20
+
+    val bgColor = if (isSelected || isFirst) {
+        if (ext.isDark) ActiveHourlyCardBgDark else ActiveHourlyCardBgLight
+    } else {
+        ext.cardBackground
+    }
+    val borderColor = when {
+        isSelected -> ext.accentCyan
+        isFirst -> ext.accentCyan.copy(alpha = 0.55f)
+        isMidnightMarker -> ext.accentAmber.copy(alpha = 0.50f)
+        else -> ext.cardBorder
+    }
+    val borderWidthDp = if (isSelected) 1.6.dp else 1.dp
+    val rainTint = if (ext.isDark) RainPillTintDark else RainPillTint
+    val rainBg = rainTint.copy(alpha = 0.16f)
+
+    Column(
+        modifier = modifier
+            .width(cardWidth)
+            .height(142.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .bounceClick(pressedScale = 0.95f, onClick = onClick)
+            .drawWithCache {
+                val cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                val strokeWidth = borderWidthDp.toPx()
+                val halfStroke = strokeWidth / 2f
+                val borderStroke = Stroke(width = strokeWidth)
+                val borderTopLeft = Offset(halfStroke, halfStroke)
+                val borderSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+
+                onDrawBehind {
+                    drawRoundRect(
+                        color = bgColor,
+                        cornerRadius = cornerRadius
+                    )
+                    drawRoundRect(
+                        color = borderColor,
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = cornerRadius,
+                        style = borderStroke
+                    )
+                }
+            }
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Hour Label (highlights midnight rollover with subtle J+1 cue)
+        val headerText = when {
+            isFirst -> "Actuel"
+            isMidnightMarker -> "00h J+1"
+            else -> forecast.hourLabel
+        }
+        val headerColor = when {
+            isSelected || isFirst -> ext.accentCyan
+            isMidnightMarker -> ext.accentAmber
+            else -> ext.textSecondary
+        }
+        Text(
+            text = headerText,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (isFirst || isSelected || isMidnightMarker) FontWeight.Bold else FontWeight.Medium,
+                fontSize = if (isMidnightMarker) 11.sp else 12.sp
+            ),
+            color = headerColor,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center
+        )
+
+        // Modern Weather Icon
+        ModernWeatherIcon(
+            weatherCode = forecast.weatherCode,
+            isDay = forecast.isDay,
+            size = 30.dp,
+            animated = false
+        )
+
+        // Temperature
+        Text(
+            text = tempLabel,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            ),
+            color = ext.textPrimary,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center
+        )
+
+        // Precipitation Probability Pill cached via drawWithCache directly on Row (zero wrapper Box)
+        Row(
+            modifier = Modifier
+                .drawWithCache {
+                    val pillRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                    onDrawBehind {
+                        if (hasNotableRain) {
+                            drawRoundRect(
+                                color = rainBg,
+                                cornerRadius = pillRadius
+                            )
+                        }
+                    }
+                }
+                .padding(horizontal = 5.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WaterDrop,
+                contentDescription = "Pluie",
+                tint = if (hasNotableRain) rainTint else ext.textTertiary.copy(alpha = 0.5f),
+                modifier = Modifier.size(10.dp)
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Text(
+                text = precipLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = if (hasNotableRain) FontWeight.Bold else FontWeight.Normal
+                ),
+                color = if (hasNotableRain) rainTint else ext.textSecondary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        // Wind
+        Text(
+            text = windLabel,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = ext.textSecondary,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+

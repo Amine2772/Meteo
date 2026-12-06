@@ -1,0 +1,268 @@
+package fr.meteomeru.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Umbrella
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.meteomeru.app.data.model.MinutelyRainSlot
+import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import java.util.Locale
+
+@Immutable
+data class RainNextHourSummary(
+    val headline: String,
+    val subtitle: String,
+    val peakMmPerHour: Double,
+    val slots: List<MinutelyRainSlot>
+)
+
+object RainNextHourAnalyzer {
+    private const val WET_THRESHOLD_MM = 0.08
+
+    /**
+     * Evaluates up to 8 15-minute precipitation slots (next 2 hours).
+     * Returns `null` when no measurable rain is expected so the card remains hidden on dry weather.
+     */
+    fun analyze(slots: List<MinutelyRainSlot>): RainNextHourSummary? {
+        val window = slots.take(8)
+        if (window.isEmpty()) return null
+        val firstWetIdx = window.indexOfFirst { it.precipitationMm >= WET_THRESHOLD_MM }
+        if (firstWetIdx < 0) return null
+
+        val lastWetIdx = window.indexOfLast { it.precipitationMm >= WET_THRESHOLD_MM }
+        val peak15m = window.maxOfOrNull { it.precipitationMm } ?: 0.0
+        val peakPerHour = peak15m * 4.0
+
+        val intensityLabel = when {
+            peakPerHour >= 7.5 -> "Forte averse"
+            peakPerHour >= 2.5 -> "Pluie modérée"
+            peakPerHour >= 0.8 -> "Averse"
+            else -> "Bruine légère"
+        }
+
+        val headline = when {
+            firstWetIdx == 0 && lastWetIdx == window.lastIndex -> {
+                "$intensityLabel continue sur les 2 prochaines heures"
+            }
+            firstWetIdx == 0 -> {
+                val endMin = (lastWetIdx + 1) * 15
+                "$intensityLabel en cours • Accalmie dans ~$endMin min"
+            }
+            else -> {
+                val startMin = firstWetIdx * 15
+                val durationMin = (lastWetIdx - firstWetIdx + 1) * 15
+                "$intensityLabel dans $startMin min pendant ~$durationMin min"
+            }
+        }
+
+        val totalMm = window.sumOf { it.precipitationMm }
+        val subtitle = "Pic ${String.format(Locale.FRANCE, "%.1f", peakPerHour)} mm/h • Cumul 2h : ${String.format(Locale.FRANCE, "%.1f", totalMm)} mm"
+
+        return RainNextHourSummary(
+            headline = headline,
+            subtitle = subtitle,
+            peakMmPerHour = peakPerHour,
+            slots = window
+        )
+    }
+}
+
+/**
+ * Contextual "Rain in the next hour" card powered by Open-Meteo 15-minute precipitation forecasts.
+ * Renders strictly when precipitation is forecast within the next 2 hours.
+ */
+@Composable
+fun RainNextHourCard(
+    slots: List<MinutelyRainSlot>,
+    modifier: Modifier = Modifier
+) {
+    val summary = remember(slots) { RainNextHourAnalyzer.analyze(slots) } ?: return
+    val ext = LocalExtendedColors.current
+    val cardBg = ext.cardBackground
+    val accentBlue = if (ext.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    val borderColor = accentBlue.copy(alpha = 0.50f)
+    val trackBg = if (ext.isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFE2E8F0)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawWithCache {
+                val cr = CornerRadius(20.dp.toPx())
+                val sw = 1.dp.toPx()
+                val hs = sw / 2f
+                val bgTint = Brush.verticalGradient(
+                    listOf(
+                        accentBlue.copy(alpha = if (ext.isDark) 0.16f else 0.10f),
+                        Color.Transparent
+                    )
+                )
+                onDrawBehind {
+                    drawRoundRect(color = cardBg, cornerRadius = cr)
+                    drawRoundRect(brush = bgTint, cornerRadius = cr)
+                    drawRoundRect(
+                        color = borderColor,
+                        topLeft = Offset(hs, hs),
+                        size = Size(size.width - sw, size.height - sw),
+                        cornerRadius = cr,
+                        style = Stroke(width = sw)
+                    )
+                }
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("rain_next_hour_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(accentBlue.copy(alpha = 0.20f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Umbrella,
+                        contentDescription = "Pluie dans l'heure",
+                        tint = accentBlue,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = summary.headline,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        ),
+                        color = ext.textPrimary
+                    )
+                    Text(
+                        text = summary.subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = ext.textSecondary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accentBlue.copy(alpha = 0.18f))
+                    .border(0.8.dp, accentBlue.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "15 min",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    ),
+                    color = accentBlue,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        // 8-bar 15-minute intensity timeline
+        val maxMm = remember(summary.slots) {
+            summary.slots.maxOfOrNull { it.precipitationMm }?.coerceAtLeast(0.6) ?: 1.0
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            summary.slots.forEachIndexed { idx, slot ->
+                val ratio = (slot.precipitationMm / maxMm).toFloat().coerceIn(0f, 1f)
+                val barColor = when {
+                    slot.precipitationMm >= 2.0 -> Color(0xFFEF4444)
+                    slot.precipitationMm >= 0.8 -> Color(0xFFF59E0B)
+                    slot.precipitationMm >= 0.08 -> accentBlue
+                    else -> Color.Transparent
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(trackBg),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        if (ratio > 0f) {
+                            val barHeightDp = (32f * ratio).coerceAtLeast(5f).dp
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(barHeightDp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(barColor)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    val showLabel = idx == 0 || idx == 2 || idx == 4 || idx == 6 || idx == summary.slots.lastIndex
+                    Text(
+                        text = if (showLabel) slot.label else "",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (idx == 0) accentBlue else ext.textTertiary,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}

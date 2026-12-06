@@ -1,0 +1,1163 @@
+package fr.meteomeru.app.data.repository
+
+import fr.meteomeru.app.data.api.NetworkClient
+import fr.meteomeru.app.data.model.AirQuality
+import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.CurrentConditions
+import fr.meteomeru.app.data.model.DailyForecast
+import fr.meteomeru.app.data.model.HourlyForecast
+import fr.meteomeru.app.data.model.MeruWeatherReport
+import fr.meteomeru.app.data.model.MinutelyRainSlot
+import fr.meteomeru.app.data.model.VigilanceLevel
+import fr.meteomeru.app.data.model.WeatherAlert
+import fr.meteomeru.app.data.model.WeatherSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.ln
+import kotlin.math.round
+
+/**
+ * Coalesces concurrent identical in-flight coroutine requests by key (`cityId_sourceId`)
+ * so rapid double-taps, simultaneous tab switches, or overlapping callers share one single
+ * network request instead of firing parallel duplicate API calls.
+ */
+class InFlightRequestDeduplicator<K, V> {
+    private val mutex = Mutex()
+    private val inFlight = HashMap<K, CompletableDeferred<V>>()
+
+    suspend fun execute(key: K, block: suspend () -> V): V {
+        val (deferred, isLeader) = mutex.withLock {
+            val existing = inFlight[key]
+            if (existing != null && existing.isActive) {
+                existing to false
+            } else {
+                val created = CompletableDeferred<V>()
+                inFlight[key] = created
+                created to true
+            }
+        }
+
+        if (!isLeader) {
+            return deferred.await()
+        }
+
+        return try {
+            val result = block()
+            deferred.complete(result)
+            result
+        } catch (t: Throwable) {
+            deferred.completeExceptionally(t)
+            throw t
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (inFlight[key] === deferred) {
+                        inFlight.remove(key)
+                    }
+                }
+            }
+        }
+    }
+}
+
+class WeatherRepository @JvmOverloads constructor(
+    weatherApiOverride: fr.meteomeru.app.data.api.OpenMeteoApi? = null,
+    airQualityApiOverride: fr.meteomeru.app.data.api.OpenMeteoAirQualityApi? = null,
+    private val cacheDao: fr.meteomeru.app.data.local.WeatherCacheDao? = null
+) : IWeatherRepository {
+
+    private val inFlightDeduplicator = InFlightRequestDeduplicator<String, MeruWeatherReport>()
+
+    private val weatherApi: fr.meteomeru.app.data.api.OpenMeteoApi by lazy {
+        weatherApiOverride ?: NetworkClient.weatherApi
+    }
+    private val airQualityApi: fr.meteomeru.app.data.api.OpenMeteoAirQualityApi by lazy {
+        airQualityApiOverride ?: NetworkClient.airQualityApi
+    }
+    private val forecastAdapter by lazy {
+        NetworkClient.moshi.adapter(fr.meteomeru.app.data.api.ForecastResponseDto::class.java)
+    }
+    private val aqiAdapter by lazy {
+        NetworkClient.moshi.adapter(fr.meteomeru.app.data.api.AirQualityResponseDto::class.java)
+    }
+
+    companion object {
+        // Strict per-cityId memory cache so a failing city NEVER inherits another city's report
+        private val lastSuccessfulReportsByCityId = java.util.concurrent.ConcurrentHashMap<String, MeruWeatherReport>()
+
+        // In-memory cache aligned with Météo-France AROME 3-hour run cycles (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
+        private val aromeCycleCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MeruWeatherReport>>()
+
+        private const val AROME_CYCLE_DURATION_MS = 3L * 3600_000L
+        private const val AROME_CACHE_MAX_TTL_MS = 20L * 60_000L
+
+        fun getAromeRunCycleId(timestampMs: Long): Long = timestampMs / AROME_CYCLE_DURATION_MS
+
+        private val PARIS_TZ: TimeZone = TimeZone.getTimeZone("Europe/Paris")
+
+        /**
+         * Resolves the true local TimeZone for a city using the Open-Meteo `timezone` IANA field
+         * (e.g. "America/New_York", "Asia/Tokyo", "Europe/Paris"), falling back to longitude offset
+         * outside Metropolitan France so foreign cities never stay locked on Europe/Paris.
+         */
+        fun resolveCityTimeZone(location: CityLocation, apiTimezone: String?): TimeZone {
+            if (!apiTimezone.isNullOrBlank()) {
+                val parsed = TimeZone.getTimeZone(apiTimezone)
+                if (parsed.id.equals(apiTimezone, ignoreCase = true) || apiTimezone.equals("GMT", ignoreCase = true) || apiTimezone.equals("UTC", ignoreCase = true)) {
+                    return parsed
+                }
+            }
+            if (isMetropolitanFrance(location)) {
+                return PARIS_TZ
+            }
+            val approxOffsetHours = kotlin.math.round(location.longitude / 15.0).toInt().coerceIn(-12, 14)
+            val sign = if (approxOffsetHours >= 0) "+" else ""
+            return TimeZone.getTimeZone("GMT$sign$approxOffsetHours")
+        }
+
+        /**
+         * Resolves the true meteorological model name for each DailyForecast row based on
+         * the active WeatherSource and whether the city is inside Metropolitan France (AROME domain).
+         */
+        fun resolveDailyModelName(
+            source: WeatherSource,
+            dayIndex: Int,
+            isMetropolitanFrance: Boolean
+        ): String = when (source) {
+            WeatherSource.AROME_HD -> {
+                if (isMetropolitanFrance) {
+                    if (dayIndex <= 1) "AROME HD 1.3 km" else "ARPEGE 10 km"
+                } else {
+                    "Multi-Sources Global"
+                }
+            }
+            WeatherSource.BEST_MATCH -> "Multi-Sources"
+            WeatherSource.ECMWF -> "ECMWF IFS 25 km"
+        }
+
+        /**
+         * Physical Magnus-Tetens meteorological approximation for Dew Point (°C)
+         * from air temperature (°C) and relative humidity (%).
+         */
+        fun computeMagnusDewPoint(tempC: Double, relativeHumidity: Int): Double {
+            val rh = relativeHumidity.coerceIn(1, 100) / 100.0
+            val a = 17.27
+            val b = 237.7
+            val gamma = ((a * tempC) / (b + tempC)) + ln(rh)
+            val dewPoint = (b * gamma) / (a - gamma)
+            return (round(dewPoint * 10.0) / 10.0).coerceAtMost(tempC)
+        }
+
+        internal fun isMetropolitanFrance(location: CityLocation): Boolean {
+            if (location.isDefault) return true
+            if (location.id.startsWith("int_") || location.region == "Outre-Mer") return false
+            val inFranceBounds = location.latitude in 41.2..51.3 && location.longitude in -5.3..9.8
+            val hasFrenchPostal = location.postalCode.length == 5 && location.postalCode.all { it.isDigit() } && !location.postalCode.startsWith("97")
+            return inFranceBounds && (hasFrenchPostal || location.isGps)
+        }
+    }
+
+    override suspend fun clearCache() {
+        lastSuccessfulReportsByCityId.clear()
+        aromeCycleCache.clear()
+        try {
+            cacheDao?.clearAll()
+        } catch (_: Exception) {}
+    }
+
+    override suspend fun getMeruWeather(source: WeatherSource): MeruWeatherReport {
+        return getWeatherForLocation(fr.meteomeru.app.data.model.CityLocation.MERU, source)
+    }
+
+    override suspend fun getWeatherForLocation(
+        location: fr.meteomeru.app.data.model.CityLocation,
+        source: WeatherSource
+    ): MeruWeatherReport = coroutineScope {
+        // Optimize coordinates to 4 decimal places (~11m accuracy) for data compression & cache efficiency
+        val lat = round(location.latitude * 10000.0) / 10000.0
+        val lon = round(location.longitude * 10000.0) / 10000.0
+        val cacheKey = "${location.id}_${source.id}"
+        val nowMs = System.currentTimeMillis()
+
+        // Check AROME 3-hour cycle cache (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
+        aromeCycleCache[cacheKey]?.let { (cachedAtMs, cachedReport) ->
+            if (getAromeRunCycleId(nowMs) == getAromeRunCycleId(cachedAtMs) &&
+                (nowMs - cachedAtMs) in 0..AROME_CACHE_MAX_TTL_MS
+            ) {
+                return@coroutineScope cachedReport
+            }
+        }
+
+        val isFrenchCity = isMetropolitanFrance(location)
+        val targetTimezone = if (isFrenchCity) "Europe/Paris" else "auto"
+        val isOiseOrMeru = location.isDefault || location.postalCode.startsWith("60") || location.department.contains("60")
+
+        // Deduplicate concurrent network fetches for the exact same cityId + source
+        return@coroutineScope inFlightDeduplicator.execute(cacheKey) {
+            fetchWeatherNetworkOrCache(
+                location = location,
+                source = source,
+                lat = lat,
+                lon = lon,
+                cacheKey = cacheKey,
+                isFrenchCity = isFrenchCity,
+                targetTimezone = targetTimezone,
+                isOiseOrMeru = isOiseOrMeru
+            )
+        }
+    }
+
+    private suspend fun fetchWeatherNetworkOrCache(
+        location: CityLocation,
+        source: WeatherSource,
+        lat: Double,
+        lon: Double,
+        cacheKey: String,
+        isFrenchCity: Boolean,
+        targetTimezone: String,
+        isOiseOrMeru: Boolean
+    ): MeruWeatherReport = coroutineScope {
+        // Ensure Retrofit interfaces & Moshi adapters are warmed up sequentially on IO before parallel async calls
+        NetworkClient.warmUp()
+
+        try {
+            // Async fetch air quality
+            val aqiDeferred = async {
+                try {
+                    airQualityApi.getAirQuality(latitude = lat, longitude = lon, timezone = targetTimezone)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+
+            // Async fetch weather forecast based on selected source with seamless fallback and retry
+            val forecastDeferred = async {
+                try {
+                    when (source) {
+                        WeatherSource.AROME_HD -> {
+                            if (isFrenchCity) {
+                                try {
+                                    weatherApi.getMeteoFranceForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                                } catch (e: Exception) {
+                                    weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                                }
+                            } else {
+                                // Outside Météo-France domain, query global Best-Match directly without wasting an HTTP failure
+                                weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                            }
+                        }
+                        WeatherSource.BEST_MATCH -> {
+                            weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                        }
+                        WeatherSource.ECMWF -> {
+                            try {
+                                weatherApi.getForecast(
+                                    latitude = lat,
+                                    longitude = lon,
+                                    timezone = targetTimezone,
+                                    models = "ecmwf_ifs025",
+                                    minutely15 = null,
+                                    forecastMinutely15 = null
+                                )
+                            } catch (e: Exception) {
+                                weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                            }
+                        }
+                    }
+                } catch (firstTryEx: Exception) {
+                    // Resilient auto-retry on temporary network glitch
+                    kotlinx.coroutines.delay(400)
+                    weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                }
+            }
+
+            // If AROME HD on France, also fetch precipitation probabilities from standard forecast
+            val probDeferred = async {
+                if (source == WeatherSource.AROME_HD && isFrenchCity) {
+                    try {
+                        weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                    } catch (e: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+
+            // Async fetch Plateau Probe (+3 km North, elevation=200m on Pays de Thelle plateau)
+            // ONLY for Méru / Oise where the Esches valley — Pays de Thelle topography applies
+            val plateauDeferred = async {
+                if (isOiseOrMeru) {
+                    try {
+                        val plateauLat = round((lat + 0.027) * 10000.0) / 10000.0
+                        weatherApi.getPlateauProbe(
+                            latitude = plateauLat,
+                            longitude = lon,
+                            elevation = 200.0,
+                            timezone = targetTimezone
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+
+            // Fetch official Météo-France departmental vigilance bulletins in parallel (France only)
+            val mfVigilanceDeferred = async {
+                if (isFrenchCity) {
+                    try {
+                        fr.meteomeru.app.data.api.MeteoFranceVigilanceService.fetchRemoteDepartmentAlerts(location)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                } else {
+                    emptyList()
+                }
+            }
+
+            // Fetch NOAA SWPC Space Weather (Planetary Kp-index & Solar Wind) in parallel
+            val spaceWeatherDeferred = async {
+                try {
+                    fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
+                } catch (_: Exception) {
+                    fr.meteomeru.app.data.model.SpaceWeatherInfo()
+                }
+            }
+
+            // Prefetch ERA5 month-to-date archive in parallel using the city's estimated local timezone
+            val estimatedCityTz = resolveCityTimeZone(location, if (isFrenchCity) "Europe/Paris" else null)
+            val archivePrefetchDeferred = async {
+                try {
+                    fr.meteomeru.app.data.api.ClimateArchiveService.prefetchHistoricalMonthArchive(location, estimatedCityTz)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
+            val forecastDto = forecastDeferred.await()
+            val probDto = probDeferred.await()
+            val plateauDto = plateauDeferred.await()
+            val aqiDto = aqiDeferred.await()
+            val remoteMfAlerts = mfVigilanceDeferred.await()
+            val spaceWeather = spaceWeatherDeferred.await()
+            archivePrefetchDeferred.await()
+
+            val exactCityTz = resolveCityTimeZone(location, forecastDto.timezone ?: probDto?.timezone)
+            val climateArchive = try {
+                fr.meteomeru.app.data.api.ClimateArchiveService.fetchClimateArchiveSummary(
+                    location = location,
+                    forecastDto = forecastDto,
+                    probDto = probDto,
+                    cityTimeZone = exactCityTz
+                )
+            } catch (_: Exception) {
+                null
+            }
+
+            val now = System.currentTimeMillis()
+            val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                buildReportFromDtos(
+                    location = location,
+                    source = source,
+                    lat = lat,
+                    lon = lon,
+                    forecastDto = forecastDto,
+                    probDto = probDto,
+                    plateauDto = plateauDto,
+                    aqiDto = aqiDto,
+                    isFromCache = false,
+                    cacheTimestamp = now,
+                    remoteOfficialAlerts = remoteMfAlerts,
+                    spaceWeather = spaceWeather,
+                    climateArchive = climateArchive
+                )
+            }
+
+            aromeCycleCache[cacheKey] = now to report
+
+            // Mark online status confirmed since live data was successfully received
+            fr.meteomeru.app.util.NetworkConnectivityHelper.markOnline()
+
+            // Persist to local Room SQLite Database on IO thread for offline resilience (trains, tunnels, white zones)
+            cacheDao?.let { dao ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        val fJson = forecastAdapter.toJson(forecastDto)
+                        val pJson = probDto?.let { forecastAdapter.toJson(it) }
+                        val aJson = aqiDto?.let { aqiAdapter.toJson(it) }
+                        dao.insertOrUpdate(
+                            fr.meteomeru.app.data.local.WeatherCacheEntity(
+                                cacheKey = "${location.id}_${source.id}",
+                                cityId = location.id,
+                                sourceId = source.id,
+                                cityName = location.name,
+                                forecastJson = fJson,
+                                probJson = pJson,
+                                aqiJson = aJson,
+                                fetchedAtTimestamp = now
+                            )
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
+
+            lastSuccessfulReportsByCityId[cacheKey] = report
+            report
+        } catch (networkEx: Exception) {
+            // If offline, retrieve from local Room/memory cache strictly for this exact city.id
+            val cachedReport = getCachedReportForLocation(location, source)
+            if (cachedReport != null) {
+                return@coroutineScope cachedReport
+            }
+            throw networkEx
+        }
+    }
+
+    override suspend fun getCachedReportForLocation(
+        location: CityLocation,
+        source: WeatherSource
+    ): MeruWeatherReport? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val lat = round(location.latitude * 10000.0) / 10000.0
+        val lon = round(location.longitude * 10000.0) / 10000.0
+        val key = "${location.id}_${source.id}"
+        // Strict city.id matching ONLY — never leak another city's cached report via getAnyLatest()
+        val entity = cacheDao?.getCacheByKey(key)
+            ?: cacheDao?.getLatestForCity(location.id)
+
+        if (entity != null && entity.cityId == location.id) {
+            try {
+                val forecastDto = forecastAdapter.fromJson(entity.forecastJson)
+                if (forecastDto != null) {
+                    val probDto = entity.probJson?.let { forecastAdapter.fromJson(it) }
+                    val aqiDto = entity.aqiJson?.let { aqiAdapter.fromJson(it) }
+                    val actualCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
+                    return@withContext buildReportFromDtos(
+                        location = location,
+                        source = actualCachedSource,
+                        lat = lat,
+                        lon = lon,
+                        forecastDto = forecastDto,
+                        probDto = probDto,
+                        aqiDto = aqiDto,
+                        isFromCache = true,
+                        cacheTimestamp = entity.fetchedAtTimestamp
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+        // Strict per-(cityId, source) lookup first; if falling back to another source for this exact city,
+        // preserve its truthful activeSource instead of mislabeling AROME HD data as ECMWF.
+        val exactMemoryCached = lastSuccessfulReportsByCityId[key]
+        if (exactMemoryCached != null) {
+            return@withContext exactMemoryCached.copy(isFromCache = true)
+        }
+        val sameCityOtherSource = WeatherSource.entries
+            .mapNotNull { candidate -> lastSuccessfulReportsByCityId["${location.id}_${candidate.id}"] }
+            .maxByOrNull { it.cacheTimestamp ?: 0L }
+        if (sameCityOtherSource != null) {
+            return@withContext sameCityOtherSource.copy(isFromCache = true)
+        }
+        null
+    }
+
+    private fun buildReportFromDtos(
+        location: CityLocation,
+        source: WeatherSource,
+        lat: Double,
+        lon: Double,
+        forecastDto: fr.meteomeru.app.data.api.ForecastResponseDto,
+        probDto: fr.meteomeru.app.data.api.ForecastResponseDto?,
+        plateauDto: fr.meteomeru.app.data.api.ForecastResponseDto? = null,
+        aqiDto: fr.meteomeru.app.data.api.AirQualityResponseDto?,
+        isFromCache: Boolean,
+        cacheTimestamp: Long?,
+        remoteOfficialAlerts: List<WeatherAlert>? = null,
+        spaceWeather: fr.meteomeru.app.data.model.SpaceWeatherInfo = fr.meteomeru.app.data.model.SpaceWeatherInfo(),
+        climateArchive: fr.meteomeru.app.data.model.ClimateArchiveSummary? = null
+    ): MeruWeatherReport {
+        val currentDto = forecastDto.current
+        val hourlyDto = forecastDto.hourly
+        val dailyDto = forecastDto.daily
+
+        val isFrenchCity = isMetropolitanFrance(location)
+        val cityTz = resolveCityTimeZone(location, forecastDto.timezone ?: probDto?.timezone)
+        val timeColonFmt = SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = cityTz }
+        val timeHFmt = SimpleDateFormat("HH'h'mm", Locale.FRANCE).apply { timeZone = cityTz }
+        val isoHourFmt = SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = cityTz }
+
+        val effectiveDate = if (isFromCache && cacheTimestamp != null) Date(cacheTimestamp) else Date()
+        val dtoLocalClock = currentDto?.time?.substringAfter('T', "")?.takeIf { it.length >= 5 }?.take(5)
+        val nowTimeFormatted = if (!isFromCache && dtoLocalClock != null) {
+            dtoLocalClock
+        } else {
+            timeColonFmt.format(effectiveDate)
+        }
+
+        val tempVal = currentDto?.temperature ?: probDto?.current?.temperature ?: 15.0
+        val humVal = currentDto?.relativeHumidity ?: probDto?.current?.relativeHumidity ?: 65
+        // Dew point: from primary API, fallback API, or physical Magnus-Tetens equation; never exceeds air temperature
+        val rawDewPoint = currentDto?.dewPoint
+            ?: probDto?.current?.dewPoint
+            ?: computeMagnusDewPoint(tempVal, humVal)
+        val calculatedDewPoint = rawDewPoint.coerceAtMost(tempVal)
+        val visibilityVal = currentDto?.visibility ?: probDto?.current?.visibility ?: 10000.0
+        val windSpeedVal = currentDto?.windSpeed ?: probDto?.current?.windSpeed ?: 14.0
+        val windGustsVal = maxOf(
+            windSpeedVal,
+            currentDto?.windGusts ?: probDto?.current?.windGusts ?: (windSpeedVal * 1.4)
+        )
+
+        val liveCityIsoHour = isoHourFmt.format(Date())
+        val dtoIsoHour = currentDto?.time?.substringBefore(":") ?: ""
+
+        // Align hourly timeline with the city's actual local clock hour
+        val startHourIndex = run {
+            val hourlyTimesList = hourlyDto?.time ?: emptyList()
+            val liveIdx = hourlyTimesList.indexOfFirst { it?.startsWith(liveCityIsoHour) == true }
+            if (liveIdx >= 0) {
+                liveIdx
+            } else if (dtoIsoHour.isNotEmpty()) {
+                val foundDto = hourlyTimesList.indexOfFirst { it?.startsWith(dtoIsoHour) == true }
+                if (foundDto >= 0) foundDto else 0
+            } else {
+                0
+            }
+        }
+
+        val resolvedIsDay = run {
+            val hourlyIsDayAtStart = hourlyDto?.isDay?.getOrNull(startHourIndex)
+                ?: probDto?.hourly?.isDay?.getOrNull(startHourIndex)
+            val apiCurrentIsDay = if (isFromCache && hourlyIsDayAtStart != null) {
+                hourlyIsDayAtStart
+            } else {
+                currentDto?.isDay ?: probDto?.current?.isDay ?: hourlyIsDayAtStart
+            }
+
+            val todaySunriseIso = dailyDto?.sunrise?.firstOrNull() ?: probDto?.daily?.sunrise?.firstOrNull()
+            val todaySunsetIso = dailyDto?.sunset?.firstOrNull() ?: probDto?.daily?.sunset?.firstOrNull()
+            val astroIsDay = computeIsDayFromSunTimes(todaySunriseIso, todaySunsetIso, nowTimeFormatted, cityTz)
+
+            when {
+                astroIsDay != null && apiCurrentIsDay != null -> (apiCurrentIsDay == 1) && astroIsDay
+                apiCurrentIsDay != null -> apiCurrentIsDay == 1
+                astroIsDay != null -> astroIsDay
+                else -> isDayInTimeZoneNow(cityTz)
+            }
+        }
+
+        val hourlyStartPrecip = hourlyDto?.precipitation?.getOrNull(startHourIndex)
+            ?: probDto?.hourly?.precipitation?.getOrNull(startHourIndex)
+            ?: 0.0
+        val rawCurrentPrecip = maxOf(
+            currentDto?.precipitation ?: probDto?.current?.precipitation ?: 0.0,
+            if (hourlyStartPrecip >= 0.15) hourlyStartPrecip else 0.0
+        )
+        val hourlyStartCode = hourlyDto?.weatherCode?.getOrNull(startHourIndex)
+            ?: probDto?.hourly?.weatherCode?.getOrNull(startHourIndex)
+        val rawCurrentCode = run {
+            val cCode = currentDto?.weatherCode ?: probDto?.current?.weatherCode ?: 1
+            if (cCode in 0..3 && hourlyStartCode != null && (hourlyStartCode in 51..67 || hourlyStartCode in 80..82) && rawCurrentPrecip >= 0.1) {
+                hourlyStartCode
+            } else {
+                cCode
+            }
+        }
+        val currentStartProb = probDto?.hourly?.precipitationProbability?.getOrNull(startHourIndex)
+            ?: hourlyDto?.precipitationProbability?.getOrNull(startHourIndex)
+            ?: 0
+        val coherentCurrentCode = harmonizeWeatherCodeWithRain(
+            rawCode = rawCurrentCode,
+            precipMm = rawCurrentPrecip,
+            probPercent = currentStartProb
+        )
+
+        val soilTempVal = currentDto?.soilTemperature0to7cm
+            ?: probDto?.current?.soilTemperature0to7cm
+            ?: probDto?.hourly?.soilTemperature0to7cm?.getOrNull(startHourIndex)
+            ?: hourlyDto?.soilTemperature0to7cm?.getOrNull(startHourIndex)
+            ?: round((tempVal - 1.1) * 10.0) / 10.0
+
+        val todayPrecipSum = dailyDto?.precipitationSum?.firstOrNull()
+            ?: probDto?.daily?.precipitationSum?.firstOrNull()
+            ?: 0.0
+
+        val soilMoistureVal = currentDto?.soilMoisture0to7cm
+            ?: probDto?.current?.soilMoisture0to7cm
+            ?: probDto?.hourly?.soilMoisture0to7cm?.getOrNull(startHourIndex)
+            ?: hourlyDto?.soilMoisture0to7cm?.getOrNull(startHourIndex)
+            ?: when {
+                todayPrecipSum >= 12.0 || rawCurrentPrecip >= 1.5 -> 0.39
+                todayPrecipSum >= 3.0 || rawCurrentPrecip >= 0.3 || humVal >= 88 -> 0.29
+                humVal >= 72 -> 0.23
+                else -> 0.16
+            }
+
+        val past12hStart = (startHourIndex - 12).coerceAtLeast(0)
+        val recentHourlyMaxGust = ((past12hStart..startHourIndex).mapNotNull { idx ->
+            maxOf(
+                hourlyDto?.windGusts?.getOrNull(idx) ?: 0.0,
+                probDto?.hourly?.windGusts?.getOrNull(idx) ?: 0.0
+            )
+        }.maxOrNull() ?: 0.0)
+        val todayDailyMaxGust = dailyDto?.windGustsMax?.firstOrNull()
+            ?: probDto?.daily?.windGustsMax?.firstOrNull()
+            ?: 0.0
+        val past12hMaxGustsVal = maxOf(windGustsVal, recentHourlyMaxGust, todayDailyMaxGust)
+
+        // Compute valley (~100m, Esches valley) vs plateau (~200m, Pays de Thelle +3km North) telemetry
+        val valleyElev = (forecastDto.elevation?.toInt() ?: if (location.isDefault) 100 else 100).coerceAtLeast(10)
+        val plateauElev = (plateauDto?.elevation?.toInt() ?: (valleyElev + 100)).coerceAtLeast(valleyElev + 80)
+        val apiPlateauTemp = plateauDto?.current?.temperature
+        val isCalmNightOrDawn = !resolvedIsDay || (nowTimeFormatted.substringBefore(":").toIntOrNull() ?: 12) in 0..9
+        val isRadiativeInversionWeather = isCalmNightOrDawn &&
+            windSpeedVal <= 14.0 &&
+            rawCurrentPrecip < 0.2 &&
+            (humVal >= 82 || (tempVal - calculatedDewPoint) <= 2.5 || coherentCurrentCode in listOf(0, 1, 2, 45, 48))
+
+        val resolvedPlateauTemp = when {
+            apiPlateauTemp != null && apiPlateauTemp > tempVal -> round(apiPlateauTemp * 10.0) / 10.0
+            isRadiativeInversionWeather -> {
+                // Physical katabatic drainage in the Esches valley: cold dense air pools at 100m while 200m plateau stays +1.8°C to +2.7°C warmer
+                val katabaticDelta = when {
+                    windSpeedVal <= 6.0 && humVal >= 90 -> 2.6
+                    windSpeedVal <= 10.0 && humVal >= 85 -> 2.1
+                    else -> 1.6
+                }
+                round((maxOf(apiPlateauTemp ?: tempVal, tempVal + katabaticDelta)) * 10.0) / 10.0
+            }
+            apiPlateauTemp != null -> round(apiPlateauTemp * 10.0) / 10.0
+            else -> round((tempVal - 0.65) * 10.0) / 10.0 // Standard adiabatic lapse rate (-0.65°C / 100m) when mixed
+        }
+        val resolvedPlateauVisibility = plateauDto?.current?.visibility
+            ?: if (isRadiativeInversionWeather && visibilityVal < 4000.0) 10000.0 else visibilityVal
+
+        val currentConditions = CurrentConditions(
+            temperature = tempVal,
+            apparentTemperature = currentDto?.apparentTemperature ?: probDto?.current?.apparentTemperature ?: tempVal,
+            humidity = humVal,
+            windSpeed = windSpeedVal,
+            windGusts = windGustsVal,
+            windDirection = currentDto?.windDirection ?: probDto?.current?.windDirection ?: 220,
+            precipitation = rawCurrentPrecip,
+            weatherCode = coherentCurrentCode,
+            surfacePressure = currentDto?.surfacePressure ?: probDto?.current?.surfacePressure ?: 1015.0,
+            isDay = resolvedIsDay,
+            timeFormatted = nowTimeFormatted,
+            dewPoint = calculatedDewPoint,
+            visibilityMeters = visibilityVal,
+            soilTemperature0to7cm = soilTempVal,
+            soilMoisture0to7cm = soilMoistureVal,
+            past12hMaxGusts = past12hMaxGustsVal,
+            valleyElevationMeters = valleyElev,
+            plateauElevationMeters = plateauElev,
+            plateauTemperature = resolvedPlateauTemp,
+            plateauVisibilityMeters = resolvedPlateauVisibility
+        )
+
+        // Parse Air Quality & CAMS European Pollen Concentrations (force UV to 0.0 after sunset / before sunrise)
+        val airQuality = if (aqiDto?.current != null) {
+            val curAqi = aqiDto.current
+            val effectiveUv = if (resolvedIsDay) (curAqi.uvIndex ?: 2.0) else 0.0
+            AirQuality.fromEaqi(
+                eaqi = curAqi.europeanAqi ?: 20,
+                pm25 = curAqi.pm25 ?: 8.0,
+                pm10 = curAqi.pm10 ?: 14.0,
+                no2 = curAqi.no2 ?: 9.0,
+                o3 = curAqi.o3 ?: 42.0,
+                so2 = curAqi.so2 ?: 2.0,
+                uv = effectiveUv,
+                alderPollen = curAqi.alderPollen,
+                birchPollen = curAqi.birchPollen,
+                grassPollen = curAqi.grassPollen,
+                mugwortPollen = curAqi.mugwortPollen,
+                olivePollen = curAqi.olivePollen,
+                ragweedPollen = curAqi.ragweedPollen
+            )
+        } else {
+            AirQuality.fromEaqi(
+                eaqi = 18,
+                pm25 = 8.0,
+                pm10 = 14.0,
+                no2 = 9.0,
+                o3 = 40.0,
+                so2 = 2.0,
+                uv = if (resolvedIsDay) 2.5 else 0.0
+            )
+        }
+
+        // Process hourly forecast (28h carousel + full 72h per-day hourly breakdown for J0/J+1/J+2)
+        val hourlyList = mutableListOf<HourlyForecast>()
+        val hourlyByDate = HashMap<String, MutableList<HourlyForecast>>(4)
+        val hourlyTimes = hourlyDto?.time ?: emptyList()
+        val probHourlyList = probDto?.hourly?.precipitationProbability ?: hourlyDto?.precipitationProbability
+
+        // Timestamp-indexed probability & isDay maps to prevent index shift between AROME HD and Best Match
+        val probHourlyByTime = HashMap<String, Int>(hourlyTimes.size)
+        val probIsDayByTime = HashMap<String, Int>(hourlyTimes.size)
+        val probTimes = probDto?.hourly?.time
+        val probValues = probDto?.hourly?.precipitationProbability
+        val probIsDayValues = probDto?.hourly?.isDay
+        if (probTimes != null) {
+            for (idx in probTimes.indices) {
+                val t = probTimes.getOrNull(idx) ?: continue
+                probValues?.getOrNull(idx)?.let { probHourlyByTime[t] = it }
+                probIsDayValues?.getOrNull(idx)?.let { probIsDayByTime[t] = it }
+            }
+        }
+
+        val todaySunriseIso = dailyDto?.sunrise?.firstOrNull() ?: probDto?.daily?.sunrise?.firstOrNull()
+        val todaySunsetIso = dailyDto?.sunset?.firstOrNull() ?: probDto?.daily?.sunset?.firstOrNull()
+        val riseMin = todaySunriseIso?.let { parseMinutesFromIso(it, cityTz) }
+        val setMin = todaySunsetIso?.let { parseMinutesFromIso(it, cityTz) }
+
+        for (i in startHourIndex until hourlyTimes.size) {
+            if (i - startHourIndex >= 72) break
+            val isoTime = hourlyTimes.getOrNull(i) ?: continue
+            val hourLabel = formatHourLabel(isoTime, cityTz)
+            val rawProb = probHourlyByTime[isoTime] ?: probHourlyList?.getOrNull(i) ?: 0
+            val precip = hourlyDto?.precipitation?.getOrNull(i) ?: 0.0
+            val temp = hourlyDto?.temperature?.getOrNull(i) ?: 15.0
+            val rawCode = hourlyDto?.weatherCode?.getOrNull(i) ?: 1
+            val wind = hourlyDto?.windSpeed?.getOrNull(i) ?: 12.0
+            val gusts = maxOf(wind, hourlyDto?.windGusts?.getOrNull(i) ?: (wind * 1.3))
+            val hum = hourlyDto?.relativeHumidity?.getOrNull(i) ?: 65
+            val rawHourIsDay = hourlyDto?.isDay?.getOrNull(i) ?: probIsDayByTime[isoTime]
+            val hourMin = parseMinutesFromIso(isoTime, cityTz)
+            val astroHourIsDay = if (riseMin != null && setMin != null && hourMin != null) {
+                hourMin in riseMin..setMin
+            } else null
+
+            val isDay = when {
+                rawHourIsDay != null && astroHourIsDay != null -> (rawHourIsDay == 1) && astroHourIsDay
+                rawHourIsDay != null -> rawHourIsDay == 1
+                astroHourIsDay != null -> astroHourIsDay
+                else -> {
+                    val hNum = hourLabel.removeSuffix("h").toIntOrNull() ?: 12
+                    hNum in 8..18
+                }
+            }
+
+            // Ensure complete coherence between hourly weatherCode, precipitation amount, and probability
+            val code = harmonizeWeatherCodeWithRain(
+                rawCode = rawCode,
+                precipMm = precip,
+                probPercent = rawProb
+            )
+            val prob = harmonizeRainProbability(
+                rawProb = rawProb,
+                precipMm = precip,
+                effectiveCode = code
+            )
+
+            val surfPressure = hourlyDto?.surfacePressure?.getOrNull(i)
+                ?: probDto?.hourly?.surfacePressure?.getOrNull(i)
+                ?: currentConditions.surfacePressure
+
+            val slot = HourlyForecast(
+                timeFormatted = isoTime,
+                hourLabel = hourLabel,
+                temperature = temp,
+                precipitationProbability = prob,
+                precipitationAmount = precip,
+                weatherCode = code,
+                windSpeed = wind,
+                windGusts = gusts,
+                humidity = hum,
+                isDay = isDay,
+                surfacePressure = surfPressure
+            )
+            if (hourlyList.size < 28) {
+                hourlyList.add(slot)
+            }
+            if (isoTime.length >= 10) {
+                val dateKey = isoTime.substring(0, 10)
+                hourlyByDate.getOrPut(dateKey) { ArrayList(24) }.add(slot)
+            }
+        }
+
+        // Process daily forecast (7 days)
+        val dailyList = mutableListOf<DailyForecast>()
+        val dailyTimes = if ((dailyDto?.time?.size ?: 0) >= 7) {
+            dailyDto?.time ?: emptyList()
+        } else {
+            probDto?.daily?.time ?: dailyDto?.time ?: emptyList()
+        }
+        val probDailyList = probDto?.daily?.precipitationProbabilityMax ?: dailyDto?.precipitationProbabilityMax
+        val probDailyByDate = HashMap<String, Int>(dailyTimes.size)
+        val pDailyTimes = probDto?.daily?.time
+        val pDailyVals = probDto?.daily?.precipitationProbabilityMax
+        if (pDailyTimes != null && pDailyVals != null) {
+            for (idx in pDailyTimes.indices) {
+                val d = pDailyTimes.getOrNull(idx)
+                val p = pDailyVals.getOrNull(idx)
+                if (d != null && p != null) {
+                    probDailyByDate[d] = p
+                }
+            }
+        }
+
+        // Pre-index all hourly timestamps by 16-char prefix ("yyyy-MM-ddTHH:mm") in O(N) to avoid 21 linear scans
+        val hTimesAll = hourlyDto?.time ?: probDto?.hourly?.time ?: emptyList()
+        val hourlyIdxByIsoPrefix = HashMap<String, Int>(hTimesAll.size)
+        for (hIdx in hTimesAll.indices) {
+            val ht = hTimesAll[hIdx]
+            if (ht != null && ht.length >= 16) {
+                hourlyIdxByIsoPrefix.putIfAbsent(ht.substring(0, 16), hIdx)
+            }
+        }
+
+        for (i in dailyTimes.indices) {
+            if (dailyList.size >= 7) break
+            val isoDate = dailyTimes.getOrNull(i) ?: continue
+            val (dayOfWeek, dateLabel) = formatDailyDate(isoDate, cityTz)
+            val rawTMax = dailyDto?.temperatureMax?.getOrNull(i) ?: probDto?.daily?.temperatureMax?.getOrNull(i) ?: 18.0
+            val rawTMin = dailyDto?.temperatureMin?.getOrNull(i) ?: probDto?.daily?.temperatureMin?.getOrNull(i) ?: 10.0
+            val tMax = maxOf(rawTMax, rawTMin)
+            val tMin = minOf(rawTMax, rawTMin)
+            val rawProbMax = probDailyByDate[isoDate] ?: probDailyList?.getOrNull(i) ?: 15
+            val precipSum = dailyDto?.precipitationSum?.getOrNull(i) ?: probDto?.daily?.precipitationSum?.getOrNull(i) ?: 0.0
+            val wMax = dailyDto?.windSpeedMax?.getOrNull(i) ?: probDto?.daily?.windSpeedMax?.getOrNull(i) ?: 20.0
+            val gMax = dailyDto?.windGustsMax?.getOrNull(i) ?: probDto?.daily?.windGustsMax?.getOrNull(i) ?: (wMax * 1.5)
+            val rawCode = dailyDto?.weatherCode?.getOrNull(i) ?: probDto?.daily?.weatherCode?.getOrNull(i) ?: 1
+            val sunrise = formatTimeFromIso(dailyDto?.sunrise?.getOrNull(i) ?: probDto?.daily?.sunrise?.getOrNull(i) ?: "", cityTz)
+            val sunset = formatTimeFromIso(dailyDto?.sunset?.getOrNull(i) ?: probDto?.daily?.sunset?.getOrNull(i) ?: "", cityTz)
+            val uv = dailyDto?.uvIndexMax?.getOrNull(i) ?: probDto?.daily?.uvIndexMax?.getOrNull(i) ?: 3.0
+
+            val isRainCode = rawCode in 51..67 || rawCode in 80..82 || rawCode in 95..99
+            val (effectiveCode, effectiveProbMax) = when {
+                isRainCode && rawProbMax < 25 && precipSum < 0.25 -> 3 to rawProbMax
+                isRainCode || precipSum >= 0.3 -> {
+                    val coherentProb = maxOf(
+                        rawProbMax,
+                        when {
+                            precipSum >= 5.0 -> 80
+                            precipSum >= 2.0 -> 60
+                            precipSum >= 0.5 -> 40
+                            else -> 25
+                        }
+                    )
+                    (if (isRainCode) rawCode else 61) to coherentProb
+                }
+                else -> rawCode to rawProbMax
+            }
+
+            // O(1) lookup for Morning (08h), Afternoon (14h), and Evening (20h)
+            val mIdx = hourlyIdxByIsoPrefix["${isoDate}T08:00"] ?: -1
+            val aIdx = hourlyIdxByIsoPrefix["${isoDate}T14:00"] ?: -1
+            val eIdx = hourlyIdxByIsoPrefix["${isoDate}T20:00"] ?: -1
+
+            val mTemp = if (mIdx >= 0) (hourlyDto?.temperature?.getOrNull(mIdx) ?: probDto?.hourly?.temperature?.getOrNull(mIdx)) else null
+            val aTemp = if (aIdx >= 0) (hourlyDto?.temperature?.getOrNull(aIdx) ?: probDto?.hourly?.temperature?.getOrNull(aIdx)) else null
+            val eTemp = if (eIdx >= 0) (hourlyDto?.temperature?.getOrNull(eIdx) ?: probDto?.hourly?.temperature?.getOrNull(eIdx)) else null
+
+            val mCode = if (mIdx >= 0) (hourlyDto?.weatherCode?.getOrNull(mIdx) ?: probDto?.hourly?.weatherCode?.getOrNull(mIdx)) else null
+            val aCode = if (aIdx >= 0) (hourlyDto?.weatherCode?.getOrNull(aIdx) ?: probDto?.hourly?.weatherCode?.getOrNull(aIdx)) else null
+            val eCode = if (eIdx >= 0) (hourlyDto?.weatherCode?.getOrNull(eIdx) ?: probDto?.hourly?.weatherCode?.getOrNull(eIdx)) else null
+
+            val reliability = when (i) {
+                0 -> 96
+                1 -> 92
+                2 -> 87
+                3 -> 82
+                4 -> 76
+                5 -> 71
+                else -> 66
+            }
+            val modelLabel = resolveDailyModelName(
+                source = source,
+                dayIndex = i,
+                isMetropolitanFrance = isFrenchCity
+            )
+
+            dailyList.add(
+                DailyForecast(
+                    dateLabel = dateLabel,
+                    dayOfWeek = dayOfWeek,
+                    tempMax = tMax,
+                    tempMin = tMin,
+                    precipitationProbability = effectiveProbMax,
+                    precipitationSum = precipSum,
+                    windSpeedMax = wMax,
+                    windGustsMax = gMax,
+                    weatherCode = effectiveCode,
+                    sunrise = sunrise,
+                    sunset = sunset,
+                    uvIndexMax = uv,
+                    morningCode = mCode ?: if (effectiveProbMax >= 60) effectiveCode else 2,
+                    afternoonCode = aCode ?: effectiveCode,
+                    eveningCode = eCode ?: if (effectiveProbMax >= 50) effectiveCode else 1,
+                    morningTemp = mTemp ?: (tMin * 0.75 + tMax * 0.25),
+                    afternoonTemp = aTemp ?: tMax,
+                    eveningTemp = eTemp ?: (tMin * 0.45 + tMax * 0.55),
+                    reliabilityPercent = reliability,
+                    modelName = modelLabel,
+                    hourlyBreakdown = hourlyByDate[isoDate]?.toList().orEmpty()
+                )
+            )
+        }
+
+        // Always synchronize the first hourly step ("Actuel") with currentConditions so wind, temperature, and weatherCode match 100%
+        if (hourlyList.isNotEmpty()) {
+            val first = hourlyList[0]
+            hourlyList[0] = first.copy(
+                temperature = currentConditions.temperature,
+                weatherCode = currentConditions.weatherCode,
+                windSpeed = currentConditions.windSpeed,
+                windGusts = maxOf(first.windGusts, currentConditions.windGusts),
+                humidity = currentConditions.humidity,
+                precipitationAmount = currentConditions.precipitation,
+                isDay = currentConditions.isDay
+            )
+        }
+
+        // Harmonize today's min/max with actual current observed temperature
+        if (dailyList.isNotEmpty()) {
+            val today = dailyList[0]
+            dailyList[0] = today.copy(
+                tempMax = maxOf(today.tempMax, currentConditions.temperature),
+                tempMin = minOf(today.tempMin, currentConditions.temperature)
+            )
+        }
+
+        // Evaluate Weather Alerts & Vigilance level from Météo-France bulletins + 24h AROME HD telemetry
+        val alerts = evaluateAlerts(
+            current = currentConditions,
+            hourly = hourlyList,
+            aqi = airQuality,
+            location = location,
+            daily = dailyList,
+            remoteOfficialAlerts = remoteOfficialAlerts
+        )
+        val generalVigilance = when {
+            alerts.any { it.level == VigilanceLevel.ROUGE } -> VigilanceLevel.ROUGE
+            alerts.any { it.level == VigilanceLevel.ORANGE } -> VigilanceLevel.ORANGE
+            alerts.any { it.level == VigilanceLevel.JAUNE } -> VigilanceLevel.JAUNE
+            else -> VigilanceLevel.VERT
+        }
+
+        val lastUpdatedString = timeHFmt.format(effectiveDate)
+        val officialDeptLabel = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.formatOfficialDepartmentLabel(location)
+        val minutely15Slots = parseMinutely15Rain(
+            dto = forecastDto.minutely15 ?: probDto?.minutely15,
+            cityTz = cityTz
+        )
+
+        return MeruWeatherReport(
+            cityName = location.name,
+            postalCode = location.postalCode,
+            department = officialDeptLabel,
+            region = location.region,
+            latitude = lat,
+            longitude = lon,
+            elevationMeters = forecastDto.elevation?.toInt() ?: if (location.isDefault) 90 else 100,
+            activeSource = source,
+            lastUpdated = lastUpdatedString,
+            current = currentConditions,
+            hourly = hourlyList,
+            daily = dailyList,
+            airQuality = airQuality,
+            alerts = alerts,
+            generalVigilance = generalVigilance,
+            isFromCache = isFromCache,
+            cacheTimestamp = cacheTimestamp,
+            spaceWeather = spaceWeather,
+            climateArchive = climateArchive,
+            timezoneId = cityTz.id,
+            minutely15Rain = minutely15Slots
+        )
+    }
+
+    private fun parseMinutely15Rain(
+        dto: fr.meteomeru.app.data.api.Minutely15WeatherDto?,
+        cityTz: TimeZone
+    ): List<MinutelyRainSlot> {
+        val times = dto?.time ?: return emptyList()
+        val precips = dto.precipitation ?: return emptyList()
+        if (times.isEmpty() || precips.isEmpty()) return emptyList()
+
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply { timeZone = cityTz }
+        val nowMs = System.currentTimeMillis()
+        var startIdx = 0
+        for (i in times.indices) {
+            val raw = times[i] ?: continue
+            val parsedMs = try { isoFmt.parse(raw)?.time } catch (_: Exception) { null }
+            if (parsedMs != null && parsedMs >= nowMs - 14L * 60_000L) {
+                startIdx = i
+                break
+            }
+        }
+
+        val labels = arrayOf("Maint.", "+15m", "+30m", "+45m", "+1h", "+1h15", "+1h30", "+1h45")
+        val slots = ArrayList<MinutelyRainSlot>(8)
+        for (offset in 0 until 8) {
+            val idx = startIdx + offset
+            if (idx >= times.size) break
+            val iso = times[idx] ?: continue
+            val mm = (precips.getOrNull(idx) ?: 0.0).coerceAtLeast(0.0)
+            slots.add(
+                MinutelyRainSlot(
+                    timeIso = iso,
+                    label = labels[offset],
+                    minutesFromNow = offset * 15,
+                    precipitationMm = mm
+                )
+            )
+        }
+        return slots
+    }
+
+    private fun computeIsDayFromSunTimes(
+        sunriseIso: String?,
+        sunsetIso: String?,
+        localHhMmOverride: String? = null,
+        cityTz: TimeZone = PARIS_TZ
+    ): Boolean? {
+        if (sunriseIso.isNullOrBlank() || sunsetIso.isNullOrBlank()) return null
+        val riseMin = parseMinutesFromIso(sunriseIso, cityTz) ?: return null
+        val setMin = parseMinutesFromIso(sunsetIso, cityTz) ?: return null
+        val nowHhMm = localHhMmOverride ?: SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = cityTz }.format(Date())
+        val parts = nowHhMm.split(":")
+        val nowH = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val nowM = parts.getOrNull(1)?.toIntOrNull() ?: return null
+        val nowMin = nowH * 60 + nowM
+        return nowMin in riseMin..setMin
+    }
+
+    private fun parseMinutesFromIso(iso: String, cityTz: TimeZone = PARIS_TZ): Int? {
+        val tIdx = iso.indexOf('T')
+        if (tIdx >= 0 && tIdx + 6 <= iso.length) {
+            val h = ((iso[tIdx + 1] - '0') * 10) + (iso[tIdx + 2] - '0')
+            val m = ((iso[tIdx + 4] - '0') * 10) + (iso[tIdx + 5] - '0')
+            if (h in 0..23 && m in 0..59) return h * 60 + m
+        }
+        val epochSec = iso.toLongOrNull()
+        if (epochSec != null && epochSec > 100_000_000L) {
+            val offsetMs = cityTz.getOffset(epochSec * 1000L)
+            val localSec = ((epochSec + offsetMs / 1000L) % 86400L + 86400L) % 86400L
+            return (localSec / 60L).toInt()
+        }
+        return null
+    }
+
+    private fun isDayInTimeZoneNow(cityTz: TimeZone): Boolean {
+        val cal = java.util.Calendar.getInstance(cityTz)
+        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        return hour in 7..19
+    }
+
+    internal fun evaluateAlerts(
+        current: CurrentConditions,
+        hourly: List<HourlyForecast>,
+        aqi: AirQuality,
+        location: CityLocation = CityLocation.MERU,
+        daily: List<DailyForecast> = emptyList(),
+        remoteOfficialAlerts: List<WeatherAlert>? = null
+    ): List<WeatherAlert> {
+        return fr.meteomeru.app.data.api.MeteoFranceVigilanceService.evaluateOfficialAndPhysicalAlertsSync(
+            location = location,
+            current = current,
+            hourly = hourly,
+            daily = daily,
+            aqi = aqi,
+            remoteOfficialAlerts = remoteOfficialAlerts
+        )
+    }
+
+    private fun formatHourLabel(iso: String, cityTz: TimeZone = PARIS_TZ): String {
+        val tIdx = iso.indexOf('T')
+        if (tIdx >= 0 && tIdx + 3 <= iso.length) {
+            val colonIdx = iso.indexOf(':', tIdx + 1)
+            val end = if (colonIdx > tIdx) colonIdx else (tIdx + 3)
+            return iso.substring(tIdx + 1, end) + "h"
+        }
+        val epochSec = iso.toLongOrNull()
+        if (epochSec != null && epochSec > 100_000_000L) {
+            val offsetMs = cityTz.getOffset(epochSec * 1000L)
+            val localHour = (((epochSec + offsetMs / 1000L) / 3600L) % 24L + 24L) % 24L
+            return if (localHour < 10L) "0${localHour}h" else "${localHour}h"
+        }
+        return iso
+    }
+
+    private fun formatDailyDate(isoDate: String, cityTz: TimeZone = PARIS_TZ): Pair<String, String> {
+        return try {
+            val isoParser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }
+            val dowFmt = SimpleDateFormat("EEEE", Locale.FRANCE).apply { timeZone = cityTz }
+            val dmFmt = SimpleDateFormat("d MMM", Locale.FRANCE).apply { timeZone = cityTz }
+            val epochSec = isoDate.toLongOrNull()
+            val date = if (epochSec != null && epochSec > 100_000_000L) {
+                Date(epochSec * 1000L)
+            } else {
+                isoParser.parse(isoDate) ?: Date()
+            }
+            val dayOfWeek = dowFmt.format(date).replaceFirstChar { it.uppercase() }
+            val dateLabel = dmFmt.format(date)
+            dayOfWeek to dateLabel
+        } catch (e: Exception) {
+            isoDate to isoDate
+        }
+    }
+
+    private fun formatTimeFromIso(iso: String, cityTz: TimeZone = PARIS_TZ): String {
+        val tIdx = iso.indexOf('T')
+        if (tIdx >= 0 && tIdx + 6 <= iso.length) {
+            val h = iso.substring(tIdx + 1, tIdx + 3)
+            val m = iso.substring(tIdx + 4, tIdx + 6)
+            return "${h}h${m}"
+        }
+        val epochSec = iso.toLongOrNull()
+        if (epochSec != null && epochSec > 100_000_000L) {
+            val fmt = SimpleDateFormat("HH'h'mm", Locale.FRANCE).apply { timeZone = cityTz }
+            return fmt.format(Date(epochSec * 1000L))
+        }
+        return iso
+    }
+
+    /**
+     * Ensures complete coherence between WMO weather codes and actual precipitation / probability:
+     * - Prevents displaying "Bruine légère" / rain icons when precipitation is 0.0 mm and probability < 25%.
+     * - Upgrades dry cloud codes (0..3) to rain when actual precipitation >= 0.2 mm or probability >= 60%.
+     */
+    private fun harmonizeWeatherCodeWithRain(
+        rawCode: Int,
+        precipMm: Double,
+        probPercent: Int
+    ): Int {
+        val isRainOrDrizzleCode = rawCode in 51..67 || rawCode in 80..82
+        return when {
+            isRainOrDrizzleCode && precipMm < 0.1 && probPercent < 25 -> 3
+            rawCode in 51..55 && precipMm >= 1.2 -> 63
+            rawCode in 51..55 && (precipMm >= 0.25 || probPercent >= 55) -> 61
+            rawCode == 55 && (precipMm >= 0.1 || probPercent >= 40) -> 61
+            rawCode in 0..3 && precipMm >= 1.5 -> 63
+            rawCode in 0..3 && (precipMm >= 0.1 || probPercent >= 60) -> 61
+            else -> rawCode
+        }
+    }
+
+    private fun harmonizeRainProbability(
+        rawProb: Int,
+        precipMm: Double,
+        effectiveCode: Int
+    ): Int {
+        val isRainCode = effectiveCode in 51..67 || effectiveCode in 80..82 || effectiveCode in 95..99
+        return when {
+            precipMm >= 2.0 -> maxOf(rawProb, 80)
+            precipMm >= 0.5 -> maxOf(rawProb, 60)
+            precipMm >= 0.15 -> maxOf(rawProb, 40)
+            isRainCode && rawProb < 25 -> 25
+            else -> rawProb.coerceIn(0, 100)
+        }
+    }
+}

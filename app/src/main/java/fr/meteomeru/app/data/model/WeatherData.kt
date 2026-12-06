@@ -1,0 +1,377 @@
+package fr.meteomeru.app.data.model
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+
+enum class WeatherSource(
+    val id: String,
+    val displayName: String,
+    val shortName: String,
+    val description: String,
+    val resolution: String
+) {
+    AROME_HD(
+        id = "meteofrance",
+        displayName = "AROME HD (Météo-France)",
+        shortName = "AROME HD",
+        description = "Modèle à maille fine ultra-haute résolution de Météo-France, référence pour les précipitations locales et le vent en France",
+        resolution = "1.3 km"
+    ),
+    BEST_MATCH(
+        id = "best_match",
+        displayName = "Fusion Multi-Sources (Météo Optimisée)",
+        shortName = "Multi-Sources",
+        description = "Agrégation haute fiabilité combinant AROME HD, ECMWF et observations en temps réel",
+        resolution = "Multi-modèle"
+    ),
+    ECMWF(
+        id = "ecmwf_ifs025",
+        displayName = "IFS (ECMWF)",
+        shortName = "ECMWF",
+        description = "Modèle de référence mondial à moyenne échéance pour les tendances barométriques et températures",
+        resolution = "25 km"
+    )
+}
+
+enum class VigilanceLevel(val label: String, val color: Color, val hexCode: String) {
+    VERT("Verte (Normale)", Color(0xFF22C55E), "#22C55E"),
+    JAUNE("Jaune (Soyez attentif)", Color(0xFFEAB308), "#EAB308"),
+    ORANGE("Orange (Soyez très vigilant)", Color(0xFFF97316), "#F97316"),
+    ROUGE("Rouge (Vigilance absolue)", Color(0xFFEF4444), "#EF4444")
+}
+
+@Immutable
+data class WeatherAlert(
+    val id: String,
+    val level: VigilanceLevel,
+    val phenomenon: String,
+    val description: String,
+    val timeSpan: String,
+    val recommendations: List<String>,
+    val eventName: String? = null,
+    val sourceLabel: String = "Météo-France Vigilance",
+    val metricBadge: String? = null
+)
+
+@Immutable
+data class AirQuality(
+    val eaqi: Int,
+    val levelName: String,
+    val badgeColor: Color,
+    val advice: String,
+    val pm25: Double,
+    val pm10: Double,
+    val no2: Double,
+    val o3: Double,
+    val so2: Double,
+    val uvIndex: Double,
+    val alderPollen: Double? = null,
+    val birchPollen: Double? = null,
+    val grassPollen: Double? = null,
+    val mugwortPollen: Double? = null,
+    val olivePollen: Double? = null,
+    val ragweedPollen: Double? = null
+) {
+    /**
+     * Returns a WCAG-readable badge tint tailored for Dark or Light surfaces
+     * (avoids low-contrast bright yellow text over white Light-Mode cards/dialogs).
+     */
+    fun readableBadgeColor(isDark: Boolean): Color = if (isDark) {
+        badgeColor
+    } else {
+        when {
+            eaqi <= 25 -> Color(0xFF059669)
+            eaqi <= 40 -> Color(0xFF1D4ED8)
+            eaqi <= 60 -> Color(0xFFB45309)
+            eaqi <= 80 -> Color(0xFFC2410C)
+            else -> Color(0xFFDC2626)
+        }
+    }
+
+    companion object {
+        fun fromEaqi(
+            eaqi: Int,
+            pm25: Double = 0.0,
+            pm10: Double = 0.0,
+            no2: Double = 0.0,
+            o3: Double = 0.0,
+            so2: Double = 0.0,
+            uv: Double = 0.0,
+            alderPollen: Double? = null,
+            birchPollen: Double? = null,
+            grassPollen: Double? = null,
+            mugwortPollen: Double? = null,
+            olivePollen: Double? = null,
+            ragweedPollen: Double? = null
+        ): AirQuality {
+            // Official EEA concentration bands for "Good" (Bonne):
+            // PM2.5 <= 10 µg/m³, PM10 <= 20 µg/m³, NO2 <= 40 µg/m³, O3 <= 50 µg/m³, SO2 <= 100 µg/m³
+            val hasPollutantValues = pm25 > 0.0 || pm10 > 0.0 || no2 > 0.0 || o3 > 0.0
+            val allPollutantsInGoodBand = hasPollutantValues &&
+                pm25 <= 10.0 && pm10 <= 20.0 && no2 <= 40.0 && o3 <= 50.0 && so2 <= 100.0
+
+            val effectiveEaqi = if (allPollutantsInGoodBand && eaqi in 21..25) {
+                val subPm25 = (pm25 / 10.0 * 20.0).toInt()
+                val subPm10 = (pm10 / 20.0 * 20.0).toInt()
+                val subNo2 = (no2 / 40.0 * 20.0).toInt()
+                val subO3 = (o3 / 50.0 * 20.0).toInt()
+                maxOf(1, subPm25, subPm10, subNo2, subO3).coerceAtMost(20)
+            } else {
+                eaqi
+            }
+
+            val (name, color, advice) = when {
+                effectiveEaqi <= 25 || allPollutantsInGoodBand -> Triple(
+                    "Bonne",
+                    Color(0xFF10B981),
+                    "Qualité de l'air idéale pour toutes vos activités extérieures."
+                )
+                effectiveEaqi <= 40 -> Triple(
+                    "Moyenne",
+                    Color(0xFF3B82F6),
+                    "Air convenable. Aucune restriction particulière pour la population générale."
+                )
+                effectiveEaqi <= 60 -> Triple(
+                    "Dégradée",
+                    Color(0xFFEAB308),
+                    "Les personnes sensibles aux voies respiratoires peuvent ressentir une légère gêne."
+                )
+                effectiveEaqi <= 80 -> Triple(
+                    "Mauvaise",
+                    Color(0xFFF97316),
+                    "Évitez les efforts physiques intenses prolongés en extérieur."
+                )
+                else -> Triple(
+                    "Très mauvaise",
+                    Color(0xFFEF4444),
+                    "Alerte pollution active. Privilégiez les activités calmes en intérieur."
+                )
+            }
+            return AirQuality(
+                eaqi = effectiveEaqi,
+                levelName = name,
+                badgeColor = color,
+                advice = advice,
+                pm25 = pm25,
+                pm10 = pm10,
+                no2 = no2,
+                o3 = o3,
+                so2 = so2,
+                uvIndex = uv,
+                alderPollen = alderPollen,
+                birchPollen = birchPollen,
+                grassPollen = grassPollen,
+                mugwortPollen = mugwortPollen,
+                olivePollen = olivePollen,
+                ragweedPollen = ragweedPollen
+            )
+        }
+    }
+}
+
+@Immutable
+data class CurrentConditions(
+    val temperature: Double,
+    val apparentTemperature: Double,
+    val humidity: Int,
+    val windSpeed: Double,
+    val windGusts: Double,
+    val windDirection: Int,
+    val precipitation: Double,
+    val weatherCode: Int,
+    val surfacePressure: Double,
+    val isDay: Boolean,
+    val timeFormatted: String,
+    val dewPoint: Double = 10.0,
+    val visibilityMeters: Double = 10000.0,
+    val soilTemperature0to7cm: Double = (temperature - 1.2),
+    val soilMoisture0to7cm: Double = 0.26,
+    val past12hMaxGusts: Double = windGusts,
+    val valleyElevationMeters: Int = 100,
+    val plateauElevationMeters: Int = 200,
+    val plateauTemperature: Double = temperature,
+    val plateauVisibilityMeters: Double = 10000.0
+)
+
+@Immutable
+data class SpaceWeatherInfo(
+    val kpIndex: Double = 2.3,
+    val kpMax24h: Double = 3.0,
+    val solarWindSpeedKms: Int = 415,
+    val geomagStatus: String = "Calme (G0)",
+    val auroraBortle4Alert: Boolean = false,
+    val sourceLabel: String = "NOAA SWPC"
+)
+
+@Immutable
+data class ClimateArchiveSummary(
+    val dayMonthLabel: String,
+    val recordHighTemp: Double,
+    val recordHighYear: Int,
+    val recordLowTemp: Double,
+    val recordLowYear: Int,
+    val monthName: String,
+    val monthRainAccumulatedMm: Double,
+    val monthRainNormalMm: Double,
+    val monthSunshineAccumulatedHours: Double,
+    val monthSunshineNormalHours: Double,
+    val hasLocalNormals: Boolean = true,
+    val hasHistoricalRecords: Boolean = false,
+    val normalsSourceLabel: String = "Météo-France 1991-2020",
+    val observedHighDateLabel: String? = null,
+    val observedLowDateLabel: String? = null
+)
+
+@Immutable
+data class HourlyForecast(
+    val timeFormatted: String,
+    val hourLabel: String,
+    val temperature: Double,
+    val precipitationProbability: Int,
+    val precipitationAmount: Double,
+    val weatherCode: Int,
+    val windSpeed: Double,
+    val windGusts: Double,
+    val humidity: Int,
+    val isDay: Boolean,
+    val surfacePressure: Double = 1015.0
+)
+
+@Immutable
+data class MinutelyRainSlot(
+    val timeIso: String,
+    val label: String,
+    val minutesFromNow: Int,
+    val precipitationMm: Double
+)
+
+@Immutable
+data class ModelComparisonEntry(
+    val source: WeatherSource,
+    val currentTemp: Double,
+    val todayMinTemp: Double,
+    val todayMaxTemp: Double,
+    val todayPrecipMm: Double,
+    val todayPrecipProb: Int,
+    val todayWindGustsMax: Double,
+    val weatherCode: Int,
+    val isDay: Boolean
+)
+
+@Immutable
+data class ModelConsensusSummary(
+    val cityId: String,
+    val entries: List<ModelComparisonEntry>,
+    val consensusScore: Int,
+    val consensusLabel: String,
+    val tempSpreadC: Double,
+    val rainSpreadMm: Double
+) {
+    companion object {
+        /**
+         * Computes a meteorological consensus index (0..100%) from temperature max spread
+         * and precipitation accumulation agreement across available weather models.
+         */
+        fun compute(cityId: String, reports: Map<WeatherSource, MeruWeatherReport>): ModelConsensusSummary {
+            val orderedSources = listOf(WeatherSource.AROME_HD, WeatherSource.BEST_MATCH, WeatherSource.ECMWF)
+            val entries = orderedSources.mapNotNull { src ->
+                val rep = reports[src] ?: return@mapNotNull null
+                val today = rep.daily.firstOrNull()
+                ModelComparisonEntry(
+                    source = src,
+                    currentTemp = rep.current.temperature,
+                    todayMinTemp = today?.tempMin ?: rep.current.temperature,
+                    todayMaxTemp = today?.tempMax ?: rep.current.temperature,
+                    todayPrecipMm = today?.precipitationSum ?: rep.current.precipitation,
+                    todayPrecipProb = today?.precipitationProbability ?: 0,
+                    todayWindGustsMax = today?.windGustsMax ?: rep.current.windGusts,
+                    weatherCode = rep.current.weatherCode,
+                    isDay = rep.current.isDay
+                )
+            }
+            if (entries.size < 2) {
+                return ModelConsensusSummary(
+                    cityId = cityId,
+                    entries = entries,
+                    consensusScore = 100,
+                    consensusLabel = "Modèle unique",
+                    tempSpreadC = 0.0,
+                    rainSpreadMm = 0.0
+                )
+            }
+            val maxTemps = entries.map { it.todayMaxTemp }
+            val tempSpread = (maxTemps.maxOrNull() ?: 0.0) - (maxTemps.minOrNull() ?: 0.0)
+            val rains = entries.map { it.todayPrecipMm }
+            val rainSpread = (rains.maxOrNull() ?: 0.0) - (rains.minOrNull() ?: 0.0)
+            val probs = entries.map { it.todayPrecipProb }
+            val probSpread = (probs.maxOrNull() ?: 0) - (probs.minOrNull() ?: 0)
+
+            val tempPenalty = (tempSpread * 9.0).coerceAtMost(45.0)
+            val rainPenalty = (rainSpread * 3.5 + probSpread * 0.25).coerceAtMost(45.0)
+            val score = (100.0 - tempPenalty - rainPenalty).toInt().coerceIn(20, 100)
+            val label = when {
+                score >= 82 -> "Consensus élevé"
+                score >= 62 -> "Consensus modéré"
+                else -> "Modèles divergents"
+            }
+            return ModelConsensusSummary(
+                cityId = cityId,
+                entries = entries,
+                consensusScore = score,
+                consensusLabel = label,
+                tempSpreadC = kotlin.math.round(tempSpread * 10.0) / 10.0,
+                rainSpreadMm = kotlin.math.round(rainSpread * 10.0) / 10.0
+            )
+        }
+    }
+}
+
+@Immutable
+data class DailyForecast(
+    val dateLabel: String,
+    val dayOfWeek: String,
+    val tempMax: Double,
+    val tempMin: Double,
+    val precipitationProbability: Int,
+    val precipitationSum: Double,
+    val windSpeedMax: Double,
+    val windGustsMax: Double,
+    val weatherCode: Int,
+    val sunrise: String,
+    val sunset: String,
+    val uvIndexMax: Double,
+    val morningCode: Int = weatherCode,
+    val afternoonCode: Int = weatherCode,
+    val eveningCode: Int = weatherCode,
+    val morningTemp: Double = (tempMin * 0.7 + tempMax * 0.3),
+    val afternoonTemp: Double = tempMax,
+    val eveningTemp: Double = (tempMin * 0.45 + tempMax * 0.55),
+    val reliabilityPercent: Int = 92,
+    val modelName: String = "AROME HD / ARPEGE",
+    val hourlyBreakdown: List<HourlyForecast> = emptyList()
+)
+
+@Immutable
+data class MeruWeatherReport(
+    val cityName: String = "Méru",
+    val postalCode: String = "60110",
+    val department: String = "Oise (60)",
+    val region: String = "Hauts-de-France",
+    val latitude: Double = 49.2372,
+    val longitude: Double = 2.1350,
+    val elevationMeters: Int = 90,
+    val activeSource: WeatherSource = WeatherSource.AROME_HD,
+    val lastUpdated: String,
+    val current: CurrentConditions,
+    val hourly: List<HourlyForecast>,
+    val daily: List<DailyForecast>,
+    val airQuality: AirQuality,
+    val alerts: List<WeatherAlert>,
+    val generalVigilance: VigilanceLevel,
+    val isFromCache: Boolean = false,
+    val cacheTimestamp: Long? = null,
+    val spaceWeather: SpaceWeatherInfo = SpaceWeatherInfo(),
+    val climateArchive: ClimateArchiveSummary? = null,
+    val timezoneId: String = "Europe/Paris",
+    val minutely15Rain: List<MinutelyRainSlot> = emptyList()
+)

@@ -27,7 +27,7 @@
 
         <!-- Dynamic Launcher Icons (9 activity-aliases, only 1 enabled at a time) -->
         <activity-alias
-            android:name="com.example.MainActivityAliasDefault"
+            android:name="fr.meteomeru.app.MainActivityAliasDefault"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -41,7 +41,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.example.MainActivityAliasSunny"
+            android:name="fr.meteomeru.app.MainActivityAliasSunny"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_sunny"
@@ -55,7 +55,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.example.MainActivityAliasNight"
+            android:name="fr.meteomeru.app.MainActivityAliasNight"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_night"
@@ -69,7 +69,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.example.MainActivityAliasNightCloudy"
+            android:name="fr.meteomeru.app.MainActivityAliasNightCloudy"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_night_cloudy"
@@ -83,7 +83,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.example.MainActivityAliasNightRainy"
+            android:name="fr.meteomeru.app.MainActivityAliasNightRainy"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_night_rainy"
@@ -97,7 +97,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.example.MainActivityAliasCloudy"
+            android:name="fr.meteomeru.app.MainActivityAliasCloudy"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_cloudy"
@@ -111,7 +111,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.example.MainActivityAliasRainy"
+            android:name="fr.meteomeru.app.MainActivityAliasRainy"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_rainy"
@@ -125,7 +125,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.example.MainActivityAliasStormy"
+            android:name="fr.meteomeru.app.MainActivityAliasStormy"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_stormy"
@@ -139,7 +139,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="com.example.MainActivityAliasSnowy"
+            android:name="fr.meteomeru.app.MainActivityAliasSnowy"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_snowy"

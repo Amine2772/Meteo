@@ -46,7 +46,7 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 
 ## Confidentialité
 
-Météo Méru fonctionne **sans création de compte**, **sans serveur personnel**, **sans suivi GPS en arrière-plan** et **sans SDK publicitaire tiers actif**.
+Météo Méru est **100 % gratuite et sans publicité** : **sans création de compte**, **sans serveur personnel**, **sans suivi GPS en arrière-plan** et **sans SDK publicitaire**.
 
 - Version Markdown : [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - Version Web / Google Play : [privacy-policy.html](privacy-policy.html)

@@ -18,12 +18,12 @@
 -if interface * { @retrofit2.http.* <methods>; }
 -keep,allowobfuscation interface <1>
 -if interface * { @retrofit2.http.* <methods>; }
--keep,allowobfuscation interface * extends <1>
+-keep,allowobfuscation interface <1> extends <1>
 
 # Moshi & Moshi Codegen (@JsonClass)
--keep class com.example.data.api.** { *; }
--keep class com.example.data.model.** { *; }
--keep class com.example.data.local.** { *; }
+-keep class fr.meteomeru.app.data.api.** { *; }
+-keep class fr.meteomeru.app.data.model.** { *; }
+-keep class fr.meteomeru.app.data.local.** { *; }
 -keep class * extends com.squareup.moshi.JsonAdapter {
     public <init>(com.squareup.moshi.Moshi);
     public <init>(com.squareup.moshi.Moshi, java.lang.reflect.Type[]);
@@ -49,26 +49,16 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
-# Media3 ExoPlayer
--keep class androidx.media3.** { *; }
--dontwarn androidx.media3.**
-
 # Jetpack Glance & WorkManager
--keep class com.example.widget.** { *; }
--keep class com.example.widget.MeteoMeruWidgetReceiver { *; }
--keep class com.example.widget.RefreshWeatherWidgetAction { *; }
+-keep class fr.meteomeru.app.widget.** { *; }
+-keep class fr.meteomeru.app.widget.MeteoMeruWidgetReceiver { *; }
+-keep class fr.meteomeru.app.widget.RefreshWeatherWidgetAction { *; }
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
 -keep class * implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }
--keep class com.example.worker.** { *; }
--keep class com.example.worker.WeatherAlertWorker { *; }
+-keep class fr.meteomeru.app.worker.** { *; }
+-keep class fr.meteomeru.app.worker.WeatherAlertWorker { *; }
 -keep class * extends androidx.work.CoroutineWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
-
-# Google Mobile Ads (AdMob)
--keep class com.google.android.gms.ads.** { *; }
--keep public class com.google.android.gms.ads.internal.ClientApi { *; }
--dontwarn com.google.android.gms.ads.**
--dontwarn com.google.ads.**

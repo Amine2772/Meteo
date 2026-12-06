@@ -5,7 +5,7 @@
 - **Éditeur / Développeur :** Amine
 - **Contact :** [amineaboudrar48@gmail.com](mailto:amineaboudrar48@gmail.com)
 
-> **En résumé :** Météo Méru fonctionne **sans création de compte**, **sans serveur personnel**, **sans suivi GPS en arrière-plan**, **sans collecte de données personnelles** et **sans SDK publicitaire tiers actif**. Vos villes favorites, préférences et données hors-ligne restent exclusivement stockés sur votre appareil.
+> **En résumé :** Météo Méru est **100 % gratuite et sans publicité**. Elle fonctionne **sans création de compte**, **sans serveur personnel**, **sans suivi GPS en arrière-plan**, **sans collecte de données personnelles** et **sans SDK publicitaire**. Vos villes favorites, préférences et données hors-ligne restent exclusivement stockés sur votre appareil.
 
 ---
 
@@ -65,7 +65,7 @@ Comme pour toute connexion Internet, ces serveurs tiers reçoivent techniquement
 Toutes les données de personnalisation et de confort sont stockées **exclusivement sur votre appareil** :
 
 - **Base locale Room SQLite** : conserve temporairement les derniers bulletins météo de vos villes favorites pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis **Paramètres → Vider le cache**.
-- **Préférences locales (`SharedPreferences`)** : mémorise vos villes favorites, unités (°C/°F, km/h/m/s/mph, hPa/mmHg), thème (Clair/Sombre/Système), choix de modèle, préférences d'alertes, icône dynamique, volume audio et option « Sans pub ».
+- **Préférences locales (`SharedPreferences`)** : mémorise vos villes favorites, unités (°C/°F, km/h/m/s/mph, hPa/mmHg), thème (Clair/Sombre/Système), cartes affichées dans le tableau de bord, choix de modèle, préférences d'alertes, icône dynamique et réglages audio.
 - **Ambiance sonore météo (DSP 4 couches)** : les sons d'ambiance (pluie, vent, neige, tonnerre, oiseaux) sont **synthétisés procéduralement à 100 % sur l'appareil**. L'application n'accède jamais au microphone et ne télécharge aucun fichier audio tiers.
 - **Widget écran d'accueil (Jetpack Glance) & Alertes locales (WorkManager)** : le widget et les vérifications périodiques d'alertes s'exécutent localement pour la ville configurée et n'utilisent pas votre GPS en arrière-plan.
 - **Partage de bulletin météo** : la génération d'une carte météo PNG temporaire via `FileProvider` n'est déclenchée que lorsque vous appuyez explicitement sur le bouton **Partager**.
@@ -74,9 +74,8 @@ Toutes les données de personnalisation et de confort sont stockées **exclusive
 
 ## 6. Publicité et monétisation
 
-- **Build actuel (v3.1.0)** : aucun SDK publicitaire tiers (tel que Google Mobile Ads / AdMob) n'est actif dans cette version. Aucun identifiant publicitaire Android (`AD_ID`) n'est collecté ni partagé.
-- L'encart partenaire visible dans le tableau de bord est un composant purement local que vous pouvez masquer définitivement en un geste via le bouton **« Sans pub »** ou depuis les **Paramètres**.
-- Si une intégration publicitaire conforme aux règles Google Play venait à être activée dans une future version majeure, cette politique serait mise à jour préalablement et votre consentement explicite (RGPD / UMP) serait recueilli avant tout chargement d'annonce.
+- Météo Méru est **100 % gratuite et sans publicité**.
+- Aucun SDK publicitaire tiers (tel que Google Mobile Ads / AdMob) n'est inclus dans l'application, aucune bannière publicitaire n'est affichée et aucun identifiant publicitaire Android (`AD_ID`) n'est collecté ni partagé.
 
 ---
 

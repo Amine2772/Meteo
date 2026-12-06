@@ -1,0 +1,1532 @@
+package fr.meteomeru.app
+
+import fr.meteomeru.app.data.api.ForecastResponseDto
+import fr.meteomeru.app.data.model.AirQuality
+import fr.meteomeru.app.data.model.WeatherSource
+import fr.meteomeru.app.data.repository.WeatherRepository
+import fr.meteomeru.app.ui.util.WeatherFormatters
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ExampleUnitTest {
+  private fun createTestSampleReport(
+    source: WeatherSource = WeatherSource.AROME_HD
+  ): fr.meteomeru.app.data.model.MeruWeatherReport {
+    val current = fr.meteomeru.app.data.model.CurrentConditions(
+      temperature = 16.0,
+      apparentTemperature = 15.2,
+      humidity = 68,
+      windSpeed = 14.0,
+      windGusts = 24.0,
+      windDirection = 225,
+      precipitation = 0.0,
+      weatherCode = 2,
+      surfacePressure = 1016.0,
+      isDay = true,
+      timeFormatted = "14:00",
+      dewPoint = 10.1,
+      visibilityMeters = 10000.0
+    )
+    val hourly = (0 until 25).map { idx ->
+      val h = (14 + idx) % 24
+      fr.meteomeru.app.data.model.HourlyForecast(
+        timeFormatted = "2026-10-10T${String.format("%02d", h)}:00",
+        hourLabel = "${String.format("%02d", h)}h",
+        temperature = 14.0 + (idx % 5),
+        precipitationProbability = if (idx == 4) 30 else 10,
+        precipitationAmount = 0.0,
+        weatherCode = 2,
+        windSpeed = 14.0,
+        windGusts = 22.0,
+        humidity = 68,
+        isDay = h in 7..19,
+        surfacePressure = 1016.0
+      )
+    }
+    val dayNames = listOf("Aujourd'hui", "Demain", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
+    val daily = dayNames.mapIndexed { idx, name ->
+      fr.meteomeru.app.data.model.DailyForecast(
+        dateLabel = "${10 + idx} oct.",
+        dayOfWeek = name,
+        tempMax = 18.0 - idx * 0.4,
+        tempMin = 9.5 + idx * 0.2,
+        precipitationProbability = 15,
+        precipitationSum = 0.2,
+        windSpeedMax = 18.0,
+        windGustsMax = 28.0,
+        weatherCode = 2,
+        sunrise = "07h58",
+        sunset = "19h12",
+        uvIndexMax = 3.5,
+        modelName = WeatherRepository.resolveDailyModelName(source, idx, isMetropolitanFrance = true)
+      )
+    }
+    return fr.meteomeru.app.data.model.MeruWeatherReport(
+      cityName = "Méru",
+      postalCode = "60110",
+      department = "Oise (60)",
+      region = "Hauts-de-France",
+      latitude = 49.2372,
+      longitude = 2.1350,
+      elevationMeters = 90,
+      activeSource = source,
+      lastUpdated = "14:00",
+      current = current,
+      hourly = hourly,
+      daily = daily,
+      airQuality = AirQuality.fromEaqi(18, pm25 = 6.0, pm10 = 12.0, no2 = 14.0, o3 = 42.0, uv = 3.5),
+      alerts = emptyList(),
+      generalVigilance = fr.meteomeru.app.data.model.VigilanceLevel.VERT,
+      timezoneId = "Europe/Paris"
+    )
+  }
+
+  @Test
+  fun addition_isCorrect() {
+    assertEquals(4, 2 + 2)
+  }
+
+  @Test
+  fun testWeatherDescription() {
+    assertEquals("Plein soleil", WeatherFormatters.getWeatherDescription(0, isDay = true))
+    assertEquals("Nuit claire", WeatherFormatters.getWeatherDescription(0, isDay = false))
+    assertEquals("Orage", WeatherFormatters.getWeatherDescription(95))
+    assertEquals("Brouillard", WeatherFormatters.getWeatherDescription(45))
+  }
+
+  @Test
+  fun testWindDirectionCardinal() {
+    assertEquals("Nord (N)", WeatherFormatters.getWindDirectionCardinal(0))
+    assertEquals("Est (E)", WeatherFormatters.getWindDirectionCardinal(90))
+    assertEquals("Sud (S)", WeatherFormatters.getWindDirectionCardinal(180))
+    assertEquals("Ouest (O)", WeatherFormatters.getWindDirectionCardinal(270))
+    assertEquals("Nord-Ouest (NO)", WeatherFormatters.getWindDirectionCardinal(315))
+  }
+
+  @Test
+  fun testAirQualityCategories() {
+    val goodAqi = AirQuality.fromEaqi(15)
+    assertEquals("Bonne", goodAqi.levelName)
+
+    val mediumAqi = AirQuality.fromEaqi(35)
+    assertEquals("Moyenne", mediumAqi.levelName)
+
+    val badAqi = AirQuality.fromEaqi(70)
+    assertEquals("Mauvaise", badAqi.levelName)
+  }
+
+  @Test
+  fun testWeatherSources() {
+    assertEquals("AROME HD", WeatherSource.AROME_HD.shortName)
+    assertNotNull(WeatherSource.AROME_HD.description)
+  }
+
+  @Test
+  fun testVersionSystem() {
+    val version = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName
+    val buildCode = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionCode
+    assertEquals("3.1.0", version)
+    assertEquals(24, buildCode)
+    assertEquals(BuildConfig.VERSION_NAME, version)
+    assertEquals(BuildConfig.VERSION_CODE, buildCode)
+    val releases = fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory
+    assertNotNull(releases)
+    assertEquals(24, releases.size)
+    assertEquals("3.1.0", releases.first().version)
+    assertEquals(24, releases.first().buildNumber)
+    // Verify builds are strictly sequential from 24 down to 1
+    releases.forEachIndexed { index, release ->
+      assertEquals(24 - index, release.buildNumber)
+      assertTrue(release.changes.isNotEmpty())
+    }
+  }
+
+  @Test
+  fun testDynamicWeatherIconMapping() {
+    val sun = fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(0, true)
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.SUNNY, sun)
+
+    val rain = fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(61, true)
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.RAINY, rain)
+
+    val storm = fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(95, true)
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.STORMY, storm)
+
+    val snow = fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(71, true)
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.SNOWY, snow)
+
+    val cloud = fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(3, true)
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.CLOUDY, cloud)
+  }
+
+  @Test
+  fun testUvIndexCategories() {
+    val low = fr.meteomeru.app.ui.components.UvIndexHelper.getCategory(1.5)
+    assertEquals("Faible", low.levelName)
+
+    val moderate = fr.meteomeru.app.ui.components.UvIndexHelper.getCategory(4.2)
+    assertEquals("Modéré", moderate.levelName)
+
+    val high = fr.meteomeru.app.ui.components.UvIndexHelper.getCategory(6.8)
+    assertEquals("Élevé", high.levelName)
+
+    val veryHigh = fr.meteomeru.app.ui.components.UvIndexHelper.getCategory(9.0)
+    assertEquals("Très élevé", veryHigh.levelName)
+
+    val extreme = fr.meteomeru.app.ui.components.UvIndexHelper.getCategory(12.0)
+    assertEquals("Extrême", extreme.levelName)
+  }
+
+  @Test
+  fun testMoshiParsingWithNullsInLists() {
+    // Verifies the fix for 'Connexion météo interrompue' caused by nulls in Open-Meteo responses
+    val moshi = Moshi.Builder()
+      .addLast(KotlinJsonAdapterFactory())
+      .build()
+    val adapter = moshi.adapter(ForecastResponseDto::class.java)
+
+    val jsonSample = """
+      {
+        "latitude": 49.2372,
+        "longitude": 2.1350,
+        "current": {
+          "temperature_2m": 15.6,
+          "relative_humidity_2m": 72,
+          "weather_code": 3
+        },
+        "hourly": {
+          "time": ["2026-10-10T12:00", "2026-10-10T13:00", null],
+          "temperature_2m": [15.6, null, 14.2],
+          "relative_humidity_2m": [72, null, 80],
+          "weather_code": [3, null, 2]
+        },
+        "daily": {
+          "time": ["2026-10-10", "2026-10-11", "2026-10-12"],
+          "weather_code": [3, 51, null],
+          "temperature_2m_max": [16.5, 14.2, null],
+          "temperature_2m_min": [10.1, 8.5, null],
+          "uv_index_max": [null, null, null]
+        }
+      }
+    """.trimIndent()
+
+    val parsed = adapter.fromJson(jsonSample)
+    assertNotNull(parsed)
+    assertEquals(15.6, parsed?.current?.temperature ?: 0.0, 0.01)
+    assertEquals(3, parsed?.hourly?.temperature?.size)
+    assertEquals(null, parsed?.hourly?.temperature?.get(1))
+    assertEquals(null, parsed?.daily?.temperatureMax?.get(2))
+    assertEquals(null, parsed?.daily?.uvIndexMax?.get(0))
+  }
+
+  @Test
+  fun testDewPointAndVisibilityFields() {
+    val sample = createTestSampleReport(WeatherSource.AROME_HD)
+    val current = sample.current
+    assertTrue(current.dewPoint > 0.0)
+    assertTrue(current.visibilityMeters > 0.0)
+  }
+
+  @Test
+  fun testMoonPhaseCalculation() {
+    val moon = fr.meteomeru.app.ui.components.MoonCalculator.calculateCurrentMoon()
+    assertNotNull(moon.phaseName)
+    assertTrue(moon.illuminationPercent in 0..100)
+    assertTrue(moon.phaseFraction in 0f..1f)
+  }
+
+  @Test
+  fun testSunTimeCalculation() {
+    val sunCalc = fr.meteomeru.app.ui.components.CompanionEphemerisTestHelper.calculateTestSunTime("07h30", "19h30")
+    assertEquals("07h30", sunCalc.sunriseFormatted)
+    assertEquals("19h30", sunCalc.sunsetFormatted)
+    assertEquals(720, sunCalc.totalDaylightMinutes)
+    assertEquals("12h 00min", sunCalc.totalDaylightLabel)
+    assertNotNull(sunCalc.remainingDaylightLabel)
+  }
+
+  @Test
+  fun testRepositoryUncachedReturnsNullWithoutSyntheticFallback() {
+    val repo = WeatherRepository()
+    val uncached = kotlinx.coroutines.runBlocking {
+      repo.getCachedReportForLocation(fr.meteomeru.app.data.model.CityLocation.MERU, WeatherSource.AROME_HD)
+    }
+    assertEquals(null, uncached)
+  }
+
+  @Test
+  fun testMagnusDewPointPhysicalAccuracy() {
+    // At 100% RH, dew point must equal air temperature
+    assertEquals(18.0, WeatherRepository.computeMagnusDewPoint(18.0, 100), 0.1)
+    // At 20°C and 50% RH, Magnus-Tetens dew point is ~9.3°C
+    val dp50 = WeatherRepository.computeMagnusDewPoint(20.0, 50)
+    assertTrue(dp50 in 9.1..9.5)
+  }
+
+  @Test
+  fun testPollenHealthAnalyzerWithCamsAndReactions() {
+    val fallback = createTestSampleReport(WeatherSource.AROME_HD)
+    val aqiWithPollen = AirQuality.fromEaqi(
+      eaqi = 35,
+      pm25 = 12.0,
+      o3 = 68.0,
+      grassPollen = 58.0,
+      birchPollen = 14.0,
+      ragweedPollen = 6.0
+    )
+    val assessment = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
+      airQuality = aqiWithPollen,
+      current = fallback.current,
+      hourly = fallback.hourly,
+      city = fr.meteomeru.app.data.model.CityLocation.MERU,
+      monthOverride = 6
+    )
+    assertTrue(assessment.overallRaepIndex in 3..5)
+    assertEquals(6, assessment.taxa.size)
+    assertTrue(assessment.eyesSymptoms.isNotEmpty())
+    assertTrue(assessment.respiratorySymptoms.isNotEmpty())
+    assertTrue(assessment.bodySymptoms.isNotEmpty())
+    assertTrue(assessment.sourceName.contains("Copernicus CAMS"))
+  }
+
+  @Test
+  fun testCitySearchEngineReliability() {
+    val pool = fr.meteomeru.app.data.model.CityLocation.POPULAR_FRENCH_CITIES +
+        fr.meteomeru.app.data.model.CityLocation.EASTER_EGG_CITIES
+    val saved = fr.meteomeru.app.data.model.CityLocation.DEFAULT_PRESETS
+
+    // 1. Search by French city name
+    val lyonResults = fr.meteomeru.app.ui.components.CitySearchEngine.matchAndRankCities("Lyon", saved, pool, emptyList())
+    assertTrue(lyonResults.isNotEmpty())
+    assertEquals("Lyon", lyonResults.first().name)
+
+    // 2. Search by postal code
+    val postalResults = fr.meteomeru.app.ui.components.CitySearchEngine.matchAndRankCities("33000", saved, pool, emptyList())
+    assertTrue(postalResults.isNotEmpty())
+    assertEquals("Bordeaux", postalResults.first().name)
+
+    // 3. Search with "St " abbreviation -> matches "Saint-..."
+    val stMaloResults = fr.meteomeru.app.ui.components.CitySearchEngine.matchAndRankCities("St Malo", saved, pool, emptyList())
+    assertTrue(stMaloResults.any { it.name.contains("Saint-Malo") })
+
+    // 4. Multi-token query ("Paris 75")
+    val multiTokenResults = fr.meteomeru.app.ui.components.CitySearchEngine.matchAndRankCities("Paris 75", saved, pool, emptyList())
+    assertTrue(multiTokenResults.isNotEmpty())
+    assertEquals("Paris", multiTokenResults.first().name)
+
+    // 5. International city search
+    val algerResults = fr.meteomeru.app.ui.components.CitySearchEngine.matchAndRankCities("Alger", saved, pool, emptyList())
+    assertTrue(algerResults.isNotEmpty())
+    assertEquals("Alger", algerResults.first().name)
+  }
+
+  @Test
+  fun testLocalizedVigilanceAlertsForOtherRegions() {
+    val repo = WeatherRepository()
+    val fallback = createTestSampleReport(WeatherSource.AROME_HD)
+    val marseille = fr.meteomeru.app.data.model.CityLocation(
+      id = "pop_marseille",
+      name = "Marseille",
+      postalCode = "13000",
+      department = "Bouches-du-Rhône (13)",
+      region = "Provence-Alpes-Côte d'Azur",
+      latitude = 43.2965,
+      longitude = 5.3698
+    )
+
+    val stormyCurrent = fallback.current.copy(
+      windGusts = 82.0,
+      weatherCode = 95,
+      precipitation = 15.0,
+      temperature = 0.0
+    )
+
+    val alerts = repo.evaluateAlerts(
+      current = stormyCurrent,
+      hourly = fallback.hourly,
+      aqi = fallback.airQuality,
+      location = marseille
+    )
+
+    assertTrue(alerts.isNotEmpty())
+    alerts.forEach { alert ->
+      assertEquals("Aujourd'hui", alert.timeSpan)
+      assertTrue(
+        "Description should mention Marseille or Bouches-du-Rhône, got: ${alert.description}",
+        alert.description.contains("Marseille") || alert.description.contains("Bouches-du-Rhône")
+      )
+      assertTrue(
+        "Description must not mention Méru or plateau picard",
+        !alert.description.contains("Méru") && !alert.description.contains("picard") && !alert.description.contains("canton")
+      )
+      alert.recommendations.forEach { rec ->
+        assertTrue(
+          "Recommendation must not mention Méru or D927, got: $rec",
+          !rec.contains("Méru") && !rec.contains("D927")
+        )
+      }
+    }
+  }
+
+  @Test
+  fun testMeteoFranceVigilanceAndStormTornadoNaming() {
+    val meru = fr.meteomeru.app.data.model.CityLocation.MERU
+    assertEquals("60", fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(meru))
+    assertEquals("Oise (60)", fr.meteomeru.app.data.api.MeteoFranceVigilanceService.formatOfficialDepartmentLabel(meru))
+
+    val ermont = fr.meteomeru.app.data.model.CityLocation(
+      id = "ermont_95",
+      name = "Ermont",
+      postalCode = "95120",
+      department = "Val-d'Oise",
+      region = "Île-de-France",
+      latitude = 48.9917,
+      longitude = 2.2594
+    )
+    assertEquals("95", fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(ermont))
+    assertEquals("Val-d'Oise (95)", fr.meteomeru.app.data.api.MeteoFranceVigilanceService.formatOfficialDepartmentLabel(ermont))
+
+    // Named storm & tornado extraction from Météo-France bulletins
+    assertEquals(
+      "Tempête Austen",
+      fr.meteomeru.app.data.api.MeteoFranceVigilanceService.extractNamedStormOrTornado(
+        "Vigilance Vent violent liée au passage de la tempête Austen sur les Hauts-de-France et l'Oise."
+      )
+    )
+    assertEquals(
+      "Tempête Boelo",
+      fr.meteomeru.app.data.api.MeteoFranceVigilanceService.extractNamedStormOrTornado(
+        "Météo-France surveille la tempête Boelo attendue demain avec de fortes rafales."
+      )
+    )
+    assertEquals(
+      "Tornade Ermont",
+      fr.meteomeru.app.data.api.MeteoFranceVigilanceService.extractNamedStormOrTornado(
+        "Phénomène tourbillonnaire : Tornade Ermont (EF2) signalée dans le Val-d'Oise."
+      )
+    )
+
+    // Verify Oise (60) never inherits Val-d'Oise (95) CAP warnings and never produces a hardcoded fake storm name
+    val repo = WeatherRepository()
+    val fallback = createTestSampleReport(WeatherSource.AROME_HD)
+    val tomorrowStormDaily = listOf(
+      fallback.daily.first().copy(windGustsMax = 45.0, precipitationSum = 2.0),
+      fallback.daily.getOrElse(1) { fallback.daily.first() }.copy(windGustsMax = 72.0, precipitationSum = 16.5)
+    )
+    val meruAlerts = repo.evaluateAlerts(
+      current = fallback.current.copy(windGusts = 35.0, precipitation = 0.0),
+      hourly = fallback.hourly,
+      aqi = fallback.airQuality,
+      location = meru,
+      daily = tomorrowStormDaily,
+      remoteOfficialAlerts = emptyList()
+    )
+    assertTrue(meruAlerts.any { it.phenomenon.contains("Vent") })
+    meruAlerts.forEach { alert ->
+      assertTrue(
+        "Storm eventName must not be hardcoded Tempête Benjamin when no bulletin mentions Benjamin, got: ${alert.eventName}",
+        alert.eventName != "Tempête Benjamin"
+      )
+    }
+  }
+
+  @Test
+  fun testWeatherSoundscapeResolutionAndHysteresis() {
+    // 1. London live weather case: Night, wind speed 19.1 km/h, wind gusts 40.3 km/h
+    // Must resolve to WIND_TREES (Vent dans les arbres) and NOT QUIET_NIGHT_ASTRO!
+    val londonAmbiance = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 2,
+      isDay = false,
+      precipitationMm = 0.0,
+      windSpeedKmh = 19.1,
+      windGustsKmh = 40.3,
+      activeSectionIndex = 0
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.WIND_TREES, londonAmbiance)
+
+    // 2. Loop continuity / Hysteresis test:
+    // When WIND_TREES is already playing, even if gusts momentarily dip to 30.0 km/h at night,
+    // it MUST stay in WIND_TREES without flipping to quiet night at the end of the track.
+    val continuingWind = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 2,
+      isDay = false,
+      precipitationMm = 0.0,
+      windSpeedKmh = 17.5,
+      windGustsKmh = 30.0,
+      activeSectionIndex = 0,
+      currentAmbiance = fr.meteomeru.app.util.WeatherAmbianceType.WIND_TREES
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.WIND_TREES, continuingWind)
+
+    // 3. Scrolling test:
+    // Even if user scrolls past Astro card (index 3), if there are 40 km/h wind gusts,
+    // the soundscape remains WIND_TREES (the outdoor weather is wind!).
+    val astroWithWind = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 2,
+      isDay = false,
+      precipitationMm = 0.0,
+      windSpeedKmh = 19.1,
+      windGustsKmh = 40.3,
+      activeSectionIndex = 3
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.WIND_TREES, astroWithWind)
+
+    // 4. Truly calm rural night test:
+    // When wind is calm (< 18 km/h speed and < 28 km/h gusts) and isDay is false -> QUIET_NIGHT_ASTRO
+    val quietNight = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 0,
+      isDay = false,
+      precipitationMm = 0.0,
+      windSpeedKmh = 8.0,
+      windGustsKmh = 14.0,
+      activeSectionIndex = 0
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.QUIET_NIGHT_ASTRO, quietNight)
+
+    // 5. Rain test:
+    // Light rain overrides calm night
+    val rainyNight = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 61,
+      isDay = false,
+      precipitationMm = 0.5,
+      windSpeedKmh = 10.0,
+      windGustsKmh = 15.0,
+      activeSectionIndex = 0
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.LIGHT_RAIN, rainyNight)
+
+    // 6. Sunny calm day -> SUNNY_MEADOW_BIRDS
+    val sunnyDay = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 0,
+      isDay = true,
+      precipitationMm = 0.0,
+      windSpeedKmh = 9.0,
+      windGustsKmh = 16.0,
+      activeSectionIndex = 0
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.SUNNY_MEADOW_BIRDS, sunnyDay)
+
+    // 7. Overcast calm day -> GENTLE_CLOUDY_BREEZE
+    val overcastDay = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 3,
+      isDay = true,
+      precipitationMm = 0.0,
+      windSpeedKmh = 12.0,
+      windGustsKmh = 20.0,
+      activeSectionIndex = 0
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.GENTLE_CLOUDY_BREEZE, overcastDay)
+
+    // 8. Valley fog (45 / 48) -> FOG_VALLEY_MIST
+    val valleyFog = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 45,
+      isDay = false,
+      precipitationMm = 0.0,
+      windSpeedKmh = 5.0,
+      windGustsKmh = 9.0,
+      activeSectionIndex = 0
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.FOG_VALLEY_MIST, valleyFog)
+
+    // 9. Winter snow (71 / 73 / 75) -> WINTER_SNOW
+    val winterSnow = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 73,
+      isDay = true,
+      precipitationMm = 1.2,
+      windSpeedKmh = 14.0,
+      windGustsKmh = 24.0,
+      activeSectionIndex = 0
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.WINTER_SNOW, winterSnow)
+
+    // 10. Hail / Freezing rain (56 / 66 / 67 / 77) -> HAIL_SLEET_ICE
+    val freezingRain = fr.meteomeru.app.util.WeatherAmbianceType.resolveForWeather(
+      weatherCode = 67,
+      isDay = true,
+      precipitationMm = 2.0,
+      windSpeedKmh = 18.0,
+      windGustsKmh = 30.0,
+      activeSectionIndex = 0
+    )
+    assertEquals(fr.meteomeru.app.util.WeatherAmbianceType.HAIL_SLEET_ICE, freezingRain)
+  }
+
+  @Test
+  fun testAudioWeatherManagerEngines() {
+    // Verify unified 4-layer DSP engine acoustics modes & defaults
+    val exterior = fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    val sheltered = fr.meteomeru.app.util.AudioAcousticsMode.SHELTERED
+    assertNotNull(exterior.label)
+    assertNotNull(exterior.subtitle)
+    assertNotNull(sheltered.label)
+    assertNotNull(sheltered.subtitle)
+    assertEquals("Extérieur", exterior.label)
+    assertEquals("Sous abri", sheltered.label)
+
+    // Verify initial values and flows
+    assertEquals(0.30f, fr.meteomeru.app.util.AudioWeatherManager.DEFAULT_DISCREET_VOLUME)
+    assertEquals(0.30f, fr.meteomeru.app.util.WeatherSoundscapeManager.DEFAULT_DISCREET_VOLUME)
+    assertEquals(fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR, fr.meteomeru.app.util.AudioWeatherManager.acousticsModeFlow.value)
+    assertNotNull(fr.meteomeru.app.util.AudioWeatherManager.mixProfileFlow.value)
+    assertNotNull(fr.meteomeru.app.util.AudioWeatherManager.playbackStatusFlow.value)
+    assertEquals(fr.meteomeru.app.util.AudioPlaybackStatus.IDLE, fr.meteomeru.app.util.AudioWeatherManager.playbackStatusFlow.value)
+  }
+
+  @Test
+  fun testThermalInversionDetectorMeruAndOtherCities() {
+    val fallback = createTestSampleReport(WeatherSource.AROME_HD)
+    val inversionCurrent = fallback.current.copy(
+      temperature = 4.2,
+      plateauTemperature = 7.1,
+      plateauVisibilityMeters = 10000.0,
+      visibilityMeters = 800.0,
+      humidity = 96,
+      dewPoint = 3.8,
+      windSpeed = 5.0,
+      windGusts = 9.0,
+      weatherCode = 45,
+      isDay = false
+    )
+
+    val meruTelemetry = fr.meteomeru.app.ui.components.computeThermalInversionTelemetry(
+      current = inversionCurrent,
+      hourly = emptyList(),
+      city = fr.meteomeru.app.data.model.CityLocation.MERU
+    )
+    assertTrue(meruTelemetry.isInversionActive)
+    assertEquals("Micro-climat : Inversion thermique active", meruTelemetry.statusTitle)
+    assertEquals(
+      "Brouillard dense plaqué dans la vallée de l'Esches • Plateaux dégagés au-dessus de la couche",
+      meruTelemetry.statusHeadline
+    )
+    assertTrue(meruTelemetry.subtitleLocation.contains("Cuvette de l'Esches"))
+
+    val paris = fr.meteomeru.app.data.model.CityLocation(
+      id = "paris_75",
+      name = "Paris",
+      postalCode = "75000",
+      department = "Paris (75)",
+      region = "Île-de-France",
+      latitude = 48.8566,
+      longitude = 2.3522
+    )
+    val parisTelemetry = fr.meteomeru.app.ui.components.computeThermalInversionTelemetry(
+      current = inversionCurrent,
+      hourly = emptyList(),
+      city = paris
+    )
+    assertTrue(parisTelemetry.isInversionActive)
+    assertEquals("Micro-climat : Inversion thermique active", parisTelemetry.statusTitle)
+    assertTrue(parisTelemetry.statusHeadline.contains("Paris"))
+    assertTrue(!parisTelemetry.statusHeadline.contains("Esches"))
+  }
+
+  @Test
+  fun testSmartDailyBriefingWindAndCityCoherence() {
+    val fallback = createTestSampleReport(WeatherSource.AROME_HD)
+
+    // Windy night in London (48 km/h gusts, clear sky): must NOT claim "Atmosphère calme" or "Nuit paisible"
+    val windyNight = fallback.current.copy(
+      weatherCode = 0,
+      isDay = false,
+      windSpeed = 29.0,
+      windGusts = 48.0,
+      precipitation = 0.0,
+      timeFormatted = "21:30"
+    )
+    val londonAdvice = fr.meteomeru.app.ui.components.computeSmartWeatherAdvice(
+      current = windyNight,
+      hourly = emptyList(),
+      today = fallback.daily.firstOrNull(),
+      cityName = "Londres"
+    )
+    assertEquals("Bonsoir • Londres", londonAdvice.greeting)
+    assertTrue(!londonAdvice.headline.contains("Atmosphère calme"))
+    assertTrue(!londonAdvice.headline.contains("Nuit paisible"))
+    assertTrue(londonAdvice.headline.contains("48 km/h"))
+
+    // Calm sunny morning in Méru: greeting reflects morning + cityName
+    val calmMorning = fallback.current.copy(
+      weatherCode = 0,
+      isDay = true,
+      windSpeed = 8.0,
+      windGusts = 14.0,
+      temperature = 17.0,
+      precipitation = 0.0,
+      timeFormatted = "09:15"
+    )
+    val meruAdvice = fr.meteomeru.app.ui.components.computeSmartWeatherAdvice(
+      current = calmMorning,
+      hourly = emptyList(),
+      today = fallback.daily.firstOrNull(),
+      cityName = "Méru"
+    )
+    assertEquals("Bonjour • Méru", meruAdvice.greeting)
+    assertTrue(meruAdvice.headline.contains("plein soleil"))
+
+    // Verify metropolitan France vs international / Outre-Mer domain routing
+    assertTrue(WeatherRepository.isMetropolitanFrance(fr.meteomeru.app.data.model.CityLocation.MERU))
+    val london = fr.meteomeru.app.data.model.CityLocation.POPULAR_FRENCH_CITIES.first { it.id == "int_londres" }
+    val reunion = fr.meteomeru.app.data.model.CityLocation.POPULAR_FRENCH_CITIES.first { it.id == "pop_saint_denis_reunion" }
+    assertTrue(!WeatherRepository.isMetropolitanFrance(london))
+    assertTrue(!WeatherRepository.isMetropolitanFrance(reunion))
+  }
+
+  @Test
+  fun testDailyForecastModelNamePropagation() {
+    // AROME_HD inside Metropolitan France: J0/J1 AROME HD 1.3 km, J2+ ARPEGE 10 km
+    assertEquals(
+      "AROME HD 1.3 km",
+      WeatherRepository.resolveDailyModelName(WeatherSource.AROME_HD, dayIndex = 0, isMetropolitanFrance = true)
+    )
+    assertEquals(
+      "AROME HD 1.3 km",
+      WeatherRepository.resolveDailyModelName(WeatherSource.AROME_HD, dayIndex = 1, isMetropolitanFrance = true)
+    )
+    assertEquals(
+      "ARPEGE 10 km",
+      WeatherRepository.resolveDailyModelName(WeatherSource.AROME_HD, dayIndex = 2, isMetropolitanFrance = true)
+    )
+    // AROME_HD outside Metropolitan France falls back cleanly to global multi-sources
+    assertEquals(
+      "Multi-Sources Global",
+      WeatherRepository.resolveDailyModelName(WeatherSource.AROME_HD, dayIndex = 0, isMetropolitanFrance = false)
+    )
+    // BEST_MATCH and ECMWF propagate their exact active model names for every day
+    assertEquals(
+      "Multi-Sources",
+      WeatherRepository.resolveDailyModelName(WeatherSource.BEST_MATCH, dayIndex = 0, isMetropolitanFrance = true)
+    )
+    assertEquals(
+      "ECMWF IFS 25 km",
+      WeatherRepository.resolveDailyModelName(WeatherSource.ECMWF, dayIndex = 0, isMetropolitanFrance = true)
+    )
+    assertEquals(
+      "ECMWF IFS 25 km",
+      WeatherRepository.resolveDailyModelName(WeatherSource.ECMWF, dayIndex = 4, isMetropolitanFrance = false)
+    )
+
+    // Verify generated reports reflect the selected source rather than hardcoded AROME/ARPEGE
+    val ecmwfReport = createTestSampleReport(WeatherSource.ECMWF)
+    assertTrue(ecmwfReport.daily.isNotEmpty())
+    ecmwfReport.daily.forEach { day ->
+      assertEquals("ECMWF IFS 25 km", day.modelName)
+    }
+
+    val bestMatchReport = createTestSampleReport(WeatherSource.BEST_MATCH)
+    assertTrue(bestMatchReport.daily.isNotEmpty())
+    bestMatchReport.daily.forEach { day ->
+      assertEquals("Multi-Sources", day.modelName)
+    }
+  }
+
+  @Test
+  fun testUnitConversionsAndFormatting() {
+    // Temperature °C <-> °F
+    assertEquals(32.0, WeatherFormatters.convertTemperature(0.0, fr.meteomeru.app.util.TemperatureUnit.FAHRENHEIT), 0.01)
+    assertEquals(68.0, WeatherFormatters.convertTemperature(20.0, fr.meteomeru.app.util.TemperatureUnit.FAHRENHEIT), 0.01)
+    assertEquals(14.0, WeatherFormatters.convertTemperature(-10.0, fr.meteomeru.app.util.TemperatureUnit.FAHRENHEIT), 0.01)
+    assertEquals("68°F", WeatherFormatters.formatTemperature(20.0, fr.meteomeru.app.util.TemperatureUnit.FAHRENHEIT, showUnitSymbol = true))
+    assertEquals("20°C", WeatherFormatters.formatTemperature(20.0, fr.meteomeru.app.util.TemperatureUnit.CELSIUS, showUnitSymbol = true))
+    assertEquals("+9,0°F", WeatherFormatters.formatTemperatureDelta(5.0, fr.meteomeru.app.util.TemperatureUnit.FAHRENHEIT, decimals = 1))
+    assertEquals("-2,5°C", WeatherFormatters.formatTemperatureDelta(-2.5, fr.meteomeru.app.util.TemperatureUnit.CELSIUS, decimals = 1))
+
+    // Wind speed km/h <-> m/s <-> mph
+    assertEquals(10.0, WeatherFormatters.convertWindSpeed(36.0, fr.meteomeru.app.util.WindSpeedUnit.MS), 0.01)
+    assertEquals("10,0 m/s", WeatherFormatters.formatWindSpeed(36.0, fr.meteomeru.app.util.WindSpeedUnit.MS))
+    assertEquals(62.14, WeatherFormatters.convertWindSpeed(100.0, fr.meteomeru.app.util.WindSpeedUnit.MPH), 0.05)
+    assertEquals("62 mph", WeatherFormatters.formatWindSpeed(100.0, fr.meteomeru.app.util.WindSpeedUnit.MPH))
+    assertEquals("24 km/h", WeatherFormatters.formatWindSpeed(24.0, fr.meteomeru.app.util.WindSpeedUnit.KMH))
+
+    // Pressure hPa <-> mmHg
+    assertEquals(760.0, WeatherFormatters.convertPressure(1013.25, fr.meteomeru.app.util.PressureUnit.MMHG), 0.2)
+    assertEquals("760 mmHg", WeatherFormatters.formatPressure(1013.25, fr.meteomeru.app.util.PressureUnit.MMHG))
+    assertEquals("1013 hPa", WeatherFormatters.formatPressure(1013.25, fr.meteomeru.app.util.PressureUnit.HPA))
+  }
+
+  @Test
+  fun testClimateNormalsOiseScope() {
+    assertTrue(fr.meteomeru.app.data.api.ClimateArchiveService.isOiseOrBassinParisien(fr.meteomeru.app.data.model.CityLocation.MERU))
+
+    val marseille = fr.meteomeru.app.data.model.CityLocation(
+      id = "pop_marseille",
+      name = "Marseille",
+      postalCode = "13000",
+      department = "Bouches-du-Rhône (13)",
+      region = "Provence-Alpes-Côte d'Azur",
+      latitude = 43.2965,
+      longitude = 5.3698
+    )
+    val nice = fr.meteomeru.app.data.model.CityLocation(
+      id = "pop_nice",
+      name = "Nice",
+      postalCode = "06000",
+      department = "Alpes-Maritimes (06)",
+      region = "Provence-Alpes-Côte d'Azur",
+      latitude = 43.7102,
+      longitude = 7.2620
+    )
+    val london = fr.meteomeru.app.data.model.CityLocation.POPULAR_FRENCH_CITIES.first { it.id == "int_londres" }
+
+    assertTrue(!fr.meteomeru.app.data.api.ClimateArchiveService.isOiseOrBassinParisien(marseille))
+    assertTrue(!fr.meteomeru.app.data.api.ClimateArchiveService.isOiseOrBassinParisien(nice))
+    assertTrue(!fr.meteomeru.app.data.api.ClimateArchiveService.isOiseOrBassinParisien(london))
+  }
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  @Test
+  fun testStrictPerCityCacheIsolation() {
+    val testDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+    kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+    try {
+      val meruSample = createTestSampleReport(WeatherSource.AROME_HD)
+      val lyon = fr.meteomeru.app.data.model.CityLocation(
+        id = "pop_lyon_jvm",
+        name = "Lyon",
+        postalCode = "69000",
+        department = "Rhône (69)",
+        region = "Auvergne-Rhône-Alpes",
+        latitude = 45.7640,
+        longitude = 4.8357
+      )
+
+      // 1. Repository memory cache never leaks Méru into Lyon when Lyon has no cached entry
+      val repo = WeatherRepository()
+      val cachedLyonBefore = kotlinx.coroutines.runBlocking {
+        repo.getCachedReportForLocation(lyon, WeatherSource.AROME_HD)
+      }
+      assertEquals(null, cachedLyonBefore)
+
+      // 2. ViewModel with failing network & no Lyon cache -> cityReports[lyon.id] stays null, cityErrors[lyon.id] is populated
+      val failingNoCacheRepo = object : fr.meteomeru.app.data.repository.IWeatherRepository {
+        override suspend fun getMeruWeather(source: WeatherSource) = meruSample
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport {
+          if (location.id == lyon.id) throw java.io.IOException("Simulated offline for Lyon")
+          return meruSample.copy(cityName = location.name, activeSource = source)
+        }
+        override suspend fun getCachedReportForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport? {
+          return if (location.id == fr.meteomeru.app.data.model.CityLocation.MERU.id) meruSample.copy(isFromCache = true) else null
+        }
+      }
+
+      val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = failingNoCacheRepo)
+      val deadline1 = System.currentTimeMillis() + 3000L
+      while (vm.cityReports.value[fr.meteomeru.app.data.model.CityLocation.MERU.id] == null && System.currentTimeMillis() < deadline1) {
+        Thread.sleep(15)
+      }
+      assertNotNull(vm.cityReports.value[fr.meteomeru.app.data.model.CityLocation.MERU.id])
+
+      vm.loadWeatherForCity(lyon, forceRefresh = true)
+      val deadline2 = System.currentTimeMillis() + 3000L
+      while (!vm.cityErrors.value.containsKey(lyon.id) && System.currentTimeMillis() < deadline2) {
+        Thread.sleep(15)
+      }
+      assertEquals("Lyon must NEVER inherit Méru's weather report", null, vm.cityReports.value[lyon.id])
+      assertTrue(vm.cityErrors.value[lyon.id]?.contains("Lyon") == true)
+
+      // 3. ViewModel with failing network & exact Lyon cache -> serves Lyon cached report flagged isFromCache=true
+      val lyonCached = meruSample.copy(cityName = "Lyon", postalCode = "69000", isFromCache = false)
+      val failingWithExactCacheRepo = object : fr.meteomeru.app.data.repository.IWeatherRepository {
+        override suspend fun getMeruWeather(source: WeatherSource) = meruSample
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport {
+          if (location.id == lyon.id) throw java.io.IOException("Simulated offline")
+          return meruSample.copy(cityName = location.name, activeSource = source)
+        }
+        override suspend fun getCachedReportForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport? {
+          return if (location.id == lyon.id) lyonCached else null
+        }
+      }
+
+      val vm2 = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = failingWithExactCacheRepo)
+      vm2.loadWeatherForCity(lyon, forceRefresh = true)
+      val deadline3 = System.currentTimeMillis() + 3000L
+      while (vm2.cityReports.value[lyon.id] == null && System.currentTimeMillis() < deadline3) {
+        Thread.sleep(15)
+      }
+      val resolved = vm2.cityReports.value[lyon.id]
+      assertNotNull(resolved)
+      assertEquals("Lyon", resolved!!.cityName)
+      assertTrue("Offline fallback must mark report isFromCache=true", resolved.isFromCache)
+    } finally {
+      kotlinx.coroutines.Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun testRemoveFavoriteCityIndexAdjustment() {
+    // Removing a city BEFORE the currently active city shifts active index left by 1
+    assertEquals(
+      2,
+      fr.meteomeru.app.ui.screens.WeatherViewModel.computeSelectedIndexAfterRemoval(
+        removedIndex = 1,
+        currentSelectedIndex = 3,
+        newListSize = 4
+      )
+    )
+    // Removing the currently active city at the end clamps cleanly to the new last index
+    assertEquals(
+      2,
+      fr.meteomeru.app.ui.screens.WeatherViewModel.computeSelectedIndexAfterRemoval(
+        removedIndex = 3,
+        currentSelectedIndex = 3,
+        newListSize = 3
+      )
+    )
+    // Removing a city AFTER the currently active city keeps active index unchanged
+    assertEquals(
+      1,
+      fr.meteomeru.app.ui.screens.WeatherViewModel.computeSelectedIndexAfterRemoval(
+        removedIndex = 3,
+        currentSelectedIndex = 1,
+        newListSize = 3
+      )
+    )
+  }
+
+  @Test
+  fun testFavoriteCityReorderPreservingGps() {
+    val cities = fr.meteomeru.app.data.model.CityLocation.DEFAULT_PRESETS
+    assertTrue(cities.size >= 3)
+    assertTrue(cities.first().isGps)
+
+    // Attempting to move GPS or move a city onto GPS index 0 must be a no-op
+    val blockedMove = fr.meteomeru.app.util.CityFavoritesManager.reorderListPreservingGps(cities, 1, 0)
+    assertEquals(cities.map { it.id }, blockedMove.map { it.id })
+
+    // Reordering index 2 -> index 1 swaps favorites while keeping GPS locked at index 0
+    val reordered = fr.meteomeru.app.util.CityFavoritesManager.reorderListPreservingGps(cities, 2, 1)
+    assertTrue(reordered[0].isGps)
+    assertEquals(cities[2].id, reordered[1].id)
+    assertEquals(cities[1].id, reordered[2].id)
+  }
+
+  @Test
+  fun testCityTimeZoneResolution() {
+    val meruTz = WeatherRepository.resolveCityTimeZone(fr.meteomeru.app.data.model.CityLocation.MERU, "Europe/Paris")
+    assertEquals("Europe/Paris", meruTz.id)
+
+    val ny = fr.meteomeru.app.data.model.CityLocation(
+      id = "int_ny",
+      name = "New York",
+      postalCode = "10001",
+      department = "New York",
+      region = "États-Unis",
+      latitude = 40.7128,
+      longitude = -74.0060
+    )
+    assertEquals("America/New_York", WeatherRepository.resolveCityTimeZone(ny, "America/New_York").id)
+
+    val tokyo = fr.meteomeru.app.data.model.CityLocation(
+      id = "int_tokyo",
+      name = "Tokyo",
+      postalCode = "100-0001",
+      department = "Kanto",
+      region = "Japon",
+      latitude = 35.6762,
+      longitude = 139.6503
+    )
+    assertEquals("Asia/Tokyo", WeatherRepository.resolveCityTimeZone(tokyo, "Asia/Tokyo").id)
+
+    // Fallback from longitude when API timezone is omitted
+    val fallbackTz = WeatherRepository.resolveCityTimeZone(ny, null)
+    assertEquals(-5 * 3600 * 1000, fallbackTz.rawOffset)
+  }
+
+  @Test
+  fun testRainViewerTileProjectionAndJsonParsing() {
+    val (tx, ty) = fr.meteomeru.app.data.api.RainViewerService.latLonToTileXY(49.2372, 2.1350, zoom = 7)
+    assertTrue("Méru tile X at z=7 should be ~64.7, got $tx", tx in 64.0..65.5)
+    assertTrue("Méru tile Y at z=7 should be ~43.8, got $ty", ty in 43.0..44.5)
+
+    // Verify 2026 RainViewer limits: color scheme 2 (Universal Blue) PNG & zoom capped at 7
+    val urlZ7 = fr.meteomeru.app.data.api.RainViewerService.buildRadarTileUrl(
+      host = "https://tilecache.rainviewer.com",
+      framePath = "/v2/radar/1730000600",
+      zoom = 7,
+      x = 64,
+      y = 43
+    )
+    assertEquals("https://tilecache.rainviewer.com/v2/radar/1730000600/256/7/64/43/2/1_1.png", urlZ7)
+
+    val urlClamped = fr.meteomeru.app.data.api.RainViewerService.buildRadarTileUrl(
+      host = "https://tilecache.rainviewer.com",
+      framePath = "/v2/radar/1730000600",
+      zoom = 9,
+      x = 256,
+      y = 172
+    )
+    assertEquals("https://tilecache.rainviewer.com/v2/radar/1730000600/256/7/64/43/2/1_1.png", urlClamped)
+
+    val sampleJson = """
+      {
+        "host": "https://tilecache.rainviewer.com",
+        "radar": {
+          "past": [
+            {"time": 1730000000, "path": "/v2/radar/1730000000"},
+            {"time": 1730000600, "path": "/v2/radar/1730000600"}
+          ],
+          "nowcast": [
+            {"time": 1730001200, "path": "/v2/radar/1730001200"}
+          ]
+        }
+      }
+    """.trimIndent()
+    val timeline = fr.meteomeru.app.data.api.RainViewerService.parseWeatherMapsJson(sampleJson)
+    assertNotNull(timeline)
+    assertEquals("https://tilecache.rainviewer.com", timeline!!.host)
+    // Free 2026 API uses radar.past only (nowcast ignored)
+    assertEquals(2, timeline.frames.size)
+    assertEquals(1, timeline.nowIndex)
+    assertTrue(timeline.frames.all { !it.isNowcast })
+  }
+
+  @Test
+  fun testWeatherAlertWorkerTriggerEvaluation() {
+    val base = createTestSampleReport(WeatherSource.AROME_HD)
+
+    // 1. Calm afternoon -> no triggers
+    val calmTriggers = fr.meteomeru.app.worker.WeatherAlertWorker.evaluateNotificationTriggers(
+      report = base,
+      localHourOfDay = 14,
+      enableVigilance = true,
+      enableRain = true,
+      enableInversion = true
+    )
+    assertTrue(calmTriggers.isEmpty())
+
+    // 2. Orange Vigilance + Rain next hour + Morning inversion (07h) -> all 3 triggers fire
+    val hourlyRainSoon = base.hourly.mapIndexed { idx, h ->
+      if (idx == 1) h.copy(precipitationProbability = 80, precipitationAmount = 1.6) else h
+    }
+    val activeReport = base.copy(
+      generalVigilance = fr.meteomeru.app.data.model.VigilanceLevel.ORANGE,
+      current = base.current.copy(
+        precipitation = 0.0,
+        weatherCode = 45,
+        humidity = 94,
+        windSpeed = 5.0,
+        temperature = 5.0,
+        dewPoint = 4.6
+      ),
+      hourly = hourlyRainSoon
+    )
+    val allTriggers = fr.meteomeru.app.worker.WeatherAlertWorker.evaluateNotificationTriggers(
+      report = activeReport,
+      localHourOfDay = 7,
+      enableVigilance = true,
+      enableRain = true,
+      enableInversion = true
+    )
+    assertEquals(3, allTriggers.size)
+    assertTrue(allTriggers.any { it.type == fr.meteomeru.app.worker.AlertTriggerType.VIGILANCE })
+    assertTrue(allTriggers.any { it.type == fr.meteomeru.app.worker.AlertTriggerType.RAIN_NEXT_HOUR })
+    assertTrue(allTriggers.any { it.type == fr.meteomeru.app.worker.AlertTriggerType.MORNING_INVERSION })
+  }
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  @Test
+  fun testStaleWhileRevalidate10MinuteTtl() {
+    val now = 1_760_000_000_000L
+    val ttl = fr.meteomeru.app.ui.screens.WeatherViewModel.STALE_WHILE_REVALIDATE_TTL_MS
+    assertEquals(10L * 60L * 1000L, ttl)
+
+    // 1. Fresh cache (< 10 min) skips silent background refresh
+    assertEquals(
+      false,
+      fr.meteomeru.app.ui.screens.WeatherViewModel.shouldRevalidateCache(
+        cacheTimestampMs = now - (4L * 60L * 1000L),
+        nowMs = now,
+        forceRefresh = false
+      )
+    )
+    assertEquals(
+      false,
+      fr.meteomeru.app.ui.screens.WeatherViewModel.shouldRevalidateCache(
+        cacheTimestampMs = now - ttl + 1000L,
+        nowMs = now,
+        forceRefresh = false
+      )
+    )
+
+    // 2. Stale cache (>= 10 min), missing timestamp, or manual forceRefresh triggers refresh
+    assertTrue(
+      fr.meteomeru.app.ui.screens.WeatherViewModel.shouldRevalidateCache(
+        cacheTimestampMs = now - ttl,
+        nowMs = now,
+        forceRefresh = false
+      )
+    )
+    assertTrue(
+      fr.meteomeru.app.ui.screens.WeatherViewModel.shouldRevalidateCache(
+        cacheTimestampMs = null,
+        nowMs = now,
+        forceRefresh = false
+      )
+    )
+    assertTrue(
+      fr.meteomeru.app.ui.screens.WeatherViewModel.shouldRevalidateCache(
+        cacheTimestampMs = now - 5_000L,
+        nowMs = now,
+        forceRefresh = true
+      )
+    )
+
+    // 3. ViewModel honors 10-minute SWR TTL on non-forced loads and refreshes only when forced
+    val testDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+    kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+    try {
+      val fetchCount = java.util.concurrent.atomic.AtomicInteger(0)
+      val baseReport = createTestSampleReport(WeatherSource.AROME_HD)
+      val countingRepo = object : fr.meteomeru.app.data.repository.IWeatherRepository {
+        override suspend fun getMeruWeather(source: WeatherSource) =
+          getWeatherForLocation(fr.meteomeru.app.data.model.CityLocation.MERU, source)
+
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport {
+          fetchCount.incrementAndGet()
+          return baseReport.copy(
+            cityName = location.name,
+            activeSource = source,
+            isFromCache = false,
+            cacheTimestamp = System.currentTimeMillis()
+          )
+        }
+
+        override suspend fun getCachedReportForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport? = null
+      }
+
+      val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = countingRepo)
+      val deadline1 = System.currentTimeMillis() + 3000L
+      while (fetchCount.get() < 1 && System.currentTimeMillis() < deadline1) {
+        Thread.sleep(10)
+      }
+      val deadlineReport = System.currentTimeMillis() + 3000L
+      while (vm.cityReports.value[fr.meteomeru.app.data.model.CityLocation.MERU.id] == null && System.currentTimeMillis() < deadlineReport) {
+        Thread.sleep(10)
+      }
+      assertEquals(1, fetchCount.get())
+
+      // Immediate non-forced load must hit SWR fresh cache and NOT fire another network call
+      vm.loadWeatherForCity(fr.meteomeru.app.data.model.CityLocation.MERU, forceRefresh = false)
+      Thread.sleep(60)
+      assertEquals(1, fetchCount.get())
+
+      // Explicit manual refresh bypasses TTL and fetches once more
+      vm.loadWeatherForCity(fr.meteomeru.app.data.model.CityLocation.MERU, forceRefresh = true)
+      val deadline2 = System.currentTimeMillis() + 3000L
+      while (fetchCount.get() < 2 && System.currentTimeMillis() < deadline2) {
+        Thread.sleep(10)
+      }
+      assertEquals(2, fetchCount.get())
+    } finally {
+      kotlinx.coroutines.Dispatchers.resetMain()
+    }
+  }
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  @Test
+  fun testInFlightRequestDeduplication() {
+    // 1. Repository InFlightRequestDeduplicator coalesces concurrent identical cityId+source calls
+    val deduplicator = fr.meteomeru.app.data.repository.InFlightRequestDeduplicator<String, String>()
+    val networkCalls = java.util.concurrent.atomic.AtomicInteger(0)
+
+    kotlinx.coroutines.runBlocking {
+      val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val leaderStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+      val sameKeyJobs = List(5) {
+        async(kotlinx.coroutines.Dispatchers.Default) {
+          deduplicator.execute("meru_60_arome_hd") {
+            val callNum = networkCalls.incrementAndGet()
+            leaderStarted.complete(Unit)
+            gate.await()
+            "report_arome_$callNum"
+          }
+        }
+      }
+
+      leaderStarted.await()
+      // Distinct key (same city, different model) runs independently without blocking on AROME key
+      val otherKeyResult = deduplicator.execute("meru_60_ecmwf") {
+        networkCalls.incrementAndGet()
+        "report_ecmwf"
+      }
+      assertEquals("report_ecmwf", otherKeyResult)
+
+      gate.complete(Unit)
+      val results = sameKeyJobs.map { it.await() }
+      assertEquals(listOf("report_arome_1", "report_arome_1", "report_arome_1", "report_arome_1", "report_arome_1"), results)
+      assertEquals("5 concurrent identical calls + 1 distinct call must execute exactly 2 network calls", 2, networkCalls.get())
+    }
+
+    // 2. ViewModel deduplicates double-tap refresh for the exact same cityId + source
+    val testDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+    kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+    try {
+      val lyon = fr.meteomeru.app.data.model.CityLocation(
+        id = "dedup_lyon",
+        name = "Lyon",
+        postalCode = "69000",
+        department = "Rhône (69)",
+        region = "Auvergne-Rhône-Alpes",
+        latitude = 45.7640,
+        longitude = 4.8357
+      )
+      val lyonCalls = java.util.concurrent.atomic.AtomicInteger(0)
+      val releaseLyon = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val lyonStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val baseReport = createTestSampleReport(WeatherSource.AROME_HD)
+
+      val slowRepo = object : fr.meteomeru.app.data.repository.IWeatherRepository {
+        override suspend fun getMeruWeather(source: WeatherSource) = baseReport
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport {
+          if (location.id == lyon.id) {
+            lyonCalls.incrementAndGet()
+            lyonStarted.complete(Unit)
+            releaseLyon.await()
+          }
+          return baseReport.copy(cityName = location.name, activeSource = source, cacheTimestamp = System.currentTimeMillis())
+        }
+        override suspend fun getCachedReportForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport? = null
+      }
+
+      val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = slowRepo)
+      vm.loadWeatherForCity(lyon, forceRefresh = true)
+      kotlinx.coroutines.runBlocking { lyonStarted.await() }
+      // Rapid second refresh tap for the exact same city + source must coalesce with the active job
+      vm.loadWeatherForCity(lyon, forceRefresh = true)
+      Thread.sleep(60)
+      releaseLyon.complete(Unit)
+
+      val deadline = System.currentTimeMillis() + 3000L
+      while (vm.cityReports.value[lyon.id] == null && System.currentTimeMillis() < deadline) {
+        Thread.sleep(10)
+      }
+      assertNotNull(vm.cityReports.value[lyon.id])
+      assertEquals("Duplicate in-flight refresh taps must invoke repository exactly once", 1, lyonCalls.get())
+    } finally {
+      kotlinx.coroutines.Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun testRapidCitySwitchCancelsStaleSelection() {
+    val coordinator = fr.meteomeru.app.ui.screens.CityPagerScrollCoordinator()
+    val committedSelections = mutableListOf<Int>()
+    var activeJob: kotlinx.coroutines.Job? = null
+
+    kotlinx.coroutines.runBlocking {
+      fun triggerCityClick(targetIndex: Int, scrollGate: kotlinx.coroutines.CompletableDeferred<Unit>) {
+        val requestId = coordinator.beginRequest(targetIndex)
+        activeJob?.cancel()
+        activeJob = launch {
+          try {
+            scrollGate.await()
+          } finally {
+            if (coordinator.completeIfCurrent(requestId)) {
+              committedSelections.add(targetIndex)
+            }
+          }
+        }
+      }
+
+      val gate1 = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val gate2 = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val gate4 = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val gate3 = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+      // Rapidly switch tabs: 1 -> 2 -> 4 -> 3 before previous scroll animations complete
+      triggerCityClick(1, gate1)
+      kotlinx.coroutines.yield()
+      triggerCityClick(2, gate2)
+      kotlinx.coroutines.yield()
+      triggerCityClick(4, gate4)
+      kotlinx.coroutines.yield()
+      triggerCityClick(3, gate3)
+      kotlinx.coroutines.yield()
+
+      // Even while stale jobs unwind their finally blocks, programmatic scroll must remain owned by request #4 (index 3)
+      assertTrue("Latest rapid switch must keep programmatic scroll active until completed", coordinator.isProgrammaticScroll)
+      assertEquals(3, coordinator.latestTargetIndex)
+      assertTrue("Cancelled stale switches must never commit an outdated city index", committedSelections.isEmpty())
+
+      // Complete the final scroll request
+      gate3.complete(Unit)
+      activeJob?.join()
+
+      assertFalse("Programmatic scroll flag must clear cleanly after the latest request completes", coordinator.isProgrammaticScroll)
+      assertEquals("Only the latest selected city (index 3) may be committed", listOf(3), committedSelections)
+    }
+  }
+
+  @Test
+  fun testSoundscapeMixProfileScenarios() {
+    // 1. Calm winter night in Méru (6°C, wind 5 km/h, dry) -> zero rain, zero summer crickets, near-zero wind
+    val winterNight = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 0,
+      isDay = false,
+      temperatureC = 6.0,
+      windSpeedKmh = 5.0,
+      windGustsKmh = 9.0,
+      precipitationMm = 0.0,
+      humidity = 82
+    )
+    assertEquals(fr.meteomeru.app.util.AtmosphericBedType.COOL_NIGHT_AIR, winterNight.bedType)
+    assertEquals(fr.meteomeru.app.util.PrecipitationAudioType.NONE, winterNight.precipType)
+    assertEquals(0f, winterNight.precipGain, 0.0001f)
+    assertEquals("No summer crickets allowed on a cool 6°C winter night", 0f, winterNight.cricketGain, 0.0001f)
+    assertTrue("Wind gain must remain near-silent at 5 km/h (got ${winterNight.windGain})", winterNight.windGain < 0.08f)
+    assertFalse(winterNight.thunderEnabled)
+    assertFalse(winterNight.birdsEnabled)
+    assertTrue(winterNight.activeLayersSummary().contains("Nuit fraîche"))
+
+    // 2. Windy snowstorm (-2°C, wind 48 km/h, gusts 70 km/h, snow) -> snow + strong wind active simultaneously
+    val windySnow = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 75,
+      isDay = true,
+      temperatureC = -2.0,
+      windSpeedKmh = 48.0,
+      windGustsKmh = 70.0,
+      precipitationMm = 1.8,
+      humidity = 88
+    )
+    assertEquals(fr.meteomeru.app.util.AtmosphericBedType.WINTER_SNOW_HUSH, windySnow.bedType)
+    assertEquals(fr.meteomeru.app.util.PrecipitationAudioType.SNOW, windySnow.precipType)
+    assertTrue("Snow layer must be active", windySnow.precipGain > 0.25f)
+    assertTrue("Strong wind layer must be active simultaneously with snow", windySnow.windGain > 0.55f)
+    assertTrue("Gust intensity must reflect 70 km/h gusts", windySnow.gustIntensity > 0.50f)
+    assertEquals(0f, windySnow.cricketGain, 0.0001f)
+    assertFalse(windySnow.thunderEnabled)
+    assertFalse(windySnow.birdsEnabled)
+    assertTrue(windySnow.activeLayersSummary().contains("Neige"))
+    assertTrue(windySnow.activeLayersSummary().contains("Rafales 70 km/h"))
+
+    // 3. Summer thunderstorm (24°C, 4.5 mm/h, code 95, wind 35 km/h) -> heavy rain + wind + random thunder simultaneously
+    val summerStorm = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 95,
+      isDay = true,
+      temperatureC = 24.0,
+      windSpeedKmh = 35.0,
+      windGustsKmh = 58.0,
+      precipitationMm = 4.5,
+      humidity = 84
+    )
+    assertEquals(fr.meteomeru.app.util.PrecipitationAudioType.HEAVY_RAIN, summerStorm.precipType)
+    assertTrue("Heavy rain layer must be active", summerStorm.precipGain > 0.65f)
+    assertTrue("Wind layer must be active simultaneously with storm rain", summerStorm.windGain > 0.35f)
+    assertTrue("Organic thunder must be enabled for WMO 95", summerStorm.thunderEnabled)
+    assertEquals(12f, summerStorm.thunderMinIntervalSec, 0.01f)
+    assertEquals(35f, summerStorm.thunderMaxIntervalSec, 0.01f)
+    assertFalse("Birds must stay silent during a thunderstorm", summerStorm.birdsEnabled)
+    assertTrue(summerStorm.activeLayersSummary().contains("Orage"))
+
+    // 4. Mild sunny morning (18°C, wind 8 km/h, dry) -> day bed + discreet birds, zero rain/thunder
+    val sunnyMorning = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 0,
+      isDay = true,
+      temperatureC = 18.0,
+      windSpeedKmh = 8.0,
+      windGustsKmh = 12.0,
+      precipitationMm = 0.0,
+      humidity = 58
+    )
+    assertEquals(fr.meteomeru.app.util.AtmosphericBedType.DRY_MILD_DAY, sunnyMorning.bedType)
+    assertEquals(fr.meteomeru.app.util.PrecipitationAudioType.NONE, sunnyMorning.precipType)
+    assertEquals(0f, sunnyMorning.precipGain, 0.0001f)
+    assertTrue("Discreet daytime birds must be enabled on mild dry low-wind morning", sunnyMorning.birdsEnabled)
+    assertFalse(sunnyMorning.thunderEnabled)
+    assertEquals(0f, sunnyMorning.cricketGain, 0.0001f)
+
+    // 5. Verify Exterior vs Sheltered acoustics modulation & mild summer night crickets (>= 14°C)
+    val shelteredStorm = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 95,
+      isDay = true,
+      temperatureC = 24.0,
+      windSpeedKmh = 35.0,
+      windGustsKmh = 58.0,
+      precipitationMm = 4.5,
+      acousticsMode = fr.meteomeru.app.util.AudioAcousticsMode.SHELTERED
+    )
+    assertTrue("Sheltered mode must apply warmer lower low-pass cutoff", shelteredStorm.lowPassHz < summerStorm.lowPassHz)
+    assertTrue("Sheltered mode must enable roof/window resonance", shelteredStorm.shelterResonance > 0.3f)
+    assertEquals(0f, summerStorm.shelterResonance, 0.0001f)
+    assertTrue(shelteredStorm.activeLayersSummary().contains("Sous abri"))
+
+    val mildSummerNight = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 0,
+      isDay = false,
+      temperatureC = 19.0,
+      windSpeedKmh = 5.0,
+      windGustsKmh = 8.0,
+      precipitationMm = 0.0
+    )
+    assertEquals(fr.meteomeru.app.util.AtmosphericBedType.MILD_NIGHT_CRICKETS, mildSummerNight.bedType)
+    assertTrue("Mild dry summer night (>= 14°C) should enable subtle crickets", mildSummerNight.cricketGain > 0.05f)
+  }
+
+  @Test
+  fun testAirQualityReadableBadgeColorInLightMode() {
+    val degradedAqi = fr.meteomeru.app.data.model.AirQuality.fromEaqi(eaqi = 52)
+    assertEquals(
+      "Dark mode must preserve original badgeColor",
+      degradedAqi.badgeColor,
+      degradedAqi.readableBadgeColor(isDark = true)
+    )
+    assertTrue(
+      "Light mode must darken bright yellow degraded AQI badge for legible contrast on white cards",
+      degradedAqi.readableBadgeColor(isDark = false) != degradedAqi.badgeColor
+    )
+  }
+
+  @Test
+  fun testBasemapTileUrlsUseKeylessArcGisWithZoomYXOrder() {
+    val darkBase = fr.meteomeru.app.data.api.RainViewerService.buildBasemapTileUrl(zoom = 7, x = 64, y = 43, isDark = true)
+    val darkLabels = fr.meteomeru.app.data.api.RainViewerService.buildBasemapLabelsTileUrl(zoom = 7, x = 64, y = 43, isDark = true)
+    val lightBase = fr.meteomeru.app.data.api.RainViewerService.buildBasemapTileUrl(zoom = 7, x = 64, y = 43, isDark = false)
+    val lightLabels = fr.meteomeru.app.data.api.RainViewerService.buildBasemapLabelsTileUrl(zoom = 7, x = 64, y = 43, isDark = false)
+    val radar = fr.meteomeru.app.data.api.RainViewerService.buildRadarTileUrl("https://tilecache.rainviewer.com", "/v2/radar/1730000600", 7, 64, 43)
+
+    assertEquals(
+      "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/7/43/64",
+      darkBase
+    )
+    assertEquals(
+      "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/7/43/64",
+      darkLabels
+    )
+    assertEquals(
+      "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/7/43/64",
+      lightBase
+    )
+    assertEquals(
+      "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/7/43/64",
+      lightLabels
+    )
+    assertTrue(fr.meteomeru.app.data.api.RainViewerService.isBasemapTileUrl(darkBase))
+    assertTrue(fr.meteomeru.app.data.api.RainViewerService.isBasemapTileUrl(darkLabels))
+    assertFalse(fr.meteomeru.app.data.api.RainViewerService.isBasemapTileUrl(radar))
+
+    // Verify native zoom-7 crop returns full tile and overzoomed zoom-9 (Méru: x=259, y=175) crops bottom-right quarter (192..256)
+    val cropZ7 = fr.meteomeru.app.data.api.RainViewerService.computeRadarSubTileCrop(64, 43, zoom = 7, imageWidth = 256, imageHeight = 256)
+    assertEquals(fr.meteomeru.app.data.api.RadarSubTileCrop(0, 0, 256, 256), cropZ7)
+    val cropZ9 = fr.meteomeru.app.data.api.RainViewerService.computeRadarSubTileCrop(259, 175, zoom = 9, imageWidth = 256, imageHeight = 256)
+    assertEquals(fr.meteomeru.app.data.api.RadarSubTileCrop(192, 192, 64, 64), cropZ9)
+  }
+
+  @Test
+  fun testIosMotionSpringsAreCriticallySmoothAndPreAllocated() {
+    assertTrue("Pager spring damping must stay smooth without bouncy oscillation", fr.meteomeru.app.ui.util.IosMotion.PagerSnapSpring.dampingRatio >= 0.85f)
+    assertTrue("Accordion spring damping must stay smooth without overshoot", fr.meteomeru.app.ui.util.IosMotion.AccordionSizeSpring.dampingRatio >= 0.85f)
+    assertTrue("Snappy spring stiffness should respond faster than fluid spring", fr.meteomeru.app.ui.util.IosMotion.SnappyFloatSpring.stiffness > fr.meteomeru.app.ui.util.IosMotion.FluidFloatSpring.stiffness)
+  }
+
+  @Test
+  fun testWeatherIconTypeZeroAllocWhenMappingAndCitySearchPreparation() {
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.STORMY, fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(95, isDay = true))
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.SNOWY, fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(73, isDay = false))
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.NIGHT_RAINY, fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(61, isDay = false))
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.NIGHT_CLOUDY, fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(1, isDay = false))
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.NIGHT_CLEAR, fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(0, isDay = false))
+    assertEquals(fr.meteomeru.app.util.WeatherIconType.SUNNY, fr.meteomeru.app.util.WeatherIconType.fromWeatherCode(0, isDay = true))
+    assertEquals("Saint-Denis", fr.meteomeru.app.ui.components.CitySearchEngine.prepareApiQuery("St Denis 93200"))
+  }
+
+  @Test
+  fun testHourlyMidnightRolloverAndRadarDoubleTapZoomCycle() {
+    val report = createTestSampleReport(WeatherSource.AROME_HD)
+    // Hourly starts at 14h -> 00h is at index 10
+    assertEquals(10, fr.meteomeru.app.ui.components.HourlyForecastHelper.findMidnightRolloverIndex(report.hourly))
+    // When list starts at 00h, rollover index is -1 (unless another 00h exists later)
+    val midnightStart = report.hourly.drop(10).take(12)
+    assertEquals(-1, fr.meteomeru.app.ui.components.HourlyForecastHelper.findMidnightRolloverIndex(midnightStart))
+
+    // Radar double-tap zooms +1 up to MAX_MAP_ZOOM (11), then cycles back to DEFAULT_MAP_ZOOM (9)
+    assertEquals(10, fr.meteomeru.app.data.api.RainViewerService.nextDoubleTapZoom(9))
+    assertEquals(11, fr.meteomeru.app.data.api.RainViewerService.nextDoubleTapZoom(10))
+    assertEquals(
+      fr.meteomeru.app.data.api.RainViewerService.DEFAULT_MAP_ZOOM,
+      fr.meteomeru.app.data.api.RainViewerService.nextDoubleTapZoom(fr.meteomeru.app.data.api.RainViewerService.MAX_MAP_ZOOM)
+    )
+  }
+
+  @Test
+  fun testRainNextHourModelConsensusAndWidgetSnapshotHourly() {
+    // 1. Dry 15-min slots return null (card stays hidden)
+    val drySlots = (0 until 8).map { i ->
+      fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-06T12:${String.format("%02d", (i * 15) % 60)}", "+${i * 15}m", i * 15, 0.0)
+    }
+    assertEquals(null, fr.meteomeru.app.ui.components.RainNextHourAnalyzer.analyze(drySlots))
+
+    // 2. Incoming shower at +15m for 30 min
+    val incomingSlots = drySlots.mapIndexed { idx, s ->
+      if (idx == 1 || idx == 2) s.copy(precipitationMm = 0.45) else s
+    }
+    val incomingSummary = fr.meteomeru.app.ui.components.RainNextHourAnalyzer.analyze(incomingSlots)
+    assertNotNull(incomingSummary)
+    assertTrue(incomingSummary!!.headline.contains("dans 15 min"))
+    assertTrue(incomingSummary.headline.contains("30 min"))
+
+    // 3. 3-Model consensus: tight agreement vs divergence
+    val arome = createTestSampleReport(WeatherSource.AROME_HD)
+    val best = createTestSampleReport(WeatherSource.BEST_MATCH)
+    val ecmwf = createTestSampleReport(WeatherSource.ECMWF)
+    val tightConsensus = fr.meteomeru.app.data.model.ModelConsensusSummary.compute(
+      "meru",
+      mapOf(WeatherSource.AROME_HD to arome, WeatherSource.BEST_MATCH to best, WeatherSource.ECMWF to ecmwf)
+    )
+    assertTrue("Identical forecasts must produce high consensus >= 95%, got ${tightConsensus.consensusScore}", tightConsensus.consensusScore >= 95)
+    assertEquals("Consensus élevé", tightConsensus.consensusLabel)
+
+    val divergentEcmwf = ecmwf.copy(
+      daily = ecmwf.daily.mapIndexed { idx, d ->
+        if (idx == 0) d.copy(tempMax = d.tempMax + 6.0, precipitationSum = 14.0, precipitationProbability = 90) else d
+      }
+    )
+    val lowConsensus = fr.meteomeru.app.data.model.ModelConsensusSummary.compute(
+      "meru",
+      mapOf(WeatherSource.AROME_HD to arome, WeatherSource.BEST_MATCH to best, WeatherSource.ECMWF to divergentEcmwf)
+    )
+    assertTrue("Strongly diverging models must score < 62, got ${lowConsensus.consensusScore}", lowConsensus.consensusScore < 62)
+    assertEquals("Modèles divergents", lowConsensus.consensusLabel)
+
+    // 4. Widget snapshot captures next 4 upcoming hourly slots
+    val snapshot = fr.meteomeru.app.widget.WeatherWidgetUpdater.buildSnapshot(fr.meteomeru.app.data.model.CityLocation.MERU, arome)
+    assertEquals(4, snapshot.nextHours.size)
+    assertEquals(arome.hourly[1].hourLabel, snapshot.nextHours[0].hourLabel)
+  }
+}
+
+
+

@@ -1,0 +1,311 @@
+package fr.meteomeru.app.data.api
+
+import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.ClimateArchiveSummary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.round
+
+/**
+ * Provides Open-Meteo ERA5 Historical Weather Archive & Month-to-date Rolling Climate Balance.
+ * - Uses strictly real ERA5 archive observations for the city's exact coordinates and local timezone.
+ * - Uses verified Météo-France 1991-2020 monthly normals strictly for Oise / Bassin Parisien.
+ * - Never fabricates synthetic "1950" records or fallback rainfall percentages when ERA5 is unreachable.
+ */
+object ClimateArchiveService {
+
+    private const val MAX_ARCHIVE_CACHE_ENTRIES = 32
+    private val monthCache = ConcurrentHashMap<String, ArchiveResponseDto>()
+    private val era5CityNormalsCache = ConcurrentHashMap<String, Pair<Double, Double>>()
+    private val archiveFetchMutex = Mutex()
+    private val normalsFetchMutex = Mutex()
+
+    private val OISE_BASSIN_PARISIEN_PREFIXES = setOf(
+        "60", "95", "75", "77", "78", "91", "92", "93", "94", "80", "02"
+    )
+
+    // Verified Météo-France 1991-2020 Monthly Normals strictly for Oise / Bassin Parisien (Beauvais-Tillé / Méru):
+    // Pair(Monthly normal rainfall in mm, Monthly normal sunshine in hours)
+    private val MONTHLY_NORMALS_OISE = arrayOf(
+        56.0 to 64.0,   // Janvier
+        46.0 to 79.0,   // Février
+        48.0 to 128.0,  // Mars
+        47.0 to 171.0,  // Avril
+        60.0 to 196.0,  // Mai
+        55.0 to 206.0,  // Juin
+        59.0 to 218.0,  // Juillet
+        55.0 to 208.0,  // Août
+        51.0 to 164.0,  // Septembre
+        62.0 to 112.0,  // Octobre
+        60.0 to 69.0,   // Novembre
+        67.0 to 56.0    // Décembre
+    )
+
+    // Verified monthly mean temperatures (°C) 1991-2020 strictly for Oise / Nord-Bassin Parisien
+    val MONTHLY_MEAN_TEMP_OISE = doubleArrayOf(
+        4.1, 4.7, 7.6, 10.3, 13.8, 16.9, 19.0, 18.8, 15.6, 11.9, 7.4, 4.7
+    )
+
+    private val MONTH_NAMES_FR = arrayOf(
+        "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+        "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"
+    )
+
+    private val SHORT_MONTH_FR = arrayOf(
+        "janv.", "févr.", "mars", "avr.", "mai", "juin",
+        "juil.", "août", "sept.", "oct.", "nov.", "déc."
+    )
+
+    /**
+     * Returns true ONLY when the city lies in Oise / Nord-Bassin Parisien where the
+     * Beauvais-Tillé / Méru 1991-2020 Météo-France normals are climatologically valid.
+     */
+    fun isOiseOrBassinParisien(location: CityLocation): Boolean {
+        if (location.isDefault) return true
+        if (location.id.startsWith("int_") || location.region == "Outre-Mer") return false
+        val cpPrefix = location.postalCode.take(2)
+        if (cpPrefix.length == 2 && cpPrefix in OISE_BASSIN_PARISIEN_PREFIXES) {
+            return true
+        }
+        return location.latitude in 48.55..49.70 && location.longitude in 1.55..3.15
+    }
+
+    private fun formatIsoDate(cal: Calendar, tz: TimeZone): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+        return fmt.format(cal.time)
+    }
+
+    /**
+     * Prefetches the ERA5 month-to-date daily archive in parallel with primary forecast requests
+     * using the city's local timezone so Tokyo / New York / Montréal align with their own calendar date.
+     */
+    suspend fun prefetchHistoricalMonthArchive(
+        location: CityLocation,
+        cityTimeZone: TimeZone = TimeZone.getTimeZone("Europe/Paris")
+    ): ArchiveResponseDto? = withContext(Dispatchers.IO) {
+        val cal = Calendar.getInstance(cityTimeZone)
+        val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
+        if (dayOfMonth <= 1) return@withContext null
+
+        val startOfMonthCal = (cal.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1) }
+        val yesterdayCal = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
+        val startDateStr = formatIsoDate(startOfMonthCal, cityTimeZone)
+        val endDateStr = formatIsoDate(yesterdayCal, cityTimeZone)
+
+        val lat = round(location.latitude * 100.0) / 100.0
+        val lon = round(location.longitude * 100.0) / 100.0
+        val cacheKey = "${lat}_${lon}_${startDateStr}_${endDateStr}"
+
+        monthCache[cacheKey]?.let { return@withContext it }
+
+        archiveFetchMutex.withLock {
+            monthCache[cacheKey]?.let { return@withLock it }
+            try {
+                val fetched = NetworkClient.archiveApi.getHistoricalDaily(
+                    latitude = lat,
+                    longitude = lon,
+                    startDate = startDateStr,
+                    endDate = endDateStr,
+                    timezone = "auto"
+                )
+                if (monthCache.size >= MAX_ARCHIVE_CACHE_ENTRIES) {
+                    monthCache.clear()
+                }
+                monthCache[cacheKey] = fetched
+                fetched
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    /**
+     * Fetches a real coordinate-specific ERA5 reference (prior year same calendar month)
+     * for cities outside Oise/Bassin Parisien instead of extrapolating from Oise constants.
+     */
+    private suspend fun fetchCoordinateEra5Normal(
+        location: CityLocation,
+        monthIdx: Int,
+        cityTimeZone: TimeZone
+    ): Pair<Double, Double>? {
+        val lat = round(location.latitude * 100.0) / 100.0
+        val lon = round(location.longitude * 100.0) / 100.0
+        val cacheKey = "norm_${lat}_${lon}_${monthIdx}"
+        era5CityNormalsCache[cacheKey]?.let { return it }
+
+        val cal = Calendar.getInstance(cityTimeZone)
+        val refYear = cal.get(Calendar.YEAR) - 1
+        val startCal = Calendar.getInstance(cityTimeZone).apply {
+            set(refYear, monthIdx, 1, 0, 0, 0)
+        }
+        val maxDay = startCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val endCal = Calendar.getInstance(cityTimeZone).apply {
+            set(refYear, monthIdx, maxDay, 0, 0, 0)
+        }
+        val startStr = formatIsoDate(startCal, cityTimeZone)
+        val endStr = formatIsoDate(endCal, cityTimeZone)
+
+        return normalsFetchMutex.withLock {
+            era5CityNormalsCache[cacheKey]?.let { return@withLock it }
+            try {
+                val dto = NetworkClient.archiveApi.getHistoricalDaily(
+                    latitude = lat,
+                    longitude = lon,
+                    startDate = startStr,
+                    endDate = endStr,
+                    timezone = "auto"
+                )
+                val rainSum = dto.daily?.precipitationSum?.filterNotNull()?.sum()
+                val sunSecSum = dto.daily?.sunshineDuration?.filterNotNull()?.sum()
+                if (rainSum != null && sunSecSum != null && (rainSum > 0.0 || sunSecSum > 0.0)) {
+                    val pair = (round(rainSum * 10.0) / 10.0) to (round((sunSecSum / 3600.0) * 10.0) / 10.0)
+                    if (era5CityNormalsCache.size >= MAX_ARCHIVE_CACHE_ENTRIES) {
+                        era5CityNormalsCache.clear()
+                    }
+                    era5CityNormalsCache[cacheKey] = pair
+                    pair
+                } else {
+                    null
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    /**
+     * Extracts real observed month-to-date maximum and minimum temperatures directly from the ERA5 daily arrays.
+     */
+    private fun extractRealMonthExtremes(
+        archiveDaily: ArchiveDailyDto?,
+        monthIdx: Int
+    ): ObservedMonthExtremes? {
+        if (archiveDaily == null) return null
+        val times = archiveDaily.time ?: return null
+        val maxTemps = archiveDaily.temperatureMax ?: return null
+        val minTemps = archiveDaily.temperatureMin ?: return null
+
+        var bestHigh = Double.NEGATIVE_INFINITY
+        var bestHighDay = ""
+        var bestLow = Double.POSITIVE_INFINITY
+        var bestLowDay = ""
+
+        val count = minOf(times.size, maxTemps.size, minTemps.size)
+        for (i in 0 until count) {
+            val iso = times[i] ?: continue
+            val dayPart = iso.substringAfterLast('-').toIntOrNull()
+            val dayLabel = if (dayPart != null) "le $dayPart ${SHORT_MONTH_FR[monthIdx]}" else iso
+            val tMax = maxTemps[i]
+            val tMin = minTemps[i]
+            if (tMax != null && tMax > bestHigh) {
+                bestHigh = tMax
+                bestHighDay = dayLabel
+            }
+            if (tMin != null && tMin < bestLow) {
+                bestLow = tMin
+                bestLowDay = dayLabel
+            }
+        }
+        if (bestHigh == Double.NEGATIVE_INFINITY || bestLow == Double.POSITIVE_INFINITY) return null
+        return ObservedMonthExtremes(
+            highTemp = round(bestHigh * 10.0) / 10.0,
+            highDateLabel = bestHighDay,
+            lowTemp = round(bestLow * 10.0) / 10.0,
+            lowDateLabel = bestLowDay
+        )
+    }
+
+    suspend fun fetchClimateArchiveSummary(
+        location: CityLocation,
+        forecastDto: ForecastResponseDto?,
+        probDto: ForecastResponseDto?,
+        cityTimeZone: TimeZone = TimeZone.getTimeZone("Europe/Paris")
+    ): ClimateArchiveSummary? = withContext(Dispatchers.IO) {
+        val cal = Calendar.getInstance(cityTimeZone)
+        val monthIdx = cal.get(Calendar.MONTH).coerceIn(0, 11)
+        val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
+        val currentYear = cal.get(Calendar.YEAR)
+        val isLocalOise = isOiseOrBassinParisien(location)
+
+        val archiveDto = prefetchHistoricalMonthArchive(location, cityTimeZone)
+        // Strict real-data rule: if past day 1 and ERA5 archive is unreachable, do NOT synthesize fake rainfall/sunshine!
+        if (dayOfMonth > 1 && archiveDto?.daily == null) {
+            return@withContext null
+        }
+
+        val todayRainMm = forecastDto?.daily?.precipitationSum?.firstOrNull()
+            ?: probDto?.daily?.precipitationSum?.firstOrNull()
+            ?: 0.0
+        val todaySunSec = probDto?.daily?.sunshineDuration?.firstOrNull()
+            ?: forecastDto?.daily?.sunshineDuration?.firstOrNull()
+            ?: 0.0
+
+        val pastRain = archiveDto?.daily?.precipitationSum?.filterNotNull()?.sum() ?: 0.0
+        val pastSunSec = archiveDto?.daily?.sunshineDuration?.filterNotNull()?.sum() ?: 0.0
+        val accumulatedRainMm = round((pastRain + todayRainMm) * 10.0) / 10.0
+        val accumulatedSunHours = round(((pastSunSec + todaySunSec) / 3600.0) * 10.0) / 10.0
+
+        val observedExtremes = extractRealMonthExtremes(archiveDto?.daily, monthIdx)
+
+        if (!isLocalOise) {
+            val era5Ref = fetchCoordinateEra5Normal(location, monthIdx, cityTimeZone)
+            val hasRef = era5Ref != null && (era5Ref.first > 0.0 || era5Ref.second > 0.0)
+            return@withContext ClimateArchiveSummary(
+                dayMonthLabel = "$dayOfMonth ${SHORT_MONTH_FR[monthIdx]}",
+                recordHighTemp = observedExtremes?.highTemp ?: 0.0,
+                recordHighYear = currentYear,
+                recordLowTemp = observedExtremes?.lowTemp ?: 0.0,
+                recordLowYear = currentYear,
+                monthName = MONTH_NAMES_FR[monthIdx],
+                monthRainAccumulatedMm = accumulatedRainMm,
+                monthRainNormalMm = era5Ref?.first ?: 0.0,
+                monthSunshineAccumulatedHours = accumulatedSunHours,
+                monthSunshineNormalHours = era5Ref?.second ?: 0.0,
+                hasLocalNormals = hasRef,
+                hasHistoricalRecords = observedExtremes != null,
+                normalsSourceLabel = "Référence ERA5 locale (${currentYear - 1})",
+                observedHighDateLabel = observedExtremes?.highDateLabel,
+                observedLowDateLabel = observedExtremes?.lowDateLabel
+            )
+        }
+
+        // Oise / Bassin Parisien: real ERA5 month-to-date accumulation compared to verified Météo-France 1991-2020 normals
+        val (normalRainMm, normalSunHours) = MONTHLY_NORMALS_OISE[monthIdx]
+
+        ClimateArchiveSummary(
+            dayMonthLabel = "$dayOfMonth ${SHORT_MONTH_FR[monthIdx]}",
+            recordHighTemp = observedExtremes?.highTemp ?: 0.0,
+            recordHighYear = currentYear,
+            recordLowTemp = observedExtremes?.lowTemp ?: 0.0,
+            recordLowYear = currentYear,
+            monthName = MONTH_NAMES_FR[monthIdx],
+            monthRainAccumulatedMm = accumulatedRainMm,
+            monthRainNormalMm = normalRainMm,
+            monthSunshineAccumulatedHours = accumulatedSunHours,
+            monthSunshineNormalHours = normalSunHours,
+            hasLocalNormals = true,
+            hasHistoricalRecords = observedExtremes != null,
+            normalsSourceLabel = "ERA5 & Normales Météo-France 1991-2020 (Oise)",
+            observedHighDateLabel = observedExtremes?.highDateLabel,
+            observedLowDateLabel = observedExtremes?.lowDateLabel
+        )
+    }
+
+    private data class ObservedMonthExtremes(
+        val highTemp: Double,
+        val highDateLabel: String,
+        val lowTemp: Double,
+        val lowDateLabel: String
+    )
+}
