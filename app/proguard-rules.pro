@@ -1,8 +1,9 @@
 # Météo Méru — R8 / ProGuard optimization & keep rules
 
-# Keep line numbers & source files for clean crash stack traces
+# Keep line numbers & source files for clean crash/ANR stack traces
 -keepattributes SourceFile,LineNumberTable
--renamesourcefileattribute SourceFile
+# Temporary ANR diagnostic readability (keeps real Kotlin filenames & method names in release traces)
+-keepnames class fr.meteomeru.app.** { *; }
 -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
 
 # Retrofit 2

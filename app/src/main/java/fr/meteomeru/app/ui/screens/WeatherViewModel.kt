@@ -423,6 +423,7 @@ class WeatherViewModel @JvmOverloads constructor(
     fun selectCityIndex(index: Int, context: Context? = null) {
         val currentList = _cities.value
         if (index in currentList.indices) {
+            fr.meteomeru.app.util.MainThreadFreezeWatchdog.recordEvent("VM:selectCityIndex($index,${currentList[index].id})")
             _selectedCityIndex.value = index
             if (context != null) {
                 val appCtx = context.applicationContext ?: context

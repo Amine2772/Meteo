@@ -595,6 +595,7 @@ fun OutdoorActivityPlannerCard(
                             .bounceClick(pressedScale = 0.94f) {
                                 if (!isSelected) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    fr.meteomeru.app.util.MainThreadFreezeWatchdog.recordEvent("UI:tapActivity(${rec.type.id})")
                                     selectedTypeId = rec.type.id
                                 }
                             }

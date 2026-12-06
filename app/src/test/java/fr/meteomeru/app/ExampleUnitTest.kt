@@ -2511,6 +2511,52 @@ class ExampleUnitTest {
     assertEquals(5, plan.recommendations.size)
     assertEquals(5, plan.recommendations.map { it.type.id }.toSet().size)
   }
+
+  @Test
+  fun testMainThreadFreezeWatchdogReportFormattingAndAnrTraceExtraction() {
+    // 1. Recording breadcrumbs in pure JVM test environment never throws
+    fr.meteomeru.app.util.MainThreadFreezeWatchdog.recordEvent("UI:tapCity(idx=2,id=paris)")
+    fr.meteomeru.app.util.MainThreadFreezeWatchdog.recordEvent("UI:tapActivity(running)")
+
+    // 2. Formatted report includes blocked duration, breadcrumbs, and multi-snapshot stacks
+    val formatted = fr.meteomeru.app.util.MainThreadFreezeWatchdog.formatFreezeReport(
+      wallTimeMs = 1_765_060_000_000L,
+      maxBlockedMs = 2_450L,
+      isForeground = true,
+      breadcrumbs = listOf("+12.10s | UI:tapCity(idx=2,id=paris)", "+12.55s | UI:tapActivity(running)"),
+      snapshots = listOf("--- SNAPSHOT #1 (bloqué depuis 1550 ms | state=RUNNABLE) ---\n  at fr.meteomeru.app.Test.loop(Test.kt:42)")
+    )
+    assertTrue(formatted.contains("Blocked: 2450 ms"))
+    assertTrue(formatted.contains("UI:tapCity(idx=2,id=paris)"))
+    assertTrue(formatted.contains("SNAPSHOT #1"))
+
+    // 3. OS ANR trace parser keeps main + RenderThread + app threads and filters out noise daemons
+    val rawOsTrace = """
+      Cmd line: com.aistudio.meteomeru.vjklra
+      Subject: Input dispatching timed out
+
+      "main" prio=5 tid=1 Runnable
+        at fr.meteomeru.app.ui.screens.WeatherScreenKt.WeatherScreen(WeatherScreen.kt:612)
+        at androidx.compose.runtime.ComposerImpl.recompose(Composer.kt:100)
+
+      "FinalizerDaemon" daemon prio=5 tid=7 Waiting
+        at java.lang.Object.wait(Native Method)
+
+      "RenderThread" prio=7 tid=19 Native
+        at android.view.ThreadedRenderer.nSyncAndDrawFrame(Native Method)
+
+      "DefaultDispatcher-worker-1" prio=5 tid=24 Blocked
+        at fr.meteomeru.app.util.AudioWeatherManager.stopEngineLocked(AudioWeatherManager.kt:980)
+    """.trimIndent()
+
+    val extracted = fr.meteomeru.app.util.MainThreadFreezeWatchdog.extractRelevantAnrTraceLines(rawOsTrace)
+    assertTrue(extracted.contains("Cmd line: com.aistudio.meteomeru.vjklra"))
+    assertTrue(extracted.contains("\"main\" prio=5"))
+    assertTrue(extracted.contains("WeatherScreen.kt:612"))
+    assertTrue(extracted.contains("\"RenderThread\""))
+    assertTrue(extracted.contains("AudioWeatherManager.kt:980"))
+    assertFalse("Noise daemon thread should be omitted", extracted.contains("FinalizerDaemon"))
+  }
 }
 
 
