@@ -491,7 +491,9 @@ internal fun AtmosphereBackgroundLayer(
             sunset = displayReport.daily.firstOrNull()?.sunset,
             effects3DEnabled = effects3DEnabled,
             isPaused = isAtmospherePaused,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            currentTimeFormatted = displayReport.current.timeFormatted,
+            visibilityMeters = displayReport.current.visibilityMeters
         )
     } else {
         val ext = LocalExtendedColors.current

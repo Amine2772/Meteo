@@ -1769,6 +1769,122 @@ class ExampleUnitTest {
     assertNotNull(rollDown)
     assertTrue("Up and down odometer transitions should be distinct", rollUp !== rollDown)
   }
+
+  @Test
+  fun testXiaomiWeatherAtmosphereSceneResolutionAndGoldenHour() {
+    // 1. All 11 distinct Xiaomi-inspired 3D scenes resolve deterministically
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.SUNNY_DAY,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(
+        weatherCode = 0,
+        isDay = true,
+        currentTimeFormatted = "13:30",
+        sunrise = "07:15",
+        sunset = "19:45"
+      )
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.GOLDEN_HOUR,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(
+        weatherCode = 1,
+        isDay = true,
+        currentTimeFormatted = "07:40",
+        sunrise = "07:15",
+        sunset = "19:45"
+      )
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.GOLDEN_HOUR,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(
+        weatherCode = 0,
+        isDay = true,
+        currentTimeFormatted = "19h20",
+        sunrise = "07h15",
+        sunset = "19h45"
+      )
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.PARTLY_CLOUDY_DAY,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 2, isDay = true)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.OVERCAST_DAY,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 3, isDay = true)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.MIST_FOG,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 45, isDay = true)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.MIST_FOG,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 48, isDay = false)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.MIST_FOG,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 3, isDay = true, visibilityMeters = 900.0)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.RAIN_3D,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 61, isDay = true)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.RAIN_3D,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 3, isDay = false, precipitationMm = 0.4)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.FREEZING_RAIN_HAIL,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 67, isDay = true)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.THUNDERSTORM_3D,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 95, isDay = false)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.SNOW_3D,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 73, isDay = true)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.CLEAR_NIGHT,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 0, isDay = false)
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.CLOUDY_NIGHT,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(weatherCode = 3, isDay = false)
+    )
+
+    // 2. LTPO frame-rate pacing policy: high-FPS strictly for precipitation/storm/snow
+    assertTrue(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.RAIN_3D.requiresHighFps)
+    assertTrue(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.FREEZING_RAIN_HAIL.requiresHighFps)
+    assertTrue(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.THUNDERSTORM_3D.requiresHighFps)
+    assertTrue(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.SNOW_3D.requiresHighFps)
+    assertTrue(!fr.meteomeru.app.ui.components.WeatherAtmosphereScene.SUNNY_DAY.requiresHighFps)
+    assertTrue(!fr.meteomeru.app.ui.components.WeatherAtmosphereScene.MIST_FOG.requiresHighFps)
+    assertTrue(!fr.meteomeru.app.ui.components.WeatherAtmosphereScene.CLEAR_NIGHT.requiresHighFps)
+    assertTrue(!fr.meteomeru.app.ui.components.WeatherAtmosphereScene.CLOUDY_NIGHT.requiresHighFps)
+
+    // 3. Golden Hour time parser handles HH:mm, HHhMM, ISO timestamps, and invalid/null safely
+    assertTrue(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.isGoldenHourWindow(
+        currentTimeFormatted = "2026-12-06T08:15",
+        sunrise = "08:30",
+        sunset = "16:55"
+      )
+    )
+    assertTrue(
+      !fr.meteomeru.app.ui.components.WeatherAtmosphereScene.isGoldenHourWindow(
+        currentTimeFormatted = "14:00",
+        sunrise = "08:30",
+        sunset = "16:55"
+      )
+    )
+    assertTrue(
+      !fr.meteomeru.app.ui.components.WeatherAtmosphereScene.isGoldenHourWindow(
+        currentTimeFormatted = null,
+        sunrise = "08:30",
+        sunset = "16:55"
+      )
+    )
+  }
 }
 
 
