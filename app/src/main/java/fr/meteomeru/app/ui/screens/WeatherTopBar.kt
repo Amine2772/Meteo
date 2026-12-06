@@ -95,6 +95,7 @@ internal fun WeatherTopAppBar(
     activeSoundAmbiance: WeatherAmbianceType,
     activePageSectionIndexProvider: () -> Int,
     activeIsNightLayout: Boolean,
+    showAstroSection: Boolean = true,
     onLogoTap: () -> Unit,
     onScrollToTop: () -> Unit = {},
     onOpenCityManager: () -> Unit,
@@ -364,6 +365,7 @@ internal fun WeatherTopAppBar(
         QuickJumpAnchorBar(
             activeSectionProvider = activePageSectionIndexProvider,
             isNightLayout = activeIsNightLayout,
+            showAstroSection = showAstroSection,
             onSelectSection = onSelectSection,
             enableTestTags = true,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
@@ -483,20 +485,23 @@ internal fun AtmosphereBackgroundLayer(
 internal fun QuickJumpAnchorBar(
     activeSectionProvider: () -> Int,
     isNightLayout: Boolean = false,
+    showAstroSection: Boolean = true,
     onSelectSection: (Int) -> Unit,
     enableTestTags: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
     val haptic = LocalHapticFeedback.current
-    val activeSection = activeSectionProvider()
-    val sections = remember(isNightLayout) {
-        if (isNightLayout) {
+    val sections = remember(isNightLayout, showAstroSection) {
+        if (!showAstroSection) {
+            listOf("Synthèse", "Graphiques", "Mobilité", "Air")
+        } else if (isNightLayout) {
             listOf("Synthèse", "Graphiques", "Mobilité", "Astro", "Air")
         } else {
             listOf("Synthèse", "Graphiques", "Mobilité", "Air", "Astro")
         }
     }
+    val activeSection = activeSectionProvider().coerceIn(0, (sections.size - 1).coerceAtLeast(0))
 
     val animatedSectionPos = animateFloatAsState(
         targetValue = activeSection.toFloat(),

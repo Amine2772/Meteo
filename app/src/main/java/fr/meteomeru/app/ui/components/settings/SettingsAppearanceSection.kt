@@ -46,6 +46,7 @@ internal fun SettingsCategoryHeader(
     title: String,
     onClick: (() -> Unit)? = null
 ) {
+    val ext = LocalExtendedColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -62,13 +63,13 @@ internal fun SettingsCategoryHeader(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .background(WeatherCyan.copy(alpha = 0.15f)),
+                .background(ext.accentCyan.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = WeatherCyan,
+                tint = ext.accentCyan,
                 modifier = Modifier.size(15.dp)
             )
         }
@@ -90,6 +91,7 @@ internal fun SettingsInfoRow(
     title: String,
     subtitle: String
 ) {
+    val ext = LocalExtendedColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -97,7 +99,7 @@ internal fun SettingsInfoRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = WeatherCyan,
+            tint = ext.accentCyan,
             modifier = Modifier.size(20.dp)
         )
         Spacer(modifier = Modifier.width(10.dp))

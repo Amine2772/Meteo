@@ -259,6 +259,7 @@ class WeatherViewModel @JvmOverloads constructor(
     fun loadModelComparison(city: CityLocation) {
         comparisonJob?.cancel()
         comparisonJob = viewModelScope.launch {
+            val myJob = coroutineContext[Job]
             _isLoadingComparison.value = true
             try {
                 val results = withContext(Dispatchers.IO) {
@@ -288,7 +289,9 @@ class WeatherViewModel @JvmOverloads constructor(
                     _modelComparisons.value = updated
                 }
             } finally {
-                _isLoadingComparison.value = false
+                if (comparisonJob === myJob) {
+                    _isLoadingComparison.value = false
+                }
             }
         }
     }

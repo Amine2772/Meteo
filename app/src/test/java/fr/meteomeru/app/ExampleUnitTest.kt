@@ -1525,6 +1525,21 @@ class ExampleUnitTest {
     val snapshot = fr.meteomeru.app.widget.WeatherWidgetUpdater.buildSnapshot(fr.meteomeru.app.data.model.CityLocation.MERU, arome)
     assertEquals(4, snapshot.nextHours.size)
     assertEquals(arome.hourly[1].hourLabel, snapshot.nextHours[0].hourLabel)
+
+    // 5. Expired cached 15-minute slots must return emptyList() rather than showing stale rain as "Maint."
+    val repo = WeatherRepository()
+    val staleDto = fr.meteomeru.app.data.api.Minutely15WeatherDto(
+      time = listOf("2026-10-10T08:00", "2026-10-10T08:15", "2026-10-10T08:30"),
+      precipitation = listOf(1.5, 2.0, 1.0)
+    )
+    val parisTz = java.util.TimeZone.getTimeZone("Europe/Paris")
+    val twoHoursLaterMs = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.US).apply {
+      timeZone = parisTz
+    }.parse("2026-10-10T11:00")!!.time
+    assertTrue(
+      "Expired 15-min slots must be discarded",
+      repo.parseMinutely15Rain(staleDto, parisTz, nowMs = twoHoursLaterMs).isEmpty()
+    )
   }
 }
 

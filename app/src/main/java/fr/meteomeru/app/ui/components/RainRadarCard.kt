@@ -159,9 +159,9 @@ fun RainRadarCard(
     }
     val (fracX, fracY) = fracPair
 
-    // Fetch basemap & reference label tiles strictly when this page is active & settled
-    LaunchedEffect(isActivePage, centerTileX, centerTileY, zoom, ext.isDark) {
-        if (!isActivePage) return@LaunchedEffect
+    // Fetch basemap & reference label tiles strictly when this page is active & not occluded by fullscreen
+    LaunchedEffect(isActivePage, showFullscreen, centerTileX, centerTileY, zoom, ext.isDark) {
+        if (!isActivePage || showFullscreen) return@LaunchedEffect
         val tileRequests = buildList {
             for (dy in -1..1) {
                 for (dx in -1..1) {
@@ -191,11 +191,11 @@ fun RainRadarCard(
         }
     }
 
-    // Preload radar tiles strictly when this page is active & settled
+    // Preload radar tiles strictly when this page is active & not occluded by fullscreen
     val currentTimeline = timeline
     val activeFrame = currentTimeline?.frames?.getOrNull(frameIndex)
-    LaunchedEffect(isActivePage, currentTimeline, frameIndex, centerTileX, centerTileY, zoom) {
-        if (!isActivePage) return@LaunchedEffect
+    LaunchedEffect(isActivePage, showFullscreen, currentTimeline, frameIndex, centerTileX, centerTileY, zoom) {
+        if (!isActivePage || showFullscreen) return@LaunchedEffect
         val tl = currentTimeline ?: return@LaunchedEffect
         val framesToLoad = buildList {
             tl.frames.getOrNull(frameIndex)?.let { add(it) }
@@ -682,10 +682,10 @@ fun RainRadarCard(
                     )
                 }
 
-                // Top-right Fullscreen expand button
+                // Bottom-left Fullscreen expand button (cleanly separated from top-left city tag and right-side zoom dock)
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .align(Alignment.BottomStart)
                         .padding(8.dp)
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
@@ -1073,8 +1073,12 @@ private fun FullscreenRainRadarDialog(
                 val viewportWidthPx = with(density) { maxWidth.toPx() }
                 val tilePx = (viewportWidthPx / 2.25f).coerceAtLeast(256f)
                 val isPanned = tileShiftX != 0 || tileShiftY != 0 || abs(fsPanX) > 4f || abs(fsPanY) > 4f
+                val latestFsZoom by rememberUpdatedState(fsZoom)
+                val latestCityTileY by rememberUpdatedState(cityTileY)
 
                 fun applyFreePan(dx: Float, dy: Float) {
+                    val activeZoom = latestFsZoom
+                    val baseTileY = latestCityTileY
                     var nextPanX = fsPanX + dx
                     var nextPanY = fsPanY + dy
                     var nextShiftX = tileShiftX
@@ -1087,11 +1091,11 @@ private fun FullscreenRainRadarDialog(
                         nextPanX += tilePx
                         nextShiftX += 1
                     }
-                    while (nextPanY > tilePx && RainViewerService.isValidTileY(cityTileY + nextShiftY - 1, fsZoom)) {
+                    while (nextPanY > tilePx && RainViewerService.isValidTileY(baseTileY + nextShiftY - 1, activeZoom)) {
                         nextPanY -= tilePx
                         nextShiftY -= 1
                     }
-                    while (nextPanY < -tilePx && RainViewerService.isValidTileY(cityTileY + nextShiftY + 1, fsZoom)) {
+                    while (nextPanY < -tilePx && RainViewerService.isValidTileY(baseTileY + nextShiftY + 1, activeZoom)) {
                         nextPanY += tilePx
                         nextShiftY += 1
                     }
@@ -1101,7 +1105,7 @@ private fun FullscreenRainRadarDialog(
                     tileShiftY = nextShiftY
                 }
 
-                // Fullscreen Slippy Map Canvas with unlimited pan & dynamic tile shift
+                // Fullscreen Slippy Map Canvas with unlimited pan, touch-slop-safe double-tap & continuous pinch zoom
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1109,7 +1113,7 @@ private fun FullscreenRainRadarDialog(
                             detectTapGestures(
                                 onDoubleTap = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    fsZoom = RainViewerService.nextDoubleTapZoom(fsZoom)
+                                    fsZoom = RainViewerService.nextDoubleTapZoom(latestFsZoom)
                                     tileShiftX = 0
                                     tileShiftY = 0
                                     fsPanX = 0f
@@ -1117,30 +1121,36 @@ private fun FullscreenRainRadarDialog(
                                 }
                             )
                         }
-                        .pointerInput(city.id, tilePx, fsZoom) {
+                        .pointerInput(city.id, tilePx) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
+                                var isPanning = false
+                                var totalPanX = 0f
+                                var totalPanY = 0f
                                 var cumulativeZoom = 1f
+                                val touchSlop = viewConfiguration.touchSlop
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val pressed = event.changes.filter { it.pressed }
                                     if (pressed.isEmpty()) break
                                     if (pressed.size >= 2) {
+                                        isPanning = true
                                         val zc = event.calculateZoom()
                                         val pc = event.calculatePan()
                                         if (zc != 1f) {
                                             cumulativeZoom *= zc
-                                            if (cumulativeZoom >= 1.30f && fsZoom < RainViewerService.MAX_MAP_ZOOM) {
+                                            val currentZ = latestFsZoom
+                                            if (cumulativeZoom >= 1.30f && currentZ < RainViewerService.MAX_MAP_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                fsZoom++
+                                                fsZoom = currentZ + 1
                                                 tileShiftX = 0
                                                 tileShiftY = 0
                                                 fsPanX = 0f
                                                 fsPanY = 0f
                                                 cumulativeZoom = 1f
-                                            } else if (cumulativeZoom <= 0.76f && fsZoom > RainViewerService.MIN_RADAR_ZOOM) {
+                                            } else if (cumulativeZoom <= 0.76f && currentZ > RainViewerService.MIN_RADAR_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                fsZoom--
+                                                fsZoom = currentZ - 1
                                                 tileShiftX = 0
                                                 tileShiftY = 0
                                                 fsPanX = 0f
@@ -1155,7 +1165,12 @@ private fun FullscreenRainRadarDialog(
                                     } else {
                                         val ch = pressed.first()
                                         val delta = ch.position - ch.previousPosition
-                                        if (delta != Offset.Zero) {
+                                        totalPanX += delta.x
+                                        totalPanY += delta.y
+                                        if (!isPanning && (abs(totalPanX) > touchSlop || abs(totalPanY) > touchSlop)) {
+                                            isPanning = true
+                                        }
+                                        if (isPanning && delta != Offset.Zero) {
                                             applyFreePan(delta.x, delta.y)
                                             ch.consume()
                                         }

@@ -910,7 +910,7 @@ class WeatherRepository @JvmOverloads constructor(
         // Always synchronize the first hourly step ("Actuel") with currentConditions so wind, temperature, and weatherCode match 100%
         if (hourlyList.isNotEmpty()) {
             val first = hourlyList[0]
-            hourlyList[0] = first.copy(
+            val syncedFirst = first.copy(
                 temperature = currentConditions.temperature,
                 weatherCode = currentConditions.weatherCode,
                 windSpeed = currentConditions.windSpeed,
@@ -919,6 +919,14 @@ class WeatherRepository @JvmOverloads constructor(
                 precipitationAmount = currentConditions.precipitation,
                 isDay = currentConditions.isDay
             )
+            hourlyList[0] = syncedFirst
+            if (dailyList.isNotEmpty() && dailyList[0].hourlyBreakdown.isNotEmpty() &&
+                dailyList[0].hourlyBreakdown[0].timeFormatted == syncedFirst.timeFormatted
+            ) {
+                val updatedBreakdown = dailyList[0].hourlyBreakdown.toMutableList()
+                updatedBreakdown[0] = syncedFirst
+                dailyList[0] = dailyList[0].copy(hourlyBreakdown = updatedBreakdown)
+            }
         }
 
         // Harmonize today's min/max with actual current observed temperature
@@ -978,17 +986,17 @@ class WeatherRepository @JvmOverloads constructor(
         )
     }
 
-    private fun parseMinutely15Rain(
+    internal fun parseMinutely15Rain(
         dto: fr.meteomeru.app.data.api.Minutely15WeatherDto?,
-        cityTz: TimeZone
+        cityTz: TimeZone,
+        nowMs: Long = System.currentTimeMillis()
     ): List<MinutelyRainSlot> {
         val times = dto?.time ?: return emptyList()
         val precips = dto.precipitation ?: return emptyList()
         if (times.isEmpty() || precips.isEmpty()) return emptyList()
 
         val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply { timeZone = cityTz }
-        val nowMs = System.currentTimeMillis()
-        var startIdx = 0
+        var startIdx = -1
         for (i in times.indices) {
             val raw = times[i] ?: continue
             val parsedMs = try { isoFmt.parse(raw)?.time } catch (_: Exception) { null }
@@ -997,6 +1005,8 @@ class WeatherRepository @JvmOverloads constructor(
                 break
             }
         }
+        // If all cached 15-minute slots are already in the past, do not display stale rain as "Maint."
+        if (startIdx < 0) return emptyList()
 
         val labels = arrayOf("Maint.", "+15m", "+30m", "+45m", "+1h", "+1h15", "+1h30", "+1h45")
         val slots = ArrayList<MinutelyRainSlot>(8)

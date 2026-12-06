@@ -524,6 +524,7 @@ fun WeatherScreen(
                     activeSoundAmbiance = activeSoundAmbiance,
                     activePageSectionIndexProvider = { activePageSectionIndex },
                     activeIsNightLayout = activeIsNightLayout,
+                    showAstroSection = dashboardModules.showAstroSpace,
                     onLogoTap = onLogoTapCallback,
                     onScrollToTop = onScrollToTopCallback,
                     onOpenCityManager = onOpenCityManagerCallback,
@@ -638,6 +639,7 @@ fun WeatherScreen(
                             var programmaticTargetSection by remember { mutableStateOf<Int?>(null) }
                             var sectionScrollJob by remember { mutableStateOf<Job?>(null) }
 
+                            val showAstroSection = dashboardModules.showAstroSpace
                             val activeSectionIndex by remember(
                                 listState,
                                 graphsIndex,
@@ -646,15 +648,25 @@ fun WeatherScreen(
                                 astroNightCount,
                                 airDayCount,
                                 isNightLayout,
+                                showAstroSection,
                                 isWideLayout
                             ) {
                                 derivedStateOf {
                                     val lockedTarget = programmaticTargetSection
+                                    val maxSection = if (showAstroSection) 4 else 3
                                     if (lockedTarget != null) {
-                                        lockedTarget
+                                        lockedTarget.coerceIn(0, maxSection)
                                     } else {
                                         val effectiveIdx = listState.firstVisibleItemIndex
-                                        if (isNightLayout) {
+                                        if (!showAstroSection) {
+                                            val airStart = mobilityIndex + mobilityCount
+                                            when {
+                                                effectiveIdx < graphsIndex -> 0
+                                                effectiveIdx < mobilityIndex -> 1
+                                                effectiveIdx < airStart -> 2
+                                                else -> 3
+                                            }
+                                        } else if (isNightLayout) {
                                             val astroStart = mobilityIndex + mobilityCount
                                             val airStart = astroStart + astroNightCount
                                             when {
@@ -691,12 +703,15 @@ fun WeatherScreen(
                                 astroNightCount,
                                 airDayCount,
                                 isNightLayout,
+                                showAstroSection,
                                 isWideLayout,
                                 coroutineScope
                             ) {
                                 { rawSectionIdx ->
+                                    val maxSection = if (showAstroSection) 4 else 3
+                                    val clampedRaw = rawSectionIdx.coerceIn(0, maxSection)
                                     // 1-tap scroll-to-top when tapping the already-active section pill
-                                    val sectionIdx = if (rawSectionIdx == activeSectionIndex && rawSectionIdx != 0) 0 else rawSectionIdx
+                                    val sectionIdx = if (clampedRaw == activeSectionIndex && clampedRaw != 0) 0 else clampedRaw
                                     sectionScrollJob?.cancel()
                                     programmaticTargetSection = sectionIdx
                                     activePageSectionIndex = sectionIdx
