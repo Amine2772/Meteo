@@ -133,27 +133,33 @@ object DynamicWeatherIconManager {
 
     fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
         _isAutoSyncFlow.value = enabled
-        try {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putBoolean(KEY_AUTO_SYNC, enabled)
-            }
-        } catch (_: Throwable) {}
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            try {
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putBoolean(KEY_AUTO_SYNC, enabled)
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     fun updateIconForWeather(context: Context, weatherCode: Int, isDay: Boolean) {
-        if (!isAutoSyncEnabled(context)) return
+        if (!_isAutoSyncFlow.value) return
         val target = WeatherIconType.fromWeatherCode(weatherCode, isDay)
         applyIcon(context, target)
     }
 
     fun applyIcon(context: Context, target: WeatherIconType) {
+        if (_currentIconFlow.value == target) return
         _currentIconFlow.value = target
-        try {
-            val appContext = context.applicationContext ?: context
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_ACTIVE_ICON, target.name)
-            }
-        } catch (_: Throwable) {}
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            try {
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_ACTIVE_ICON, target.name)
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     /**

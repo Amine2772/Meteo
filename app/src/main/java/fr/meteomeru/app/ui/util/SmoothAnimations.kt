@@ -3,6 +3,7 @@ package fr.meteomeru.app.ui.util
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -162,14 +163,14 @@ object IosMotion {
     fun rollingNumberTransition(goingUp: Boolean): ContentTransform =
         if (goingUp) RollingUpTransition else RollingDownTransition
 
-    /** Pre-allocated subtle header title/subtitle crossfade when swiping cities. */
-    val HeaderTitleTransition: ContentTransform =
-        (fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
-            slideInVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.25f).toInt() })
-            .togetherWith(
-                fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)) +
-                    slideOutVertically(animationSpec = tween(durationMillis = 120)) { h -> -(h * 0.20f).toInt() }
-            )
+    /** Pre-allocated subtle header title/subtitle crossfade when swiping cities (unclipped, zero resize jank). */
+    val HeaderTitleTransition: ContentTransform = ContentTransform(
+        targetContentEnter = fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
+            slideInVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.25f).toInt() },
+        initialContentExit = fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)) +
+            slideOutVertically(animationSpec = tween(durationMillis = 120)) { h -> -(h * 0.20f).toInt() },
+        sizeTransform = SizeTransform(clip = false)
+    )
 
     /**
      * Computes the cumulative compass angle closest to [currentAngle] for [targetDegrees] (0..359),

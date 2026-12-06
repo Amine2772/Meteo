@@ -14,7 +14,10 @@ import fr.meteomeru.app.data.model.CityLocation
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.coroutines.resume
 
@@ -53,70 +56,74 @@ object LocationServiceHelper {
 
     @SuppressLint("MissingPermission")
     private suspend fun fetchRawLocation(context: Context): Location? {
-        // Try Google Play Services Fused Location first
+        // Try Google Play Services Fused Location first (bounded 4.5s timeout so OEM GPS never hangs)
         try {
             val fusedClient = LocationServices.getFusedLocationProviderClient(context)
             val cts = CancellationTokenSource()
 
-            val fusedLocation = suspendCancellableCoroutine<Location?> { cont ->
-                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
-                    .addOnSuccessListener { loc ->
-                        if (loc != null) {
-                            if (cont.isActive) cont.resume(loc)
-                        } else {
-                            // Fallback to last known location
-                            fusedClient.lastLocation
-                                .addOnSuccessListener { lastLoc ->
-                                    if (cont.isActive) cont.resume(lastLoc)
-                                }
-                                .addOnFailureListener {
-                                    if (cont.isActive) cont.resume(null)
-                                }
-                                .addOnCanceledListener {
-                                    if (cont.isActive) cont.resume(null)
-                                }
+            val fusedLocation = withTimeoutOrNull(4500L) {
+                suspendCancellableCoroutine<Location?> { cont ->
+                    fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
+                        .addOnSuccessListener { loc ->
+                            if (loc != null) {
+                                if (cont.isActive) cont.resume(loc)
+                            } else {
+                                // Fallback to last known location
+                                fusedClient.lastLocation
+                                    .addOnSuccessListener { lastLoc ->
+                                        if (cont.isActive) cont.resume(lastLoc)
+                                    }
+                                    .addOnFailureListener {
+                                        if (cont.isActive) cont.resume(null)
+                                    }
+                                    .addOnCanceledListener {
+                                        if (cont.isActive) cont.resume(null)
+                                    }
+                            }
                         }
-                    }
-                    .addOnFailureListener { e ->
-                        Log.w(TAG, "Fused location error: ${e.message}")
-                        if (cont.isActive) cont.resume(null)
-                    }
-                    .addOnCanceledListener {
-                        if (cont.isActive) cont.resume(null)
-                    }
+                        .addOnFailureListener { e ->
+                            Log.w(TAG, "Fused location error: ${e.message}")
+                            if (cont.isActive) cont.resume(null)
+                        }
+                        .addOnCanceledListener {
+                            if (cont.isActive) cont.resume(null)
+                        }
 
-                cont.invokeOnCancellation {
-                    cts.cancel()
+                    cont.invokeOnCancellation {
+                        cts.cancel()
+                    }
                 }
             }
 
             if (fusedLocation != null) return fusedLocation
+            cts.cancel()
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             Log.w(TAG, "FusedLocationProviderClient fallback: ${t.message}")
         }
 
-        // Native Android LocationManager fallback
-        try {
-            val locManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-            if (locManager != null) {
-                val providers = listOf(
-                    LocationManager.GPS_PROVIDER,
-                    LocationManager.NETWORK_PROVIDER,
-                    LocationManager.PASSIVE_PROVIDER
-                )
-                for (p in providers) {
-                    if (locManager.isProviderEnabled(p)) {
-                        val loc = locManager.getLastKnownLocation(p)
-                        if (loc != null) return loc
+        // Native Android LocationManager fallback executed strictly off Main Thread
+        return withContext(Dispatchers.IO) {
+            try {
+                val locManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                if (locManager != null) {
+                    val providers = listOf(
+                        LocationManager.GPS_PROVIDER,
+                        LocationManager.NETWORK_PROVIDER,
+                        LocationManager.PASSIVE_PROVIDER
+                    )
+                    for (p in providers) {
+                        if (locManager.isProviderEnabled(p)) {
+                            val loc = locManager.getLastKnownLocation(p)
+                            if (loc != null) return@withContext loc
+                        }
                     }
                 }
+            } catch (t: Throwable) {
+                Log.w(TAG, "LocationManager fallback failed: ${t.message}")
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "LocationManager fallback failed: ${t.message}")
+            null
         }
-
-        return null
     }
 
     fun resolveCityLocation(context: Context, latitude: Double, longitude: Double): CityLocation {

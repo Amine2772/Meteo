@@ -68,7 +68,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -163,66 +167,60 @@ internal fun WeatherTopAppBar(
                             transitionSpec = { IosMotion.HeaderTitleTransition },
                             label = "top_bar_city_title"
                         ) { cityTitle ->
-                            AutoResizedText(
+                            Text(
                                 text = "Météo $cityTitle",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
+                                    fontSize = 15.5.sp,
                                     letterSpacing = (-0.2).sp
                                 ),
-                                minFontSize = 11.sp,
                                 color = ext.textPrimary,
                                 maxLines = 1,
                                 softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                         Spacer(modifier = Modifier.height(1.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        val compactDept = if (activeCity.isGps) {
+                            "GPS • ${activeCity.department.substringBefore("(").trim()}"
+                        } else {
+                            activeCity.department
+                        }
+                        val conditionColor = if (ext.isDark && !activeIsDay && isIconAutoSync) {
+                            Color(0xFFBAE6FD)
+                        } else {
+                            ext.textPrimary.copy(alpha = 0.92f)
+                        }
+                        val subtitleAnnotated = remember(
+                            compactDept,
+                            activeConditionText,
+                            ext.textSecondary,
+                            ext.accentCyan,
+                            conditionColor
                         ) {
-                            val compactDept = if (activeCity.isGps) {
-                                "GPS • ${activeCity.department.substringBefore("(").trim()}"
-                            } else {
-                                activeCity.department
-                            }
-                            AutoResizedText(
-                                text = compactDept,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                minFontSize = 8.5.sp,
-                                color = ext.textSecondary,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (activeConditionText.isNotBlank()) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "•",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = ext.accentCyan.copy(alpha = 0.7f),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                AutoResizedText(
-                                    text = activeConditionText,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    minFontSize = 8.5.sp,
-                                    color = if (ext.isDark && !activeIsDay && isIconAutoSync) Color(0xFFBAE6FD) else ext.textPrimary.copy(alpha = 0.92f),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = ext.textSecondary, fontWeight = FontWeight.Medium)) {
+                                    append(compactDept)
+                                }
+                                if (activeConditionText.isNotBlank()) {
+                                    withStyle(SpanStyle(color = ext.accentCyan.copy(alpha = 0.7f))) {
+                                        append(" • ")
+                                    }
+                                    withStyle(SpanStyle(color = conditionColor, fontWeight = FontWeight.SemiBold)) {
+                                        append(activeConditionText)
+                                    }
+                                }
                             }
                         }
+                        Text(
+                            text = subtitleAnnotated,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             },

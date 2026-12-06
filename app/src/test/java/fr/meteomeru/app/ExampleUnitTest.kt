@@ -2023,6 +2023,74 @@ class ExampleUnitTest {
       kotlinx.coroutines.Dispatchers.resetMain()
     }
   }
+
+  @Test
+  fun testAutoResizedTextMonotonicConvergenceAndRapidCitySwitches() {
+    // 1. Overflowing text shrinks strictly monotonically and NEVER grows upwards
+    var currentSp = 16.0f
+    var attempts = 0
+    val seen = mutableListOf(currentSp)
+    while (attempts < 10) {
+      val next = fr.meteomeru.app.ui.components.computeNextAutoResizedFontSize(
+        currentSp = currentSp,
+        minSp = 9.0f,
+        didOverflowWidth = true,
+        didOverflowHeight = false,
+        measuredWidthPx = 180,
+        unconstrainedWidthPx = 280f,
+        stepFactor = 0.90f,
+        attemptsSoFar = attempts
+      ) ?: break
+      assertTrue("Font size must strictly decrease: next=$next >= current=$currentSp", next < currentSp)
+      assertTrue("Font size must stay >= minSp: next=$next", next >= 9.0f)
+      currentSp = next
+      seen.add(currentSp)
+      attempts++
+    }
+    assertTrue("Must terminate within <= 3 shrink passes (got $attempts)", attempts in 1..3)
+
+    // 2. Hard cap at 3 passes guarantees zero infinite relayout/ANR even if overflow persists
+    assertEquals(
+      "Must return null once attemptsSoFar >= 3",
+      null,
+      fr.meteomeru.app.ui.components.computeNextAutoResizedFontSize(
+        currentSp = 15.0f,
+        minSp = 8.0f,
+        didOverflowWidth = true,
+        didOverflowHeight = true,
+        measuredWidthPx = 120,
+        unconstrainedWidthPx = 400f,
+        attemptsSoFar = 3
+      )
+    )
+
+    // 3. Non-overflowing text NEVER triggers relayout or upward font-size growth
+    assertEquals(
+      "Must return null when not overflowing",
+      null,
+      fr.meteomeru.app.ui.components.computeNextAutoResizedFontSize(
+        currentSp = 12.0f,
+        minSp = 9.0f,
+        didOverflowWidth = false,
+        didOverflowHeight = false,
+        measuredWidthPx = 300,
+        unconstrainedWidthPx = 140f,
+        attemptsSoFar = 0
+      )
+    )
+
+    // 4. Rapid consecutive city switches (1 -> 2 -> 3 -> 0) never leave CityPagerScrollCoordinator stuck
+    val coordinator = fr.meteomeru.app.ui.screens.CityPagerScrollCoordinator()
+    val r1 = coordinator.beginRequest(2)
+    val r2 = coordinator.beginRequest(3)
+    val r3 = coordinator.beginRequest(0)
+    assertFalse("Superseded city switch r1 must not commit", coordinator.completeIfCurrent(r1))
+    assertFalse("Superseded city switch r2 must not commit", coordinator.completeIfCurrent(r2))
+    assertTrue("Coordinator must remain programmatic until latest r3 completes", coordinator.isProgrammaticScroll)
+    assertEquals(0, coordinator.latestTargetIndex)
+    assertTrue("Latest city switch r3 must commit cleanly", coordinator.completeIfCurrent(r3))
+    assertFalse("Coordinator must clear programmatic flag once r3 finishes", coordinator.isProgrammaticScroll)
+  }
 }
 
 

@@ -195,8 +195,9 @@ fun WeatherScreen(
     var activePageSectionIndex by remember { mutableIntStateOf(0) }
     var activePageHeroVisible by remember { mutableStateOf(true) }
     var isNestedGestureActive by remember { mutableStateOf(false) }
-    var onActivePageSelectSection by remember { mutableStateOf<(Int) -> Unit>({}) }
-    var onActivePageScrollToTop by remember { mutableStateOf<() -> Unit>({}) }
+    // Plain non-state refs so switching cities never triggers extra root WeatherScreen recompositions!
+    val activePageSelectSectionRef = remember { arrayOf<(Int) -> Unit>({}) }
+    val activePageScrollToTopRef = remember { arrayOf<() -> Unit>({}) }
 
     val onSelectCityAction: (Int) -> Unit = remember(pagerState, coroutineScope, scrollCoordinator) {
         { targetIndex ->
@@ -343,8 +344,12 @@ fun WeatherScreen(
         }
     }
 
-    LaunchedEffect(pagerState.currentPage, pagerState.settledPage) {
-        isNestedGestureActive = false
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage to pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect {
+                isNestedGestureActive = false
+            }
     }
 
     val activeCity by remember(cities) {
@@ -357,9 +362,9 @@ fun WeatherScreen(
         derivedStateOf { cityReports[activeCity.id] }
     }
 
-    var lastValidReport by remember { mutableStateOf<MeruWeatherReport?>(null) }
-    // Keep background sky gradient smooth during brief loading, while TopAppBar & Share strictly use the active city's report
-    val backgroundReport = currentReport?.also { lastValidReport = it } ?: lastValidReport
+    // Plain non-state ref prevents backwards state writes during composition on city switch
+    val lastValidReportRef = remember { arrayOfNulls<MeruWeatherReport>(1) }
+    val backgroundReport = currentReport?.also { lastValidReportRef[0] = it } ?: lastValidReportRef[0]
     val displayReport = currentReport
 
     val anchorReport = remember(cityReports, cities, backgroundReport) {
@@ -384,6 +389,9 @@ fun WeatherScreen(
     val soundVolume by WeatherSoundscapeManager.volumeFlow.collectAsStateWithLifecycle()
 
     val activeIsNightLayout = currentReport?.current?.isDay == false
+    val isPagerIdle by remember {
+        derivedStateOf { !pagerState.isScrollInProgress }
+    }
     val settledCity by remember(cities) {
         derivedStateOf {
             val idx = pagerState.settledPage.coerceIn(0, (cities.size - 1).coerceAtLeast(0))
@@ -397,8 +405,8 @@ fun WeatherScreen(
     // Sync weather soundscape strictly AFTER pager has settled (never mid-swipe, never on vertical scroll)
     LaunchedEffect(
         isFirstFrameSettled,
-        pagerState.settledPage,
-        pagerState.isScrollInProgress,
+        settledCity.id,
+        isPagerIdle,
         settledReport?.current?.weatherCode,
         settledReport?.current?.isDay,
         settledReport?.current?.temperature,
@@ -407,7 +415,7 @@ fun WeatherScreen(
         settledReport?.current?.windGusts,
         settledReport?.current?.humidity
     ) {
-        if (!isFirstFrameSettled || pagerState.isScrollInProgress) return@LaunchedEffect
+        if (!isFirstFrameSettled || !isPagerIdle) return@LaunchedEffect
         val current = settledReport?.current ?: return@LaunchedEffect
         WeatherSoundscapeManager.updateWeatherContext(
             context = context,
@@ -466,8 +474,8 @@ fun WeatherScreen(
         val onOpenCityManagerCallback = remember { { showCityFavoritesDialog = true } }
         val onRefreshCallback = remember(viewModel) { { viewModel.loadWeather(forceRefresh = true) } }
         val onNestedGestureActiveChangeCallback = remember { { active: Boolean -> isNestedGestureActive = active } }
-        val onSelectSectionCallback = remember { { sectionIdx: Int -> onActivePageSelectSection(sectionIdx) } }
-        val onScrollToTopCallback = remember { { onActivePageScrollToTop() } }
+        val onSelectSectionCallback = remember { { sectionIdx: Int -> activePageSelectSectionRef[0](sectionIdx) } }
+        val onScrollToTopCallback = remember { { activePageScrollToTopRef[0]() } }
         val onLogoTapCallback = remember(activeCity.name) {
             {
                 topIconTapCount++
@@ -556,7 +564,7 @@ fun WeatherScreen(
 
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 1,
+                    beyondViewportPageCount = 0,
                     flingBehavior = iosPagerFling,
                     userScrollEnabled = !isNestedGestureActive,
                     key = { pageIndex -> cities.getOrNull(pageIndex)?.id ?: pageIndex.toString() },
@@ -568,8 +576,13 @@ fun WeatherScreen(
                     val pageReport = cityReports[pageCity.id]
                     val pageError = cityErrors[pageCity.id]
                         ?: (uiState as? WeatherUiState.Error)?.message?.takeIf { pageIndex == selectedCityIndex && pageReport == null }
-                    val isCurrentPage = pageIndex == pagerState.currentPage
-                    val isPageSettled = pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress
+                    // Isolate pagerState reads via derivedStateOf to prevent cross-page recomposition storms during swipes
+                    val isCurrentPage by remember(pageIndex) {
+                        derivedStateOf { pageIndex == pagerState.currentPage }
+                    }
+                    val isPageSettled by remember(pageIndex) {
+                        derivedStateOf { pageIndex == pagerState.settledPage && !pagerState.isScrollInProgress }
+                    }
                     val isNetworkFallback = pageCity.id in cityNetworkFallbackIds
 
                     val pullToRefreshState = rememberPullToRefreshState()
@@ -577,7 +590,7 @@ fun WeatherScreen(
 
                     // Safety guard against Material 3 1.3.0 PullToRefreshBox stranded indicator after fast refreshes/swipes
                     LaunchedEffect(isPageRefreshing) {
-                        if (!isPageRefreshing && pullToRefreshState.distanceFraction > 0f) {
+                        if (!isPageRefreshing && pullToRefreshState.distanceFraction > 0f && !pullToRefreshState.isAnimating) {
                             pullToRefreshState.animateToHidden()
                         }
                     }
@@ -719,8 +732,8 @@ fun WeatherScreen(
 
                             LaunchedEffect(isCurrentPage, handleSelectSection, handleScrollToTop) {
                                 if (isCurrentPage) {
-                                    onActivePageSelectSection = handleSelectSection
-                                    onActivePageScrollToTop = handleScrollToTop
+                                    activePageSelectSectionRef[0] = handleSelectSection
+                                    activePageScrollToTopRef[0] = handleScrollToTop
                                 }
                             }
 

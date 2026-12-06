@@ -682,12 +682,19 @@ object AudioWeatherManager {
         }
 
         if (enabled && isAppInForeground) {
-            ensureEngineRunning(appContext)
+            ioScope.launch {
+                ensureEngineRunning(appContext)
+            }
         } else {
-            stopEngineLocked(
-                abandonFocus = true,
-                newStatus = if (enabled) AudioPlaybackStatus.PAUSED_BACKGROUND else AudioPlaybackStatus.IDLE
-            )
+            val nextStatus = if (enabled) AudioPlaybackStatus.PAUSED_BACKGROUND else AudioPlaybackStatus.IDLE
+            _playbackStatusFlow.value = nextStatus
+            ioScope.launch {
+                stopEngineLocked(
+                    abandonFocus = true,
+                    newStatus = nextStatus,
+                    abortIfActiveNow = true
+                )
+            }
         }
     }
 
@@ -791,7 +798,9 @@ object AudioWeatherManager {
             _isSoundEnabledFlow.value = true
             pausedByTransientFocusLoss = false
             if (isAppInForeground) {
-                ensureEngineRunning(appContext)
+                ioScope.launch {
+                    ensureEngineRunning(appContext)
+                }
             }
         }
     }
@@ -847,7 +856,10 @@ object AudioWeatherManager {
         applyProfile(nextProfile)
 
         if (_isSoundEnabledFlow.value && isAppInForeground) {
-            ensureEngineRunning(appContext)
+            // Never acquire engineLock or call AudioManager.requestAudioFocus Binder IPC on Main Thread!
+            ioScope.launch {
+                ensureEngineRunning(appContext)
+            }
         }
     }
 
@@ -856,17 +868,24 @@ object AudioWeatherManager {
         appContextRef = appContext
         isAppInForeground = true
         if (_isSoundEnabledFlow.value) {
-            ensureEngineRunning(appContext)
+            ioScope.launch {
+                ensureEngineRunning(appContext)
+            }
         }
     }
 
     fun onAppBackgrounded() {
         isAppInForeground = false
         pausedByTransientFocusLoss = false
-        stopEngineLocked(
-            abandonFocus = true,
-            newStatus = if (_isSoundEnabledFlow.value) AudioPlaybackStatus.PAUSED_BACKGROUND else AudioPlaybackStatus.IDLE
-        )
+        val nextStatus = if (_isSoundEnabledFlow.value) AudioPlaybackStatus.PAUSED_BACKGROUND else AudioPlaybackStatus.IDLE
+        _playbackStatusFlow.value = nextStatus
+        ioScope.launch {
+            stopEngineLocked(
+                abandonFocus = true,
+                newStatus = nextStatus,
+                abortIfActiveNow = true
+            )
+        }
     }
 
     fun releaseAllImmediate() {
@@ -898,9 +917,14 @@ object AudioWeatherManager {
         }
     }
 
-    private fun stopEngineLocked(abandonFocus: Boolean, newStatus: AudioPlaybackStatus) {
+    private fun stopEngineLocked(
+        abandonFocus: Boolean,
+        newStatus: AudioPlaybackStatus,
+        abortIfActiveNow: Boolean = false
+    ) {
         val jobToCancel: Job?
         synchronized(engineLock) {
+            if (abortIfActiveNow && _isSoundEnabledFlow.value && isAppInForeground) return
             jobToCancel = renderJob
             renderJob = null
             if (abandonFocus) {

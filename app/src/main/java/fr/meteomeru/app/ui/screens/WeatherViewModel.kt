@@ -203,6 +203,8 @@ class WeatherViewModel @JvmOverloads constructor(
 
         neighborPreloadJob?.cancel()
         neighborPreloadJob = viewModelScope.launch {
+            // Debounce rapid consecutive city switches so we never flood network/Room/JSON during fast navigation
+            delay(650L)
             val cachedNeighbors = withContext(Dispatchers.IO) {
                 buildMap {
                     neighborCities.forEach { city ->
