@@ -466,32 +466,36 @@ object MeteoFranceVigilanceService {
             val recheckNow = System.currentTimeMillis()
             val recheck = cachedLiveStormName
             if (recheck != null && (recheckNow - recheck.first) < CACHE_VALIDITY_MS) {
-                return@synchronized recheck.second
-            }
-            try {
-                val request = Request.Builder()
-                    .url(LIVE_STORM_RSS_URL)
-                    .header("User-Agent", "Mozilla/5.0 (Android)")
-                    .build()
-                val xml = NetworkClient.okHttpClient.newCall(request).execute().use { resp ->
-                    if (resp.isSuccessful) resp.body?.string() else null
-                } ?: return@synchronized recheck?.second
-
-                // Extract titles from RSS <item><title> and count official storm name occurrences
-                val counts = LinkedHashMap<String, Int>()
-                val titleRegex = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
-                for (match in titleRegex.findAll(xml).take(20)) {
-                    val titleText = match.groupValues[1]
-                    val extracted = extractNamedStormOrTornado(titleText)
-                    if (!extracted.isNullOrBlank()) {
-                        counts[extracted] = (counts[extracted] ?: 0) + 1
+                recheck.second
+            } else {
+                try {
+                    val request = Request.Builder()
+                        .url(LIVE_STORM_RSS_URL)
+                        .header("User-Agent", "Mozilla/5.0 (Android)")
+                        .build()
+                    val xml = NetworkClient.okHttpClient.newCall(request).execute().use { resp ->
+                        if (resp.isSuccessful) resp.body?.string() else null
                     }
+                    if (xml == null) {
+                        recheck?.second
+                    } else {
+                        // Extract titles from RSS <item><title> and count official storm name occurrences
+                        val counts = LinkedHashMap<String, Int>()
+                        val titleRegex = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
+                        for (match in titleRegex.findAll(xml).take(20)) {
+                            val titleText = match.groupValues[1]
+                            val extracted = extractNamedStormOrTornado(titleText)
+                            if (!extracted.isNullOrBlank()) {
+                                counts[extracted] = (counts[extracted] ?: 0) + 1
+                            }
+                        }
+                        val best = counts.entries.maxByOrNull { it.value }?.key
+                        cachedLiveStormName = recheckNow to best
+                        best
+                    }
+                } catch (_: Exception) {
+                    recheck?.second
                 }
-                val best = counts.entries.maxByOrNull { it.value }?.key
-                cachedLiveStormName = recheckNow to best
-                best
-            } catch (_: Exception) {
-                recheck?.second
             }
         }
     }

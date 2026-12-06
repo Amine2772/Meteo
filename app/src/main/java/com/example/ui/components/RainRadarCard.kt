@@ -166,7 +166,7 @@ fun RainRadarCard(
             }.awaitAll()
         }
         // Prune stale basemap/label tiles from other zooms or opposite theme to avoid unbounded ImageBitmap retention
-        val keepBasemap = tileRequests.mapTo(HashSet(tileRequests.size)) { it.first }
+        val keepBasemap = tileRequests.mapTo(HashSet<String>(tileRequests.size)) { it.first }
         loadedTiles.keys.toList().forEach { key ->
             if (RainViewerService.isBasemapTileUrl(key) && key !in keepBasemap) {
                 loadedTiles.remove(key)

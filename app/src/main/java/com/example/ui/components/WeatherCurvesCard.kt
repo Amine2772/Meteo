@@ -651,15 +651,16 @@ fun WeatherCurvesCard(
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
                             val points = latestData24h
-                            if (points.isEmpty()) return@detectTapGestures
-                            val width = size.width.toFloat()
-                            val padLeft = 44.dp.toPx()
-                            val padRight = 44.dp.toPx()
-                            val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
-                            val step = innerW / (points.size - 1).coerceAtLeast(1)
-                            val idx = ((offset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
-                            selectedIndex = if (selectedIndex == idx) null else idx
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (points.isNotEmpty()) {
+                                val width = size.width.toFloat()
+                                val padLeft = 44.dp.toPx()
+                                val padRight = 44.dp.toPx()
+                                val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
+                                val step = innerW / (points.size - 1).coerceAtLeast(1)
+                                val idx = ((offset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
+                                selectedIndex = if (selectedIndex == idx) null else idx
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                         }
                     }
                     .pointerInput(Unit) {
@@ -667,34 +668,36 @@ fun WeatherCurvesCard(
                             detectHorizontalDragGestures(
                                 onDragStart = { startOffset ->
                                     val points = latestData24h
-                                    if (points.isEmpty()) return@detectHorizontalDragGestures
-                                    latestOnInteractionChange(true)
-                                    val width = size.width.toFloat()
-                                    val padLeft = 44.dp.toPx()
-                                    val padRight = 44.dp.toPx()
-                                    val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
-                                    val step = innerW / (points.size - 1).coerceAtLeast(1)
-                                    val idx = ((startOffset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
-                                    if (selectedIndex != idx) {
-                                        selectedIndex = idx
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (points.isNotEmpty()) {
+                                        latestOnInteractionChange(true)
+                                        val width = size.width.toFloat()
+                                        val padLeft = 44.dp.toPx()
+                                        val padRight = 44.dp.toPx()
+                                        val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
+                                        val step = innerW / (points.size - 1).coerceAtLeast(1)
+                                        val idx = ((startOffset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
+                                        if (selectedIndex != idx) {
+                                            selectedIndex = idx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
                                     }
                                 },
                                 onDragEnd = { latestOnInteractionChange(false) },
                                 onDragCancel = { latestOnInteractionChange(false) },
                                 onHorizontalDrag = { change, _ ->
                                     val points = latestData24h
-                                    if (points.isEmpty()) return@detectHorizontalDragGestures
-                                    change.consume()
-                                    val width = size.width.toFloat()
-                                    val padLeft = 44.dp.toPx()
-                                    val padRight = 44.dp.toPx()
-                                    val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
-                                    val step = innerW / (points.size - 1).coerceAtLeast(1)
-                                    val idx = ((change.position.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
-                                    if (selectedIndex != idx) {
-                                        selectedIndex = idx
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (points.isNotEmpty()) {
+                                        change.consume()
+                                        val width = size.width.toFloat()
+                                        val padLeft = 44.dp.toPx()
+                                        val padRight = 44.dp.toPx()
+                                        val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
+                                        val step = innerW / (points.size - 1).coerceAtLeast(1)
+                                        val idx = ((change.position.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
+                                        if (selectedIndex != idx) {
+                                            selectedIndex = idx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
                                     }
                                 }
                             )
