@@ -1884,6 +1884,43 @@ class ExampleUnitTest {
         sunset = "16:55"
       )
     )
+
+    // 4. High-latitude midnight circular wrap for Golden Hour + 0.0 visibility sentinel guard
+    assertTrue(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.isGoldenHourWindow(
+        currentTimeFormatted = "00:10",
+        sunrise = "03:40",
+        sunset = "23:45"
+      )
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.SUNNY_DAY,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(
+        weatherCode = 0,
+        isDay = true,
+        visibilityMeters = 0.0
+      )
+    )
+    assertEquals(
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.SUNNY_DAY,
+      fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(
+        weatherCode = 0,
+        isDay = true,
+        visibilityMeters = -50.0
+      )
+    )
+
+    // 5. Sky color interpolation helper matches gradient stops accurately for lunar phase shadow
+    val grad = listOf(
+      androidx.compose.ui.graphics.Color(0xFF000000),
+      androidx.compose.ui.graphics.Color(0xFF808080),
+      androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+    )
+    assertEquals(grad[0], fr.meteomeru.app.ui.components.resolveSkyColorAtFraction(grad, 0f))
+    assertEquals(grad[1], fr.meteomeru.app.ui.components.resolveSkyColorAtFraction(grad, 0.5f))
+    assertEquals(grad[2], fr.meteomeru.app.ui.components.resolveSkyColorAtFraction(grad, 1f))
+    val atMoonY = fr.meteomeru.app.ui.components.resolveSkyColorAtFraction(grad, 0.24f)
+    assertTrue("Interpolated moon sky luminance must sit between stop 0 and stop 1", atMoonY.red > 0.1f && atMoonY.red < 0.45f)
   }
 }
 
