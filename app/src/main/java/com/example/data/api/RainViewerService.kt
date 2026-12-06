@@ -48,6 +48,14 @@ internal data class RainViewerMapsDto(
     val radar: RainViewerRadarDto? = null
 )
 
+@Immutable
+data class RadarSubTileCrop(
+    val left: Int,
+    val top: Int,
+    val width: Int,
+    val height: Int
+)
+
 /**
  * Live RainViewer Radar API + Web Mercator Slippy Tile loader with in-memory LRU Bitmap cache.
  */
@@ -59,9 +67,12 @@ object RainViewerService {
     private const val MAX_CACHED_TILES = 96
     private const val MAX_TILE_CACHE_BYTES = 16L * 1024L * 1024L // 16 MB RAM ceiling
 
-    // RainViewer 2026 free public API limits: past frames only, color scheme 2 (Universal Blue), max zoom 7
+    // RainViewer 2026 free public API limits: past frames only, color scheme 2 (Universal Blue), native radar max zoom 7.
+    // Basemap & labels support sharp high-detail zooms up to MAX_MAP_ZOOM (11) with sub-tile radar overzooming.
     const val MIN_RADAR_ZOOM = 5
     const val MAX_RADAR_ZOOM = 7
+    const val DEFAULT_MAP_ZOOM = 9
+    const val MAX_MAP_ZOOM = 11
     const val RADAR_COLOR_SCHEME_UNIVERSAL_BLUE = 2
 
     private val timelineMutex = Mutex()
@@ -163,6 +174,38 @@ object RainViewerService {
         val normX = normalizeTileX(scaledX, effectiveZoom)
         // RainViewer 2026 free API: color scheme 2 = Universal Blue, smooth=1, snow=1, PNG, max zoom 7
         return "$host$framePath/256/$effectiveZoom/$normX/$scaledY/$RADAR_COLOR_SCHEME_UNIVERSAL_BLUE/1_1.png"
+    }
+
+    /**
+     * Computes the exact pixel sub-rectangle inside a native zoom-7 RainViewer bitmap when the map
+     * is overzoomed to zoom 8..11, guaranteeing pixel-accurate geographic alignment with ArcGIS tiles.
+     */
+    fun computeRadarSubTileCrop(
+        tileX: Int,
+        tileY: Int,
+        zoom: Int,
+        imageWidth: Int,
+        imageHeight: Int
+    ): RadarSubTileCrop {
+        val shift = (zoom - MAX_RADAR_ZOOM).coerceAtLeast(0)
+        if (shift == 0) {
+            return RadarSubTileCrop(0, 0, imageWidth.coerceAtLeast(1), imageHeight.coerceAtLeast(1))
+        }
+        val factor = 1 shl shift
+        val mask = factor - 1
+        val normX = normalizeTileX(tileX, zoom)
+        val subX = normX and mask
+        val subY = tileY and mask
+        val left = (subX * imageWidth) / factor
+        val top = (subY * imageHeight) / factor
+        val right = ((subX + 1) * imageWidth) / factor
+        val bottom = ((subY + 1) * imageHeight) / factor
+        return RadarSubTileCrop(
+            left = left,
+            top = top,
+            width = (right - left).coerceAtLeast(1),
+            height = (bottom - top).coerceAtLeast(1)
+        )
     }
 
     fun getCachedTile(url: String): ImageBitmap? = synchronized(tileCacheLock) { tileCache[url]?.bitmap }

@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -105,7 +106,7 @@ fun RainRadarCard(
 
     var frameIndex by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(true) }
-    var zoom by remember { mutableIntStateOf(RainViewerService.MAX_RADAR_ZOOM) }
+    var zoom by remember { mutableIntStateOf(RainViewerService.DEFAULT_MAP_ZOOM) }
     var panOffsetX by remember(city.id) { mutableFloatStateOf(0f) }
     var panOffsetY by remember(city.id) { mutableFloatStateOf(0f) }
 
@@ -198,7 +199,7 @@ fun RainRadarCard(
                         }
                     }
                 }
-            }.map { url ->
+            }.distinct().map { url ->
                 async {
                     val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
                     if (bmp != null) loadedTiles[url] = bmp
@@ -437,15 +438,25 @@ fun RainRadarCard(
                                 )
                                 val rBmp = loadedTiles[radarUrl]
                                 if (rBmp != null) {
+                                    val crop = RainViewerService.computeRadarSubTileCrop(
+                                        tileX = centerTileX + dx,
+                                        tileY = ty,
+                                        zoom = zoom,
+                                        imageWidth = rBmp.width,
+                                        imageHeight = rBmp.height
+                                    )
                                     val dstOffset = IntOffset(
                                         (centerTileLeft + dx * tilePx).roundToInt(),
                                         (centerTileTop + dy * tilePx).roundToInt()
                                     )
                                     drawImage(
                                         image = rBmp,
+                                        srcOffset = IntOffset(crop.left, crop.top),
+                                        srcSize = IntSize(crop.width, crop.height),
                                         dstOffset = dstOffset,
                                         dstSize = tileIntSize,
-                                        alpha = 0.78f
+                                        alpha = 0.78f,
+                                        filterQuality = FilterQuality.Medium
                                     )
                                 }
                             }
@@ -583,14 +594,14 @@ fun RainRadarCard(
                 ) {
                     IconButton(
                         onClick = {
-                            if (zoom < RainViewerService.MAX_RADAR_ZOOM) {
+                            if (zoom < RainViewerService.MAX_MAP_ZOOM) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 zoom++
                                 panOffsetX = 0f
                                 panOffsetY = 0f
                             }
                         },
-                        enabled = zoom < RainViewerService.MAX_RADAR_ZOOM,
+                        enabled = zoom < RainViewerService.MAX_MAP_ZOOM,
                         modifier = Modifier
                             .width(40.dp)
                             .height(44.dp)
@@ -599,7 +610,7 @@ fun RainRadarCard(
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Zoomer sur le radar",
-                            tint = if (zoom < RainViewerService.MAX_RADAR_ZOOM) Color.White else Color.White.copy(alpha = 0.35f),
+                            tint = if (zoom < RainViewerService.MAX_MAP_ZOOM) Color.White else Color.White.copy(alpha = 0.35f),
                             modifier = Modifier.size(18.dp)
                         )
                     }

@@ -1437,6 +1437,12 @@ class ExampleUnitTest {
     assertTrue(com.example.data.api.RainViewerService.isBasemapTileUrl(darkBase))
     assertTrue(com.example.data.api.RainViewerService.isBasemapTileUrl(darkLabels))
     assertFalse(com.example.data.api.RainViewerService.isBasemapTileUrl(radar))
+
+    // Verify native zoom-7 crop returns full tile and overzoomed zoom-9 (Méru: x=259, y=175) crops bottom-right quarter (192..256)
+    val cropZ7 = com.example.data.api.RainViewerService.computeRadarSubTileCrop(64, 43, zoom = 7, imageWidth = 256, imageHeight = 256)
+    assertEquals(com.example.data.api.RadarSubTileCrop(0, 0, 256, 256), cropZ7)
+    val cropZ9 = com.example.data.api.RainViewerService.computeRadarSubTileCrop(259, 175, zoom = 9, imageWidth = 256, imageHeight = 256)
+    assertEquals(com.example.data.api.RadarSubTileCrop(192, 192, 64, 64), cropZ9)
   }
 }
 
