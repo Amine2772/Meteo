@@ -18,7 +18,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
@@ -134,43 +133,47 @@ object IosMotion {
                 shrinkTowards = Alignment.Top
             )
 
-    /** Pre-allocated flagship tab & panel swap transition (clean depth crossfade, zero layout jank). */
-    val ContentSwapTransition: ContentTransform =
-        (fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
-            scaleIn(initialScale = 0.975f, animationSpec = SnappyFloatSpring))
-            .togetherWith(
-                fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)) +
-                    scaleOut(targetScale = 0.985f, animationSpec = tween(durationMillis = 110))
-            )
+    /**
+     * Fresh-per-call flagship tab & panel swap transition.
+     * IMPORTANT: `ContentTransform` holds mutable Snapshot state (`targetContentZIndex` + `SizeTransform`),
+     * so it MUST NEVER be cached as a global singleton across multiple `AnimatedContent` instances or transitions!
+     * `sizeTransform = null` prevents `AnimatedContent` measure/layout feedback loops during rapid switches.
+     */
+    val ContentSwapTransition: ContentTransform
+        get() = ContentTransform(
+            targetContentEnter = fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)),
+            initialContentExit = fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)),
+            sizeTransform = null
+        )
 
-    private val RollingUpTransition: ContentTransform =
-        (slideInVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.42f).toInt() } +
-            fadeIn(animationSpec = tween(durationMillis = 190)))
-            .togetherWith(
-                slideOutVertically(animationSpec = SlideOffsetSpring) { h -> -(h * 0.42f).toInt() } +
-                    fadeOut(animationSpec = tween(durationMillis = 130))
-            )
+    /** Fresh-per-call directional odometer transition for flagship counters (Hero temperature, scores). */
+    fun rollingNumberTransition(goingUp: Boolean): ContentTransform = if (goingUp) {
+        ContentTransform(
+            targetContentEnter = slideInVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.42f).toInt() } +
+                fadeIn(animationSpec = tween(durationMillis = 180)),
+            initialContentExit = slideOutVertically(animationSpec = SlideOffsetSpring) { h -> -(h * 0.42f).toInt() } +
+                fadeOut(animationSpec = tween(durationMillis = 120)),
+            sizeTransform = null
+        )
+    } else {
+        ContentTransform(
+            targetContentEnter = slideInVertically(animationSpec = SlideOffsetSpring) { h -> -(h * 0.42f).toInt() } +
+                fadeIn(animationSpec = tween(durationMillis = 180)),
+            initialContentExit = slideOutVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.42f).toInt() } +
+                fadeOut(animationSpec = tween(durationMillis = 120)),
+            sizeTransform = null
+        )
+    }
 
-    private val RollingDownTransition: ContentTransform =
-        (slideInVertically(animationSpec = SlideOffsetSpring) { h -> -(h * 0.42f).toInt() } +
-            fadeIn(animationSpec = tween(durationMillis = 190)))
-            .togetherWith(
-                slideOutVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.42f).toInt() } +
-                    fadeOut(animationSpec = tween(durationMillis = 130))
-            )
-
-    /** Pre-allocated directional odometer transition for flagship counters (Hero temperature, scores). */
-    fun rollingNumberTransition(goingUp: Boolean): ContentTransform =
-        if (goingUp) RollingUpTransition else RollingDownTransition
-
-    /** Pre-allocated subtle header title/subtitle crossfade when swiping cities (unclipped, zero resize jank). */
-    val HeaderTitleTransition: ContentTransform = ContentTransform(
-        targetContentEnter = fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
-            slideInVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.25f).toInt() },
-        initialContentExit = fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)) +
-            slideOutVertically(animationSpec = tween(durationMillis = 120)) { h -> -(h * 0.20f).toInt() },
-        sizeTransform = SizeTransform(clip = false)
-    )
+    /** Fresh-per-call subtle header title crossfade when swiping cities (zero size-measure jank). */
+    val HeaderTitleTransition: ContentTransform
+        get() = ContentTransform(
+            targetContentEnter = fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                slideInVertically(animationSpec = SlideOffsetSpring) { h -> (h * 0.22f).toInt() },
+            initialContentExit = fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)) +
+                slideOutVertically(animationSpec = tween(durationMillis = 110)) { h -> -(h * 0.18f).toInt() },
+            sizeTransform = SizeTransform(clip = false)
+        )
 
     /**
      * Computes the cumulative compass angle closest to [currentAngle] for [targetDegrees] (0..359),

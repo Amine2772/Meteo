@@ -2472,6 +2472,45 @@ class ExampleUnitTest {
     // 3. West wind description without unwarranted "établi" qualifier
     assertEquals("vent d'ouest", WeatherFormatters.getWindDirectionFullName(270))
   }
+
+  @Test
+  fun testSwitchFreezeGuardsNonSharedContentTransformAndSafeLauncherIconDefault() {
+    // 1. ContentTransform contains mutable Snapshot state (targetContentZIndex): must NEVER be shared as a singleton!
+    val swap1 = fr.meteomeru.app.ui.util.IosMotion.ContentSwapTransition
+    val swap2 = fr.meteomeru.app.ui.util.IosMotion.ContentSwapTransition
+    assertTrue("ContentSwapTransition must return a fresh instance per transition", swap1 !== swap2)
+    assertEquals("ContentSwapTransition must disable SizeTransform to prevent relayout loops", null, swap1.sizeTransform)
+
+    val title1 = fr.meteomeru.app.ui.util.IosMotion.HeaderTitleTransition
+    val title2 = fr.meteomeru.app.ui.util.IosMotion.HeaderTitleTransition
+    assertTrue("HeaderTitleTransition must return a fresh instance per transition", title1 !== title2)
+
+    val rollUp1 = fr.meteomeru.app.ui.util.IosMotion.rollingNumberTransition(goingUp = true)
+    val rollUp2 = fr.meteomeru.app.ui.util.IosMotion.rollingNumberTransition(goingUp = true)
+    assertTrue("rollingNumberTransition(true) must return a fresh instance per transition", rollUp1 !== rollUp2)
+    assertEquals("rollingNumberTransition must disable SizeTransform", null, rollUp1.sizeTransform)
+
+    val rollDown1 = fr.meteomeru.app.ui.util.IosMotion.rollingNumberTransition(goingUp = false)
+    val rollDown2 = fr.meteomeru.app.ui.util.IosMotion.rollingNumberTransition(goingUp = false)
+    assertTrue("rollingNumberTransition(false) must return a fresh instance per transition", rollDown1 !== rollDown2)
+
+    // 2. Launcher <activity-alias> auto-sync must default to false (opt-in) so onStop() never stalls app switches
+    assertFalse(
+      "DynamicWeatherIconManager.isAutoSyncFlow must default to false to avoid unsolicited <activity-alias> mutations",
+      fr.meteomeru.app.util.DynamicWeatherIconManager.isAutoSyncFlow.value
+    )
+
+    // 3. All 5 outdoor activities evaluate deterministically with unique stable contentKeys
+    val sample = createTestSampleReport(WeatherSource.AROME_HD)
+    val plan = fr.meteomeru.app.ui.components.OutdoorActivityPlanner.compute(
+      hourly = sample.hourly,
+      current = sample.current,
+      airQuality = sample.airQuality,
+      todayForecast = sample.daily.firstOrNull()
+    )
+    assertEquals(5, plan.recommendations.size)
+    assertEquals(5, plan.recommendations.map { it.type.id }.toSet().size)
+  }
 }
 
 

@@ -113,7 +113,8 @@ internal fun WeatherTopAppBar(
     val dynamicIcon by DynamicWeatherIconManager.currentIconFlow.collectAsStateWithLifecycle()
     val activeWeatherCode = displayReport?.current?.weatherCode ?: 1
     val activeIsDay = displayReport?.current?.isDay ?: false
-    val (badgeCode, badgeIsDay) = if (isIconAutoSync) {
+    val isLiveBadgeMode = isIconAutoSync || dynamicIcon == WeatherIconType.DEFAULT
+    val (badgeCode, badgeIsDay) = if (isLiveBadgeMode) {
         activeWeatherCode to activeIsDay
     } else {
         when (dynamicIcon) {
@@ -121,7 +122,7 @@ internal fun WeatherTopAppBar(
             WeatherIconType.NIGHT_CLEAR -> 0 to false
             WeatherIconType.NIGHT_CLOUDY -> 1 to false
             WeatherIconType.NIGHT_RAINY -> 61 to false
-            WeatherIconType.DEFAULT -> 1 to activeIsDay
+            WeatherIconType.DEFAULT -> activeWeatherCode to activeIsDay
             WeatherIconType.CLOUDY -> 3 to activeIsDay
             WeatherIconType.RAINY -> 61 to activeIsDay
             WeatherIconType.STORMY -> 95 to activeIsDay
@@ -184,7 +185,7 @@ internal fun WeatherTopAppBar(
                         } else {
                             activeCity.department
                         }
-                        val conditionColor = if (ext.isDark && !activeIsDay && isIconAutoSync) {
+                        val conditionColor = if (ext.isDark && !activeIsDay && isLiveBadgeMode) {
                             Color(0xFFBAE6FD)
                         } else {
                             ext.textPrimary.copy(alpha = 0.92f)

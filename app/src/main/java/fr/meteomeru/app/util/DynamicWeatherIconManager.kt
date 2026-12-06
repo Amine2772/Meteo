@@ -101,43 +101,76 @@ object DynamicWeatherIconManager {
     private const val KEY_ACTIVE_ICON = "active_weather_icon_type"
     private const val KEY_INSTALLED_ICON = "installed_launcher_icon_type"
     private const val KEY_AUTO_SYNC = "auto_icon_sync_enabled"
+    private const val KEY_MANUAL_OVERRIDE = "manual_launcher_icon_override"
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val iconSwitchLock = Any()
 
+    @Volatile
+    private var hasManualOverride = false
+
     private val _currentIconFlow = MutableStateFlow(WeatherIconType.DEFAULT)
     val currentIconFlow: StateFlow<WeatherIconType> = _currentIconFlow.asStateFlow()
 
-    private val _isAutoSyncFlow = MutableStateFlow(true)
+    // Opt-in by default: mutating Android <activity-alias> via PackageManager on onStop() broadcasts
+    // ACTION_PACKAGE_CHANGED and causes activity stalls/kills on HyperOS/MIUI/Android 14-16 app switches.
+    // The in-app top-bar badge stays live dynamically regardless of this launcher-icon toggle!
+    private val _isAutoSyncFlow = MutableStateFlow(false)
     val isAutoSyncFlow: StateFlow<Boolean> = _isAutoSyncFlow.asStateFlow()
 
     fun init(context: Context) {
         try {
-            val saved = getActiveIcon(context)
-            _currentIconFlow.value = saved
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            _isAutoSyncFlow.value = prefs.getBoolean(KEY_AUTO_SYNC, true)
+            val savedAutoSync = prefs.getBoolean(KEY_AUTO_SYNC, false)
+            val savedManual = prefs.getBoolean(KEY_MANUAL_OVERRIDE, false)
+            hasManualOverride = savedManual
+            _isAutoSyncFlow.value = savedAutoSync
+            _currentIconFlow.value = if (savedAutoSync || savedManual) {
+                getActiveIcon(context)
+            } else {
+                WeatherIconType.DEFAULT
+            }
         } catch (_: Throwable) {
             _currentIconFlow.value = WeatherIconType.DEFAULT
+            _isAutoSyncFlow.value = false
+            hasManualOverride = false
         }
     }
 
     fun isAutoSyncEnabled(context: Context): Boolean {
         return try {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(KEY_AUTO_SYNC, true)
+                .getBoolean(KEY_AUTO_SYNC, false)
         } catch (_: Throwable) {
-            true
+            false
         }
     }
 
     fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
         _isAutoSyncFlow.value = enabled
+        if (enabled) {
+            hasManualOverride = false
+        }
         val appContext = context.applicationContext ?: context
         ioScope.launch {
             try {
                 appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                     putBoolean(KEY_AUTO_SYNC, enabled)
+                    if (enabled) putBoolean(KEY_MANUAL_OVERRIDE, false)
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    fun selectManualIcon(context: Context, target: WeatherIconType) {
+        hasManualOverride = target != WeatherIconType.DEFAULT
+        setAutoSyncEnabled(context, false)
+        applyIcon(context, target)
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            try {
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putBoolean(KEY_MANUAL_OVERRIDE, hasManualOverride)
                 }
             } catch (_: Throwable) {}
         }
@@ -168,6 +201,8 @@ object DynamicWeatherIconManager {
      * activities, and skips Binder IPC calls for aliases that are already disabled.
      */
     fun onAppBackgrounded(context: Context) {
+        // Never mutate <activity-alias> launcher components on app switch unless explicitly opted in
+        if (!_isAutoSyncFlow.value && !hasManualOverride) return
         val appContext = context.applicationContext ?: context
         val target = _currentIconFlow.value
         ioScope.launch {

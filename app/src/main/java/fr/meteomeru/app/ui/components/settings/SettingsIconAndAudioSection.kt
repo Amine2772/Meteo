@@ -76,7 +76,8 @@ internal fun SettingsDynamicIconCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val (previewCode, previewIsDay) = if (isAutoSync) {
+                val isLivePreview = isAutoSync || dynamicIcon == WeatherIconType.DEFAULT
+                val (previewCode, previewIsDay) = if (isLivePreview) {
                     currentWeatherCode to currentIsDay
                 } else {
                     when (dynamicIcon) {
@@ -84,7 +85,7 @@ internal fun SettingsDynamicIconCard(
                         WeatherIconType.NIGHT_CLEAR -> 0 to false
                         WeatherIconType.NIGHT_CLOUDY -> 1 to false
                         WeatherIconType.NIGHT_RAINY -> 61 to false
-                        WeatherIconType.DEFAULT -> 1 to currentIsDay
+                        WeatherIconType.DEFAULT -> currentWeatherCode to currentIsDay
                         WeatherIconType.CLOUDY -> 3 to currentIsDay
                         WeatherIconType.RAINY -> 61 to currentIsDay
                         WeatherIconType.STORMY -> 95 to currentIsDay
@@ -106,7 +107,11 @@ internal fun SettingsDynamicIconCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (isAutoSync) "$liveConditionName • Synchronisé en direct" else "${dynamicIcon.displayName} • ${dynamicIcon.description}",
+                        text = when {
+                            isAutoSync -> "$liveConditionName • Badge + icône d'accueil synchronisés"
+                            dynamicIcon == WeatherIconType.DEFAULT -> "$liveConditionName • Badge live (icône d'accueil stable)"
+                            else -> "${dynamicIcon.displayName} • ${dynamicIcon.description}"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = accentCyan
                     )
@@ -122,12 +127,12 @@ internal fun SettingsDynamicIconCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Synchronisation automatique",
+                        text = "Synchroniser l'icône d'accueil",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Met à jour le badge ET l'icône sur votre écran d'accueil à la fermeture",
+                        text = "Optionnel : modifie l'icône sur l'écran d'accueil en arrière-plan (le badge dans l'app reste toujours dynamique)",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -192,8 +197,7 @@ internal fun SettingsDynamicIconCard(
                                 shape = RoundedCornerShape(10.dp)
                             )
                             .clickable {
-                                DynamicWeatherIconManager.setAutoSyncEnabled(context, false)
-                                DynamicWeatherIconManager.applyIcon(context, iconType)
+                                DynamicWeatherIconManager.selectManualIcon(context, iconType)
                             }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {

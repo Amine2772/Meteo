@@ -635,41 +635,49 @@ fun OutdoorActivityPlannerCard(
                 }
             }
 
-            // Selected Activity Detail Panel with GPU-phase spring ring, rolling score & animated 12h bars
+            // Selected Activity Detail Panel:
+            // All spring animations (border tint, circular ring, rolling score, 12h bar growth) are
+            // isolated strictly to draw phase / leaf composables -> 0 full-card recompositions on activity switch!
             val targetScoreColor = activityScoreColor(selectedRec.score, ext.isDark)
-            val animatedScoreColor = animateColorAsState(
-                targetValue = targetScoreColor,
+            val animatedBorderColor = animateColorAsState(
+                targetValue = targetScoreColor.copy(alpha = 0.32f),
                 animationSpec = IosMotion.ColorSpring,
-                label = "activity_score_color"
-            )
-            val animatedArcFraction = animateFloatAsState(
-                targetValue = (selectedRec.score / 100f).coerceIn(0f, 1f),
-                animationSpec = IosMotion.FluidFloatSpring,
-                label = "activity_arc_sweep"
-            )
-            val animatedScoreInt by animateIntAsState(
-                targetValue = selectedRec.score,
-                animationSpec = IosMotion.TempIntSpring,
-                label = "activity_score_int"
+                label = "activity_border_color"
             )
             val barRevealProgress = remember { Animatable(1f) }
-            var hasRenderedBars by remember { mutableStateOf(false) }
+            val hasRenderedBarsRef = remember { BooleanArray(1) }
             LaunchedEffect(selectedRec.type) {
-                if (!hasRenderedBars) {
-                    hasRenderedBars = true
+                if (!hasRenderedBarsRef[0]) {
+                    hasRenderedBarsRef[0] = true
                 } else {
                     barRevealProgress.snapTo(0.28f)
                     barRevealProgress.animateTo(1f, animationSpec = IosMotion.FluidFloatSpring)
                 }
             }
+            val subtleBg = ext.subtleSurface
             val trackColor = ext.divider
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ext.subtleSurface)
-                    .border(1.dp, animatedScoreColor.value.copy(alpha = 0.32f), RoundedCornerShape(16.dp))
+                    .drawWithCache {
+                        val cr = CornerRadius(16.dp.toPx())
+                        val sw = 1.dp.toPx()
+                        val hs = sw / 2f
+                        val stroke = Stroke(width = sw)
+                        val bTopLeft = Offset(hs, hs)
+                        val bSize = Size(size.width - sw, size.height - sw)
+                        onDrawBehind {
+                            drawRoundRect(color = subtleBg, cornerRadius = cr)
+                            drawRoundRect(
+                                color = animatedBorderColor.value,
+                                topLeft = bTopLeft,
+                                size = bSize,
+                                cornerRadius = cr,
+                                style = stroke
+                            )
+                        }
+                    }
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -677,55 +685,19 @@ fun OutdoorActivityPlannerCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Persistent Circular Score Ring (smoothly glides across activity switches!)
-                    Box(
-                        modifier = Modifier.size(56.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.size(56.dp)) {
-                            val sw = 5.5.dp.toPx()
-                            val inset = sw / 2f
-                            val arcSize = Size(size.width - sw, size.height - sw)
-                            drawArc(
-                                color = trackColor,
-                                startAngle = -90f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = Stroke(width = sw, cap = StrokeCap.Round)
-                            )
-                            drawArc(
-                                color = animatedScoreColor.value,
-                                startAngle = -90f,
-                                sweepAngle = animatedArcFraction.value * 360f,
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = Stroke(width = sw, cap = StrokeCap.Round)
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "$animatedScoreInt",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 15.sp
-                                ),
-                                color = animatedScoreColor.value
-                            )
-                            Text(
-                                text = "/100",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-                                color = ext.textTertiary
-                            )
-                        }
-                    }
+                    // Isolated leaf composable: spring ring & score counter never recompose sibling chips or detail text
+                    ActivityScoreRing(
+                        score = selectedRec.score,
+                        targetColor = targetScoreColor,
+                        trackColor = trackColor,
+                        secondaryTextColor = ext.textTertiary
+                    )
 
                     Spacer(modifier = Modifier.width(12.dp))
 
                     AnimatedContent(
                         targetState = selectedRec,
+                        contentKey = { it.type.id },
                         transitionSpec = { IosMotion.ContentSwapTransition },
                         modifier = Modifier.weight(1f),
                         label = "activity_detail_text"
@@ -740,16 +712,16 @@ fun OutdoorActivityPlannerCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                AutoResizedText(
+                                Text(
                                     text = rec.type.fullTitle,
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp
                                     ),
-                                    minFontSize = 10.5.sp,
                                     color = ext.textPrimary,
                                     maxLines = 1,
                                     softWrap = false,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -781,16 +753,16 @@ fun OutdoorActivityPlannerCard(
                                     tint = recColor,
                                     modifier = Modifier.size(12.dp)
                                 )
-                                AutoResizedText(
+                                Text(
                                     text = "Meilleur créneau : ${rec.bestWindowLabel}",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     ),
-                                    minFontSize = 9.sp,
                                     color = recColor,
                                     maxLines = 1,
-                                    softWrap = false
+                                    softWrap = false,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             }
                             Text(
@@ -869,6 +841,74 @@ fun OutdoorActivityPlannerCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ActivityScoreRing(
+    score: Int,
+    targetColor: Color,
+    trackColor: Color,
+    secondaryTextColor: Color
+) {
+    val animatedScoreColor = animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = IosMotion.ColorSpring,
+        label = "activity_score_color"
+    )
+    val animatedArcFraction = animateFloatAsState(
+        targetValue = (score / 100f).coerceIn(0f, 1f),
+        animationSpec = IosMotion.FluidFloatSpring,
+        label = "activity_arc_sweep"
+    )
+    val animatedScoreInt by animateIntAsState(
+        targetValue = score,
+        animationSpec = IosMotion.TempIntSpring,
+        label = "activity_score_int"
+    )
+
+    Box(
+        modifier = Modifier.size(56.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(56.dp)) {
+            val sw = 5.5.dp.toPx()
+            val inset = sw / 2f
+            val arcSize = Size(size.width - sw, size.height - sw)
+            drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = sw, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = animatedScoreColor.value,
+                startAngle = -90f,
+                sweepAngle = animatedArcFraction.value * 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = sw, cap = StrokeCap.Round)
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "$animatedScoreInt",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                ),
+                color = animatedScoreColor.value
+            )
+            Text(
+                text = "/100",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                color = secondaryTextColor
+            )
         }
     }
 }
