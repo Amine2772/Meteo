@@ -1188,17 +1188,32 @@ fun AstroNightSkyCard(
                     ),
                     color = ext.textPrimary
                 )
+                val isBlockedWindow = nightReport.bestWindowLabel.contains("bouché", ignoreCase = true) ||
+                    nightReport.bestWindowLabel.contains("indisponibles", ignoreCase = true)
+                val windowPillBg = if (ext.isDark) Color(0xFF0C1428) else Color(0xD9FFFFFF)
+                val windowPillBorder = if (isBlockedWindow) {
+                    Color(0xFFEF4444).copy(alpha = 0.35f)
+                } else {
+                    WeatherAmber.copy(alpha = 0.35f)
+                }
+                val windowAccentColor = when {
+                    isBlockedWindow && ext.isDark -> Color(0xFFFCA5A5)
+                    isBlockedWindow -> Color(0xFFB91C1C)
+                    ext.isDark -> Color(0xFFFDE68A)
+                    else -> Color(0xFFB45309)
+                }
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(ext.subtleSurface.copy(alpha = if (ext.isDark) 0.72f else 0.90f))
+                        .background(windowPillBg)
+                        .border(1.dp, windowPillBorder, RoundedCornerShape(8.dp))
                         .padding(horizontal = 9.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Schedule,
                         contentDescription = null,
-                        tint = WeatherAmber,
+                        tint = windowAccentColor,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1208,7 +1223,7 @@ fun AstroNightSkyCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
                         ),
-                        color = if (ext.isDark) Color(0xFFFDE68A) else Color(0xFFB45309)
+                        color = windowAccentColor
                     )
                 }
             }
@@ -1535,41 +1550,42 @@ fun AstroNightSkyCard(
                         city = city
                     )
 
-                    // 3F. Clear Transparent Scientific Sources
+                    // 3F. Clear Transparent Scientific Sources (crisp dark/light contrast)
+                    val sourcesBg = if (ext.isDark) Color(0xFF0E172E) else ext.subtleSurface
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ext.subtleSurface.copy(alpha = 0.70f))
-                            .border(1.dp, ext.divider, RoundedCornerShape(12.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .background(sourcesBg)
+                            .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
+                            .padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.Info,
                                 contentDescription = "Sources des données",
-                                tint = ext.textTertiary,
-                                modifier = Modifier.size(13.dp)
+                                tint = ext.accentCyan,
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Sources vérifiées",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
+                                    fontSize = 10.5.sp
                                 ),
-                                color = ext.textSecondary
+                                color = ext.textPrimary
                             )
                         }
                         nightReport.sourcesLines.forEach { sourceLine ->
                             Text(
                                 text = "• $sourceLine",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.8.sp,
-                                    lineHeight = 13.5.sp
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp
                                 ),
-                                color = ext.textTertiary
+                                color = ext.textSecondary
                             )
                         }
                     }

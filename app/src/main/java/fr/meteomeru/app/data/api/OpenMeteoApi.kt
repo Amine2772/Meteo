@@ -268,9 +268,10 @@ object NetworkClient {
  */
 object NoaaSpaceWeatherService {
     private val KP_ARRAY_REGEX = Regex("""\["(\d{4}-\d{2}-\d{2}[^"]*)","([0-9.]+)"""")
-    private val KP_OBJECT_REGEX = Regex(""""(?:kp|Kp|kp_index)"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?""")
+    private val KP_OBJECT_REGEX = Regex(""""(?:kp|Kp|kp_index)"\s*:\s*(?:"([0-9]+(?:\.[0-9]+)?)"|([0-9]+(?:\.[0-9]+)?))""")
+    private val ESTIMATED_KP_REGEX = Regex(""""estimated_kp"\s*:\s*(?:"([0-9]+(?:\.[0-9]+)?)"|([0-9]+(?:\.[0-9]+)?))""")
     private val TIME_TAG_REGEX = Regex(""""time_tag"\s*:\s*"([^"]+)"""")
-    private val SOLAR_WIND_REGEX = Regex(""""(?:WindSpeed|wind_speed)"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?""", RegexOption.IGNORE_CASE)
+    private val SOLAR_WIND_REGEX = Regex(""""(?:WindSpeed|wind_speed|proton_speed)"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?""", RegexOption.IGNORE_CASE)
 
     private val fetchMutex = Mutex()
     @Volatile
@@ -278,8 +279,11 @@ object NoaaSpaceWeatherService {
     @Volatile
     private var cachedAtMillis: Long = 0L
 
+    fun getLastKnownSpaceWeather(): fr.meteomeru.app.data.model.SpaceWeatherInfo? =
+        cachedSpaceWeather?.takeIf { it.isLiveData }
+
     /**
-     * Parses NOAA SWPC planetary K-index JSON (supports both array-of-arrays and array-of-objects formats).
+     * Parses NOAA SWPC planetary K-index JSON (supports array-of-arrays, 3h Kp objects, and 1m estimated_kp fallback).
      * Returns Triple(latestKp, max24hKp, latestTimeTagUtc) or null if unparseable/empty.
      */
     internal fun parseNoaaKpJson(body: String): Triple<Double, Double, String?>? {
@@ -297,8 +301,25 @@ object NoaaSpaceWeatherService {
             return Triple(latest.second, max24h, latest.first)
         }
 
+        // Prefer estimated_kp when reading the 1-minute real-time feed (avoids integer-only kp_index rounding)
+        val estimatedMatches = ESTIMATED_KP_REGEX.findAll(body)
+            .mapNotNull { m ->
+                val raw = m.groupValues.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: m.groupValues.getOrNull(2)
+                raw?.toDoubleOrNull()?.coerceIn(0.0, 9.0)
+            }
+            .toList()
+        if (estimatedMatches.isNotEmpty()) {
+            val latestKp = estimatedMatches.last()
+            val max24h = estimatedMatches.takeLast(360).maxOrNull() ?: latestKp
+            val latestTs = TIME_TAG_REGEX.findAll(body).lastOrNull()?.groupValues?.getOrNull(1)
+            return Triple(latestKp, max24h, latestTs)
+        }
+
         val objValues = KP_OBJECT_REGEX.findAll(body)
-            .mapNotNull { it.groupValues.getOrNull(1)?.toDoubleOrNull()?.coerceIn(0.0, 9.0) }
+            .mapNotNull { m ->
+                val raw = m.groupValues.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: m.groupValues.getOrNull(2)
+                raw?.toDoubleOrNull()?.coerceIn(0.0, 9.0)
+            }
             .toList()
         if (objValues.isNotEmpty()) {
             val latestKp = objValues.last()
@@ -369,16 +390,25 @@ object NoaaSpaceWeatherService {
             try {
                 val (kpTriple, solarWindSpeed) = coroutineScope {
                     val kpDeferred = async {
-                        runCatching {
-                            val kpReq = okhttp3.Request.Builder()
-                                .url("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json")
-                                .build()
-                            NetworkClient.okHttpClient.newCall(kpReq).execute().use { resp ->
-                                if (resp.isSuccessful) {
-                                    parseNoaaKpJson(resp.body?.string().orEmpty())
-                                } else null
-                            }
-                        }.getOrNull()
+                        val kpUrls = listOf(
+                            "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json",
+                            "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"
+                        )
+                        var parsed: Triple<Double, Double, String?>? = null
+                        for (url in kpUrls) {
+                            parsed = runCatching {
+                                val kpReq = okhttp3.Request.Builder()
+                                    .url(url)
+                                    .build()
+                                NetworkClient.okHttpClient.newCall(kpReq).execute().use { resp ->
+                                    if (resp.isSuccessful) {
+                                        parseNoaaKpJson(resp.body?.string().orEmpty())
+                                    } else null
+                                }
+                            }.getOrNull()
+                            if (parsed != null) break
+                        }
+                        parsed
                     }
 
                     val windDeferred = async {

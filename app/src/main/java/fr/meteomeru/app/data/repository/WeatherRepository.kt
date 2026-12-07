@@ -320,6 +320,16 @@ class WeatherRepository @JvmOverloads constructor(
                         cityTz = tz
                     )
                     if (expectedIsDay == cachedReport.current.isDay) {
+                        if (!cachedReport.spaceWeather.isLiveData) {
+                            val liveSpace = runCatching {
+                                fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
+                            }.getOrNull()
+                            if (liveSpace != null && liveSpace.isLiveData) {
+                                val patched = cachedReport.copy(spaceWeather = liveSpace)
+                                putBounded(aromeCycleCache, cacheKey, cachedAtMs to patched)
+                                return@coroutineScope patched
+                            }
+                        }
                         return@coroutineScope cachedReport
                     } else {
                         aromeCycleCache.remove(cacheKey)
@@ -591,6 +601,8 @@ class WeatherRepository @JvmOverloads constructor(
                     val probDto = entity.probJson?.let { forecastAdapter.fromJson(it) }
                     val aqiDto = entity.aqiJson?.let { aqiAdapter.fromJson(it) }
                     val actualCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
+                    val knownSpaceWeather = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.getLastKnownSpaceWeather()
+                        ?: fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
                     return@withContext buildReportFromDtos(
                         location = location,
                         source = actualCachedSource,
@@ -600,7 +612,8 @@ class WeatherRepository @JvmOverloads constructor(
                         probDto = probDto,
                         aqiDto = aqiDto,
                         isFromCache = true,
-                        cacheTimestamp = entity.fetchedAtTimestamp
+                        cacheTimestamp = entity.fetchedAtTimestamp,
+                        spaceWeather = knownSpaceWeather
                     )
                 }
             } catch (_: Exception) {}

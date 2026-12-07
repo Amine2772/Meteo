@@ -2269,15 +2269,21 @@ class ExampleUnitTest {
     assertEquals(4.67, parsedArr.second, 0.01)
     assertEquals("2026-12-06 21:00:00.000", parsedArr.third)
 
-    // 2. Object-format planetary Kp JSON fallback
-    val kpObjJson = """[{"time_tag":"2026-12-06T21:00:00Z","kp":2.67}]"""
+    // 2. Object-format planetary Kp JSON (current 2026 NOAA SWPC format) & 1m estimated_kp fallback
+    val kpObjJson = """[{"time_tag":"2026-12-07T15:00:00","Kp":1.33},{"time_tag":"2026-12-07T18:00:00","Kp":2.67}]"""
     val parsedObj = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.parseNoaaKpJson(kpObjJson)
     assertNotNull(parsedObj)
     assertEquals(2.67, parsedObj!!.first, 0.01)
 
-    // 3. Solar wind speed parser supports both legacy WindSpeed string and modern wind_speed float
+    val kp1mJson = """[{"time_tag":"2026-12-07T15:04:00","kp_index":0,"estimated_kp":0.33,"kp":"0Z"},{"time_tag":"2026-12-07T15:05:00","kp_index":2,"estimated_kp":2.33,"kp":"2Z"}]"""
+    val parsed1m = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.parseNoaaKpJson(kp1mJson)
+    assertNotNull(parsed1m)
+    assertEquals(2.33, parsed1m!!.first, 0.01)
+
+    // 3. Solar wind speed parser supports legacy WindSpeed, wind_speed, and current 2026 proton_speed
     assertEquals(432, fr.meteomeru.app.data.api.NoaaSpaceWeatherService.parseNoaaSolarWindJson("""{"WindSpeed":"432"}"""))
     assertEquals(386, fr.meteomeru.app.data.api.NoaaSpaceWeatherService.parseNoaaSolarWindJson("""{"time_tag":"2026-12-06","wind_speed":385.6}"""))
+    assertEquals(504, fr.meteomeru.app.data.api.NoaaSpaceWeatherService.parseNoaaSolarWindJson("""[{"proton_speed": 504, "time_tag": "2026-12-07T21:02:00Z"}]"""))
 
     // 4. Verified NOAA SWPC G-scale aurora thresholds by latitude
     assertEquals(7.0, fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(49.2372)!!, 0.01)

@@ -95,6 +95,7 @@ class WeatherViewModel @JvmOverloads constructor(
     private var neighborPreloadJob: Job? = null
     private var citySwitchFetchJob: Job? = null
     private var manualGpsRefreshJob: Job? = null
+    private var spaceWeatherRefreshJob: Job? = null
 
     private val isCustomRepository: Boolean = repository !is WeatherRepository
     @Volatile
@@ -173,13 +174,17 @@ class WeatherViewModel @JvmOverloads constructor(
                         lastFetchTimes[fetchKey(activeCity.id, _selectedSource.value.id)] = ts
                     }
                 }
-                if (activeCached == null || shouldRevalidateCache(
+                val needsLayerUpgrade = activeCached != null &&
+                    activeCached.hourly.any { !it.isDay && it.cloudCoverLowPercent == null }
+                if (activeCached == null || needsLayerUpgrade || shouldRevalidateCache(
                         cacheTimestampMs = activeCached.cacheTimestamp,
                         nowMs = System.currentTimeMillis(),
                         forceRefresh = false
                     )
                 ) {
-                    loadWeatherForCity(activeCity, forceRefresh = false)
+                    loadWeatherForCity(activeCity, forceRefresh = false, bypassCacheTtl = needsLayerUpgrade)
+                } else if (!activeCached.spaceWeather.isLiveData) {
+                    refreshLiveSpaceWeatherSilently()
                 }
             }
 
@@ -232,6 +237,28 @@ class WeatherViewModel @JvmOverloads constructor(
             neighborCities.forEach { city ->
                 loadWeatherForCity(city)
                 delay(350L)
+            }
+        }
+    }
+
+    private fun refreshLiveSpaceWeatherSilently() {
+        if (isCustomRepository || spaceWeatherRefreshJob?.isActive == true) return
+        spaceWeatherRefreshJob = viewModelScope.launch {
+            val liveSpace = withContext(Dispatchers.IO) {
+                runCatching {
+                    fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
+                }.getOrNull()
+            }
+            if (liveSpace != null && liveSpace.isLiveData) {
+                val updatedMap = _cityReports.value.mapValues { (_, rep) ->
+                    if (!rep.spaceWeather.isLiveData) rep.copy(spaceWeather = liveSpace) else rep
+                }
+                _cityReports.value = updatedMap
+                val activeCityId = _cities.value.getOrNull(_selectedCityIndex.value)?.id
+                val activeUpdated = activeCityId?.let { updatedMap[it] }
+                if (activeUpdated != null && _uiState.value is WeatherUiState.Success) {
+                    _uiState.value = WeatherUiState.Success(activeUpdated)
+                }
             }
         }
     }
@@ -676,6 +703,9 @@ class WeatherViewModel @JvmOverloads constructor(
                 val currentCity = _cities.value.getOrNull(_selectedCityIndex.value)
                 if (currentCity?.id == city.id) {
                     _uiState.value = WeatherUiState.Success(existingReport)
+                }
+                if (!existingReport.spaceWeather.isLiveData) {
+                    refreshLiveSpaceWeatherSilently()
                 }
                 return
             }
