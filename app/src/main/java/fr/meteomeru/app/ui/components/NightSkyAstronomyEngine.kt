@@ -549,7 +549,7 @@ object NightSkyAstronomyEngine {
             val m = (mid ?: 0) * 0.90
             val h = (high ?: 0) * 0.45 // High thin cirrus attenuates faint deep-sky less than low stratus
             val t = (total ?: 0) * 0.85
-            return maxOf(l, m, h, t).roundToInt().coerceIn(0, 100)
+            return maxOf(maxOf(l, m), maxOf(h, t)).roundToInt().coerceIn(0, 100)
         }
         if (total != null) return total.coerceIn(0, 100)
         return when (slot.weatherCode) {

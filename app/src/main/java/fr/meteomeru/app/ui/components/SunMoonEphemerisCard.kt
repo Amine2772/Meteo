@@ -1659,9 +1659,10 @@ private fun AstroConditionRow(
     label: String,
     value: String,
     subValue: String? = null,
-    valueColor: Color = LocalExtendedColors.current.textPrimary
+    valueColor: Color? = null
 ) {
     val ext = LocalExtendedColors.current
+    val resolvedValueColor = valueColor ?: ext.textPrimary
     Row(verticalAlignment = Alignment.Top) {
         Box(
             modifier = Modifier
@@ -1694,7 +1695,7 @@ private fun AstroConditionRow(
                     fontSize = 11.5.sp,
                     lineHeight = 15.5.sp
                 ),
-                color = valueColor
+                color = resolvedValueColor
             )
             if (subValue != null) {
                 Text(
@@ -1716,7 +1717,7 @@ private fun planetDotColor(planetName: String): Color = when {
 }
 
 @androidx.compose.runtime.Immutable
-internal data class BortleProfile(
+data class BortleProfile(
     val bortleClass: Int,
     val title: String,
     val sqm: String,

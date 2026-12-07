@@ -541,7 +541,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                             for (slice in slices) {
                                 val sx = w * slice.startFraction
                                 val sw = (w * (slice.endFraction - slice.startFraction)).coerceAtLeast(1f)
-                                val cloudColor = when (val pct = slice.cloudCoverPct) {
+                                val cloudColor = when (slice.cloudCoverPct) {
                                     null -> Color(0xFF334155).copy(alpha = 0.30f)
                                     in 0..20 -> Color(0xFF10B981).copy(alpha = 0.78f)
                                     in 21..50 -> Color(0xFF94A3B8).copy(alpha = 0.75f)
