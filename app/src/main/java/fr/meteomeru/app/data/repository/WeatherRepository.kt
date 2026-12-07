@@ -859,17 +859,35 @@ class WeatherRepository @JvmOverloads constructor(
         val hourlyTimes = hourlyDto?.time ?: emptyList()
         val probHourlyList = probDto?.hourly?.precipitationProbability ?: hourlyDto?.precipitationProbability
 
-        // Timestamp-indexed probability & isDay maps to prevent index shift between AROME HD and Best Match
+        // Timestamp-indexed fallback maps to prevent index shift between AROME HD and Best Match
         val probHourlyByTime = HashMap<String, Int>(hourlyTimes.size)
         val probIsDayByTime = HashMap<String, Int>(hourlyTimes.size)
+        val probCloudByTime = HashMap<String, Int>(hourlyTimes.size)
+        val probCloudLowByTime = HashMap<String, Int>(hourlyTimes.size)
+        val probCloudMidByTime = HashMap<String, Int>(hourlyTimes.size)
+        val probCloudHighByTime = HashMap<String, Int>(hourlyTimes.size)
+        val probDewPointByTime = HashMap<String, Double>(hourlyTimes.size)
+        val probVisibilityByTime = HashMap<String, Double>(hourlyTimes.size)
         val probTimes = probDto?.hourly?.time
         val probValues = probDto?.hourly?.precipitationProbability
         val probIsDayValues = probDto?.hourly?.isDay
+        val probCloudValues = probDto?.hourly?.cloudCover
+        val probCloudLowValues = probDto?.hourly?.cloudCoverLow
+        val probCloudMidValues = probDto?.hourly?.cloudCoverMid
+        val probCloudHighValues = probDto?.hourly?.cloudCoverHigh
+        val probDewPointValues = probDto?.hourly?.dewPoint
+        val probVisibilityValues = probDto?.hourly?.visibility
         if (probTimes != null) {
             for (idx in probTimes.indices) {
                 val t = probTimes.getOrNull(idx) ?: continue
                 probValues?.getOrNull(idx)?.let { probHourlyByTime[t] = it }
                 probIsDayValues?.getOrNull(idx)?.let { probIsDayByTime[t] = it }
+                probCloudValues?.getOrNull(idx)?.let { probCloudByTime[t] = it }
+                probCloudLowValues?.getOrNull(idx)?.let { probCloudLowByTime[t] = it }
+                probCloudMidValues?.getOrNull(idx)?.let { probCloudMidByTime[t] = it }
+                probCloudHighValues?.getOrNull(idx)?.let { probCloudHighByTime[t] = it }
+                probDewPointValues?.getOrNull(idx)?.let { probDewPointByTime[t] = it }
+                probVisibilityValues?.getOrNull(idx)?.let { probVisibilityByTime[t] = it }
             }
         }
 
@@ -919,7 +937,13 @@ class WeatherRepository @JvmOverloads constructor(
                 ?: currentConditions.surfacePressure
 
             val cloudCoverVal = hourlyDto?.cloudCover?.getOrNull(i)
+                ?: probCloudByTime[isoTime]
                 ?: probDto?.hourly?.cloudCover?.getOrNull(i)
+            val cloudLowVal = hourlyDto?.cloudCoverLow?.getOrNull(i) ?: probCloudLowByTime[isoTime]
+            val cloudMidVal = hourlyDto?.cloudCoverMid?.getOrNull(i) ?: probCloudMidByTime[isoTime]
+            val cloudHighVal = hourlyDto?.cloudCoverHigh?.getOrNull(i) ?: probCloudHighByTime[isoTime]
+            val dewPointVal = hourlyDto?.dewPoint?.getOrNull(i) ?: probDewPointByTime[isoTime]
+            val visibilityVal = hourlyDto?.visibility?.getOrNull(i) ?: probVisibilityByTime[isoTime]
 
             val slot = HourlyForecast(
                 timeFormatted = isoTime,
@@ -933,7 +957,12 @@ class WeatherRepository @JvmOverloads constructor(
                 humidity = hum,
                 isDay = isDay,
                 surfacePressure = surfPressure,
-                cloudCoverPercent = cloudCoverVal?.coerceIn(0, 100)
+                cloudCoverPercent = cloudCoverVal?.coerceIn(0, 100),
+                cloudCoverLowPercent = cloudLowVal?.coerceIn(0, 100),
+                cloudCoverMidPercent = cloudMidVal?.coerceIn(0, 100),
+                cloudCoverHighPercent = cloudHighVal?.coerceIn(0, 100),
+                dewPoint = dewPointVal,
+                visibilityMeters = visibilityVal?.takeIf { it > 0.0 }
             )
             if (hourlyList.size < 28) {
                 hourlyList.add(slot)

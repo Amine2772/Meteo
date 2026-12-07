@@ -268,7 +268,12 @@ data class HourlyForecast(
     val humidity: Int,
     val isDay: Boolean,
     val surfacePressure: Double = 1015.0,
-    val cloudCoverPercent: Int? = null
+    val cloudCoverPercent: Int? = null,
+    val cloudCoverLowPercent: Int? = null,
+    val cloudCoverMidPercent: Int? = null,
+    val cloudCoverHighPercent: Int? = null,
+    val dewPoint: Double? = null,
+    val visibilityMeters: Double? = null
 )
 
 @Immutable

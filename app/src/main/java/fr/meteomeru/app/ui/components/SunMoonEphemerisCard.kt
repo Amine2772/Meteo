@@ -24,9 +24,9 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NightlightRound
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stars
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WbTwilight
@@ -52,8 +52,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CurrentConditions
@@ -64,8 +66,6 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.util.IosMotion
-import fr.meteomeru.app.ui.util.WeatherFormatters
-import fr.meteomeru.app.util.WeatherUnits
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -989,464 +989,731 @@ fun AstroNightSkyCard(
     val units = LocalWeatherUnits.current
     val astroCardBg = if (ext.isDark) Color(0xF20A1226) else ext.cardBackground
 
-    val sunriseRaw = todayForecast?.sunrise ?: "07h30"
-    val sunsetRaw = todayForecast?.sunset ?: "19h30"
-    val sunCalc = remember(sunriseRaw, sunsetRaw, current.timeFormatted) {
-        calculateSunTime(sunriseRaw, sunsetRaw, current.timeFormatted)
+    val nightReport = remember(
+        todayForecast?.dateLabel,
+        current,
+        hourly,
+        city.id,
+        city.latitude,
+        city.longitude,
+        spaceWeather,
+        timezoneId,
+        activeSource,
+        units.temperature
+    ) {
+        NightSkyAstronomyEngine.analyzeTonight(
+            current = current,
+            hourly = hourly,
+            city = city,
+            spaceWeather = spaceWeather,
+            timezoneId = timezoneId,
+            activeSource = activeSource,
+            units = units
+        )
     }
-    val moonInfo = remember(todayForecast?.dateLabel) {
-        MoonCalculator.calculateCurrentMoon()
-    }
-    run {
-            // =========================================================================
-            // SECTION 3: OBSERVATION CÉLESTE & ASTROPHOTOGRAPHIE (SCORE & BORTLE)
-            // =========================================================================
-            val stargazing = remember(current, hourly, moonInfo.illuminationPercent, city.id, city.latitude, city.longitude, units.temperature, activeSource) {
-                computeStargazingIndex(current, hourly, moonInfo.illuminationPercent, city, units, activeSource)
-            }
-            var showAstroDetails by androidx.compose.runtime.saveable.rememberSaveable(city.id, current.isDay) {
-                mutableStateOf(!current.isDay)
-            }
-            val astroArrowRotationState = animateFloatAsState(
-                targetValue = if (showAstroDetails) 180f else 0f,
-                animationSpec = IosMotion.SnappyFloatSpring,
-                label = "astro_arrow_rotation"
-            )
-            val astroBorderColorState = animateColorAsState(
-                targetValue = if (showAstroDetails) ext.accentCyan.copy(alpha = 0.42f) else ext.accentCyan.copy(alpha = 0.24f),
-                animationSpec = IosMotion.ColorSpring,
-                label = "astro_border_color"
-            )
 
-            Box(
-                modifier = modifier
+    var showAstroDetails by androidx.compose.runtime.saveable.rememberSaveable(city.id, current.isDay) {
+        mutableStateOf(!current.isDay)
+    }
+    val astroArrowRotationState = animateFloatAsState(
+        targetValue = if (showAstroDetails) 180f else 0f,
+        animationSpec = IosMotion.SnappyFloatSpring,
+        label = "astro_arrow_rotation"
+    )
+    val astroBorderColorState = animateColorAsState(
+        targetValue = if (showAstroDetails) ext.accentCyan.copy(alpha = 0.42f) else ext.accentCyan.copy(alpha = 0.24f),
+        animationSpec = IosMotion.ColorSpring,
+        label = "astro_border_color"
+    )
+    val scoreText = remember(nightReport.score) {
+        "${String.format(Locale.FRANCE, "%.1f", nightReport.score)}/10"
+    }
+    val milkyWayTileVerdict = remember(nightReport.milkyWay) {
+        NightTargetVerdict(
+            title = "Voie lactée",
+            badge = nightReport.milkyWay.badge,
+            status = nightReport.milkyWay.status,
+            summary = nightReport.milkyWay.headline,
+            color = nightReport.milkyWay.color
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawWithCache {
+                val corner = CornerRadius(22.dp.toPx(), 22.dp.toPx())
+                val strokeW = 1.dp.toPx()
+                val halfStroke = strokeW / 2f
+                val borderStroke = Stroke(width = strokeW)
+                val borderTopLeft = Offset(halfStroke, halfStroke)
+                val borderSize = Size(size.width - strokeW, size.height - strokeW)
+                onDrawBehind {
+                    drawRoundRect(color = astroCardBg, cornerRadius = corner)
+                    drawRoundRect(
+                        color = astroBorderColorState.value,
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = corner,
+                        style = borderStroke
+                    )
+                }
+            }
+            .testTag("astro_night_sky_card")
+            .padding(16.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. Clean Header with Score Pill & Expand Chevron
+            Row(
+                modifier = Modifier
                     .fillMaxWidth()
-                    .drawWithCache {
-                        val corner = CornerRadius(20.dp.toPx(), 20.dp.toPx())
-                        val strokeW = 1.dp.toPx()
-                        val halfStroke = strokeW / 2f
-                        val borderStroke = Stroke(width = strokeW)
-                        val borderTopLeft = Offset(halfStroke, halfStroke)
-                        val borderSize = Size(size.width - strokeW, size.height - strokeW)
-                        onDrawBehind {
-                            drawRoundRect(color = astroCardBg, cornerRadius = corner)
-                            drawRoundRect(
-                                color = astroBorderColorState.value,
-                                topLeft = borderTopLeft,
-                                size = borderSize,
-                                cornerRadius = corner,
-                                style = borderStroke
-                            )
-                        }
-                    }
-                    .testTag("astro_night_sky_card")
-                    .padding(16.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showAstroDetails = !showAstroDetails }
+                    .testTag("toggle_astrophoto_details_button"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF6366F1).copy(alpha = 0.20f))
+                        .border(1.dp, Color(0xFF818CF8).copy(alpha = 0.40f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "Observation céleste",
+                        tint = if (ext.isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Astro & Ciel Nocturne",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        ),
+                        color = ext.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Étoiles, Voie lactée & Planètes",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = ext.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(nightReport.verdictColor.copy(alpha = 0.16f))
+                        .border(1.dp, nightReport.verdictColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = scoreText,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        ),
+                        color = nightReport.verdictColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (showAstroDetails) ext.accentCyan.copy(alpha = 0.22f)
+                            else ext.pillBackground
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (showAstroDetails) ext.accentCyan.copy(alpha = 0.45f) else ext.cardBorder,
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = if (showAstroDetails) "Réduire" else "Ouvrir",
+                        tint = ext.accentCyan,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer { rotationZ = astroArrowRotationState.value }
+                    )
+                }
+            }
+
+            // 2. Immediate Plain-French Verdict Banner (always visible)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(nightReport.verdictColor.copy(alpha = 0.10f))
+                    .border(1.dp, nightReport.verdictColor.copy(alpha = 0.32f), RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = nightReport.verdictTitle,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp
+                    ),
+                    color = nightReport.verdictColor
+                )
+                Text(
+                    text = nightReport.verdictSubtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    ),
+                    color = ext.textPrimary
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ext.subtleSurface.copy(alpha = if (ext.isDark) 0.72f else 0.90f))
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = WeatherAmber,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = nightReport.bestWindowLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        color = if (ext.isDark) Color(0xFFFDE68A) else Color(0xFFB45309)
+                    )
+                }
+            }
+
+            // 3. Detailed Real Night Sky Breakdown
+            AnimatedVisibility(
+                visible = showAstroDetails,
+                enter = IosMotion.AccordionEnter,
+                exit = IosMotion.AccordionExit
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // 1. Header with Telescope/Astrophoto Icon, Score Pill, and Animated Expand Arrow
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showAstroDetails = !showAstroDetails }
-                            .testTag("toggle_astrophoto_details_button"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF6366F1).copy(alpha = 0.20f))
-                                .border(1.dp, Color(0xFF818CF8).copy(alpha = 0.40f), CircleShape),
-                            contentAlignment = Alignment.Center
+                    // 3A. 2x2 Clear Everyday Verdicts ("Que peut-on voir cette nuit ?")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "QUE VOIR CETTE NUIT ?",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.8.sp
+                            ),
+                            color = ext.textSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = "Observation céleste",
-                                tint = if (ext.isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
-                                modifier = Modifier.size(20.dp)
+                            AstroVerdictTile(
+                                icon = Icons.Rounded.Stars,
+                                verdict = nightReport.starsVerdict,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AstroVerdictTile(
+                                icon = Icons.Rounded.AutoAwesome,
+                                verdict = milkyWayTileVerdict,
+                                modifier = Modifier.weight(1f)
                             )
                         }
-
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Astro & Ciel Nocturne",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp
-                                ),
-                                color = ext.textPrimary,
-                                maxLines = 2,
-                                softWrap = true
-                            )
-                            Text(
-                                text = "Observation céleste & Astrophoto",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        // Score Pill (Score / 10)
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(stargazing.qualityColor.copy(alpha = 0.18f))
-                                .border(1.dp, stargazing.qualityColor.copy(alpha = 0.50f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "${stargazing.score}/10",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                ),
-                                color = stargazing.qualityColor
+                            AstroVerdictTile(
+                                icon = Icons.Rounded.NightlightRound,
+                                verdict = nightReport.planetsVerdict,
+                                modifier = Modifier.weight(1f)
                             )
-                        }
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (showAstroDetails) ext.accentCyan.copy(alpha = 0.22f)
-                                    else ext.pillBackground
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (showAstroDetails) ext.accentCyan.copy(alpha = 0.45f) else ext.cardBorder,
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = if (showAstroDetails) "Réduire" else "Ouvrir",
-                                tint = ext.accentCyan,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .graphicsLayer { rotationZ = astroArrowRotationState.value }
+                            AstroVerdictTile(
+                                icon = Icons.Rounded.Public,
+                                verdict = nightReport.eventsVerdict,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
 
-                    // 2. Score Banner Summary (Quality Status)
-                    Box(
+                    // 3B. Dedicated Milky Way & Light Pollution (Bortle) Card
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(stargazing.qualityColor.copy(alpha = 0.12f))
-                            .border(0.8.dp, stargazing.qualityColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (ext.isDark) Color(0xFF131D36) else ext.subtleSurface)
+                            .border(1.dp, Color(0xFF818CF8).copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = nightReport.milkyWay.color,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Voie lactée cette nuit",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    ),
+                                    color = ext.textPrimary
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(nightReport.milkyWay.color.copy(alpha = 0.18f))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = nightReport.milkyWay.badge,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = nightReport.milkyWay.color,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
                         Text(
-                            text = "Indice nocturne : ${stargazing.scoreLabel}",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
+                            text = nightReport.milkyWay.headline,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp
                             ),
-                            color = stargazing.qualityColor
+                            color = ext.textPrimary
+                        )
+                        Text(
+                            text = nightReport.milkyWay.detail,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 15.5.sp
+                            ),
+                            color = ext.textSecondary
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(ext.divider)
+                        )
+
+                        // Light pollution (Bortle) in plain French
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stars,
+                                    contentDescription = null,
+                                    tint = nightReport.bortle.badgeColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = nightReport.bortle.title,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = nightReport.bortle.badgeColor
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(ext.accentCyan.copy(alpha = 0.14f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = nightReport.bortle.sqm,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 9.5.sp
+                                    ),
+                                    color = ext.accentCyan
+                                )
+                            }
+                        }
+                        Text(
+                            text = nightReport.bortlePlainGuide,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
+                            ),
+                            color = ext.textSecondary
                         )
                     }
 
-                    AnimatedVisibility(
-                        visible = showAstroDetails,
-                        enter = IosMotion.AccordionEnter,
-                        exit = IosMotion.AccordionExit
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-
-                    // 3. Optimal Time Window (Fenêtre idéale)
-                    Row(
+                    // 3C. Visible Naked-Eye Planets Tonight (Real NASA JPL J2000 Ephemeris)
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(ext.subtleSurface)
-                            .border(1.dp, ext.divider, RoundedCornerShape(12.dp))
+                            .border(1.dp, ext.cardBorder, RoundedCornerShape(14.dp))
                             .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFF59E0B).copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = "Fenêtre idéale",
-                                tint = WeatherAmber,
-                                modifier = Modifier.size(17.dp)
+                            Text(
+                                text = "Planètes visibles à l'œil nu",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = ext.textPrimary
+                            )
+                            Text(
+                                text = if (nightReport.visiblePlanets.isEmpty()) "Aucune"
+                                else "${nightReport.visiblePlanets.size} visible${if (nightReport.visiblePlanets.size > 1) "s" else ""}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                ),
+                                color = ext.accentCyan
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+
+                        if (nightReport.visiblePlanets.isEmpty()) {
                             Text(
-                                text = "Fenêtre d'observation céleste (Nuit)",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Aucune planète brillante bien placée au-dessus de l'horizon cette nuit.",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = ext.textSecondary
                             )
-                            Text(
-                                text = stargazing.idealWindow,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                ),
-                                color = if (ext.isDark) Color(0xFFFDE68A) else Color(0xFFB45309)
-                            )
+                        } else {
+                            nightReport.visiblePlanets.forEach { planet ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(planetDotColor(planet.name))
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = planet.name,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp
+                                                ),
+                                                color = ext.textPrimary
+                                            )
+                                            Text(
+                                                text = planet.hint,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = ext.textSecondary
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = planet.periodLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.5.sp
+                                            ),
+                                            color = ext.accentCyan
+                                        )
+                                        Text(
+                                            text = "${planet.compassDirection} • max ${planet.maxAltitudeDeg}°",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = ext.textSecondary
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    // 4. Atmospheric Conditions Grid (AROME Clouds, Moon, Dew Point)
+                    // 3D. Real Nighttime Weather Conditions (Cloud Layers, Real Moon Rise/Set, Dew & Visibility)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ext.subtleSurface)
+                            .border(1.dp, ext.cardBorder, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AstroConditionRow(
+                            icon = Icons.Rounded.Cloud,
+                            iconTint = ext.accentCyan,
+                            label = "Nuages cette nuit (${activeSource.shortName})",
+                            value = nightReport.clouds.plainSummary,
+                            subValue = nightReport.clouds.layersDetail
+                        )
+                        AstroConditionRow(
+                            icon = Icons.Rounded.NightlightRound,
+                            iconTint = if (ext.isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
+                            label = "Lune cette nuit",
+                            value = nightReport.moonTonightSummary
+                        )
+                        val dewTint = if (nightReport.isDewRisk) WeatherAmber else ext.accentCyan
+                        AstroConditionRow(
+                            icon = Icons.Rounded.WaterDrop,
+                            iconTint = dewTint,
+                            label = "Transparence de l'air & Buée",
+                            value = nightReport.airTransparencySummary,
+                            valueColor = if (nightReport.isDewRisk) WeatherAmber else ext.textPrimary
+                        )
+                    }
+
+                    // 3E. Unified Real Night Timeline (Twilight + Meeus Moon + Hourly Clouds), NOAA Kp Auroras & IMO Meteors
+                    DeepSkyAndSpaceWeatherPanel(
+                        nightReport = nightReport,
+                        spaceWeather = spaceWeather,
+                        city = city
+                    )
+
+                    // 3F. Clear Transparent Scientific Sources
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ext.subtleSurface)
+                            .background(ext.subtleSurface.copy(alpha = 0.70f))
                             .border(1.dp, ext.divider, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        // AROME Cloud Cover
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(ext.accentCyan.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Cloud,
-                                    contentDescription = "Nuages AROME",
-                                    tint = ext.accentCyan,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Couverture nuageuse (${activeSource.shortName})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = stargazing.cloudQuality,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp
-                                    ),
-                                    color = ext.textPrimary
-                                )
-                            }
-                        }
-
-                        // Lunar Brightness Impact
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF818CF8).copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.NightlightRound,
-                                    contentDescription = "Lueur de la lune",
-                                    tint = if (ext.isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Pollution lumineuse naturelle (Lune)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = stargazing.lunarImpact,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp
-                                    ),
-                                    color = ext.textPrimary
-                                )
-                            }
-                        }
-
-                        // Lens Condensation & Dew Point (Harmonized 100% with Point de rosée card)
-                        val isDewWarning = stargazing.dewPointMargin <= 2.5 || current.humidity >= 85
-                        val dewTintColor = if (isDewWarning) Color(0xFFF59E0B) else ext.accentCyan
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(dewTintColor.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WaterDrop,
-                                    contentDescription = "Point de rosée optique",
-                                    tint = dewTintColor,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Point de rosée & Condensation optique",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = stargazing.lensCondensationAdvice,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp
-                                    ),
-                                    color = if (isDewWarning) WeatherAmber else ext.textPrimary
-                                )
-                            }
-                        }
-                    }
-
-                    // 5. Official Bortle Dark-Sky Classification Card
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (ext.isDark) Color(0xFF162035).copy(alpha = 0.85f) else ext.subtleSurface)
-                            .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
-                            .padding(12.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            // Bortle Title and SQM Pill
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stars,
-                                        contentDescription = null,
-                                        tint = stargazing.bortleColor,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stargazing.bortleTitle,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.5.sp
-                                        ),
-                                        color = stargazing.bortleColor
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(ext.accentCyan.copy(alpha = 0.15f))
-                                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = stargazing.bortleSqm,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.sp
-                                        ),
-                                        color = ext.accentCyan
-                                    )
-                                }
-                            }
-
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = "Sources des données",
+                                tint = ext.textTertiary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = stargazing.bortleSummary,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
+                                text = "Sources vérifiées",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
                                 ),
                                 color = ext.textSecondary
                             )
-
-                            // Reliable Scientific Source Citation
-                            Row(
-                                modifier = Modifier.padding(top = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Info,
-                                    contentDescription = null,
-                                    tint = ext.textTertiary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = stargazing.sourceCitation,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.5.sp,
-                                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
-                                        ),
-                                        color = ext.textTertiary
-                                    )
-                                }
-                            }
                         }
-
-                        // 6. Frise de « Vraie Nuit Noire », Indice Géomagnétique NOAA (Kp & Vent Solaire), Crépuscules & Météores IMO
-                        DeepSkyAndSpaceWeatherPanel(
-                            sunCalc = sunCalc,
-                            moonInfo = moonInfo,
-                            spaceWeather = spaceWeather,
-                            city = city,
-                            bortleClass = stargazing.bortleClass,
-                            timezoneId = timezoneId
-                        )
-                    }
+                        nightReport.sourcesLines.forEach { sourceLine ->
+                            Text(
+                                text = "• $sourceLine",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.8.sp,
+                                    lineHeight = 13.5.sp
+                                ),
+                                color = ext.textTertiary
+                            )
+                        }
                     }
                 }
             }
+        }
     }
 }
 
-@androidx.compose.runtime.Immutable
-private data class StargazingData(
-    val score: Double,
-    val scoreLabel: String,
-    val qualityColor: Color,
-    val idealWindow: String,
-    val bortleClass: Int,
-    val bortleTitle: String,
-    val bortleSqm: String,
-    val bortleSummary: String,
-    val bortleColor: Color,
-    val cloudQuality: String,
-    val dewPointMargin: Double,
-    val lensCondensationAdvice: String,
-    val lunarImpact: String,
-    val sourceCitation: String
-)
+@Composable
+private fun AstroVerdictTile(
+    icon: ImageVector,
+    verdict: NightTargetVerdict,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(ext.subtleSurface)
+            .border(1.dp, verdict.color.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = verdict.color,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = verdict.title,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    ),
+                    color = ext.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(verdict.color.copy(alpha = 0.16f))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = verdict.badge,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp
+                ),
+                color = verdict.color,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Text(
+            text = verdict.summary,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp
+            ),
+            color = ext.textSecondary,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AstroConditionRow(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    value: String,
+    subValue: String? = null,
+    valueColor: Color = LocalExtendedColors.current.textPrimary
+) {
+    val ext = LocalExtendedColors.current
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(iconTint.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = ext.textSecondary
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.5.sp
+                ),
+                color = valueColor
+            )
+            if (subValue != null) {
+                Text(
+                    text = subValue,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = ext.textTertiary
+                )
+            }
+        }
+    }
+}
+
+private fun planetDotColor(planetName: String): Color = when {
+    planetName.contains("Vénus", ignoreCase = true) -> Color(0xFFFEF08A)
+    planetName.contains("Mars", ignoreCase = true) -> Color(0xFFFB923C)
+    planetName.contains("Jupiter", ignoreCase = true) -> Color(0xFFFDE68A)
+    planetName.contains("Saturne", ignoreCase = true) -> Color(0xFFFBBF24)
+    else -> Color(0xFF93C5FD)
+}
 
 @androidx.compose.runtime.Immutable
 internal data class BortleProfile(
@@ -1639,232 +1906,6 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
             scorePenalty = 0.0
         )
     }
-}
-
-private fun wmoToCloudSeverity(code: Int): Double = when (code) {
-    0 -> 0.0
-    1 -> 0.8
-    2 -> 1.8
-    3 -> 3.2
-    else -> 4.0 // Brouillard, bruine, pluie, neige, orage
-}
-
-private fun computeStargazingIndex(
-    current: CurrentConditions,
-    hourly: List<HourlyForecast>,
-    illuminationPercent: Int,
-    city: fr.meteomeru.app.data.model.CityLocation = fr.meteomeru.app.data.model.CityLocation.MERU,
-    units: WeatherUnits = WeatherUnits(),
-    activeSource: WeatherSource = WeatherSource.AROME_HD
-): StargazingData {
-    val bortle = resolveBortleProfile(city)
-
-    // Helper to extract the 0..23 integer hour from ISO time string or hourLabel
-    fun extractHour(item: HourlyForecast): Int {
-        val tIdx = item.timeFormatted.indexOf('T')
-        if (tIdx >= 0 && tIdx + 3 <= item.timeFormatted.length) {
-            val h = item.timeFormatted.substring(tIdx + 1, tIdx + 3).toIntOrNull()
-            if (h != null) return h
-        }
-        return item.hourLabel.filter { it.isDigit() }.toIntOrNull() ?: 23
-    }
-
-    // Group the upcoming contiguous night sequence (!item.isDay) so winter evenings (18h..20h) are included
-    // and tonight is never merged with tomorrow evening.
-    val upcomingNightHours = run {
-        val result = mutableListOf<HourlyForecast>()
-        var startedNight = false
-        for (item in hourly) {
-            if (!item.isDay) {
-                startedNight = true
-                result.add(item)
-            } else if (startedNight) {
-                break
-            }
-        }
-        result
-    }
-
-    val realCloudSamples = upcomingNightHours.mapNotNull { it.cloudCoverPercent }
-    val avgRealCloudPct: Int? = if (realCloudSamples.isNotEmpty()) {
-        realCloudSamples.average().roundToInt().coerceIn(0, 100)
-    } else null
-
-    val avgCloudCode = if (upcomingNightHours.isNotEmpty()) {
-        upcomingNightHours.map { wmoToCloudSeverity(it.weatherCode) }.average()
-    } else {
-        wmoToCloudSeverity(current.weatherCode)
-    }
-
-    var baseScore = if (avgRealCloudPct != null) {
-        when {
-            avgRealCloudPct <= 10 -> 9.5
-            avgRealCloudPct <= 25 -> 8.2
-            avgRealCloudPct <= 50 -> 6.2
-            avgRealCloudPct <= 75 -> 3.6
-            else -> 1.6
-        }
-    } else {
-        when {
-            avgCloudCode < 0.5 -> 9.5
-            avgCloudCode < 1.5 -> 8.2
-            avgCloudCode < 2.5 -> 6.5
-            avgCloudCode < 3.5 -> 3.5
-            else -> 1.5
-        }
-    }
-
-    // Moon illumination factor
-    val moonPenalty = when {
-        illuminationPercent <= 20 -> 0.0
-        illuminationPercent <= 50 -> -0.4
-        illuminationPercent <= 80 -> -1.0
-        else -> -1.8
-    }
-    baseScore += moonPenalty
-
-    // Dew point spread (aligned with MetricsGrid Point de rosée threshold <= 2.5°C)
-    val dewMargin = (current.temperature - current.dewPoint).coerceAtLeast(0.0)
-    if (dewMargin <= 2.5 || current.humidity >= 85) {
-        baseScore -= 0.8
-    } else if (dewMargin > 3.5) {
-        baseScore += 0.3
-    }
-
-    // Visibility
-    if (current.visibilityMeters >= 15000.0) {
-        baseScore += 0.4
-    } else if (current.visibilityMeters < 5000.0) {
-        baseScore -= 1.5
-    }
-
-    // Apply local light pollution penalty only when Bortle profile is mapped
-    baseScore -= bortle.scorePenalty
-
-    val finalScore = (round(baseScore * 10.0) / 10.0).coerceIn(1.0, 9.9)
-
-    val isSkyRelativelyClear = if (avgRealCloudPct != null) avgRealCloudPct <= 40 else avgCloudCode < 2.2
-    val (qualityLabel, qualityColor) = when {
-        bortle.bortleClass >= 8 -> {
-            if (isSkyRelativelyClear) {
-                "Planétaire uniquement • Pollution Bortle ${bortle.bortleClass}" to Color(0xFFF59E0B)
-            } else {
-                "Conditions défavorables (Nuages & Bortle ${bortle.bortleClass})" to Color(0xFFEF4444)
-            }
-        }
-        bortle.bortleClass == 7 -> {
-            when {
-                finalScore >= 5.5 -> "Planétaire & amas brillants (Bortle 7)" to Color(0xFF06B6D4)
-                finalScore >= 3.8 -> "Visibilité réduite (Halo Bortle 7)" to Color(0xFFF59E0B)
-                else -> "Conditions défavorables" to Color(0xFFEF4444)
-            }
-        }
-        else -> {
-            val suffix = if (bortle.bortleClass == 0) " (météo seule)" else ""
-            when {
-                finalScore >= 8.0 -> "Ciel dégagé favorable$suffix" to Color(0xFF10B981)
-                finalScore >= 6.5 -> "Bonne transparence nocturne$suffix" to Color(0xFF06B6D4)
-                finalScore >= 4.5 -> "Conditions moyennes$suffix" to Color(0xFFF59E0B)
-                else -> "Conditions défavorables" to Color(0xFFEF4444)
-            }
-        }
-    }
-
-    val windowPrefix = if (bortle.bortleClass >= 8) "Planétaire (Nuit)" else "Cette nuit"
-    val idealWindow = if (upcomingNightHours.isNotEmpty()) {
-        // Find the longest contiguous block of clear night hours
-        var bestRun = emptyList<HourlyForecast>()
-        var currentRun = mutableListOf<HourlyForecast>()
-        for (item in upcomingNightHours) {
-            val isClearSlot = if (item.cloudCoverPercent != null) {
-                item.cloudCoverPercent <= 35 && item.precipitationProbability < 35
-            } else {
-                item.weatherCode <= 2 && item.precipitationProbability < 35
-            }
-            if (isClearSlot) {
-                currentRun.add(item)
-                if (currentRun.size > bestRun.size) {
-                    bestRun = currentRun.toList()
-                }
-            } else {
-                currentRun = mutableListOf()
-            }
-        }
-
-        if (bestRun.isNotEmpty()) {
-            val startH = extractHour(bestRun.first())
-            val lastH = extractHour(bestRun.last())
-            val endH = (lastH + 1) % 24
-            val startStr = String.format(java.util.Locale.FRANCE, "%02dh00", startH)
-            val endStr = String.format(java.util.Locale.FRANCE, "%02dh00", endH)
-            "$windowPrefix : $startStr – $endStr"
-        } else {
-            val bestNightHour = upcomingNightHours.minByOrNull {
-                (it.cloudCoverPercent?.toDouble() ?: (wmoToCloudSeverity(it.weatherCode) * 25.0)) + it.precipitationProbability
-            }
-            val isPartialBreak = bestNightHour != null && (
-                (bestNightHour.cloudCoverPercent != null && bestNightHour.cloudCoverPercent <= 65) ||
-                    bestNightHour.weatherCode <= 3
-                )
-            if (bestNightHour != null && isPartialBreak && bestNightHour.precipitationAmount < 0.1) {
-                val bH = extractHour(bestNightHour)
-                val bEndH = (bH + 2) % 24
-                val bStr = String.format(java.util.Locale.FRANCE, "%02dh00", bH)
-                val bEnd = String.format(java.util.Locale.FRANCE, "%02dh00", bEndH)
-                "Éclaircie possible : $bStr – $bEnd"
-            } else {
-                "Ciel nocturne couvert (non propice)"
-            }
-        }
-    } else {
-        "Données horaires nocturnes indisponibles"
-    }
-
-    val cloudDesc = if (avgRealCloudPct != null) {
-        when {
-            avgRealCloudPct <= 10 -> "Ciel dégagé (~$avgRealCloudPct% de nuages prévus cette nuit)"
-            avgRealCloudPct <= 30 -> "Peu nuageux (~$avgRealCloudPct% de couverture nocturne)"
-            avgRealCloudPct <= 65 -> "Ciel partagé (~$avgRealCloudPct% de nuages en moyenne)"
-            else -> "Ciel très couvert (~$avgRealCloudPct% de nébulosité)"
-        }
-    } else {
-        when {
-            avgCloudCode < 0.5 -> "Ciel dégagé d'après le temps sensible nocturne"
-            avgCloudCode < 1.5 -> "Ciel peu nuageux prévu cette nuit"
-            avgCloudCode < 2.5 -> "Passages nuageux épars prévus"
-            else -> "Ciel très couvert ou précipitations"
-        }
-    }
-
-    val formattedDewSpread = WeatherFormatters.formatTemperatureDelta(dewMargin, units.temperature, decimals = 1, includeSign = false)
-    val dewAdvice = if (dewMargin <= 2.5 || current.humidity >= 85) {
-        "Risque de condensation • écart : -$formattedDewSpread (pare-buée conseillé)"
-    } else {
-        "Optiques saines • écart : -$formattedDewSpread"
-    }
-
-    val moonDesc = when {
-        illuminationPercent < 15 -> "Lune très discrète (${illuminationPercent}%) • Ciel sombre"
-        illuminationPercent < 40 -> "Lune modérée (${illuminationPercent}%) • Peu d'éblouissement"
-        else -> "Lune à ${illuminationPercent}% • Éclairement nocturne notable"
-    }
-
-    return StargazingData(
-        score = finalScore,
-        scoreLabel = qualityLabel,
-        qualityColor = qualityColor,
-        idealWindow = idealWindow,
-        bortleClass = bortle.bortleClass,
-        bortleTitle = bortle.title,
-        bortleSqm = bortle.sqm,
-        bortleSummary = bortle.summary,
-        bortleColor = bortle.badgeColor,
-        cloudQuality = cloudDesc,
-        dewPointMargin = dewMargin,
-        lensCondensationAdvice = dewAdvice,
-        lunarImpact = moonDesc,
-        sourceCitation = "Sources : Échelle de Bortle (J. E. Bortle, 2001 • estimation atlas VIIRS) & modèle ${activeSource.shortName} (Open-Meteo)"
-    )
 }
 
 /**

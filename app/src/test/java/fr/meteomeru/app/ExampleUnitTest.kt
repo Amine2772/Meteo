@@ -2511,6 +2511,173 @@ class ExampleUnitTest {
     assertEquals(5, plan.recommendations.size)
     assertEquals(5, plan.recommendations.map { it.type.id }.toSet().size)
   }
+
+  @Test
+  fun testNightSkyAstronomyEngineReal2026PlanetsMilkyWayAndCloudLayers() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val dec7NoonUtc = java.util.Calendar.getInstance(utc).apply {
+      set(2026, java.util.Calendar.DECEMBER, 7, 12, 0, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val aug12NoonUtc = java.util.Calendar.getInstance(utc).apply {
+      set(2026, java.util.Calendar.AUGUST, 12, 12, 0, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    fun buildNightHourly(
+      datePrefix: String,
+      lowPct: Int,
+      midPct: Int,
+      highPct: Int,
+      totalPct: Int,
+      tempC: Double = 6.0,
+      dewPointC: Double = 1.0,
+      humidity: Int = 70,
+      visMeters: Double = 24000.0,
+      weatherCode: Int = if (totalPct <= 15) 0 else 3
+    ): List<fr.meteomeru.app.data.model.HourlyForecast> {
+      val nightHours = listOf(18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6)
+      return nightHours.map { h ->
+        fr.meteomeru.app.data.model.HourlyForecast(
+          timeFormatted = "${datePrefix}T${String.format("%02d", h)}:00",
+          hourLabel = "${String.format("%02d", h)}h",
+          temperature = tempC,
+          precipitationProbability = 0,
+          precipitationAmount = 0.0,
+          weatherCode = weatherCode,
+          windSpeed = 8.0,
+          windGusts = 14.0,
+          humidity = humidity,
+          isDay = false,
+          surfacePressure = 1020.0,
+          cloudCoverPercent = totalPct,
+          cloudCoverLowPercent = lowPct,
+          cloudCoverMidPercent = midPct,
+          cloudCoverHighPercent = highPct,
+          dewPoint = dewPointC,
+          visibilityMeters = visMeters
+        )
+      }
+    }
+
+    val meru = fr.meteomeru.app.data.model.CityLocation.MERU
+    val ruralAmblainville = fr.meteomeru.app.data.model.CityLocation(
+      id = "fr_amblainville",
+      name = "Amblainville",
+      postalCode = "60110",
+      department = "Oise (60)",
+      region = "Hauts-de-France",
+      latitude = 49.2031,
+      longitude = 2.1219
+    )
+    val paris = fr.meteomeru.app.data.model.CityLocation(
+      id = "paris_75",
+      name = "Paris",
+      postalCode = "75000",
+      department = "Paris (75)",
+      region = "Île-de-France",
+      latitude = 48.8566,
+      longitude = 2.3522
+    )
+    val calmSpaceWeather = fr.meteomeru.app.data.model.SpaceWeatherInfo(
+      kpIndex = 2.0,
+      kpMax24h = 2.3,
+      solarWindSpeedKms = 390,
+      geomagStatus = "Calme",
+      isLiveData = true
+    )
+    // Intentionally humid foggy daytime current to prove nighttime metrics come from hourly night slots
+    val foggyDayCurrent = createTestSampleReport(WeatherSource.AROME_HD).current.copy(
+      temperature = 10.0,
+      dewPoint = 9.8,
+      humidity = 98,
+      visibilityMeters = 900.0,
+      weatherCode = 45,
+      isDay = true
+    )
+
+    // 1. Real 2026-12-07 night at Méru (clear sky, Bortle 5): 4 naked-eye planets, winter Milky Way (no Core), Géminides
+    val decClearReport = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.analyzeTonight(
+      current = foggyDayCurrent,
+      hourly = buildNightHourly("2026-12-07", lowPct = 0, midPct = 0, highPct = 5, totalPct = 5),
+      city = meru,
+      spaceWeather = calmSpaceWeather,
+      timezoneId = "Europe/Paris",
+      activeSource = WeatherSource.AROME_HD,
+      nowMillis = dec7NoonUtc
+    )
+    val decPlanetMap = decClearReport.visiblePlanets.associateBy { it.name }
+    assertTrue("Venus must be visible pre-dawn on 2026-12-07", decPlanetMap.containsKey("Vénus"))
+    assertEquals("Avant l'aube", decPlanetMap["Vénus"]?.periodLabel)
+    assertTrue("Mars must be visible on 2026-12-07", decPlanetMap.containsKey("Mars"))
+    assertTrue("Jupiter must be visible on 2026-12-07", decPlanetMap.containsKey("Jupiter"))
+    assertTrue("Saturn must be visible in evening on 2026-12-07", decPlanetMap.containsKey("Saturne"))
+    assertFalse("Galactic Core must NOT be in season in December", decClearReport.milkyWay.isCoreSeasonTonight)
+    assertEquals(fr.meteomeru.app.ui.components.ObservationStatus.IDEAL, decClearReport.starsVerdict.status)
+    assertFalse("Nighttime clear slots must override foggy daytime current dew risk", decClearReport.isDewRisk)
+    assertTrue("Nighttime visibility must use hourly ~24 km instead of daytime 0.9 km", (decClearReport.nightVisibilityKm ?: 0.0) > 20.0)
+    assertTrue("Meteor shower on Dec 7 must report Géminides", decClearReport.meteorShowerSummary.contains("Géminides"))
+    assertNotNull("Cloud layer breakdown must be populated", decClearReport.clouds.layersDetail)
+    assertTrue("Sources list must expose >= 5 clear scientific sources", decClearReport.sourcesLines.size >= 5)
+
+    // 2. Real 2026-08-12 New Moon + Perséides peak at rural Amblainville (Bortle 4): Galactic Core visible South!
+    val augRuralReport = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.analyzeTonight(
+      current = foggyDayCurrent,
+      hourly = buildNightHourly("2026-08-12", lowPct = 0, midPct = 0, highPct = 0, totalPct = 0, tempC = 17.0, dewPointC = 11.0),
+      city = ruralAmblainville,
+      spaceWeather = calmSpaceWeather,
+      timezoneId = "Europe/Paris",
+      activeSource = WeatherSource.AROME_HD,
+      nowMillis = aug12NoonUtc
+    )
+    assertTrue("2026-08-12 is New Moon (illumination <= 2%)", augRuralReport.moonInfo.illuminationPercent <= 2)
+    assertTrue("Galactic Core must be in season on Aug 12", augRuralReport.milkyWay.isCoreSeasonTonight)
+    assertEquals(fr.meteomeru.app.ui.components.ObservationStatus.IDEAL, augRuralReport.milkyWay.status)
+    assertEquals("Sud", augRuralReport.milkyWay.coreDirection)
+    assertTrue("Perséides must be active on Aug 12", augRuralReport.meteorShowerSummary.contains("Perséides"))
+    assertFalse("Jupiter near solar conjunction on Aug 12 2026 must be excluded", augRuralReport.visiblePlanets.any { it.name == "Jupiter" })
+    assertTrue("Saturn must be visible all night on Aug 12 2026", augRuralReport.visiblePlanets.any { it.name == "Saturne" })
+
+    // 3. Paris (Bortle 9) on the exact same crystal-clear New Moon summer night: Milky Way MUST remain UNAVAILABLE
+    val augParisReport = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.analyzeTonight(
+      current = foggyDayCurrent,
+      hourly = buildNightHourly("2026-08-12", lowPct = 0, midPct = 0, highPct = 0, totalPct = 0, tempC = 19.0, dewPointC = 12.0),
+      city = paris,
+      spaceWeather = calmSpaceWeather,
+      timezoneId = "Europe/Paris",
+      activeSource = WeatherSource.AROME_HD,
+      nowMillis = aug12NoonUtc
+    )
+    assertEquals(fr.meteomeru.app.ui.components.ObservationStatus.UNAVAILABLE, augParisReport.milkyWay.status)
+    assertTrue(augParisReport.milkyWay.headline.contains("Bortle 9"))
+
+    // 4. Low stratus (90% low) blocks stars & Milky Way; thin high cirrus (80% high, 0% low/mid) has much lower effective opacity
+    val overcastReport = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.analyzeTonight(
+      current = foggyDayCurrent,
+      hourly = buildNightHourly("2026-12-07", lowPct = 90, midPct = 40, highPct = 20, totalPct = 92),
+      city = ruralAmblainville,
+      spaceWeather = calmSpaceWeather,
+      timezoneId = "Europe/Paris",
+      activeSource = WeatherSource.AROME_HD,
+      nowMillis = dec7NoonUtc
+    )
+    val cirrusOnlyReport = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.analyzeTonight(
+      current = foggyDayCurrent,
+      hourly = buildNightHourly("2026-12-07", lowPct = 0, midPct = 0, highPct = 80, totalPct = 40, weatherCode = 2),
+      city = ruralAmblainville,
+      spaceWeather = calmSpaceWeather,
+      timezoneId = "Europe/Paris",
+      activeSource = WeatherSource.AROME_HD,
+      nowMillis = dec7NoonUtc
+    )
+    assertEquals(fr.meteomeru.app.ui.components.ObservationStatus.UNAVAILABLE, overcastReport.starsVerdict.status)
+    assertEquals(fr.meteomeru.app.ui.components.ObservationStatus.UNAVAILABLE, overcastReport.milkyWay.status)
+    assertTrue("Overcast night score must be low (< 3.5), got ${overcastReport.score}", overcastReport.score < 3.5)
+    assertTrue(
+      "Thin high cirrus (${cirrusOnlyReport.clouds.effectiveOpacityPct}%) must have far lower effective opacity than dense low stratus (${overcastReport.clouds.effectiveOpacityPct}%)",
+      cirrusOnlyReport.clouds.effectiveOpacityPct + 40 < overcastReport.clouds.effectiveOpacityPct
+    )
+  }
 }
 
 

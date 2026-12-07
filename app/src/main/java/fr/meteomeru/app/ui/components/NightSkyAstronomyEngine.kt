@@ -1,0 +1,1341 @@
+package fr.meteomeru.app.ui.components
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import fr.meteomeru.app.data.api.NoaaSpaceWeatherService
+import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.CurrentConditions
+import fr.meteomeru.app.data.model.HourlyForecast
+import fr.meteomeru.app.data.model.SpaceWeatherInfo
+import fr.meteomeru.app.data.model.WeatherSource
+import fr.meteomeru.app.ui.theme.WeatherAmber
+import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.WeatherUnits
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.round
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+/**
+ * Pure spherical-astronomy & nighttime meteorological analysis engine for Astro & Ciel Nocturne.
+ *
+ * Scientific references:
+ * - Sun & Twilights: NOAA Solar Equations / Jean Meeus, Astronomical Algorithms (Ch. 25)
+ * - Moon Phase, Geocentric Position & Rise/Set: Jean Meeus (Ch. 47–48)
+ * - Naked-eye Planets (Venus, Mars, Jupiter, Saturn): NASA JPL J2000 Mean Elements (Standish, 1992)
+ * - Galactic Core (Sagittarius A*: RA 17h45m40s, Dec -29°00') & Winter Milky Way band (Cygnus/Cassiopeia/Orion)
+ * - Light Pollution: Bortle Dark-Sky Scale (J. E. Bortle, 2001) & VIIRS World Atlas (Falchi et al., 2016)
+ * - Nighttime Clouds & Transparency: Open-Meteo (AROME HD / ARPEGE / ECMWF / Best Match)
+ * - Geomagnetic Kp & Auroras: NOAA Space Weather Prediction Center (SWPC)
+ * - Meteor Showers: International Meteor Organization (IMO) Visual Meteor Calendar
+ */
+
+enum class ObservationStatus {
+    IDEAL,
+    GOOD,
+    FAINT_OR_PARTIAL,
+    UNAVAILABLE
+}
+
+@Immutable
+data class NightTargetVerdict(
+    val title: String,
+    val badge: String,
+    val status: ObservationStatus,
+    val summary: String,
+    val color: Color
+)
+
+@Immutable
+data class VisiblePlanetInfo(
+    val name: String,
+    val periodLabel: String,     // e.g. "En soirée", "Fin de nuit", "Toute la nuit", "À l'aube"
+    val compassDirection: String, // e.g. "Sud-Ouest", "Est"
+    val maxAltitudeDeg: Int,
+    val elongationDeg: Int,
+    val hint: String
+)
+
+@Immutable
+data class MilkyWayForecast(
+    val status: ObservationStatus,
+    val badge: String,
+    val headline: String,
+    val detail: String,
+    val isCoreSeasonTonight: Boolean,
+    val coreMaxAltitudeDeg: Int,
+    val coreWindowLabel: String?,
+    val coreDirection: String?,
+    val color: Color
+)
+
+@Immutable
+data class NightCloudBreakdown(
+    val avgTotalPct: Int?,
+    val avgLowPct: Int?,
+    val avgMidPct: Int?,
+    val avgHighPct: Int?,
+    val effectiveOpacityPct: Int,
+    val plainSummary: String,
+    val layersDetail: String?
+)
+
+@Immutable
+data class NightTimelineSlice(
+    val startFraction: Float,
+    val endFraction: Float,
+    val hourLabel: String,
+    val isTwilight: Boolean,
+    val isMoonUp: Boolean,
+    val cloudCoverPct: Int?
+)
+
+@Immutable
+data class RealNightTimeline(
+    val sunsetLabel: String,
+    val sunriseLabel: String,
+    val astroDuskLabel: String,
+    val astroDawnLabel: String,
+    val hasAstronomicalNight: Boolean,
+    val eveningTwilightEndFraction: Float,
+    val morningTwilightStartFraction: Float,
+    val moonLitIntervals: List<Pair<Float, Float>>,
+    val moonPresenceSummary: String,
+    val trueDarkWindowLabel: String,
+    val bestClearDarkWindowLabel: String,
+    val slices: List<NightTimelineSlice>,
+    val darkMoonlessMinutes: Int
+)
+
+@Immutable
+data class CompleteNightSkyReport(
+    val score: Double,
+    val verdictTitle: String,
+    val verdictSubtitle: String,
+    val verdictColor: Color,
+    val bestWindowLabel: String,
+    val starsVerdict: NightTargetVerdict,
+    val milkyWay: MilkyWayForecast,
+    val planetsVerdict: NightTargetVerdict,
+    val eventsVerdict: NightTargetVerdict,
+    val visiblePlanets: List<VisiblePlanetInfo>,
+    val timeline: RealNightTimeline,
+    val clouds: NightCloudBreakdown,
+    val moonInfo: MoonPhaseInfo,
+    val moonTonightSummary: String,
+    val airTransparencySummary: String,
+    val dewMarginC: Double,
+    val nightHumidityPct: Int,
+    val nightVisibilityKm: Double?,
+    val isDewRisk: Boolean,
+    val bortle: BortleProfile,
+    val bortlePlainGuide: String,
+    val twilights: SolarTwilightInfo,
+    val twilightSummary: String,
+    val meteorShowerSummary: String,
+    val sourcesLines: List<String>
+)
+
+object NightSkyAstronomyEngine {
+
+    private const val DEG2RAD = PI / 180.0
+    private const val RAD2DEG = 180.0 / PI
+
+    // Galactic Center (Sagittarius A* J2000): RA = 17h 45m 40s = 266.4168°, Dec = -29.0078°
+    private const val GALACTIC_CORE_RA_DEG = 266.4168
+    private const val GALACTIC_CORE_DEC_DEG = -29.0078
+
+    // Representative bright Milky Way anchor points (Cygnus / Cassiopeia / Auriga-Orion / Carina-Crux)
+    private val MILKY_WAY_ARCH_POINTS = listOf(
+        310.35 to 45.28, // Deneb (Cygnus — summer/autumn Milky Way)
+        14.18 to 60.72,  // Gamma Cassiopeiae (autumn/winter Milky Way)
+        79.17 to 45.99,  // Capella / Auriga (winter Milky Way)
+        95.98 to 5.0,    // Monoceros / Orion border (winter Milky Way)
+        161.26 to -59.68 // Carina / Southern Cross (southern Milky Way)
+    )
+
+    private fun normDeg(deg: Double): Double = ((deg % 360.0) + 360.0) % 360.0
+
+    internal fun julianDay(utcMillis: Long): Double = utcMillis / 86_400_000.0 + 2440587.5
+
+    internal fun gmstDeg(jd: Double): Double {
+        val d = jd - 2451545.0
+        val t = d / 36525.0
+        return normDeg(280.46061837 + 360.98564736629 * d + 0.000387933 * t * t - (t * t * t) / 38710000.0)
+    }
+
+    internal fun eclipticToEquatorial(lonDeg: Double, latDeg: Double, tCenturies: Double): Pair<Double, Double> {
+        val epsRad = (23.439291 - 0.0130042 * tCenturies) * DEG2RAD
+        val lam = lonDeg * DEG2RAD
+        val bet = latDeg * DEG2RAD
+        val sinDec = (sin(bet) * cos(epsRad) + cos(bet) * sin(epsRad) * sin(lam)).coerceIn(-1.0, 1.0)
+        val decDeg = asin(sinDec) * RAD2DEG
+        val y = sin(lam) * cos(epsRad) - tan(bet) * sin(epsRad)
+        val x = cos(lam)
+        val raDeg = normDeg(atan2(y, x) * RAD2DEG)
+        return raDeg to decDeg
+    }
+
+    /**
+     * Converts equatorial (RA°, Dec°) to topocentric horizontal (Altitude°, Azimuth° from North clockwise).
+     */
+    internal fun equatorialToHorizontal(
+        raDeg: Double,
+        decDeg: Double,
+        latitudeDeg: Double,
+        longitudeDeg: Double,
+        jd: Double
+    ): Pair<Double, Double> {
+        val lstDeg = normDeg(gmstDeg(jd) + longitudeDeg)
+        val haRad = normDeg(lstDeg - raDeg) * DEG2RAD
+        val latRad = latitudeDeg.coerceIn(-89.5, 89.5) * DEG2RAD
+        val decRad = decDeg * DEG2RAD
+
+        val sinAlt = (sin(latRad) * sin(decRad) + cos(latRad) * cos(decRad) * cos(haRad)).coerceIn(-1.0, 1.0)
+        val altDeg = asin(sinAlt) * RAD2DEG
+
+        val azFromSouthRad = atan2(sin(haRad), cos(haRad) * sin(latRad) - tan(decRad) * cos(latRad))
+        val azNorthDeg = normDeg(azFromSouthRad * RAD2DEG + 180.0)
+        return altDeg to azNorthDeg
+    }
+
+    internal fun sunEclipticLonDeg(jd: Double): Double {
+        val t = (jd - 2451545.0) / 36525.0
+        val l0 = normDeg(280.46646 + 36000.76983 * t + 0.0003032 * t * t)
+        val mRad = normDeg(357.52911 + 35999.05029 * t - 0.0001537 * t * t) * DEG2RAD
+        val c = (1.914602 - 0.004817 * t) * sin(mRad) +
+            (0.019993 - 0.000101 * t) * sin(2.0 * mRad) +
+            0.000289 * sin(3.0 * mRad)
+        return normDeg(l0 + c)
+    }
+
+    internal fun computeSunAltitudeDeg(latitude: Double, longitude: Double, utcMillis: Long): Double {
+        val jd = julianDay(utcMillis)
+        val t = (jd - 2451545.0) / 36525.0
+        val (ra, dec) = eclipticToEquatorial(sunEclipticLonDeg(jd), 0.0, t)
+        return equatorialToHorizontal(ra, dec, latitude, longitude, jd).first
+    }
+
+    /**
+     * Real Lunar horizontal position (Jean Meeus Ch. 47) corrected for horizontal parallax + refraction.
+     * Returns Pair(apparentUpperLimbAltitudeDeg, azimuthNorthDeg).
+     * Positive altitude (> 0°) means the Moon is above the horizon.
+     */
+    internal fun computeMoonHorizontal(latitude: Double, longitude: Double, utcMillis: Long): Pair<Double, Double> {
+        val jd = julianDay(utcMillis)
+        val t = (jd - 2451545.0) / 36525.0
+        val t2 = t * t
+
+        val lPrime = normDeg(218.3164477 + 481267.88123421 * t - 0.0015786 * t2)
+        val d = normDeg(297.8501921 + 445267.1114034 * t - 0.0018819 * t2) * DEG2RAD
+        val m = normDeg(357.5291092 + 35999.0502909 * t - 0.0001536 * t2) * DEG2RAD
+        val mPrime = normDeg(134.9633964 + 477198.8675055 * t + 0.0087414 * t2) * DEG2RAD
+        val f = normDeg(93.2720950 + 483202.0175233 * t - 0.0036539 * t2) * DEG2RAD
+
+        val lonDeg = normDeg(
+            lPrime +
+                6.288774 * sin(mPrime) +
+                1.274027 * sin(2.0 * d - mPrime) +
+                0.658314 * sin(2.0 * d) +
+                0.213618 * sin(2.0 * mPrime) -
+                0.185116 * sin(m) -
+                0.114332 * sin(2.0 * f) +
+                0.058793 * sin(2.0 * d - 2.0 * mPrime) +
+                0.057066 * sin(2.0 * d - m - mPrime) +
+                0.053322 * sin(2.0 * d + mPrime) +
+                0.045758 * sin(2.0 * d - m) -
+                0.040923 * sin(m - mPrime) -
+                0.034720 * sin(d) -
+                0.030383 * sin(m + mPrime)
+        )
+
+        val latDeg = 5.128122 * sin(f) +
+            0.280602 * sin(mPrime + f) +
+            0.277693 * sin(mPrime - f) +
+            0.173237 * sin(2.0 * d - f) +
+            0.055413 * sin(2.0 * d - mPrime + f) +
+            0.046271 * sin(2.0 * d - mPrime - f) +
+            0.032573 * sin(2.0 * d + f) +
+            0.017198 * sin(2.0 * mPrime + f)
+
+        val (ra, dec) = eclipticToEquatorial(lonDeg, latDeg, t)
+        val (geoAlt, az) = equatorialToHorizontal(ra, dec, latitude, longitude, jd)
+        // Topocentric parallax (-0.9507° * cos(alt)) + standard horizon refraction/semi-diameter (+0.83°)
+        val apparentAlt = geoAlt - 0.9507 * cos(geoAlt.coerceAtLeast(0.0) * DEG2RAD) + 0.83
+        return apparentAlt to az
+    }
+
+    internal fun azimuthToFrenchCompass(azDeg: Double): String {
+        val norm = normDeg(azDeg)
+        return when {
+            norm < 22.5 || norm >= 337.5 -> "Nord"
+            norm < 67.5 -> "Nord-Est"
+            norm < 112.5 -> "Est"
+            norm < 157.5 -> "Sud-Est"
+            norm < 202.5 -> "Sud"
+            norm < 247.5 -> "Sud-Ouest"
+            norm < 292.5 -> "Ouest"
+            else -> "Nord-Ouest"
+        }
+    }
+
+    private data class PlanetOrbitalElements(
+        val name: String,
+        val hint: String,
+        val a0: Double,
+        val aDot: Double,
+        val e0: Double,
+        val eDot: Double,
+        val i0: Double,
+        val iDot: Double,
+        val l0: Double,
+        val lDot: Double,
+        val wBar0: Double,
+        val wBarDot: Double,
+        val omega0: Double,
+        val omegaDot: Double
+    )
+
+    // NASA JPL J2000 Mean Keplerian Elements (Standish 1992, valid 1800–2050 AD)
+    private val EARTH_ELEMENTS = PlanetOrbitalElements(
+        name = "Terre", hint = "",
+        a0 = 1.00000261, aDot = 0.00000562,
+        e0 = 0.01671123, eDot = -0.00004392,
+        i0 = -0.00001531, iDot = -0.01294668,
+        l0 = 100.46457166, lDot = 35999.37244981,
+        wBar0 = 102.93768193, wBarDot = 0.32327364,
+        omega0 = 0.0, omegaDot = 0.0
+    )
+
+    private val NAKED_EYE_PLANETS = listOf(
+        PlanetOrbitalElements(
+            name = "Vénus", hint = "très brillante (blanc pur)",
+            a0 = 0.72333566, aDot = 0.00000390,
+            e0 = 0.00677672, eDot = -0.00004107,
+            i0 = 3.39467605, iDot = -0.00078890,
+            l0 = 181.97909950, lDot = 58517.81538729,
+            wBar0 = 131.60246718, wBarDot = 0.00268329,
+            omega0 = 76.67984255, omegaDot = -0.27769418
+        ),
+        PlanetOrbitalElements(
+            name = "Mars", hint = "éclat orangé caractéristique",
+            a0 = 1.52371034, aDot = 0.00001847,
+            e0 = 0.09339410, eDot = 0.00007882,
+            i0 = 1.84969142, iDot = -0.00813131,
+            l0 = -4.55343205, lDot = 19140.30268499,
+            wBar0 = -23.94362959, wBarDot = 0.44441088,
+            omega0 = 49.55953891, omegaDot = -0.29257343
+        ),
+        PlanetOrbitalElements(
+            name = "Jupiter", hint = "très brillante, facile à l'œil nu",
+            a0 = 5.20288700, aDot = -0.00011607,
+            e0 = 0.04838624, eDot = -0.00013253,
+            i0 = 1.30439695, iDot = -0.00183714,
+            l0 = 34.39644051, lDot = 3034.74612775,
+            wBar0 = 14.72847983, wBarDot = 0.21252668,
+            omega0 = 100.47390909, omegaDot = 0.20469106
+        ),
+        PlanetOrbitalElements(
+            name = "Saturne", hint = "éclat doré stable",
+            a0 = 9.53667594, aDot = -0.00125060,
+            e0 = 0.05386179, eDot = -0.00050991,
+            i0 = 2.48599187, iDot = 0.00193609,
+            l0 = 49.95424423, lDot = 1222.49362201,
+            wBar0 = 92.59887831, wBarDot = -0.41897216,
+            omega0 = 113.66242448, omegaDot = -0.28867794
+        )
+    )
+
+    private fun heliocentricEclipticXYZ(el: PlanetOrbitalElements, t: Double): Triple<Double, Double, Double> {
+        val a = el.a0 + el.aDot * t
+        val e = el.e0 + el.eDot * t
+        val incRad = (el.i0 + el.iDot * t) * DEG2RAD
+        val lDeg = el.l0 + el.lDot * t
+        val wBarDeg = el.wBar0 + el.wBarDot * t
+        val omegaDeg = el.omega0 + el.omegaDot * t
+        val argPeriRad = (wBarDeg - omegaDeg) * DEG2RAD
+        val omegaRad = omegaDeg * DEG2RAD
+
+        var mDeg = normDeg(lDeg - wBarDeg)
+        if (mDeg > 180.0) mDeg -= 360.0
+        val mRad = mDeg * DEG2RAD
+
+        // Solve Kepler's equation E - e*sin(E) = M via Newton-Raphson
+        var eAnom = mRad + e * sin(mRad)
+        repeat(6) {
+            val dE = (eAnom - e * sin(eAnom) - mRad) / (1.0 - e * cos(eAnom))
+            eAnom -= dE
+        }
+
+        val xOrb = a * (cos(eAnom) - e)
+        val yOrb = a * sqrt((1.0 - e * e).coerceAtLeast(0.0)) * sin(eAnom)
+
+        val cosO = cos(omegaRad)
+        val sinO = sin(omegaRad)
+        val cosW = cos(argPeriRad)
+        val sinW = sin(argPeriRad)
+        val cosI = cos(incRad)
+        val sinI = sin(incRad)
+
+        val xEcl = (cosW * cosO - sinW * sinO * cosI) * xOrb + (-sinW * cosO - cosW * sinO * cosI) * yOrb
+        val yEcl = (cosW * sinO + sinW * cosO * cosI) * xOrb + (-sinW * sinO + cosW * cosO * cosI) * yOrb
+        val zEcl = (sinW * sinI) * xOrb + (cosW * sinI) * yOrb
+        return Triple(xEcl, yEcl, zEcl)
+    }
+
+    /**
+     * Computes which bright naked-eye planets (Venus, Mars, Jupiter, Saturn) are genuinely visible
+     * during tonight's dark window [nightStartUtcMs, nightEndUtcMs] at (latitude, longitude).
+     */
+    internal fun computeVisiblePlanetsTonight(
+        latitude: Double,
+        longitude: Double,
+        nightStartUtcMs: Long,
+        nightEndUtcMs: Long
+    ): List<VisiblePlanetInfo> {
+        val midNightMs = (nightStartUtcMs + nightEndUtcMs) / 2L
+        val midJd = julianDay(midNightMs)
+        val t = (midJd - 2451545.0) / 36525.0
+        val (ex, ey, ez) = heliocentricEclipticXYZ(EARTH_ELEMENTS, t)
+        val sunLon = sunEclipticLonDeg(midJd)
+        val spanMs = (nightEndUtcMs - nightStartUtcMs).coerceAtLeast(3_600_000L)
+
+        val visible = mutableListOf<VisiblePlanetInfo>()
+        for (planet in NAKED_EYE_PLANETS) {
+            val (px, py, pz) = heliocentricEclipticXYZ(planet, t)
+            val dx = px - ex
+            val dy = py - ey
+            val dz = pz - ez
+            val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-9)
+            val geoLonDeg = normDeg(atan2(dy, dx) * RAD2DEG)
+            val geoLatDeg = asin((dz / dist).coerceIn(-1.0, 1.0)) * RAD2DEG
+
+            // Angular elongation from Sun along the ecliptic
+            val diff = abs(geoLonDeg - sunLon)
+            val elongDeg = minOf(diff, 360.0 - diff)
+            if (elongDeg < 15.0) continue // Too close to Sun glare
+
+            val (ra, dec) = eclipticToEquatorial(geoLonDeg, geoLatDeg, t)
+
+            // Sample planet altitude across tonight's dark hours (Sun < -6°)
+            var bestAlt = -90.0
+            var bestAz = 180.0
+            var visibleEarly = false
+            var visibleMid = false
+            var visibleLate = false
+            val steps = 24
+            for (s in 0..steps) {
+                val frac = s.toDouble() / steps.toDouble()
+                val sampleMs = nightStartUtcMs + (spanMs * frac).toLong()
+                val sunAlt = computeSunAltitudeDeg(latitude, longitude, sampleMs)
+                if (sunAlt > -5.5) continue
+                val (alt, az) = equatorialToHorizontal(ra, dec, latitude, longitude, julianDay(sampleMs))
+                if (alt >= 10.0) {
+                    if (frac < 0.34) visibleEarly = true
+                    else if (frac < 0.67) visibleMid = true
+                    else visibleLate = true
+                }
+                if (alt > bestAlt) {
+                    bestAlt = alt
+                    bestAz = az
+                }
+            }
+
+            if (bestAlt >= 10.0) {
+                val periodLabel = when {
+                    visibleEarly && visibleMid && visibleLate -> "Toute la nuit"
+                    visibleEarly && visibleMid -> "Soirée et milieu de nuit"
+                    visibleMid && visibleLate -> "2ᵉ moitié de nuit"
+                    visibleEarly -> "En soirée"
+                    visibleLate -> "Avant l'aube"
+                    else -> "Milieu de nuit"
+                }
+                visible.add(
+                    VisiblePlanetInfo(
+                        name = planet.name,
+                        periodLabel = periodLabel,
+                        compassDirection = azimuthToFrenchCompass(bestAz),
+                        maxAltitudeDeg = bestAlt.roundToInt(),
+                        elongationDeg = elongDeg.roundToInt(),
+                        hint = planet.hint
+                    )
+                )
+            }
+        }
+        return visible
+    }
+
+    /**
+     * Computes tonight's exact night span in UTC milliseconds (sunset -> next sunrise),
+     * handling post-midnight hours cleanly (e.g. at 02h00, tonight started yesterday evening).
+     */
+    internal fun resolveTonightSpanUtcMs(
+        latitude: Double,
+        longitude: Double,
+        timezoneId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<Long, Long> {
+        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
+        val twToday = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, nowMillis)
+        val nowLocalMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val sunriseMinsToday = twToday.sunriseMins ?: (7 * 60 + 30)
+
+        // If we are currently before sunrise (+45 min margin), "tonight" started yesterday evening
+        val anchorDayCal = Calendar.getInstance(tz).apply {
+            timeInMillis = nowMillis
+            if (nowLocalMins < sunriseMinsToday + 45) {
+                add(Calendar.DAY_OF_YEAR, -1)
+            }
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val eveningMidnightMs = anchorDayCal.timeInMillis
+        val twEvening = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, eveningMidnightMs + 12L * 3600_000L)
+        val twMorning = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, eveningMidnightMs + 36L * 3600_000L)
+
+        val sunsetMin = twEvening.sunsetMins ?: (19 * 60)
+        val sunriseMin = twMorning.sunriseMins ?: (7 * 60)
+
+        val nightStartMs = eveningMidnightMs + sunsetMin * 60_000L
+        val nextMidnightMs = Calendar.getInstance(tz).apply {
+            timeInMillis = eveningMidnightMs
+            add(Calendar.DAY_OF_YEAR, 1)
+        }.timeInMillis
+        val nightEndMs = (nextMidnightMs + sunriseMin * 60_000L).coerceAtLeast(nightStartMs + 3L * 3600_000L)
+        return nightStartMs to nightEndMs
+    }
+
+    private fun formatUtcMsInTz(utcMillis: Long, tz: TimeZone): String {
+        val c = Calendar.getInstance(tz).apply { timeInMillis = utcMillis }
+        return String.format(Locale.FRANCE, "%02dh%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+    }
+
+    private fun extractHourFromSlot(item: HourlyForecast): Int {
+        val tIdx = item.timeFormatted.indexOf('T')
+        if (tIdx >= 0 && tIdx + 3 <= item.timeFormatted.length) {
+            item.timeFormatted.substring(tIdx + 1, tIdx + 3).toIntOrNull()?.let { return it }
+        }
+        return item.hourLabel.filter { it.isDigit() }.toIntOrNull() ?: 23
+    }
+
+    private fun magnusDewPointC(tempC: Double, humidityPct: Int): Double {
+        val rh = humidityPct.coerceIn(5, 100) / 100.0
+        val a = 17.625
+        val b = 243.04
+        val alpha = ln(rh) + (a * tempC) / (b + tempC)
+        return (b * alpha) / (a - alpha)
+    }
+
+    private fun effectiveSlotOpacity(slot: HourlyForecast): Int {
+        val low = slot.cloudCoverLowPercent
+        val mid = slot.cloudCoverMidPercent
+        val high = slot.cloudCoverHighPercent
+        val total = slot.cloudCoverPercent
+        if (low != null || mid != null || high != null) {
+            val l = (low ?: 0).toDouble()
+            val m = (mid ?: 0) * 0.90
+            val h = (high ?: 0) * 0.45 // High thin cirrus attenuates faint deep-sky less than low stratus
+            val t = (total ?: 0) * 0.85
+            return maxOf(l, m, h, t).roundToInt().coerceIn(0, 100)
+        }
+        if (total != null) return total.coerceIn(0, 100)
+        return when (slot.weatherCode) {
+            0 -> 5
+            1 -> 20
+            2 -> 48
+            3 -> 85
+            else -> 95
+        }
+    }
+
+    /**
+     * Builds the complete, scientifically accurate and plain-French night sky analysis for tonight.
+     */
+    fun analyzeTonight(
+        current: CurrentConditions,
+        hourly: List<HourlyForecast>,
+        city: CityLocation,
+        spaceWeather: SpaceWeatherInfo,
+        timezoneId: String = "Europe/Paris",
+        activeSource: WeatherSource = WeatherSource.AROME_HD,
+        units: WeatherUnits = WeatherUnits(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): CompleteNightSkyReport {
+        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        val bortle = resolveBortleProfile(city)
+        val (nightStartMs, nightEndMs) = resolveTonightSpanUtcMs(city.latitude, city.longitude, timezoneId, nowMillis)
+        val nightSpanMs = (nightEndMs - nightStartMs).coerceAtLeast(3L * 3600_000L)
+        val midNightMs = (nightStartMs + nightEndMs) / 2L
+
+        // Evaluate Moon phase at tonight's mid-night (exact Jean Meeus Ch. 47–48)
+        val moonInfo = MoonCalculator.calculateCurrentMoon(midNightMs)
+        val twilights = SolarTwilightCalculator.computeTwilights(city.latitude, city.longitude, timezoneId, nightStartMs)
+
+        // 1. Collect upcoming contiguous night hourly slots (!isDay)
+        val upcomingNightHours = run {
+            val list = mutableListOf<HourlyForecast>()
+            var started = false
+            for (item in hourly) {
+                if (!item.isDay) {
+                    started = true
+                    list.add(item)
+                } else if (started) {
+                    break
+                }
+            }
+            list
+        }
+        val hourSlotByHourOfDay = HashMap<Int, HourlyForecast>(upcomingNightHours.size)
+        upcomingNightHours.forEach { slot ->
+            val h = extractHourFromSlot(slot)
+            if (!hourSlotByHourOfDay.containsKey(h)) {
+                hourSlotByHourOfDay[h] = slot
+            }
+        }
+
+        // 2. Scan tonight every 10 minutes with REAL Sun altitude, REAL Moon altitude, REAL Galactic Core altitude & REAL hourly clouds!
+        val stepMs = 10L * 60_000L
+        val totalSteps = (nightSpanMs / stepMs).toInt().coerceIn(18, 120)
+
+        var firstAstroDarkMs: Long? = null
+        var lastAstroDarkMs: Long? = null
+        var moonRiseInNightMs: Long? = null
+        var moonSetInNightMs: Long? = null
+        var prevMoonUp: Boolean? = null
+        var moonUpSteps = 0
+
+        val moonIntervals = mutableListOf<Pair<Float, Float>>()
+        var curMoonIntervalStart: Float? = null
+
+        var bestDarkNoMoonStartMs: Long? = null
+        var bestDarkNoMoonEndMs: Long? = null
+        var curDarkNoMoonStartMs: Long? = null
+        var darkMoonlessSteps = 0
+
+        var bestClearDarkStartMs: Long? = null
+        var bestClearDarkEndMs: Long? = null
+        var curClearDarkStartMs: Long? = null
+
+        var coreMaxAltDeg = -90.0
+        var coreBestAzDeg = 180.0
+        var coreBestStartMs: Long? = null
+        var coreBestEndMs: Long? = null
+        var curCoreStartMs: Long? = null
+        var archMaxAltDeg = -90.0
+
+        val sampleCal = Calendar.getInstance(tz)
+        val hasHourlyNightSlots = hourSlotByHourOfDay.isNotEmpty()
+        for (step in 0..totalSteps) {
+            val frac = step.toFloat() / totalSteps.toFloat()
+            val sampleMs = nightStartMs + (nightSpanMs * frac).toLong()
+            val sunAlt = computeSunAltitudeDeg(city.latitude, city.longitude, sampleMs)
+            val isAstroDark = sunAlt <= -18.0
+            val (moonAlt, _) = computeMoonHorizontal(city.latitude, city.longitude, sampleMs)
+            val isMoonUp = moonAlt > 0.0
+            val isMoonGlare = isMoonUp && moonInfo.illuminationPercent > 12
+
+            if (isAstroDark) {
+                if (firstAstroDarkMs == null) firstAstroDarkMs = sampleMs
+                lastAstroDarkMs = sampleMs
+            }
+
+            if (isMoonUp) {
+                moonUpSteps++
+                if (curMoonIntervalStart == null) curMoonIntervalStart = frac
+            } else if (curMoonIntervalStart != null) {
+                moonIntervals.add(curMoonIntervalStart to frac)
+                curMoonIntervalStart = null
+            }
+            if (prevMoonUp != null) {
+                if (!prevMoonUp && isMoonUp && moonRiseInNightMs == null) moonRiseInNightMs = sampleMs
+                if (prevMoonUp && !isMoonUp && moonSetInNightMs == null) moonSetInNightMs = sampleMs
+            }
+            prevMoonUp = isMoonUp
+
+            // True astronomical dark + no strong Moon glare
+            val isTrueDark = isAstroDark && !isMoonGlare
+            if (isTrueDark) {
+                darkMoonlessSteps++
+                if (curDarkNoMoonStartMs == null) curDarkNoMoonStartMs = sampleMs
+                val curDur = sampleMs - curDarkNoMoonStartMs
+                val bestDur = if (bestDarkNoMoonStartMs != null && bestDarkNoMoonEndMs != null) {
+                    bestDarkNoMoonEndMs - bestDarkNoMoonStartMs
+                } else -1L
+                if (curDur > bestDur) {
+                    bestDarkNoMoonStartMs = curDarkNoMoonStartMs
+                    bestDarkNoMoonEndMs = sampleMs
+                }
+            } else {
+                curDarkNoMoonStartMs = null
+            }
+
+            // Combine with real hourly clouds for Best Clear Observation Window (Sun < -12° nautical/astro + real forecast slot)
+            sampleCal.timeInMillis = sampleMs
+            val slot = hourSlotByHourOfDay[sampleCal.get(Calendar.HOUR_OF_DAY)]
+            val isClearObserving = if (hasHourlyNightSlots) {
+                if (slot != null) {
+                    val opacity = effectiveSlotOpacity(slot)
+                    val isPrecip = slot.precipitationProbability >= 35 || slot.precipitationAmount >= 0.1
+                    sunAlt <= -12.0 && opacity <= 35 && !isPrecip
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+            if (isClearObserving) {
+                if (curClearDarkStartMs == null) curClearDarkStartMs = sampleMs
+                val curDur = sampleMs - curClearDarkStartMs
+                val bestDur = if (bestClearDarkStartMs != null && bestClearDarkEndMs != null) {
+                    bestClearDarkEndMs - bestClearDarkStartMs
+                } else -1L
+                if (curDur > bestDur) {
+                    bestClearDarkStartMs = curClearDarkStartMs
+                    bestClearDarkEndMs = sampleMs
+                }
+            } else {
+                curClearDarkStartMs = null
+            }
+
+            // Galactic Core & Milky Way Arch altitude strictly during astronomical dark (or nautical if summer solstice)
+            if (sunAlt <= -15.0) {
+                val jd = julianDay(sampleMs)
+                val (coreAlt, coreAz) = equatorialToHorizontal(
+                    GALACTIC_CORE_RA_DEG, GALACTIC_CORE_DEC_DEG, city.latitude, city.longitude, jd
+                )
+                if (coreAlt > coreMaxAltDeg) {
+                    coreMaxAltDeg = coreAlt
+                    coreBestAzDeg = coreAz
+                }
+                if (coreAlt >= 8.0 && !isMoonGlare) {
+                    if (curCoreStartMs == null) curCoreStartMs = sampleMs
+                    val curDur = sampleMs - curCoreStartMs
+                    val bestDur = if (coreBestStartMs != null && coreBestEndMs != null) {
+                        coreBestEndMs - coreBestStartMs
+                    } else -1L
+                    if (curDur > bestDur) {
+                        coreBestStartMs = curCoreStartMs
+                        coreBestEndMs = sampleMs
+                    }
+                } else {
+                    curCoreStartMs = null
+                }
+                for ((aRa, aDec) in MILKY_WAY_ARCH_POINTS) {
+                    val (alt, _) = equatorialToHorizontal(aRa, aDec, city.latitude, city.longitude, jd)
+                    if (alt > archMaxAltDeg) archMaxAltDeg = alt
+                }
+            } else {
+                curCoreStartMs = null
+            }
+        }
+        if (curMoonIntervalStart != null) {
+            moonIntervals.add(curMoonIntervalStart to 1f)
+        }
+
+        // Build hourly visual slices across sunset -> sunrise for the unified Night Timeline Bar
+        val hourCount = ((nightSpanMs + 1_800_000L) / 3_600_000L).toInt().coerceIn(5, 16)
+        val slices = ArrayList<NightTimelineSlice>(hourCount)
+        for (hIdx in 0 until hourCount) {
+            val sFrac = hIdx.toFloat() / hourCount.toFloat()
+            val eFrac = (hIdx + 1).toFloat() / hourCount.toFloat()
+            val midMs = nightStartMs + (nightSpanMs * ((sFrac + eFrac) * 0.5f)).toLong()
+            sampleCal.timeInMillis = midMs
+            val h = sampleCal.get(Calendar.HOUR_OF_DAY)
+            val sunAlt = computeSunAltitudeDeg(city.latitude, city.longitude, midMs)
+            val (moonAlt, _) = computeMoonHorizontal(city.latitude, city.longitude, midMs)
+            val slot = hourSlotByHourOfDay[h]
+            slices.add(
+                NightTimelineSlice(
+                    startFraction = sFrac,
+                    endFraction = eFrac,
+                    hourLabel = "${String.format(Locale.FRANCE, "%02d", h)}h",
+                    isTwilight = sunAlt > -18.0,
+                    isMoonUp = moonAlt > 0.0 && moonInfo.illuminationPercent > 12,
+                    cloudCoverPct = slot?.let { effectiveSlotOpacity(it) }
+                )
+            )
+        }
+
+        val hasAstroNight = firstAstroDarkMs != null && lastAstroDarkMs != null
+        val eveEndFrac = if (firstAstroDarkMs != null) {
+            ((firstAstroDarkMs - nightStartMs).toFloat() / nightSpanMs.toFloat()).coerceIn(0.06f, 0.45f)
+        } else 0.5f
+        val mornStartFrac = if (lastAstroDarkMs != null) {
+            ((lastAstroDarkMs - nightStartMs).toFloat() / nightSpanMs.toFloat()).coerceIn(eveEndFrac + 0.05f, 0.94f)
+        } else 0.5f
+
+        val moonPresenceSummary = when {
+            moonUpSteps == 0 -> "Lune couchée toute la nuit"
+            moonUpSteps >= totalSteps -> "Lune levée toute la nuit (${moonInfo.illuminationPercent}%)"
+            moonSetInNightMs != null && moonRiseInNightMs == null ->
+                "Lune se couche à ${formatUtcMsInTz(moonSetInNightMs, tz)}"
+            moonRiseInNightMs != null && moonSetInNightMs == null ->
+                "Lune se lève à ${formatUtcMsInTz(moonRiseInNightMs, tz)}"
+            moonRiseInNightMs != null && moonSetInNightMs != null ->
+                if (moonRiseInNightMs < moonSetInNightMs) {
+                    "Lune visible ${formatUtcMsInTz(moonRiseInNightMs, tz)} – ${formatUtcMsInTz(moonSetInNightMs, tz)}"
+                } else {
+                    "Lune couchée de ${formatUtcMsInTz(moonSetInNightMs, tz)} à ${formatUtcMsInTz(moonRiseInNightMs, tz)}"
+                }
+            else -> "Lune à ${moonInfo.illuminationPercent}%"
+        }
+
+        val darkMoonlessMinutes = darkMoonlessSteps * 10
+        val trueDarkWindowLabel = when {
+            !hasAstroNight -> "Pas de nuit astro (Soleil > -18°)"
+            bestDarkNoMoonStartMs != null && bestDarkNoMoonEndMs != null && darkMoonlessMinutes >= 30 ->
+                "Nuit noire : ${formatUtcMsInTz(bestDarkNoMoonStartMs, tz)} – ${formatUtcMsInTz(bestDarkNoMoonEndMs, tz)}"
+            else -> "Lune présente toute la nuit (${moonInfo.illuminationPercent}%)"
+        }
+
+        // 3. Nighttime Cloud Layers & Atmospheric Transparency (computed strictly on tonight's hours!)
+        val cloudSamples = upcomingNightHours.mapNotNull { it.cloudCoverPercent }
+        val lowSamples = upcomingNightHours.mapNotNull { it.cloudCoverLowPercent }
+        val midSamples = upcomingNightHours.mapNotNull { it.cloudCoverMidPercent }
+        val highSamples = upcomingNightHours.mapNotNull { it.cloudCoverHighPercent }
+
+        val avgTotal = cloudSamples.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.coerceIn(0, 100)
+        val avgLow = lowSamples.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.coerceIn(0, 100)
+        val avgMid = midSamples.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.coerceIn(0, 100)
+        val avgHigh = highSamples.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.coerceIn(0, 100)
+        val effectiveOpacity = if (upcomingNightHours.isNotEmpty()) {
+            upcomingNightHours.map { effectiveSlotOpacity(it) }.average().roundToInt().coerceIn(0, 100)
+        } else {
+            when (current.weatherCode) {
+                0 -> 5; 1 -> 20; 2 -> 50; 3 -> 85; else -> 95
+            }
+        }
+        val minSlotOpacity = if (upcomingNightHours.isNotEmpty()) {
+            upcomingNightHours.minOf { effectiveSlotOpacity(it) }
+        } else effectiveOpacity
+
+        val isThinHighCirrusOnly = (avgHigh ?: 0) >= 35 && (avgLow ?: 0) <= 15 && (avgMid ?: 0) <= 20
+        val cloudPlainSummary = when {
+            avgTotal == null -> when {
+                effectiveOpacity <= 20 -> "Ciel dégagé prévu cette nuit"
+                effectiveOpacity <= 50 -> "Éclaircies et passages nuageux"
+                else -> "Ciel couvert prévu cette nuit"
+            }
+            avgTotal <= 12 -> "Ciel très dégagé (~$avgTotal% de nuages)"
+            isThinHighCirrusOnly -> "Voile d'altitude (~$avgTotal% • étoiles brillantes visibles)"
+            avgTotal <= 35 -> "Ciel peu nuageux (~$avgTotal% en moyenne)"
+            avgTotal <= 65 -> "Ciel partagé (~$avgTotal% • éclaircies possibles)"
+            else -> "Ciel très couvert (~$avgTotal% de nuages)"
+        }
+        val layersDetail = if (avgLow != null && avgMid != null && avgHigh != null) {
+            "Nuages bas $avgLow% • moyens $avgMid% • hauts $avgHigh%"
+        } else null
+
+        val clouds = NightCloudBreakdown(
+            avgTotalPct = avgTotal,
+            avgLowPct = avgLow,
+            avgMidPct = avgMid,
+            avgHighPct = avgHigh,
+            effectiveOpacityPct = effectiveOpacity,
+            plainSummary = cloudPlainSummary,
+            layersDetail = layersDetail
+        )
+
+        // Nighttime dew margin, humidity & visibility (from tonight's slots, fallback to current)
+        val evalSlots = upcomingNightHours.ifEmpty { null }
+        val nightHumidity = evalSlots?.map { it.humidity }?.average()?.roundToInt() ?: current.humidity
+        val nightDewMargin = evalSlots?.map { slot ->
+            val td = slot.dewPoint ?: magnusDewPointC(slot.temperature, slot.humidity)
+            (slot.temperature - td).coerceAtLeast(0.0)
+        }?.average() ?: (current.temperature - current.dewPoint).coerceAtLeast(0.0)
+        val nightVisMeters = evalSlots?.mapNotNull { it.visibilityMeters }?.takeIf { it.isNotEmpty() }?.average()
+            ?: current.visibilityMeters.takeIf { it > 0.0 }
+        val nightVisKm = nightVisMeters?.div(1000.0)
+        val isDewRisk = nightDewMargin <= 2.5 || nightHumidity >= 85
+        val formattedDewSpread = WeatherFormatters.formatTemperatureDelta(nightDewMargin, units.temperature, decimals = 1, includeSign = false)
+        val visPart = nightVisKm?.let { "Visibilité ~${String.format(Locale.FRANCE, "%.0f", it)} km" }
+        val airTransparencySummary = buildString {
+            if (visPart != null) append("$visPart • ")
+            append("Humidité $nightHumidity% • ")
+            if (isDewRisk) {
+                append("Risque de brume/buée (écart -$formattedDewSpread)")
+            } else {
+                append("Air clair sans buée (écart -$formattedDewSpread)")
+            }
+        }
+
+        // 4. Best Clear Observation Window Label
+        val bestClearWindowLabel = when {
+            bestClearDarkStartMs != null && bestClearDarkEndMs != null && (bestClearDarkEndMs - bestClearDarkStartMs) >= 30L * 60_000L -> {
+                val startStr = formatUtcMsInTz(bestClearDarkStartMs, tz)
+                val endStr = formatUtcMsInTz(bestClearDarkEndMs, tz)
+                "Meilleur créneau : $startStr – $endStr"
+            }
+            minSlotOpacity <= 55 && upcomingNightHours.isNotEmpty() -> {
+                val bestSlot = upcomingNightHours.minByOrNull { effectiveSlotOpacity(it) + it.precipitationProbability }
+                val h = bestSlot?.let { extractHourFromSlot(it) } ?: 23
+                "Courte éclaircie possible vers ${String.format(Locale.FRANCE, "%02dh", h)}"
+            }
+            upcomingNightHours.isEmpty() -> "Prévisions nocturnes non disponibles"
+            else -> "Ciel bouché toute la nuit"
+        }
+
+        // 5. Real Stargazing Score (/10) using REAL night clouds, REAL Moon-free darkness, nighttime visibility & Bortle
+        var score = when {
+            effectiveOpacity <= 10 -> 9.6
+            effectiveOpacity <= 25 -> 8.5
+            effectiveOpacity <= 45 -> 6.4
+            effectiveOpacity <= 65 -> 4.0
+            else -> 1.8
+        }
+        // Only penalize Moon if Moon is actually up for a major portion of astronomical night!
+        val moonUpRatio = moonUpSteps.toDouble() / totalSteps.toDouble()
+        val effectiveMoonGlare = moonInfo.illuminationPercent * moonUpRatio
+        score -= when {
+            effectiveMoonGlare <= 12.0 -> 0.0
+            effectiveMoonGlare <= 35.0 -> 0.4
+            effectiveMoonGlare <= 65.0 -> 1.1
+            else -> 1.8
+        }
+        if (isDewRisk) score -= 0.7 else if (nightDewMargin >= 4.0) score += 0.3
+        if (nightVisKm != null) {
+            if (nightVisKm >= 15.0) score += 0.3 else if (nightVisKm < 5.0) score -= 1.4
+        }
+        score -= bortle.scorePenalty
+        val finalScore = (round(score * 10.0) / 10.0).coerceIn(1.0, 9.9)
+
+        // 6. Real Milky Way Verdict (Honest 4-Gate Analysis: Clouds + Bortle + True Dark + Galactic Core Season)
+        val coreWindowLabel = if (coreBestStartMs != null && coreBestEndMs != null && (coreBestEndMs - coreBestStartMs) >= 30L * 60_000L) {
+            "${formatUtcMsInTz(coreBestStartMs, tz)} – ${formatUtcMsInTz(coreBestEndMs, tz)}"
+        } else null
+        val coreDir = if (coreMaxAltDeg >= 5.0) azimuthToFrenchCompass(coreBestAzDeg) else null
+        val isCoreSeasonTonight = coreMaxAltDeg >= 8.0
+
+        val milkyWay = evaluateMilkyWay(
+            minOpacity = minSlotOpacity,
+            avgOpacity = effectiveOpacity,
+            bortle = bortle,
+            hasAstroNight = hasAstroNight,
+            darkMoonlessMinutes = darkMoonlessMinutes,
+            moonIllum = moonInfo.illuminationPercent,
+            isCoreSeasonTonight = isCoreSeasonTonight,
+            coreMaxAltDeg = coreMaxAltDeg.roundToInt(),
+            coreWindowLabel = coreWindowLabel,
+            coreDirection = coreDir,
+            archMaxAltDeg = archMaxAltDeg.roundToInt(),
+            cityName = city.name
+        )
+
+        // 7. Real Visible Naked-Eye Planets Tonight (Keplerian J2000)
+        val visiblePlanets = computeVisiblePlanetsTonight(city.latitude, city.longitude, nightStartMs, nightEndMs)
+
+        // 8. Build the 4 Clear Everyday Verdicts ("Que peut-on voir cette nuit ?")
+        val starsVerdict = when {
+            minSlotOpacity > 65 -> NightTargetVerdict(
+                title = "Étoiles",
+                badge = "Bouché",
+                status = ObservationStatus.UNAVAILABLE,
+                summary = "Trop de nuages cette nuit (~${avgTotal ?: effectiveOpacity}%).",
+                color = Color(0xFFEF4444)
+            )
+            minSlotOpacity > 35 -> NightTargetVerdict(
+                title = "Étoiles",
+                badge = "Partiel",
+                status = ObservationStatus.FAINT_OR_PARTIAL,
+                summary = "Étoiles principales visibles lors des éclaircies.",
+                color = WeatherAmber
+            )
+            bortle.bortleClass >= 8 -> NightTargetVerdict(
+                title = "Étoiles",
+                badge = "Étoiles vives",
+                status = ObservationStatus.FAINT_OR_PARTIAL,
+                summary = "Ciel dégagé, mais pollution urbaine : grandes constellations uniquement.",
+                color = WeatherAmber
+            )
+            darkMoonlessMinutes >= 60 && effectiveOpacity <= 25 -> NightTargetVerdict(
+                title = "Étoiles",
+                badge = "Excellent",
+                status = ObservationStatus.IDEAL,
+                summary = "Ciel dégagé et sombre : des centaines d'étoiles bien visibles.",
+                color = Color(0xFF10B981)
+            )
+            else -> NightTargetVerdict(
+                title = "Étoiles",
+                badge = "Bien visibles",
+                status = ObservationStatus.GOOD,
+                summary = "Constellations nettes à l'œil nu${if (moonInfo.illuminationPercent >= 50 && moonUpSteps > 0) " malgré la Lune" else ""}.",
+                color = Color(0xFF06B6D4)
+            )
+        }
+
+        val planetsVerdict = run {
+            val planetNames = visiblePlanets.joinToString(", ") { it.name }
+            when {
+                minSlotOpacity > 70 -> NightTargetVerdict(
+                    title = "Lune & Planètes",
+                    badge = "Masquées",
+                    status = ObservationStatus.UNAVAILABLE,
+                    summary = "Couverture nuageuse trop épaisse cette nuit.",
+                    color = Color(0xFFEF4444)
+                )
+                visiblePlanets.isEmpty() -> NightTargetVerdict(
+                    title = "Lune & Planètes",
+                    badge = if (moonUpSteps > 0) "Lune seule" else "Discret",
+                    status = ObservationStatus.FAINT_OR_PARTIAL,
+                    summary = if (moonUpSteps > 0) "Lune visible (${moonInfo.illuminationPercent}%), peu de planètes hautes." else "Aucune planète brillante bien placée ce soir.",
+                    color = WeatherAmber
+                )
+                minSlotOpacity <= 35 -> NightTargetVerdict(
+                    title = "Lune & Planètes",
+                    badge = "Très bien",
+                    status = ObservationStatus.IDEAL,
+                    summary = "Visibles à l'œil nu : $planetNames.",
+                    color = Color(0xFF10B981)
+                )
+                else -> NightTargetVerdict(
+                    title = "Lune & Planètes",
+                    badge = "Entre nuages",
+                    status = ObservationStatus.FAINT_OR_PARTIAL,
+                    summary = "$planetNames repérables entre les éclaircies.",
+                    color = WeatherAmber
+                )
+            }
+        }
+
+        sampleCal.timeInMillis = midNightMs
+        val meteorSummary = computeActiveMeteorShower(
+            timezoneId = timezoneId,
+            monthOverride = sampleCal.get(Calendar.MONTH) + 1,
+            dayOverride = sampleCal.get(Calendar.DAY_OF_MONTH)
+        )
+        val hasActiveMeteorShower = !meteorSummary.startsWith("Aucun essaim")
+        val auroraHorizonDir = if (city.latitude >= 0.0) "Nord" else "Sud"
+        val probAuroraKp = NoaaSpaceWeatherService.requiredKpForProbableAurora(city.latitude)
+        val photoAuroraKp = NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(city.latitude)
+        val isAuroraProbable = spaceWeather.isLiveData && probAuroraKp != null &&
+            (spaceWeather.kpIndex >= probAuroraKp || spaceWeather.kpMax24h >= probAuroraKp)
+        val isAuroraPhoto = spaceWeather.isLiveData && photoAuroraKp != null &&
+            (spaceWeather.kpIndex >= photoAuroraKp || spaceWeather.kpMax24h >= photoAuroraKp)
+
+        val eventsVerdict = when {
+            isAuroraProbable -> NightTargetVerdict(
+                title = "Météores & Aurores",
+                badge = "Alerte Aurore",
+                status = ObservationStatus.IDEAL,
+                summary = "Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)} : aurore probable au $auroraHorizonDir !",
+                color = Color(0xFFEC4899)
+            )
+            isAuroraPhoto -> NightTargetVerdict(
+                title = "Météores & Aurores",
+                badge = "Aurore photo",
+                status = ObservationStatus.GOOD,
+                summary = "Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)} : pose longue possible horizon $auroraHorizonDir.",
+                color = Color(0xFFEC4899)
+            )
+            hasActiveMeteorShower && minSlotOpacity <= 35 -> NightTargetVerdict(
+                title = "Météores & Aurores",
+                badge = "Essaim actif",
+                status = ObservationStatus.GOOD,
+                summary = "${meteorSummary.substringBefore("(").trim()} actifs cette nuit !",
+                color = Color(0xFF06B6D4)
+            )
+            hasActiveMeteorShower -> NightTargetVerdict(
+                title = "Météores & Aurores",
+                badge = "Gêné nuages",
+                status = ObservationStatus.FAINT_OR_PARTIAL,
+                summary = "${meteorSummary.substringBefore("(").trim()} actifs, mais ciel nuageux.",
+                color = WeatherAmber
+            )
+            else -> NightTargetVerdict(
+                title = "Météores & Aurores",
+                badge = "Calme",
+                status = ObservationStatus.FAINT_OR_PARTIAL,
+                summary = if (spaceWeather.isLiveData) {
+                    "Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)} calme • pas d'essaim majeur."
+                } else {
+                    "Pas d'essaim majeur • NOAA hors-ligne."
+                },
+                color = Color(0xFF94A3B8)
+            )
+        }
+
+        // 9. Overall Plain-French Verdict Headline
+        val (verdictTitle, verdictSubtitle, verdictColor) = when {
+            minSlotOpacity > 65 -> Triple(
+                "Ciel bouché cette nuit",
+                "Les nuages empêchent l'observation des étoiles et de la Voie lactée.",
+                Color(0xFFEF4444)
+            )
+            bortle.bortleClass >= 8 -> Triple(
+                "Bon pour la Lune et les planètes",
+                "Ciel exploitable, mais la pollution lumineuse de ${city.name} (Bortle ${bortle.bortleClass}) masque la Voie lactée.",
+                WeatherAmber
+            )
+            finalScore >= 7.8 -> Triple(
+                "Très belle nuit pour observer le ciel",
+                if (milkyWay.status == ObservationStatus.IDEAL || milkyWay.status == ObservationStatus.GOOD) {
+                    "Étoiles nettes et Voie lactée accessible ${if (bortle.bortleClass in 1..4) "à l'œil nu" else "loin des lampadaires"}."
+                } else {
+                    "Étoiles, constellations et planètes très bien visibles ce soir."
+                },
+                Color(0xFF10B981)
+            )
+            finalScore >= 5.8 -> Triple(
+                "Nuit correcte pour les étoiles et planètes",
+                if (moonInfo.illuminationPercent >= 50 && moonUpSteps > 0) {
+                    "Les constellations et planètes restent bien visibles malgré la clarté de la Lune."
+                } else {
+                    "Belles éclaircies pour observer les constellations et les planètes."
+                },
+                Color(0xFF06B6D4)
+            )
+            else -> Triple(
+                "Observation limitée cette nuit",
+                "Nuages, humidité ou halo urbain réduisent fortement le contraste du ciel.",
+                WeatherAmber
+            )
+        }
+
+        val bortlePlainGuide = when (bortle.bortleClass) {
+            1, 2, 3 -> "Ciel très sombre : la Voie lactée est évidente à l'œil nu dès que le ciel est dégagé et sans Lune."
+            4 -> "Campagne : la Voie lactée se distingue au-dessus de la tête par nuit claire sans Lune (léger halo à l'horizon)."
+            5 -> "Périurbain : on voit bien les constellations, mais la Voie lactée reste très pâle au zénith ; mieux vaut s'éloigner de 10–15 km des lumières."
+            6 -> "Banlieue éclairée : étoiles principales et planètes faciles, mais la Voie lactée est presque effacée à l'œil nu."
+            7 -> "Zone urbaine : halo lumineux fort ; on voit la Lune, les planètes et les étoiles les plus brillantes."
+            8, 9 -> "Centre-ville très éclairé : la Voie lactée est invisible ; concentrez-vous sur la Lune et les planètes brillantes."
+            else -> "Pollution lumineuse non cartographiée pour ${city.name} : éloignez-vous des lampadaires pour voir la Voie lactée."
+        }
+
+        val twilightSummary = run {
+            val golden = SolarTwilightCalculator.formatMinutes(twilights.goldenHourEveningStartMins)
+            val civil = SolarTwilightCalculator.formatMinutes(twilights.civilDuskMins)
+            val nautical = SolarTwilightCalculator.formatMinutes(twilights.nauticalDuskMins)
+            val astro = if (hasAstroNight) formatUtcMsInTz(firstAstroDarkMs!!, tz) else "Absente (> -18°)"
+            "Heure dorée $golden • Civil $civil • Nautique $nautical • Nuit noire $astro"
+        }
+
+        val timeline = RealNightTimeline(
+            sunsetLabel = formatUtcMsInTz(nightStartMs, tz),
+            sunriseLabel = formatUtcMsInTz(nightEndMs, tz),
+            astroDuskLabel = firstAstroDarkMs?.let { formatUtcMsInTz(it, tz) } ?: "—",
+            astroDawnLabel = lastAstroDarkMs?.let { formatUtcMsInTz(it, tz) } ?: "—",
+            hasAstronomicalNight = hasAstroNight,
+            eveningTwilightEndFraction = eveEndFrac,
+            morningTwilightStartFraction = mornStartFrac,
+            moonLitIntervals = moonIntervals,
+            moonPresenceSummary = moonPresenceSummary,
+            trueDarkWindowLabel = trueDarkWindowLabel,
+            bestClearDarkWindowLabel = bestClearWindowLabel,
+            slices = slices,
+            darkMoonlessMinutes = darkMoonlessMinutes
+        )
+
+        val moonTonightSummary = "${moonInfo.phaseName} (${moonInfo.illuminationPercent}%) • $moonPresenceSummary"
+
+        val sourcesLines = listOf(
+            "Nuages, humidité & visibilité : modèle ${activeSource.shortName} via Open-Meteo",
+            "Soleil, Lune, Voie lactée & Planètes : calcul astronomique réel (NOAA, Jean Meeus & NASA JPL J2000)",
+            "Aurores & vent solaire : NOAA SWPC en direct (${if (spaceWeather.isLiveData) "connecté" else "hors-ligne, non simulé"})",
+            "Étoiles filantes : calendrier officiel IMO (International Meteor Organization)",
+            "Pollution lumineuse : échelle de Bortle (2001) • ${if (bortle.bortleClass > 0) "estimation atlas satellite VIIRS (Falchi et al., 2016)" else "commune non cartographiée"}"
+        )
+
+        return CompleteNightSkyReport(
+            score = finalScore,
+            verdictTitle = verdictTitle,
+            verdictSubtitle = verdictSubtitle,
+            verdictColor = verdictColor,
+            bestWindowLabel = bestClearWindowLabel,
+            starsVerdict = starsVerdict,
+            milkyWay = milkyWay,
+            planetsVerdict = planetsVerdict,
+            eventsVerdict = eventsVerdict,
+            visiblePlanets = visiblePlanets,
+            timeline = timeline,
+            clouds = clouds,
+            moonInfo = moonInfo,
+            moonTonightSummary = moonTonightSummary,
+            airTransparencySummary = airTransparencySummary,
+            dewMarginC = nightDewMargin,
+            nightHumidityPct = nightHumidity,
+            nightVisibilityKm = nightVisKm,
+            isDewRisk = isDewRisk,
+            bortle = bortle,
+            bortlePlainGuide = bortlePlainGuide,
+            twilights = twilights,
+            twilightSummary = twilightSummary,
+            meteorShowerSummary = meteorSummary,
+            sourcesLines = sourcesLines
+        )
+    }
+
+    private fun evaluateMilkyWay(
+        minOpacity: Int,
+        avgOpacity: Int,
+        bortle: BortleProfile,
+        hasAstroNight: Boolean,
+        darkMoonlessMinutes: Int,
+        moonIllum: Int,
+        isCoreSeasonTonight: Boolean,
+        coreMaxAltDeg: Int,
+        coreWindowLabel: String?,
+        coreDirection: String?,
+        archMaxAltDeg: Int,
+        cityName: String
+    ): MilkyWayForecast {
+        val red = Color(0xFFEF4444)
+        val amber = WeatherAmber
+        val cyan = Color(0xFF06B6D4)
+        val green = Color(0xFF10B981)
+
+        // Gate 1: Clouds
+        if (minOpacity > 45 || avgOpacity > 65) {
+            return MilkyWayForecast(
+                status = ObservationStatus.UNAVAILABLE,
+                badge = "Non (nuages)",
+                headline = "Voie lactée masquée par les nuages",
+                detail = "La nébulosité nocturne (~$avgOpacity%) bloque la faible lueur galactique.",
+                isCoreSeasonTonight = isCoreSeasonTonight,
+                coreMaxAltitudeDeg = coreMaxAltDeg,
+                coreWindowLabel = coreWindowLabel,
+                coreDirection = coreDirection,
+                color = red
+            )
+        }
+
+        // Gate 2: Severe urban light pollution (Bortle 7–9)
+        if (bortle.bortleClass >= 7) {
+            return MilkyWayForecast(
+                status = ObservationStatus.UNAVAILABLE,
+                badge = "Non (ville)",
+                headline = "Invisible à l'œil nu à $cityName (Bortle ${bortle.bortleClass})",
+                detail = "Le halo lumineux urbain efface complètement la Voie lactée. Il faut rejoindre un site rural sombre (Bortle ≤ 4).",
+                isCoreSeasonTonight = isCoreSeasonTonight,
+                coreMaxAltitudeDeg = coreMaxAltDeg,
+                coreWindowLabel = coreWindowLabel,
+                coreDirection = coreDirection,
+                color = red
+            )
+        }
+
+        // Gate 3: No astronomical dark or bright Moon up all night
+        if (!hasAstroNight) {
+            return MilkyWayForecast(
+                status = ObservationStatus.UNAVAILABLE,
+                badge = "Non (été)",
+                headline = "Ciel trop clair (pas de vraie nuit noire)",
+                detail = "Le Soleil ne descend pas sous -18° cette nuit à cette latitude : le fond de ciel reste bleuté.",
+                isCoreSeasonTonight = isCoreSeasonTonight,
+                coreMaxAltitudeDeg = coreMaxAltDeg,
+                coreWindowLabel = coreWindowLabel,
+                coreDirection = coreDirection,
+                color = amber
+            )
+        }
+        if (darkMoonlessMinutes < 30 && moonIllum >= 45) {
+            return MilkyWayForecast(
+                status = ObservationStatus.UNAVAILABLE,
+                badge = "Non (Lune)",
+                headline = "Effacée par la clarté de la Lune ($moonIllum%)",
+                detail = "La Lune reste levée durant toute la nuit astronomique et blanchit le fond du ciel.",
+                isCoreSeasonTonight = isCoreSeasonTonight,
+                coreMaxAltitudeDeg = coreMaxAltDeg,
+                coreWindowLabel = coreWindowLabel,
+                coreDirection = coreDirection,
+                color = amber
+            )
+        }
+
+        // Gate 4: Bortle 6 (bright suburbs)
+        if (bortle.bortleClass == 6) {
+            return MilkyWayForecast(
+                status = ObservationStatus.FAINT_OR_PARTIAL,
+                badge = "Très faible",
+                headline = "Quasi invisible à l'œil nu (Bortle 6)",
+                detail = if (isCoreSeasonTonight && coreWindowLabel != null) {
+                    "Le cœur galactique passe au ${coreDirection ?: "Sud"} ($coreWindowLabel), accessible surtout en photo pose longue hors lampadaires."
+                } else {
+                    "En hiver le cœur galactique est caché ; sous Bortle 6 seule l'astrophoto pose longue révèle la bande d'hiver."
+                },
+                isCoreSeasonTonight = isCoreSeasonTonight,
+                coreMaxAltitudeDeg = coreMaxAltDeg,
+                coreWindowLabel = coreWindowLabel,
+                coreDirection = coreDirection,
+                color = amber
+            )
+        }
+
+        // Gate 5: Bortle 5 (peri-urban like Méru) vs Bortle 1–4 (dark rural) vs Unmapped (0)
+        val unmappedSuffix = if (bortle.bortleClass == 0) " (à condition d'être loin des lumières)" else ""
+        return if (isCoreSeasonTonight) {
+            if (bortle.bortleClass == 5) {
+                MilkyWayForecast(
+                    status = ObservationStatus.FAINT_OR_PARTIAL,
+                    badge = "Faible au zénith",
+                    headline = "Visible faiblement au zénith (Bortle 5)",
+                    detail = buildString {
+                        append("Cœur galactique au ${coreDirection ?: "Sud"} ")
+                        if (coreWindowLabel != null) append("($coreWindowLabel, max ${coreMaxAltDeg}°) ")
+                        append("mais atténué par le halo urbain : bien plus net en campagne à 15 min.")
+                    },
+                    isCoreSeasonTonight = true,
+                    coreMaxAltitudeDeg = coreMaxAltDeg,
+                    coreWindowLabel = coreWindowLabel,
+                    coreDirection = coreDirection,
+                    color = cyan
+                )
+            } else {
+                MilkyWayForecast(
+                    status = ObservationStatus.IDEAL,
+                    badge = "Visible !",
+                    headline = "Voie lactée & Cœur galactique visibles$unmappedSuffix",
+                    detail = buildString {
+                        append("Regardez vers le ${coreDirection ?: "Sud"}")
+                        if (coreWindowLabel != null) append(" entre $coreWindowLabel")
+                        append(" (hauteur max ${coreMaxAltDeg}°, ciel noir sans Lune).")
+                    },
+                    isCoreSeasonTonight = true,
+                    coreMaxAltitudeDeg = coreMaxAltDeg,
+                    coreWindowLabel = coreWindowLabel,
+                    coreDirection = coreDirection,
+                    color = green
+                )
+            }
+        } else {
+            // Winter / non-core season: Galactic Core is below the horizon during astronomical night!
+            if (bortle.bortleClass == 5) {
+                MilkyWayForecast(
+                    status = ObservationStatus.FAINT_OR_PARTIAL,
+                    badge = "Très discrète",
+                    headline = "Bande d'hiver très pâle (cœur caché)",
+                    detail = "En cette saison le cœur lumineux (Sagittaire) est sous l'horizon (retour mars–octobre). Sous Bortle 5, la bande d'hiver (Cassiopée/Orion) est à peine perceptible à l'œil nu.",
+                    isCoreSeasonTonight = false,
+                    coreMaxAltitudeDeg = coreMaxAltDeg,
+                    coreWindowLabel = null,
+                    coreDirection = null,
+                    color = amber
+                )
+            } else {
+                MilkyWayForecast(
+                    status = ObservationStatus.GOOD,
+                    badge = "Bande d'hiver",
+                    headline = "Voie lactée d'hiver visible au zénith$unmappedSuffix",
+                    detail = "Le cœur brillant (Sagittaire) est sous l'horizon cette saison (retour mars–octobre), mais l'arche d'hiver (Cassiopée → Orion, max ${archMaxAltDeg}°) traverse le ciel noir sans Lune.",
+                    isCoreSeasonTonight = false,
+                    coreMaxAltitudeDeg = coreMaxAltDeg,
+                    coreWindowLabel = null,
+                    coreDirection = null,
+                    color = cyan
+                )
+            }
+        }
+    }
+}
