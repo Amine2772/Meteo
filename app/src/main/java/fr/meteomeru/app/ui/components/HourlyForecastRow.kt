@@ -191,7 +191,7 @@ fun HourlyForecastRow(
                     isTomorrow = isTomorrow,
                     onClose = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedTimeKey = null
+                        selectedSlotKey = null
                     },
                     modifier = Modifier
                         .fillMaxWidth()
