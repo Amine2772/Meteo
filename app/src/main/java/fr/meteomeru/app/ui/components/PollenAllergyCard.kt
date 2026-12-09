@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.LocalFlorist
@@ -64,6 +63,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.roundedCardSurface
 import fr.meteomeru.app.util.WeatherUnits
 import java.util.Calendar
 import java.util.Locale
@@ -448,23 +448,7 @@ fun PollenAllergyCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val cornerRadius = CornerRadius(22.dp.toPx())
-                val strokeWidth = 1.dp.toPx()
-                val hs = strokeWidth / 2f
-                val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                val sz = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth)
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = tl,
-                        size = sz,
-                        cornerRadius = cornerRadius,
-                        style = Stroke(width = strokeWidth)
-                    )
-                }
-            }
+            .roundedCardSurface(cardBg, cardBorder, cornerRadius = 22.dp)
             .testTag("pollen_allergy_card")
     ) {
         Column(
@@ -571,9 +555,10 @@ fun PollenAllergyCard(
                             )
                         )
                         val borderColor = assessment.overallColor.copy(alpha = 0.35f)
+                        val borderStroke = Stroke(width = sw)
                         onDrawBehind {
                             drawRoundRect(brush = summaryBrush, cornerRadius = cr)
-                            drawRoundRect(color = borderColor, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                            drawRoundRect(color = borderColor, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                         }
                     }
                     .padding(14.dp)
@@ -1000,15 +985,7 @@ private fun SimplePollenPill(
     val pillBg = ext.subtleSurface
     Box(
         modifier = modifier
-            .drawWithCache {
-                val cr = CornerRadius(12.dp.toPx())
-                val border = taxon.color.copy(alpha = 0.28f)
-                val sw = 1.dp.toPx()
-                onDrawBehind {
-                    drawRoundRect(color = pillBg, cornerRadius = cr)
-                    drawRoundRect(color = border, cornerRadius = cr, style = Stroke(width = sw))
-                }
-            }
+            .roundedCardSurface(pillBg, taxon.color.copy(alpha = 0.28f), cornerRadius = 12.dp)
             .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
         Column(
@@ -1074,15 +1051,7 @@ private fun SimpleBodyReactionRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val cr = CornerRadius(14.dp.toPx())
-                val border = accentColor.copy(alpha = 0.25f)
-                val sw = 1.dp.toPx()
-                onDrawBehind {
-                    drawRoundRect(color = rowBg, cornerRadius = cr)
-                    drawRoundRect(color = border, cornerRadius = cr, style = Stroke(width = sw))
-                }
-            }
+            .roundedCardSurface(rowBg, accentColor.copy(alpha = 0.25f), cornerRadius = 14.dp)
             .padding(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {

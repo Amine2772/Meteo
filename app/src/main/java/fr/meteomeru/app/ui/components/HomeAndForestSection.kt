@@ -1,7 +1,6 @@
 package fr.meteomeru.app.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -47,6 +45,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.WeatherCyan
+import fr.meteomeru.app.ui.util.roundedCardSurface
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.WeatherUnits
 import java.util.Locale
@@ -536,28 +535,15 @@ fun ThermalInversionCard(
     Box(
             modifier = modifier
                 .fillMaxWidth()
-                .drawWithCache {
-                    val cornerRadius = CornerRadius(20.dp.toPx())
-                    val strokeWidth = 1.dp.toPx()
-                    val halfStroke = strokeWidth / 2f
-                    val borderTopLeft = androidx.compose.ui.geometry.Offset(halfStroke, halfStroke)
-                    val borderSize = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth)
-                    val borderColor = if (thermalInversion.isInversionActive) {
+                .roundedCardSurface(
+                    backgroundColor = cardBg,
+                    borderColor = if (thermalInversion.isInversionActive) {
                         thermalInversion.badgeColor.copy(alpha = 0.45f)
                     } else {
                         cardBorder
-                    }
-                    onDrawBehind {
-                        drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
-                        drawRoundRect(
-                            color = borderColor,
-                            topLeft = borderTopLeft,
-                            size = borderSize,
-                            cornerRadius = cornerRadius,
-                            style = Stroke(width = strokeWidth)
-                        )
-                    }
-                }
+                    },
+                    cornerRadius = 20.dp
+                )
                 .testTag("thermal_inversion_card")
         ) {
             Column(
@@ -824,23 +810,7 @@ fun HomeComfortCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val cornerRadius = CornerRadius(20.dp.toPx())
-                val strokeWidth = 1.dp.toPx()
-                val hs = strokeWidth / 2f
-                val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                val sz = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth)
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = tl,
-                        size = sz,
-                        cornerRadius = cornerRadius,
-                        style = Stroke(width = strokeWidth)
-                    )
-                }
-            }
+            .roundedCardSurface(cardBg, cardBorder, cornerRadius = 20.dp)
             .testTag("home_comfort_card")
     ) {
             Column(
@@ -1103,23 +1073,7 @@ fun ForestTrailsCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val cornerRadius = CornerRadius(20.dp.toPx())
-                val strokeWidth = 1.dp.toPx()
-                val hs = strokeWidth / 2f
-                val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                val sz = androidx.compose.ui.geometry.Size(size.width - strokeWidth, size.height - strokeWidth)
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = tl,
-                        size = sz,
-                        cornerRadius = cornerRadius,
-                        style = Stroke(width = strokeWidth)
-                    )
-                }
-            }
+            .roundedCardSurface(cardBg, cardBorder, cornerRadius = 20.dp)
             .testTag("forest_trails_card")
     ) {
             Column(

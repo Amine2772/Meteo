@@ -20,20 +20,18 @@
 -if interface * { @retrofit2.http.* <methods>; }
 -keep,allowobfuscation interface <1> extends <1>
 
-# Moshi & Moshi Codegen (@JsonClass)
--keep class fr.meteomeru.app.data.api.** { *; }
--keep class fr.meteomeru.app.data.model.** { *; }
--keep class fr.meteomeru.app.data.local.** { *; }
+# Moshi Codegen (@JsonClass(generateAdapter = true)) — zero reflection, full R8 shrinking on unused model/service code
 -keep class * extends com.squareup.moshi.JsonAdapter {
     public <init>(com.squareup.moshi.Moshi);
     public <init>(com.squareup.moshi.Moshi, java.lang.reflect.Type[]);
 }
--keep @com.squareup.moshi.JsonClass class * { *; }
+-keep @com.squareup.moshi.JsonClass class * {
+    <init>(...);
+}
 -keepclassmembers class * {
     @com.squareup.moshi.Json <fields>;
     @com.squareup.moshi.Json <methods>;
 }
--keep class kotlin.Metadata { *; }
 
 # Room Database
 -keep class * extends androidx.room.RoomDatabase
@@ -49,16 +47,18 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
-# Jetpack Glance & WorkManager
--keep class fr.meteomeru.app.widget.** { *; }
+# Jetpack Glance & WorkManager (keep only reflection-instantiated entry points)
 -keep class fr.meteomeru.app.widget.MeteoMeruWidgetReceiver { *; }
--keep class fr.meteomeru.app.widget.RefreshWeatherWidgetAction { *; }
+-keep class fr.meteomeru.app.widget.RefreshWeatherWidgetAction {
+    public <init>();
+}
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
 -keep class * implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }
--keep class fr.meteomeru.app.worker.** { *; }
--keep class fr.meteomeru.app.worker.WeatherAlertWorker { *; }
+-keep class fr.meteomeru.app.worker.WeatherAlertWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 -keep class * extends androidx.work.CoroutineWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

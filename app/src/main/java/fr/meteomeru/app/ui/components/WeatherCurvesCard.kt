@@ -222,6 +222,7 @@ fun WeatherCurvesCard(
                 val halfStroke = strokeWidth / 2f
                 val borderTopLeft = Offset(halfStroke, halfStroke)
                 val borderSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                val borderStroke = Stroke(width = strokeWidth)
                 onDrawBehind {
                     drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
                     drawRoundRect(
@@ -229,7 +230,7 @@ fun WeatherCurvesCard(
                         topLeft = borderTopLeft,
                         size = borderSize,
                         cornerRadius = cornerRadius,
-                        style = Stroke(width = strokeWidth)
+                        style = borderStroke
                     )
                 }
             }
@@ -496,14 +497,17 @@ fun WeatherCurvesCard(
                             val cr = CornerRadius(12.dp.toPx())
                             val sw = 1.dp.toPx()
                             val hs = sw / 2f
+                            val borderTopLeft = Offset(hs, hs)
+                            val borderSize = Size(size.width - sw, size.height - sw)
+                            val borderStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = tooltipBg, cornerRadius = cr)
                                 drawRoundRect(
                                     color = tooltipBorder,
-                                    topLeft = Offset(hs, hs),
-                                    size = Size(size.width - sw, size.height - sw),
+                                    topLeft = borderTopLeft,
+                                    size = borderSize,
                                     cornerRadius = cr,
-                                    style = Stroke(width = sw)
+                                    style = borderStroke
                                 )
                             }
                         }

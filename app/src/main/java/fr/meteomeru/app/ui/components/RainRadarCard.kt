@@ -310,14 +310,17 @@ fun RainRadarCard(
                 val cornerRadius = CornerRadius(24.dp.toPx())
                 val strokeWidth = 1.dp.toPx()
                 val half = strokeWidth / 2f
+                val borderTopLeft = Offset(half, half)
+                val borderSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                val borderStroke = Stroke(width = strokeWidth)
                 onDrawBehind {
                     drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
                     drawRoundRect(
                         color = cardBorder,
-                        topLeft = Offset(half, half),
-                        size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                        topLeft = borderTopLeft,
+                        size = borderSize,
                         cornerRadius = cornerRadius,
-                        style = Stroke(width = strokeWidth)
+                        style = borderStroke
                     )
                 }
             }

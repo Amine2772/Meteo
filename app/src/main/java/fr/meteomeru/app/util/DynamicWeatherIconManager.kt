@@ -142,15 +142,6 @@ object DynamicWeatherIconManager {
         }
     }
 
-    fun isAutoSyncEnabled(context: Context): Boolean {
-        return try {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(KEY_AUTO_SYNC, false)
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
     fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
         _isAutoSyncFlow.value = enabled
         if (enabled) {

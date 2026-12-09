@@ -169,14 +169,17 @@ fun UvIndexCard(
                     val cr = CornerRadius(16.dp.toPx())
                     val sw = 1.dp.toPx()
                     val hs = sw / 2f
+                    val borderTopLeft = Offset(hs, hs)
+                    val borderSize = Size(size.width - sw, size.height - sw)
+                    val borderStroke = Stroke(width = sw)
                     onDrawBehind {
                         drawRoundRect(color = cardBg, cornerRadius = cr)
                         drawRoundRect(
                             color = cardBorder,
-                            topLeft = Offset(hs, hs),
-                            size = Size(size.width - sw, size.height - sw),
+                            topLeft = borderTopLeft,
+                            size = borderSize,
                             cornerRadius = cr,
-                            style = Stroke(width = sw)
+                            style = borderStroke
                         )
                     }
                 }
@@ -250,14 +253,17 @@ fun UvIndexCard(
                 val cr = CornerRadius(20.dp.toPx())
                 val sw = 1.dp.toPx()
                 val hs = sw / 2f
+                val borderTopLeft = Offset(hs, hs)
+                val borderSize = Size(size.width - sw, size.height - sw)
+                val borderStroke = Stroke(width = sw)
                 onDrawBehind {
                     drawRoundRect(color = cardBg, cornerRadius = cr)
                     drawRoundRect(
                         color = cardBorder,
-                        topLeft = Offset(hs, hs),
-                        size = Size(size.width - sw, size.height - sw),
+                        topLeft = borderTopLeft,
+                        size = borderSize,
                         cornerRadius = cr,
-                        style = Stroke(width = sw)
+                        style = borderStroke
                     )
                 }
             }

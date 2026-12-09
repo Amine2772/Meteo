@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,12 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.util.roundedCardSurface
 
 /**
  * Footer card providing transparency on scientific forecasting models,
@@ -57,21 +51,7 @@ fun FooterInfoCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val cr = CornerRadius(22.dp.toPx())
-                val sw = 1.dp.toPx()
-                val hs = sw / 2f
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = cr)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = Offset(hs, hs),
-                        size = Size(size.width - sw, size.height - sw),
-                        cornerRadius = cr,
-                        style = Stroke(width = sw)
-                    )
-                }
-            }
+            .roundedCardSurface(cardBg, cardBorder, cornerRadius = 22.dp)
             .padding(18.dp)
             .testTag("footer_info_card")
     ) {

@@ -873,29 +873,37 @@ private fun ActivityScoreRing(
         modifier = Modifier.size(56.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(56.dp)) {
-            val sw = 5.5.dp.toPx()
-            val inset = sw / 2f
-            val arcSize = Size(size.width - sw, size.height - sw)
-            drawArc(
-                color = trackColor,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = sw, cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = animatedScoreColor.value,
-                startAngle = -90f,
-                sweepAngle = animatedArcFraction.value * 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = sw, cap = StrokeCap.Round)
-            )
-        }
+        Spacer(
+            modifier = Modifier
+                .size(56.dp)
+                .drawWithCache {
+                    val sw = 5.5.dp.toPx()
+                    val inset = sw / 2f
+                    val topLeft = Offset(inset, inset)
+                    val arcSize = Size(size.width - sw, size.height - sw)
+                    val ringStroke = Stroke(width = sw, cap = StrokeCap.Round)
+                    onDrawBehind {
+                        drawArc(
+                            color = trackColor,
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = ringStroke
+                        )
+                        drawArc(
+                            color = animatedScoreColor.value,
+                            startAngle = -90f,
+                            sweepAngle = animatedArcFraction.value * 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = ringStroke
+                        )
+                    }
+                }
+        )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "$animatedScoreInt",

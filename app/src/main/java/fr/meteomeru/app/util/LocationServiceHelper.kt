@@ -283,45 +283,4 @@ object LocationServiceHelper {
             null
         }
     }
-
-    fun resolveCityLocation(context: Context, latitude: Double, longitude: Double): CityLocation {
-        var cityName = "Ma position"
-        var postalCode = ""
-        var department = "Position GPS"
-        var region = "En direct"
-
-        try {
-            if (Geocoder.isPresent()) {
-                val geocoder = Geocoder(context, Locale.FRANCE)
-                @Suppress("DEPRECATION")
-                val addresses = geocoder.getFromLocation(latitude, longitude, 1)
-                val address = addresses?.firstOrNull()
-                if (address != null) {
-                    cityName = address.locality ?: address.subAdminArea ?: address.adminArea ?: "Ma position"
-                    postalCode = address.postalCode ?: ""
-                    department = address.subAdminArea?.takeIf { it.isNotBlank() }
-                        ?: address.adminArea?.takeIf { it.isNotBlank() }
-                        ?: address.countryName?.takeIf { it.isNotBlank() }
-                        ?: (if (postalCode.isNotBlank()) "($postalCode)" else "Position GPS")
-                    region = address.adminArea?.takeIf { it.isNotBlank() }
-                        ?: address.countryName?.takeIf { it.isNotBlank() }
-                        ?: "En direct"
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Reverse geocoding fallback: ${e.message}")
-        }
-
-        return CityLocation(
-            id = "city_gps",
-            name = cityName,
-            postalCode = postalCode.ifBlank { "GPS" },
-            department = department,
-            region = region,
-            latitude = latitude,
-            longitude = longitude,
-            isGps = true,
-            isDefault = false
-        )
-    }
 }

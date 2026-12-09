@@ -134,6 +134,9 @@ fun RainNextHourCard(
                 val cr = CornerRadius(20.dp.toPx())
                 val sw = 1.dp.toPx()
                 val hs = sw / 2f
+                val borderTopLeft = Offset(hs, hs)
+                val borderSize = Size(size.width - sw, size.height - sw)
+                val borderStroke = Stroke(width = sw)
                 val bgTint = Brush.verticalGradient(
                     listOf(
                         accentBlue.copy(alpha = if (ext.isDark) 0.16f else 0.10f),
@@ -145,10 +148,10 @@ fun RainNextHourCard(
                     drawRoundRect(brush = bgTint, cornerRadius = cr)
                     drawRoundRect(
                         color = borderColor,
-                        topLeft = Offset(hs, hs),
-                        size = Size(size.width - sw, size.height - sw),
+                        topLeft = borderTopLeft,
+                        size = borderSize,
                         cornerRadius = cr,
-                        style = Stroke(width = sw)
+                        style = borderStroke
                     )
                 }
             }

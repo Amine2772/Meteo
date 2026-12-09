@@ -115,13 +115,6 @@ object CityFavoritesManager {
         filtered
     }
 
-    fun reorderFavoriteCity(context: Context, fromIndex: Int, toIndex: Int): List<CityLocation> = synchronized(lock) {
-        val current = getFavoriteCities(context).toMutableList()
-        val reordered = reorderListPreservingGps(current, fromIndex, toIndex)
-        saveFavoriteCities(context, reordered)
-        reordered
-    }
-
     /**
      * Pure list reorder helper (unit-testable without Android Context).
      * Keeps the GPS slot pinned at index 0 while allowing all favorite cities to be freely reordered.

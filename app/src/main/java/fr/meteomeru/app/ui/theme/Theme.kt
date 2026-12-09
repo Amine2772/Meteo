@@ -1,11 +1,8 @@
 package fr.meteomeru.app.ui.theme
 
 import android.app.Activity
-import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,7 +10,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import fr.meteomeru.app.util.WeatherUnits
@@ -36,10 +32,7 @@ data class ExtendedColors(
     val onCardPrimary: Color,
     val onCardSecondary: Color,
     val onCardMuted: Color,
-    val astroCardBackground: Color,
-    val trackBackground: Color,
-    val adCardBackground: Color,
-    val adCardBorder: Color
+    val trackBackground: Color
 ) {
     val textPrimary: Color get() = onCardPrimary
     val textSecondary: Color get() = onCardSecondary
@@ -65,10 +58,7 @@ val DarkExtendedColors = ExtendedColors(
     onCardPrimary = Color.White,
     onCardSecondary = Color(0xFFE2E8F0),
     onCardMuted = TextSecondaryDark,
-    astroCardBackground = Color(0xF20A1226),
-    trackBackground = Color(0x1AFFFFFF),
-    adCardBackground = Color(0xFF1E293B),
-    adCardBorder = Color(0xFF334155)
+    trackBackground = Color(0x1AFFFFFF)
 )
 
 val LightExtendedColors = ExtendedColors(
@@ -88,10 +78,7 @@ val LightExtendedColors = ExtendedColors(
     onCardPrimary = TextPrimaryLight,
     onCardSecondary = Color(0xFF334155),
     onCardMuted = TextSecondaryLight,
-    astroCardBackground = Color(0xF5EFF6FF),
-    trackBackground = Color(0x1F0F172A),
-    adCardBackground = Color(0xFFFFFFFF),
-    adCardBorder = Color(0xFFCBD5E1)
+    trackBackground = Color(0x1F0F172A)
 )
 
 val LocalExtendedColors = staticCompositionLocalOf { DarkExtendedColors }
@@ -140,18 +127,10 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 fun MyApplicationTheme(
     darkTheme: Boolean = true,
-    dynamicColor: Boolean = false,
     units: WeatherUnits = WeatherUnits(),
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
 
     val view = LocalView.current

@@ -71,16 +71,6 @@ object NetworkConnectivityHelper {
     }
 
     /**
-     * Explicit offline notification called when a live network call fails due to no connectivity.
-     */
-    fun markOffline(context: Context) {
-        if (!checkIsOnline(context)) {
-            Log.d(TAG, "Network confirmed OFFLINE via network failure")
-            _isOnline.value = false
-        }
-    }
-
-    /**
      * Start monitoring network state changes with debounced handover detection.
      */
     fun startMonitoring(context: Context) {

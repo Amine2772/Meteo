@@ -188,6 +188,7 @@ fun WeatherHeroCard(
                 val halfStroke = strokeWidth / 2f
                 val borderTopLeft = Offset(halfStroke, halfStroke)
                 val borderSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                val borderStroke = Stroke(width = strokeWidth)
                 val sheenBrush = Brush.verticalGradient(
                     colors = listOf(sheenTop, sheenBottom)
                 )
@@ -199,7 +200,7 @@ fun WeatherHeroCard(
                         topLeft = borderTopLeft,
                         size = borderSize,
                         cornerRadius = cornerRadius,
-                        style = Stroke(width = strokeWidth)
+                        style = borderStroke
                     )
                 }
             }
@@ -503,6 +504,7 @@ fun WeatherHeroCard(
                                 val hs = sw / 2f
                                 val bTopLeft = Offset(hs, hs)
                                 val bSize = Size(size.width - sw, size.height - sw)
+                                val bStroke = Stroke(width = sw)
                                 onDrawBehind {
                                     drawRoundRect(color = bg, cornerRadius = cr)
                                     drawRoundRect(
@@ -510,7 +512,7 @@ fun WeatherHeroCard(
                                         topLeft = bTopLeft,
                                         size = bSize,
                                         cornerRadius = cr,
-                                        style = Stroke(width = sw)
+                                        style = bStroke
                                     )
                                 }
                             }
@@ -579,6 +581,7 @@ fun WeatherHeroCard(
                             val hs = sw / 2f
                             val bTopLeft = Offset(hs, hs)
                             val bSize = Size(size.width - sw, size.height - sw)
+                            val bStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = footerBg, cornerRadius = cr)
                                 drawRoundRect(
@@ -586,7 +589,7 @@ fun WeatherHeroCard(
                                     topLeft = bTopLeft,
                                     size = bSize,
                                     cornerRadius = cr,
-                                    style = Stroke(width = sw)
+                                    style = bStroke
                                 )
                             }
                         }
