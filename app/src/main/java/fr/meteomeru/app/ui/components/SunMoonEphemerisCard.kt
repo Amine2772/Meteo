@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -998,6 +1000,30 @@ fun AstroNightSkyCard(
     val units = LocalWeatherUnits.current
     val astroCardBg = if (ext.isDark) Color(0xF20A1226) else ext.cardBackground
 
+    // Real satellite light-pollution value (D. Lorenz World Atlas / NOAA VIIRS): instant memory lookup,
+    // then one cached background fetch per city (never blocks composition, never re-downloads).
+    val appContext = LocalContext.current.applicationContext
+    val atlasEligible = !city.id.startsWith("egg_")
+    var atlasSample by remember(city.id, city.latitude, city.longitude) {
+        mutableStateOf(
+            if (atlasEligible) fr.meteomeru.app.data.api.LightPollutionAtlasService.peek(city.latitude, city.longitude) else null
+        )
+    }
+    var atlasPending by remember(city.id, city.latitude, city.longitude) {
+        mutableStateOf(atlasEligible && atlasSample == null)
+    }
+    LaunchedEffect(city.id, city.latitude, city.longitude) {
+        if (atlasEligible && atlasSample == null) {
+            atlasSample = fr.meteomeru.app.data.api.LightPollutionAtlasService.resolve(
+                context = appContext,
+                latitude = city.latitude,
+                longitude = city.longitude,
+                persist = !city.isGps
+            )
+        }
+        atlasPending = false
+    }
+
     val nightReport = remember(
         todayForecast?.dateLabel,
         current,
@@ -1008,7 +1034,9 @@ fun AstroNightSkyCard(
         spaceWeather,
         timezoneId,
         activeSource,
-        units.temperature
+        units.temperature,
+        atlasSample,
+        atlasPending
     ) {
         NightSkyAstronomyEngine.analyzeTonight(
             current = current,
@@ -1017,7 +1045,9 @@ fun AstroNightSkyCard(
             spaceWeather = spaceWeather,
             timezoneId = timezoneId,
             activeSource = activeSource,
-            units = units
+            units = units,
+            atlasSample = atlasSample,
+            atlasPending = atlasPending
         )
     }
 
@@ -1741,6 +1771,8 @@ private fun planetDotColor(planetName: String): Color = when {
     else -> Color(0xFF93C5FD)
 }
 
+enum class BortleSource { ATLAS, ESTIMATE, PENDING, UNAVAILABLE, FICTIONAL }
+
 @androidx.compose.runtime.Immutable
 data class BortleProfile(
     val bortleClass: Int,
@@ -1748,7 +1780,12 @@ data class BortleProfile(
     val sqm: String,
     val summary: String,
     val badgeColor: Color,
-    val scorePenalty: Double
+    val scorePenalty: Double,
+    val source: BortleSource = BortleSource.ESTIMATE,
+    /** Ratio artificial / natural sky brightness from the satellite atlas (null when not measured). */
+    val lightPollutionIndex: Double? = null,
+    val atlasYear: Int? = null,
+    val atlasZone: String? = null
 )
 
 private fun haversineDistanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
@@ -1804,11 +1841,111 @@ private fun matchesMappedCityName(nameLower: String, citySet: Set<String>): Bool
 }
 
 /**
- * Determines an indicative Bortle Dark-Sky Scale classification based on published VIIRS / World Atlas
- * light-pollution zones (Falchi et al., 2016) for mapped French & international cities.
- * For unmapped cities, returns an honest unmapped state (bortleClass = 0) instead of fabricating "Bortle 4".
+ * Resolves the light-pollution profile of a city, in order of reliability:
+ *  1. REAL satellite atlas value (D. Lorenz World Atlas, NOAA VIIRS) when already downloaded/cached;
+ *  2. local Falchi-2016 based estimate for known cities while the atlas loads (or offline);
+ *  3. honest "loading" / "unavailable" state — never a fabricated Bortle class.
  */
-internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation): BortleProfile {
+internal fun resolveBortleProfile(
+    city: fr.meteomeru.app.data.model.CityLocation,
+    atlas: fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample? = null,
+    atlasPending: Boolean = false
+): BortleProfile {
+    if (city.id.startsWith("egg_")) return resolveHeuristicBortleProfile(city)
+    if (atlas != null) return atlasBortleProfile(city, atlas)
+    val heuristic = resolveHeuristicBortleProfile(city)
+    if (heuristic.bortleClass > 0) return heuristic
+    return if (atlasPending) {
+        BortleProfile(
+            bortleClass = 0,
+            title = "Pollution lumineuse : analyse en cours…",
+            sqm = "Atlas satellite…",
+            summary = "Téléchargement de la mesure satellite de pollution lumineuse pour ${city.name}.",
+            badgeColor = Color(0xFF94A3B8),
+            scorePenalty = 0.0,
+            source = BortleSource.PENDING
+        )
+    } else {
+        heuristic
+    }
+}
+
+/**
+ * Converts the atlas zenith brightness into an INDICATIVE Bortle class. Mapping follows the atlas author's
+ * own comparison with U.S. National Park Service sky surveys (yellow zones are most often Bortle 5,
+ * orange most often Bortle 6) rather than the over-optimistic correspondences found online.
+ */
+private fun atlasBortleProfile(
+    city: fr.meteomeru.app.data.model.CityLocation,
+    atlas: fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample
+): BortleProfile {
+    val zone = atlas.zone
+    val bortleClass = when (zone) {
+        "0", "1a" -> 1
+        "1b", "2a" -> 2
+        "2b" -> 3
+        "3a", "3b" -> 4
+        "4a", "4b" -> 5
+        "5a", "5b" -> 6
+        "6a", "6b" -> 7
+        "7a" -> 8
+        else -> 9
+    }
+    val label = when (bortleClass) {
+        1 -> "Ciel noir exceptionnel"
+        2 -> "Ciel très sombre"
+        3 -> "Ciel rural sombre"
+        4 -> "Transition rurale"
+        5 -> "Ciel périurbain"
+        6 -> "Banlieue lumineuse"
+        7 -> "Transition urbaine"
+        8 -> "Ciel urbain dense"
+        else -> "Hyper-centre urbain"
+    }
+    val badgeColor = when (bortleClass) {
+        1, 2, 3 -> Color(0xFF10B981)
+        4 -> WeatherAmber
+        5 -> Color(0xFF84CC16)
+        6 -> Color(0xFFEAB308)
+        7 -> Color(0xFFF59E0B)
+        8 -> Color(0xFFF97316)
+        else -> Color(0xFFEF4444)
+    }
+    val scorePenalty = when (bortleClass) {
+        1 -> -0.4
+        2 -> -0.3
+        3 -> -0.2
+        4 -> 0.0
+        5 -> 0.6
+        6 -> 1.4
+        7 -> 2.6
+        8 -> 4.2
+        else -> 5.6
+    }
+    val sqmText = String.format(Locale.FRANCE, "%.2f", atlas.sqm)
+    val lpi = atlas.lightPollutionIndex
+    val lpiText = if (lpi < 10.0) String.format(Locale.FRANCE, "%.1f", lpi) else lpi.roundToInt().toString()
+    return BortleProfile(
+        bortleClass = bortleClass,
+        title = "$label (≈ Bortle $bortleClass)",
+        sqm = "SQM $sqmText • zone $zone",
+        summary = "Atlas satellite ${atlas.atlasYear} pour ${city.name} : ciel au zénith à $sqmText mag/arcsec², " +
+            "éclairage artificiel ≈ ${lpiText}× la lueur naturelle du ciel.",
+        badgeColor = badgeColor,
+        scorePenalty = scorePenalty,
+        source = BortleSource.ATLAS,
+        lightPollutionIndex = lpi,
+        atlasYear = atlas.atlasYear,
+        atlasZone = zone
+    )
+}
+
+/**
+ * Local fallback estimate (works offline, instant) based on published VIIRS / World Atlas zones
+ * (Falchi et al., 2016) for known French & international cities.
+ * For unknown cities returns an honest unavailable state (bortleClass = 0) instead of fabricating "Bortle 4".
+ */
+private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.CityLocation): BortleProfile {
     val nameLower = city.name.lowercase(Locale.FRANCE).trim()
     val postal = city.postalCode.trim()
     val deptLower = city.department.lowercase(Locale.FRANCE)
@@ -1824,7 +1961,8 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
             sqm = "SQM ~21.9 mag/arcsec²",
             summary = "Lieu imaginaire / polaire sans pollution lumineuse à ${city.name} (magn. limite ~7.6).",
             badgeColor = Color(0xFF10B981),
-            scorePenalty = -0.4
+            scorePenalty = -0.4,
+            source = BortleSource.FICTIONAL
         )
 
         city.id == "egg_meru3000" -> BortleProfile(
@@ -1833,7 +1971,8 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
             sqm = "SQM ~21.5 mag/arcsec²",
             summary = "Scénario futuriste zéro-halo à ${city.name}. Voie Lactée détaillée du zénith à l'horizon.",
             badgeColor = Color(0xFF10B981),
-            scorePenalty = -0.2
+            scorePenalty = -0.2,
+            source = BortleSource.FICTIONAL
         )
 
         // CLASSE 9 : Hyper-centres métropolitains mondiaux & Paris intra-muros
@@ -1917,14 +2056,15 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
             scorePenalty = 0.0
         )
 
-        // NON CARTOGRAPHIÉ : Ne jamais inventer "Bortle 4 / Voie Lactée bien visible" pour une ville inconnue !
+        // INDISPONIBLE : Ne jamais inventer "Bortle 4 / Voie Lactée bien visible" pour une ville inconnue !
         else -> BortleProfile(
             bortleClass = 0,
-            title = "Pollution lumineuse : Non cartographiée",
-            sqm = "SQM non mesuré",
-            summary = "Aucune donnée satellite VIIRS embarquée pour ${city.name}. L'indice ci-dessus repose uniquement sur les prévisions météo nocturnes (nuages, Lune, humidité et visibilité).",
+            title = "Pollution lumineuse : indisponible",
+            sqm = "Hors ligne",
+            summary = "Atlas satellite non téléchargé pour ${city.name} (pas de connexion ou zone hors couverture 65°S–75°N). L'indice repose uniquement sur la météo nocturne (nuages, Lune, humidité et visibilité).",
             badgeColor = Color(0xFF94A3B8),
-            scorePenalty = 0.0
+            scorePenalty = 0.0,
+            source = BortleSource.UNAVAILABLE
         )
     }
 }

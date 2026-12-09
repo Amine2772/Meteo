@@ -13,4 +13,5 @@
     <exclude domain="sharedpref" path="meteo_meru_widget_prefs.xml" />
     <exclude domain="sharedpref" path="meteo_meru_notif_prefs.xml" />
     <exclude domain="sharedpref" path="dynamic_weather_icon_prefs.xml" />
+    <exclude domain="sharedpref" path="meteo_meru_lp_atlas.xml" />
 </full-backup-content>

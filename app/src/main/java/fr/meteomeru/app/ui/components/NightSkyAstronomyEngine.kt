@@ -587,10 +587,12 @@ object NightSkyAstronomyEngine {
         timezoneId: String = "Europe/Paris",
         activeSource: WeatherSource = WeatherSource.AROME_HD,
         units: WeatherUnits = WeatherUnits(),
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        atlasSample: fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample? = null,
+        atlasPending: Boolean = false
     ): CompleteNightSkyReport {
         val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
-        val bortle = resolveBortleProfile(city)
+        val bortle = resolveBortleProfile(city, atlasSample, atlasPending)
         val (nightStartMs, nightEndMs) = resolveTonightSpanUtcMs(city.latitude, city.longitude, timezoneId, nowMillis)
         val nightSpanMs = (nightEndMs - nightStartMs).coerceAtLeast(3L * 3600_000L)
         val midNightMs = (nightStartMs + nightEndMs) / 2L
@@ -1120,15 +1122,28 @@ object NightSkyAstronomyEngine {
             )
         }
 
-        val bortlePlainGuide = when (bortle.bortleClass) {
+        val bortleBaseGuide = when (bortle.bortleClass) {
             1, 2, 3 -> "Ciel très sombre : la Voie lactée est évidente à l'œil nu dès que le ciel est dégagé et sans Lune."
             4 -> "Campagne : la Voie lactée se distingue au-dessus de la tête par nuit claire sans Lune (léger halo à l'horizon)."
             5 -> "Périurbain : on voit bien les constellations, mais la Voie lactée reste très pâle au zénith ; mieux vaut s'éloigner de 10–15 km des lumières."
             6 -> "Banlieue éclairée : étoiles principales et planètes faciles, mais la Voie lactée est presque effacée à l'œil nu."
             7 -> "Zone urbaine : halo lumineux fort ; on voit la Lune, les planètes et les étoiles les plus brillantes."
             8, 9 -> "Centre-ville très éclairé : la Voie lactée est invisible ; concentrez-vous sur la Lune et les planètes brillantes."
-            else -> "Pollution lumineuse non cartographiée pour ${city.name} : éloignez-vous des lampadaires pour voir la Voie lactée."
+            else -> if (bortle.source == BortleSource.PENDING) {
+                "Mesure satellite de la pollution lumineuse de ${city.name} en cours de chargement…"
+            } else {
+                "Pollution lumineuse indisponible hors connexion pour ${city.name} : éloignez-vous des lampadaires pour voir la Voie lactée."
+            }
         }
+        val bortlePlainGuide = bortle.lightPollutionIndex?.let { lpi ->
+            val lpiText = if (lpi < 10.0) String.format(Locale.FRANCE, "%.1f", lpi) else lpi.roundToInt().toString()
+            val ratioSentence = if (lpi < 1.0) {
+                "Mesure satellite : l'éclairage artificiel reste plus faible que la lueur naturelle du ciel (≈ ${lpiText}×)."
+            } else {
+                "Mesure satellite : le ciel est ≈ ${lpiText}× plus éclairé par les lumières artificielles que par sa lueur naturelle."
+            }
+            "$ratioSentence $bortleBaseGuide"
+        } ?: bortleBaseGuide
 
         val twilightSummary = run {
             val golden = SolarTwilightCalculator.formatMinutes(twilights.goldenHourEveningStartMins)
@@ -1161,7 +1176,13 @@ object NightSkyAstronomyEngine {
             "Soleil, Lune, Voie lactée & Planètes : calcul astronomique réel (NOAA, Jean Meeus & NASA JPL J2000)",
             "Aurores & vent solaire : NOAA SWPC en direct (${if (spaceWeather.isLiveData) "connecté" else "hors-ligne, non simulé"})",
             "Étoiles filantes : calendrier officiel IMO (International Meteor Organization)",
-            "Pollution lumineuse : échelle de Bortle (2001) • ${if (bortle.bortleClass > 0) "estimation atlas satellite VIIRS (Falchi et al., 2016)" else "commune non cartographiée"}"
+            "Pollution lumineuse : " + when (bortle.source) {
+                BortleSource.ATLAS -> "atlas mondial D. Lorenz ${bortle.atlasYear ?: ""} (satellite NOAA VIIRS, Colorado School of Mines) • luminosité au zénith, équivalent Bortle indicatif"
+                BortleSource.ESTIMATE -> "estimation locale (atlas Falchi et al., 2016) en attendant la mesure satellite"
+                BortleSource.PENDING -> "mesure satellite en cours de chargement"
+                BortleSource.UNAVAILABLE -> "atlas satellite indisponible (hors connexion)"
+                BortleSource.FICTIONAL -> "lieu fictif (easter egg)"
+            }
         )
 
         return CompleteNightSkyReport(
