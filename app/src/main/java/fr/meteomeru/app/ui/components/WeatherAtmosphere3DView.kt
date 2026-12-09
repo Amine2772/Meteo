@@ -277,10 +277,11 @@ fun WeatherAtmosphere3DView(
 
     LaunchedEffect(scene.requiresHighFps, isPaused, isMotionAllowed) {
         if (isPaused || !isMotionAllowed) return@LaunchedEffect
-        // Active precipitation capped at silky 60 fps (-50% background GPU on 120 Hz OLED);
-        // calm sky scenes yield 30 ms between VSyncs so LTPO displays can step down refresh rate (-75% wakeups).
+        // Active precipitation capped at silky 60 fps (-50% background GPU on 120 Hz OLED) with 12 ms yield
+        // so Choreographer doesn't wake at 120 Hz just to skip every other frame;
+        // calm sky scenes yield 30 ms between VSyncs so LTPO displays step down refresh rate (-75% wakeups).
         val minStepNanos = if (scene.requiresHighFps) 15_500_000L else 32_000_000L
-        val idleYieldMs = if (scene.requiresHighFps) 0L else 30L
+        val idleYieldMs = if (scene.requiresHighFps) 12L else 30L
         var lastFrameNanos = 0L
         while (true) {
             if (idleYieldMs > 0L) {

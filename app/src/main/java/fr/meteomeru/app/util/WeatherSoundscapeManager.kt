@@ -178,6 +178,8 @@ object WeatherSoundscapeManager {
 
     fun setSoundEnabled(context: Context, enabled: Boolean) = AudioWeatherManager.setSoundEnabled(context, enabled)
 
+    fun setVolumeLive(volume: Float) = AudioWeatherManager.setVolumeLive(volume)
+
     fun setVolume(context: Context, volume: Float) = AudioWeatherManager.setVolume(context, volume)
 
     fun setAutoSync(context: Context, autoSync: Boolean) = AudioWeatherManager.setAutoSync(context, autoSync)

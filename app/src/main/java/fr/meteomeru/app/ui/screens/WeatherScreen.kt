@@ -426,12 +426,15 @@ fun WeatherScreen(
         )
     }
 
+    var isActiveListScrolling by remember { mutableStateOf(false) }
+
     Box(modifier = modifier.fillMaxSize()) {
         AtmosphereBackgroundLayer(
             displayReport = settledBackgroundReport,
             effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
             isScrollOrSwipeActiveProvider = {
                 isPagerScrolling ||
+                    isActiveListScrolling ||
                     showSettingsDialog ||
                     showCityFavoritesDialog ||
                     showAirQualityDetails
@@ -695,6 +698,16 @@ fun WeatherScreen(
                                     .distinctUntilChanged()
                                     .collect { settled ->
                                         isPageSettled = settled
+                                    }
+                            }
+
+                            LaunchedEffect(pageIndex, pagerState, listState) {
+                                snapshotFlow { pageIndex == pagerState.currentPage && listState.isScrollInProgress }
+                                    .distinctUntilChanged()
+                                    .collect { scrolling ->
+                                        if (pageIndex == pagerState.currentPage) {
+                                            isActiveListScrolling = scrolling
+                                        }
                                     }
                             }
 

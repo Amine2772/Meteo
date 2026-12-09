@@ -336,6 +336,18 @@ class WeatherRepository @JvmOverloads constructor(
         location: fr.meteomeru.app.data.model.CityLocation,
         source: WeatherSource,
         forceRefresh: Boolean
+    ): MeruWeatherReport = getWeatherForLocation(
+        location = location,
+        source = source,
+        forceRefresh = forceRefresh,
+        includeAuxiliaryTelemetry = true
+    )
+
+    suspend fun getWeatherForLocation(
+        location: fr.meteomeru.app.data.model.CityLocation,
+        source: WeatherSource,
+        forceRefresh: Boolean,
+        includeAuxiliaryTelemetry: Boolean
     ): MeruWeatherReport = coroutineScope {
         // Optimize coordinates to 4 decimal places (~11m accuracy) for data compression & cache efficiency
         val lat = round(location.latitude * 10000.0) / 10000.0
@@ -408,7 +420,8 @@ class WeatherRepository @JvmOverloads constructor(
                 isFrenchCity = isFrenchCity,
                 targetTimezone = targetTimezone,
                 isOiseOrMeru = isOiseOrMeru,
-                forceRefresh = forceRefresh
+                forceRefresh = forceRefresh,
+                includeAuxiliaryTelemetry = includeAuxiliaryTelemetry
             )
         }
     }
@@ -422,20 +435,23 @@ class WeatherRepository @JvmOverloads constructor(
         isFrenchCity: Boolean,
         targetTimezone: String,
         isOiseOrMeru: Boolean,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        includeAuxiliaryTelemetry: Boolean = true
     ): MeruWeatherReport = coroutineScope {
         // Ensure Retrofit interfaces & Moshi adapters are warmed up sequentially on IO before parallel async calls
         NetworkClient.warmUp()
 
         try {
-            // Async fetch air quality
+            // Async fetch air quality (bounded timeout so auxiliary latency never delays primary weather)
             val aqiDeferred = async {
-                try {
-                    airQualityApi.getAirQuality(latitude = lat, longitude = lon, timezone = targetTimezone)
-                } catch (ce: kotlinx.coroutines.CancellationException) {
-                    throw ce
-                } catch (_: Exception) {
-                    null
+                kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                    try {
+                        airQualityApi.getAirQuality(latitude = lat, longitude = lon, timezone = targetTimezone)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        null
+                    }
                 }
             }
 
@@ -505,18 +521,20 @@ class WeatherRepository @JvmOverloads constructor(
             // ONLY for Méru / Oise where the Esches valley — Pays de Thelle topography applies
             val plateauDeferred = async {
                 if (isOiseOrMeru) {
-                    try {
-                        val plateauLat = round((lat + 0.027) * 10000.0) / 10000.0
-                        weatherApi.getPlateauProbe(
-                            latitude = plateauLat,
-                            longitude = lon,
-                            elevation = 200.0,
-                            timezone = targetTimezone
-                        )
-                    } catch (ce: kotlinx.coroutines.CancellationException) {
-                        throw ce
-                    } catch (_: Exception) {
-                        null
+                    kotlinx.coroutines.withTimeoutOrNull(4000L) {
+                        try {
+                            val plateauLat = round((lat + 0.027) * 10000.0) / 10000.0
+                            weatherApi.getPlateauProbe(
+                                latitude = plateauLat,
+                                longitude = lon,
+                                elevation = 200.0,
+                                timezone = targetTimezone
+                            )
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
                 } else {
                     null
@@ -526,41 +544,72 @@ class WeatherRepository @JvmOverloads constructor(
             // Fetch official Météo-France departmental vigilance bulletins in parallel (France only)
             val mfVigilanceDeferred = async {
                 if (isFrenchCity) {
-                    try {
-                        fr.meteomeru.app.data.api.MeteoFranceVigilanceService.fetchRemoteDepartmentAlerts(
-                            location = location,
-                            forceRefresh = forceRefresh
-                        )
-                    } catch (ce: kotlinx.coroutines.CancellationException) {
-                        throw ce
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
+                    kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                        try {
+                            fr.meteomeru.app.data.api.MeteoFranceVigilanceService.fetchRemoteDepartmentAlerts(
+                                location = location,
+                                forceRefresh = forceRefresh
+                            )
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    } ?: emptyList()
                 } else {
                     emptyList()
                 }
             }
 
-            // Fetch NOAA SWPC Space Weather (Planetary Kp-index & Solar Wind) in parallel
+            // Fetch NOAA SWPC Space Weather (skip in background Widget/Worker runs to save battery & data)
             val spaceWeatherDeferred = async {
-                try {
-                    fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather(forceRefresh = forceRefresh)
-                } catch (ce: kotlinx.coroutines.CancellationException) {
-                    throw ce
-                } catch (_: Exception) {
-                    fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
+                if (!includeAuxiliaryTelemetry) {
+                    fr.meteomeru.app.data.api.NoaaSpaceWeatherService.getLastKnownSpaceWeather()
+                        ?: fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
+                } else {
+                    kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                        try {
+                            fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather(forceRefresh = forceRefresh)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
+                        }
+                    } ?: (fr.meteomeru.app.data.api.NoaaSpaceWeatherService.getLastKnownSpaceWeather()
+                        ?: fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable())
                 }
             }
 
-            // Prefetch ERA5 month-to-date archive in parallel using the city's estimated local timezone
+            // Prefetch ERA5 month-to-date archive AND non-Oise coordinate normals IN PARALLEL (skip in background Widget/Worker)
             val estimatedCityTz = resolveCityTimeZone(location, if (isFrenchCity) "Europe/Paris" else null)
             val archivePrefetchDeferred = async {
-                try {
-                    fr.meteomeru.app.data.api.ClimateArchiveService.prefetchHistoricalMonthArchive(location, estimatedCityTz)
-                } catch (ce: kotlinx.coroutines.CancellationException) {
-                    throw ce
-                } catch (_: Exception) {
+                if (!includeAuxiliaryTelemetry) {
                     null
+                } else {
+                    kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                        try {
+                            fr.meteomeru.app.data.api.ClimateArchiveService.prefetchHistoricalMonthArchive(location, estimatedCityTz)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+            }
+            val era5NormalPrefetchDeferred = async {
+                if (!includeAuxiliaryTelemetry) {
+                    null
+                } else {
+                    kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                        try {
+                            fr.meteomeru.app.data.api.ClimateArchiveService.prefetchCoordinateEra5Normal(location, estimatedCityTz)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
                 }
             }
 
@@ -571,19 +620,26 @@ class WeatherRepository @JvmOverloads constructor(
             val remoteMfAlerts = mfVigilanceDeferred.await()
             val spaceWeather = spaceWeatherDeferred.await()
             archivePrefetchDeferred.await()
+            era5NormalPrefetchDeferred.await()
 
             val exactCityTz = resolveCityTimeZone(location, forecastDto.timezone ?: probDto?.timezone)
-            val climateArchive = try {
-                fr.meteomeru.app.data.api.ClimateArchiveService.fetchClimateArchiveSummary(
-                    location = location,
-                    forecastDto = forecastDto,
-                    probDto = probDto,
-                    cityTimeZone = exactCityTz
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {
+            val climateArchive = if (!includeAuxiliaryTelemetry) {
                 null
+            } else {
+                kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                    try {
+                        fr.meteomeru.app.data.api.ClimateArchiveService.fetchClimateArchiveSummary(
+                            location = location,
+                            forecastDto = forecastDto,
+                            probDto = probDto,
+                            cityTimeZone = exactCityTz
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
             }
 
             val now = System.currentTimeMillis()

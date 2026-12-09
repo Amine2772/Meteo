@@ -904,11 +904,10 @@ fun SunCyclesAndMoonCard(
 
                     Spacer(modifier = Modifier.width(16.dp))
 
-                    // Right: Sculpted 3D Moon cached via Modifier.drawWithCache + graphicsLayer (zero per-frame allocations)
+                    // Right: Sculpted 3D Moon cached via Modifier.drawWithCache (zero per-frame allocations, no redundant HW layer)
                     Spacer(
                         modifier = Modifier
                             .size(64.dp)
-                            .graphicsLayer()
                             .drawWithCache {
                                 val center = Offset(size.width * 0.5f, size.height * 0.5f)
                                 val radius = size.width * 0.40f

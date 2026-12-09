@@ -438,7 +438,9 @@ class RefreshWeatherWidgetAction : ActionCallback {
                 val repo = WeatherRepository(cacheDao = cacheDao)
                 val report = repo.getWeatherForLocation(
                     location = targetCity,
-                    source = savedSource
+                    source = savedSource,
+                    forceRefresh = true,
+                    includeAuxiliaryTelemetry = false
                 )
                 WeatherWidgetUpdater.saveAndRefreshWidgetNow(appCtx, targetCity, report)
             } catch (ce: kotlinx.coroutines.CancellationException) {

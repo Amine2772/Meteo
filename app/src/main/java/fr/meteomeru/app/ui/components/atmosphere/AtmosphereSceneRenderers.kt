@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -20,9 +21,27 @@ private val FOG_BANK_HEIGHTS = floatArrayOf(0.27f, 0.44f, 0.61f, 0.78f)
 private val FOG_BANK_SPEEDS = floatArrayOf(0.18f, -0.24f, 0.32f, -0.20f)
 private val FOG_BANK_ALPHAS = floatArrayOf(0.55f, 0.72f, 0.86f, 1.0f)
 
+// Pre-built unit-radius cumulus silhouettes (scaled/translated via Canvas transform: 0 Bézier rebuilds per frame!)
+private val UNIT_CLOUD_BODY_PATH = Path().apply {
+    moveTo(-1.45f, 0.30f)
+    cubicTo(-1.62f, -0.18f, -1.04f, -0.58f, -0.54f, -0.32f)
+    cubicTo(-0.34f, -1.02f, 0.40f, -1.02f, 0.58f, -0.30f)
+    cubicTo(1.08f, -0.52f, 1.60f, -0.12f, 1.42f, 0.30f)
+    cubicTo(0.86f, 0.52f, -0.86f, 0.52f, -1.45f, 0.30f)
+    close()
+}
+
+private val UNIT_CLOUD_RIM_PATH = Path().apply {
+    moveTo(-0.96f, -0.14f)
+    cubicTo(-0.74f, -0.50f, -0.36f, -0.86f, 0.04f, -0.82f)
+    cubicTo(0.46f, -0.78f, 0.88f, -0.42f, 0.96f, -0.12f)
+    cubicTo(0.44f, -0.34f, -0.42f, -0.36f, -0.96f, -0.14f)
+    close()
+}
+
 // =========================================================================
 // SHARED VOLUMETRIC 3D DRIFTING CLOUDS
-// Unified cubic-Bézier silhouettes: 0 Venn-diagram seams, 0 allocations, -62% draw calls!
+// Unified unit cubic-Bézier silhouettes: 0 Venn-diagram seams, 0 allocations, 0 per-frame Path rebuilds!
 // =========================================================================
 
 internal fun DrawScope.drawVolumetricDriftingClouds(
@@ -72,52 +91,14 @@ internal fun DrawScope.drawVolumetricDriftingClouds(
             size = Size(r * 2.88f, r * 0.74f)
         )
 
-        // 2. Single unified organic cumulus silhouette (zero internal Venn-diagram seams!)
-        cloudPath.rewind()
-        cloudPath.moveTo(cx - r * 1.45f, cy + r * 0.30f)
-        cloudPath.cubicTo(
-            cx - r * 1.62f, cy - r * 0.18f,
-            cx - r * 1.04f, cy - r * 0.58f,
-            cx - r * 0.54f, cy - r * 0.32f
-        )
-        cloudPath.cubicTo(
-            cx - r * 0.34f, cy - r * 1.02f,
-            cx + r * 0.40f, cy - r * 1.02f,
-            cx + r * 0.58f, cy - r * 0.30f
-        )
-        cloudPath.cubicTo(
-            cx + r * 1.08f, cy - r * 0.52f,
-            cx + r * 1.60f, cy - r * 0.12f,
-            cx + r * 1.42f, cy + r * 0.30f
-        )
-        cloudPath.cubicTo(
-            cx + r * 0.86f, cy + r * 0.52f,
-            cx - r * 0.86f, cy + r * 0.52f,
-            cx - r * 1.45f, cy + r * 0.30f
-        )
-        cloudPath.close()
-        drawPath(path = cloudPath, color = bodyColor.copy(alpha = lobeBodyA))
-
-        // 3. Soft sunlit / silver-moonlit upper crest highlight
-        cloudRimPath.rewind()
-        cloudRimPath.moveTo(cx - r * 0.96f, cy - r * 0.14f)
-        cloudRimPath.cubicTo(
-            cx - r * 0.74f, cy - r * 0.50f,
-            cx - r * 0.36f, cy - r * 0.86f,
-            cx + r * 0.04f, cy - r * 0.82f
-        )
-        cloudRimPath.cubicTo(
-            cx + r * 0.46f, cy - r * 0.78f,
-            cx + r * 0.88f, cy - r * 0.42f,
-            cx + r * 0.96f, cy - r * 0.12f
-        )
-        cloudRimPath.cubicTo(
-            cx + r * 0.44f, cy - r * 0.34f,
-            cx - r * 0.42f, cy - r * 0.36f,
-            cx - r * 0.96f, cy - r * 0.14f
-        )
-        cloudRimPath.close()
-        drawPath(path = cloudRimPath, color = rimColor.copy(alpha = lobeRimA))
+        // 2 & 3. Render cached unit-radius cumulus silhouette & sunlit crest via GPU matrix transform
+        withTransform({
+            translate(left = cx, top = cy)
+            scale(scaleX = r, scaleY = r, pivot = Offset.Zero)
+        }) {
+            drawPath(path = UNIT_CLOUD_BODY_PATH, color = bodyColor.copy(alpha = lobeBodyA))
+            drawPath(path = UNIT_CLOUD_RIM_PATH, color = rimColor.copy(alpha = lobeRimA))
+        }
     }
 }
 

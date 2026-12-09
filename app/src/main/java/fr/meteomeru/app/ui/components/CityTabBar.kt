@@ -110,12 +110,14 @@ fun CityTabBar(
         }
     }
 
-    // Fallback iOS spring float state when livePageOffsetProvider is not supplied
-    val animatedSelectedPage = animateFloatAsState(
-        targetValue = selectedCityIndex.toFloat(),
-        animationSpec = IosMotion.SnappyFloatSpring,
-        label = "city_dots_indicator"
-    )
+    // Fallback iOS spring float state ONLY when livePageOffsetProvider is not supplied (skips 120 Hz spring otherwise)
+    val animatedSelectedPage = if (livePageOffsetProvider == null) {
+        animateFloatAsState(
+            targetValue = selectedCityIndex.toFloat(),
+            animationSpec = IosMotion.SnappyFloatSpring,
+            label = "city_dots_indicator"
+        )
+    } else null
 
     Column(
         modifier = modifier
@@ -350,7 +352,7 @@ fun CityTabBar(
 
                         onDrawBehind {
                             if (count <= 0) return@onDrawBehind
-                            val currentPos = (livePageOffsetProvider?.invoke() ?: animatedSelectedPage.value)
+                            val currentPos = (livePageOffsetProvider?.invoke() ?: animatedSelectedPage?.value ?: selectedCityIndex.toFloat())
                                 .coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
                             var totalW = (count - 1) * gap
                             for (i in 0 until count) {

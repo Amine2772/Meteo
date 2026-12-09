@@ -12,10 +12,11 @@ data class VersionRelease(
 )
 
 object AppVersionInfo {
-    val currentVersionName: String = BuildConfig.VERSION_NAME
-    val currentVersionCode: Int = BuildConfig.VERSION_CODE
+    const val currentVersionName: String = BuildConfig.VERSION_NAME
+    const val currentVersionCode: Int = BuildConfig.VERSION_CODE
 
-    val releaseHistory = listOf(
+    val releaseHistory: List<VersionRelease> by lazy {
+        listOf(
         VersionRelease(
             version = "3.1.0",
             buildNumber = 24,
@@ -344,5 +345,6 @@ object AppVersionInfo {
                 "Vitesse du vent, rafales avec boussole dynamique et prévisions 7 jours"
             )
         )
-    )
+        )
+    }
 }

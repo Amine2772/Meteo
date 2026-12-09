@@ -6,7 +6,6 @@ import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.data.repository.WeatherRepository
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.resetMain
@@ -189,9 +188,7 @@ class ExampleUnitTest {
   @Test
   fun testMoshiParsingWithNullsInLists() {
     // Verifies the fix for 'Connexion météo interrompue' caused by nulls in Open-Meteo responses
-    val moshi = Moshi.Builder()
-      .addLast(KotlinJsonAdapterFactory())
-      .build()
+    val moshi = Moshi.Builder().build()
     val adapter = moshi.adapter(ForecastResponseDto::class.java)
 
     val jsonSample = """

@@ -172,21 +172,20 @@ private fun AnimatedModernWeatherIcon(
 
     // LTPO & battery-aware motion gate: pauses smoothly without tearing down the composable tree
     val isMotionAllowed = fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed()
-    val clockRadiansState = remember { mutableFloatStateOf(0f) }
     val phaseState = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(enableSubtleMotion, isMotionAllowed, freezeMotion) {
         if (!enableSubtleMotion || !isMotionAllowed || freezeMotion) return@LaunchedEffect
         var lastFrameNanos = 0L
+        var clockRadians = 0f
         val omega = (2.0 * PI / 8.4).toFloat() // 8.4s full breath cycle (matches 4.2s reverse tween)
         while (true) {
             delay(30L)
             withFrameNanos { frameNanos ->
                 if (lastFrameNanos != 0L) {
                     val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.064f)
-                    val nextRad = (clockRadiansState.floatValue + dtSec * omega) % (2f * PI.toFloat())
-                    clockRadiansState.floatValue = nextRad
-                    phaseState.floatValue = sin(nextRad)
+                    clockRadians = (clockRadians + dtSec * omega) % (2f * PI.toFloat())
+                    phaseState.floatValue = sin(clockRadians)
                 }
                 lastFrameNanos = frameNanos
             }

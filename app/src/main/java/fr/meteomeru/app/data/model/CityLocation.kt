@@ -83,8 +83,9 @@ data class CityLocation(
             )
         )
 
-        val POPULAR_FRENCH_CITIES = listOf(
-            MERU,
+        val POPULAR_FRENCH_CITIES: List<CityLocation> by lazy {
+            listOf(
+                MERU,
             // Oise (60) & Bassin de Méru / Vexin-Thelle
             CityLocation("pop_beauvais", "Beauvais", "60000", "Oise (60)", "Hauts-de-France", 49.4333, 2.0833),
             CityLocation("pop_chantilly", "Chantilly", "60500", "Oise (60)", "Hauts-de-France", 49.1944, 2.4706),
@@ -221,13 +222,16 @@ data class CityLocation(
             CityLocation("int_new_york", "New York", "US", "États-Unis", "Amérique du Nord", 40.7128, -74.0060),
             CityLocation("int_dubai", "Dubaï", "AE", "Émirats Arabes Unis", "Moyen-Orient", 25.2048, 55.2708),
             CityLocation("int_tokyo", "Tokyo", "JP", "Japon", "Asie", 35.6762, 139.6503)
-        )
+            )
+        }
 
-        val EASTER_EGG_CITIES = listOf(
-            CityLocation("egg_atlantide", "Atlantide 🧜‍♂️", "99000", "Cité Mythique", "Océan Perdu", 25.0000, -71.0000),
-            CityLocation("egg_poudlard", "Poudlard ⚡", "99734", "Écosse Magique", "Royaume-Uni", 56.4907, -5.0772),
-            CityLocation("egg_polenord", "Village du Père Noël 🎅", "96930", "Laponie Polaire", "Finlande", 66.5436, 25.8472),
-            CityLocation("egg_meru3000", "Méru An 3000 🚀", "60110", "Dôme Climatique", "Hauts-de-France du Futur", 49.2372, 2.1350)
-        )
+        val EASTER_EGG_CITIES: List<CityLocation> by lazy {
+            listOf(
+                CityLocation("egg_atlantide", "Atlantide 🧜‍♂️", "99000", "Cité Mythique", "Océan Perdu", 25.0000, -71.0000),
+                CityLocation("egg_poudlard", "Poudlard ⚡", "99734", "Écosse Magique", "Royaume-Uni", 56.4907, -5.0772),
+                CityLocation("egg_polenord", "Village du Père Noël 🎅", "96930", "Laponie Polaire", "Finlande", 66.5436, 25.8472),
+                CityLocation("egg_meru3000", "Méru An 3000 🚀", "60110", "Dôme Climatique", "Hauts-de-France du Futur", 49.2372, 2.1350)
+            )
+        }
     }
 }

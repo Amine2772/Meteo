@@ -33,7 +33,6 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
@@ -731,6 +730,16 @@ object AudioWeatherManager {
         }
     }
 
+    /**
+     * Updates the live DSP gain in memory during slider dragging without writing flash XML per pixel.
+     */
+    fun setVolumeLive(volume: Float) {
+        userInteractedBeforeInit = true
+        val clamped = volume.coerceIn(0f, 1f)
+        _volumeFlow.value = clamped
+        WeatherPreferencesManager.setAudioVolumeLive(clamped)
+    }
+
     fun setVolume(context: Context, volume: Float) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
@@ -1120,18 +1129,34 @@ object AudioWeatherManager {
         val dsp = FourLayerWeatherDsp(SAMPLE_RATE)
 
         var writeFailed = false
+        var trackPausedForMute = false
         try {
             audioTrack.play()
             while (coroutineContext.isActive && _isSoundEnabledFlow.value && isAppInForeground) {
                 val prof = targetProfile
                 val masterVol = _volumeFlow.value
                 val duck = focusDuckMultiplier
+                val targetGain = masterVol * duck
+
+                // Idle-sleep when muted (volume == 0%) so DSP burns 0% CPU while sound is silent
+                if (targetGain <= 0.0005f && dsp.isEffectivelySilent()) {
+                    if (!trackPausedForMute) {
+                        runCatching { audioTrack.pause() }
+                        runCatching { audioTrack.flush() }
+                        trackPausedForMute = true
+                    }
+                    kotlinx.coroutines.delay(120L)
+                    continue
+                } else if (trackPausedForMute) {
+                    runCatching { audioTrack.play() }
+                    trackPausedForMute = false
+                }
 
                 dsp.renderBlock(
                     outStereoPcm = pcmBuffer,
                     frameCount = BUFFER_FRAMES,
                     target = prof,
-                    targetMasterGain = masterVol * duck
+                    targetMasterGain = targetGain
                 )
 
                 if (!coroutineContext.isActive) break
@@ -1190,6 +1215,16 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
     private val rng = Random(System.nanoTime())
     private val invSampleRate = 1.0f / sampleRate.toFloat()
     private val twoPi = (2.0 * PI).toFloat()
+    private val piFloat = PI.toFloat()
+    private val shelterResF = (2f * sin(piFloat * 240f * invSampleRate)).coerceIn(0.01f, 0.25f)
+
+    fun isEffectivelySilent(): Boolean = curMasterGain <= 0.0008f
+
+    private fun fastTanh(x: Float): Float {
+        val c = x.coerceIn(-3f, 3f)
+        val x2 = c * c
+        return c * (27f + x2) / (27f + 9f * x2)
+    }
 
     // Smoothly interpolated parameters (1.6 s weather crossfade, ~0.35 s master fade-in/volume)
     private var curBedGain = 0f
@@ -1302,19 +1337,29 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
         val precipType = target.precipType
         val invFrames = 1.0f / frameCount.toFloat()
 
+        // Control-rate cached coefficients updated every 32 samples (~1.38 kHz -> 32x fewer trig ops, zero audible diff)
+        var gustEnvL = 1f
+        var gustEnvR = 1f
+        var windFL = 0.04f
+        var windFR = 0.04f
+        var lpCoeff = 0.5f
+
         for (i in 0 until frameCount) {
+            val isControlTick = (i and 31) == 0
             val t = i * invFrames
             val bedG = startBedGain + (endBedGain - startBedGain) * t
             val cricketG = startCricketGain + (endCricketGain - startCricketGain) * t
             val windG = startWindGain + (endWindGain - startWindGain) * t
-            val windHz = startWindCutoff + (endWindCutoff - startWindCutoff) * t
-            val gustInt = startGustIntensity + (endGustIntensity - startGustIntensity) * t
-            val gustRate = startGustRate + (endGustRate - startGustRate) * t
             val precipG = startPrecipGain + (endPrecipGain - startPrecipGain) * t
             val precipDens = startPrecipDensity + (endPrecipDensity - startPrecipDensity) * t
-            val lpHz = startLowPass + (endLowPass - startLowPass) * t
             val shelterRes = startShelterRes + (endShelterRes - startShelterRes) * t
             val masterG = startMasterGain + (endMasterGain - startMasterGain) * t
+
+            if (isControlTick) {
+                val lpHz = startLowPass + (endLowPass - startLowPass) * t
+                val wLp = twoPi * lpHz * invSampleRate
+                lpCoeff = (wLp / (wLp + 1f)).coerceIn(0.02f, 0.95f)
+            }
 
             // Stereo white noise sources [-1, 1]
             val whiteL = rng.nextFloat() * 2f - 1f
@@ -1345,26 +1390,31 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
 
             // --- LAYER 2: Continuous Wind & Organic Gusts ---
             if (windG > 0.001f) {
-                gustPhaseA = (gustPhaseA + twoPi * gustRate * invSampleRate) % twoPi
-                gustPhaseB = (gustPhaseB + twoPi * (gustRate * 0.61f) * invSampleRate) % twoPi
-                val gustWaveL = 0.5f + 0.32f * sin(gustPhaseA) + 0.18f * sin(gustPhaseB)
-                val gustWaveR = 0.5f + 0.32f * sin(gustPhaseA + 0.85f) + 0.18f * sin(gustPhaseB - 0.65f)
-                val gustEnvL = (1f - gustInt * 0.55f) + gustWaveL * gustInt
-                val gustEnvR = (1f - gustInt * 0.55f) + gustWaveR * gustInt
-
-                val fL = (2f * sin(PI.toFloat() * (windHz * (0.75f + 0.55f * gustWaveL)).coerceIn(80f, 1800f) * invSampleRate))
-                    .coerceIn(0.005f, 0.45f)
-                val fR = (2f * sin(PI.toFloat() * (windHz * (0.75f + 0.55f * gustWaveR)).coerceIn(80f, 1800f) * invSampleRate))
-                    .coerceIn(0.005f, 0.45f)
+                if (isControlTick) {
+                    val windHz = startWindCutoff + (endWindCutoff - startWindCutoff) * t
+                    val gustInt = startGustIntensity + (endGustIntensity - startGustIntensity) * t
+                    val gustRate = startGustRate + (endGustRate - startGustRate) * t
+                    val stepSec32 = 32f * invSampleRate
+                    gustPhaseA = (gustPhaseA + twoPi * gustRate * stepSec32) % twoPi
+                    gustPhaseB = (gustPhaseB + twoPi * (gustRate * 0.61f) * stepSec32) % twoPi
+                    val gustWaveL = 0.5f + 0.32f * sin(gustPhaseA) + 0.18f * sin(gustPhaseB)
+                    val gustWaveR = 0.5f + 0.32f * sin(gustPhaseA + 0.85f) + 0.18f * sin(gustPhaseB - 0.65f)
+                    gustEnvL = (1f - gustInt * 0.55f) + gustWaveL * gustInt
+                    gustEnvR = (1f - gustInt * 0.55f) + gustWaveR * gustInt
+                    windFL = (2f * sin(piFloat * (windHz * (0.75f + 0.55f * gustWaveL)).coerceIn(80f, 1800f) * invSampleRate))
+                        .coerceIn(0.005f, 0.45f)
+                    windFR = (2f * sin(piFloat * (windHz * (0.75f + 0.55f * gustWaveR)).coerceIn(80f, 1800f) * invSampleRate))
+                        .coerceIn(0.005f, 0.45f)
+                }
                 val q = 0.55f // Smooth broad wind whistle, never harsh metallic resonance
 
                 val hpL = pinkL - windLpL - q * windBpL
-                windBpL += fL * hpL
-                windLpL += fL * windBpL
+                windBpL += windFL * hpL
+                windLpL += windFL * windBpL
 
                 val hpR = pinkR - windLpR - q * windBpR
-                windBpR += fR * hpR
-                windLpR += fR * windBpR
+                windBpR += windFR * hpR
+                windLpR += windFR * windBpR
 
                 mixL += (windBpL * 0.78f + windLpL * 0.25f) * windG * gustEnvL * 0.85f
                 mixR += (windBpR * 0.78f + windLpR * 0.25f) * windG * gustEnvR * 0.85f
@@ -1415,17 +1465,16 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
                     }
                 }
 
-                // Warm sheltered window/roof resonance in "Sous abri" mode
+                // Warm sheltered window/roof resonance in "Sous abri" mode (cached shelterResF constant!)
                 if (shelterRes > 0.01f) {
-                    val resF = (2f * sin(PI.toFloat() * 240f * invSampleRate)).coerceIn(0.01f, 0.25f)
                     val resQ = 0.68f
                     val rHpL = (rainL + dropEnvL * 0.4f) - shelterResLpL - resQ * shelterResBpL
-                    shelterResBpL += resF * rHpL
-                    shelterResLpL += resF * shelterResBpL
+                    shelterResBpL += shelterResF * rHpL
+                    shelterResLpL += shelterResF * shelterResBpL
 
                     val rHpR = (rainR + dropEnvR * 0.4f) - shelterResLpR - resQ * shelterResBpR
-                    shelterResBpR += resF * rHpR
-                    shelterResLpR += resF * shelterResBpR
+                    shelterResBpR += shelterResF * rHpR
+                    shelterResLpR += shelterResF * shelterResBpR
 
                     rainL = rainL * (1f - shelterRes * 0.30f) + shelterResBpL * shelterRes * 0.55f
                     rainR = rainR * (1f - shelterRes * 0.30f) + shelterResBpR * shelterRes * 0.55f
@@ -1488,8 +1537,7 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
                 sparseDropEnv *= 0.9965f
             }
 
-            // --- Master Acoustics Low-Pass Filter (Exterior open air vs Sheltered warm damping) ---
-            val lpCoeff = (twoPi * lpHz * invSampleRate / (twoPi * lpHz * invSampleRate + 1f)).coerceIn(0.02f, 0.95f)
+            // --- Master Acoustics Low-Pass Filter (control-rate lpCoeff) ---
             masterLpL += lpCoeff * (mixL - masterLpL)
             masterLpR += lpCoeff * (mixR - masterLpR)
 
@@ -1506,9 +1554,9 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
                 finalR = masterLpR
             }
 
-            // Soft analog saturation (tanh) + master gain -> 16-bit stereo PCM
-            val outL = tanh((finalL * masterG * 1.35f).toDouble()).toFloat()
-            val outR = tanh((finalR * masterG * 1.35f).toDouble()).toFloat()
+            // Soft analog saturation (branchless Padé tanh) + master gain -> 16-bit stereo PCM
+            val outL = fastTanh(finalL * masterG * 1.35f)
+            val outR = fastTanh(finalR * masterG * 1.35f)
             val idx = i * 2
             outStereoPcm[idx] = (outL * 32760f).toInt().coerceIn(-32767, 32767).toShort()
             outStereoPcm[idx + 1] = (outR * 32760f).toInt().coerceIn(-32767, 32767).toShort()

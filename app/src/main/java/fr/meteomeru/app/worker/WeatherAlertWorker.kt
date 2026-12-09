@@ -73,7 +73,9 @@ class WeatherAlertWorker(
             val repo = WeatherRepository(cacheDao = cacheDao)
             val report = repo.getWeatherForLocation(
                 location = anchorCity,
-                source = savedSource
+                source = savedSource,
+                forceRefresh = false,
+                includeAuxiliaryTelemetry = false
             )
 
             // Always keep home screen widget fresh and await completion before WorkManager finishes

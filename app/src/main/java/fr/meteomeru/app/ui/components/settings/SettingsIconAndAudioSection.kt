@@ -399,7 +399,11 @@ internal fun SettingsSoundscapeCard() {
             Slider(
                 value = soundVolume,
                 onValueChange = { newVol ->
-                    WeatherSoundscapeManager.setVolume(context, newVol)
+                    // Update DSP gain smoothly in memory without writing SharedPreferences XML on every drag pixel
+                    WeatherSoundscapeManager.setVolumeLive(newVol)
+                },
+                onValueChangeFinished = {
+                    WeatherSoundscapeManager.setVolume(context, soundVolume)
                 },
                 valueRange = 0.0f..1.0f,
                 colors = SliderDefaults.colors(
