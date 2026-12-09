@@ -71,6 +71,9 @@ object MeteoFranceVigilanceService {
         "(?i)\\b(warning|awareness|valid from|moderate|severe|extreme|thunderstorm|wind gusts|rain|snow/ice)\\b"
     )
 
+    private val SENTENCE_END_CHARS = charArrayOf('.', '!', '?')
+    private val VOWEL_ELISION_CHARS = charArrayOf('a', 'e', 'i', 'o', 'u', 'y', 'à', 'â', 'é', 'è', 'ê', 'î', 'ô', 'h')
+
     private fun vigilanceLevelTitle(level: VigilanceLevel): String = when (level) {
         VigilanceLevel.ROUGE -> "Vigilance Rouge"
         VigilanceLevel.ORANGE -> "Vigilance Orange"
@@ -92,17 +95,18 @@ object MeteoFranceVigilanceService {
         val capitalized = cleaned.replaceFirstChar { ch ->
             if (ch.isLowerCase()) ch.titlecase(Locale.FRANCE) else ch.toString()
         }
-        return if (capitalized.last() in charArrayOf('.', '!', '?')) capitalized else "$capitalized."
+        return if (capitalized.last() in SENTENCE_END_CHARS) capitalized else "$capitalized."
     }
 
     private fun formatDePlace(place: String): String {
         val trimmed = place.trim()
         if (trimmed.isEmpty()) return "votre secteur"
         val lower = trimmed.lowercase(Locale.FRANCE)
+        val firstChar = lower.firstOrNull()
         return when {
             lower.startsWith("le ") -> "du ${trimmed.substring(3)}"
             lower.startsWith("les ") -> "des ${trimmed.substring(4)}"
-            lower.firstOrNull() in charArrayOf('a', 'e', 'i', 'o', 'u', 'y', 'à', 'â', 'é', 'è', 'ê', 'î', 'ô', 'h') -> "d'$trimmed"
+            firstChar != null && firstChar in VOWEL_ELISION_CHARS -> "d'$trimmed"
             else -> "de $trimmed"
         }
     }
