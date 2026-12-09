@@ -240,7 +240,9 @@ object RainViewerService {
                         .url(WEATHER_MAPS_URL)
                         .header("User-Agent", TILE_USER_AGENT)
                         .build()
-                    NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
+                    NetworkClient.okHttpClient.newCall(req).let { call ->
+                        with(NetworkClient) { call.awaitResponse() }
+                    }.use { resp ->
                         if (!resp.isSuccessful) return@withContext cachedTimeline
                         val respBody = resp.body ?: return@withContext cachedTimeline
                         if (respBody.contentLength() > MAX_TIMELINE_JSON_BYTES) return@withContext cachedTimeline
@@ -317,7 +319,9 @@ object RainViewerService {
                         .url(url)
                         .header("User-Agent", TILE_USER_AGENT)
                         .build()
-                    NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
+                    NetworkClient.okHttpClient.newCall(req).let { call ->
+                        with(NetworkClient) { call.awaitResponse() }
+                    }.use { resp ->
                         if (!resp.isSuccessful) return@withContext null
                         val respBody = resp.body ?: return@withContext null
                         if (respBody.contentLength() > MAX_TILE_PAYLOAD_BYTES) return@withContext null

@@ -168,7 +168,11 @@ fun RainRadarCard(
 
     // Fetch basemap & reference label tiles strictly when this page is active & not occluded by fullscreen
     LaunchedEffect(isActivePage, showFullscreen, centerTileX, centerTileY, zoom, ext.isDark) {
-        if (!isActivePage || showFullscreen) return@LaunchedEffect
+        if (!isActivePage || showFullscreen) {
+            // Release inline ImageBitmaps immediately when off-screen or occluded by fullscreen radar
+            if (loadedTiles.isNotEmpty()) loadedTiles.clear()
+            return@LaunchedEffect
+        }
         val tileRequests = buildList {
             for (dy in -1..1) {
                 for (dx in -1..1) {
@@ -180,20 +184,23 @@ fun RainRadarCard(
                 }
             }
         }
-        coroutineScope {
-            tileRequests.map { (url, isOpaque) ->
-                async {
-                    val bmp = RainViewerService.getCachedTile(url)
-                        ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
-                    if (bmp != null) loadedTiles[url] = bmp
-                }
-            }.awaitAll()
-        }
-        // Prune stale basemap/label tiles from other zooms or opposite theme to avoid unbounded ImageBitmap retention
         val keepBasemap = tileRequests.mapTo(HashSet<String>(tileRequests.size)) { it.first }
-        loadedTiles.keys.toList().forEach { key ->
-            if (RainViewerService.isBasemapTileUrl(key) && key !in keepBasemap) {
-                loadedTiles.remove(key)
+        try {
+            coroutineScope {
+                tileRequests.map { (url, isOpaque) ->
+                    async {
+                        val bmp = RainViewerService.getCachedTile(url)
+                            ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
+                        if (bmp != null && loadedTiles[url] !== bmp) loadedTiles[url] = bmp
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            // Always prune stale basemap/label tiles even when cancelled mid-pan/zoom
+            loadedTiles.keys.toList().forEach { key ->
+                if (RainViewerService.isBasemapTileUrl(key) && key !in keepBasemap) {
+                    loadedTiles.remove(key)
+                }
             }
         }
     }
@@ -210,26 +217,6 @@ fun RainRadarCard(
                 add(tl.frames[(frameIndex + 1) % tl.frames.size])
             }
         }
-        coroutineScope {
-            framesToLoad.flatMap { frame ->
-                buildList {
-                    for (dy in -1..1) {
-                        for (dx in -1..1) {
-                            val ty = centerTileY + dy
-                            if (RainViewerService.isValidTileY(ty, zoom)) {
-                                add(RainViewerService.buildRadarTileUrl(tl.host, frame.path, zoom, centerTileX + dx, ty))
-                            }
-                        }
-                    }
-                }
-            }.distinct().map { url ->
-                async {
-                    val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
-                    if (bmp != null) loadedTiles[url] = bmp
-                }
-            }.awaitAll()
-        }
-        // Prune stale radar overlay tiles from past zooms or distant frames (retain only prev / current / next frame)
         val keepRadarKeys = HashSet<String>(36)
         val retainFrames = buildList {
             tl.frames.getOrNull(frameIndex)?.let { add(it) }
@@ -248,9 +235,32 @@ fun RainRadarCard(
                 }
             }
         }
-        loadedTiles.keys.toList().forEach { key ->
-            if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadarKeys) {
-                loadedTiles.remove(key)
+        try {
+            coroutineScope {
+                framesToLoad.flatMap { frame ->
+                    buildList {
+                        for (dy in -1..1) {
+                            for (dx in -1..1) {
+                                val ty = centerTileY + dy
+                                if (RainViewerService.isValidTileY(ty, zoom)) {
+                                    add(RainViewerService.buildRadarTileUrl(tl.host, frame.path, zoom, centerTileX + dx, ty))
+                                }
+                            }
+                        }
+                    }
+                }.distinct().map { url ->
+                    async {
+                        val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
+                        if (bmp != null && loadedTiles[url] !== bmp) loadedTiles[url] = bmp
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            // Always prune distant radar frames even if playback/zoom cancels mid-load
+            loadedTiles.keys.toList().forEach { key ->
+                if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadarKeys) {
+                    loadedTiles.remove(key)
+                }
             }
         }
     }
@@ -1008,19 +1018,22 @@ private fun FullscreenRainRadarDialog(
                 }
             }
         }
-        coroutineScope {
-            requests.map { (url, isOpaque) ->
-                async {
-                    val bmp = RainViewerService.getCachedTile(url)
-                        ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
-                    if (bmp != null) fsTiles[url] = bmp
-                }
-            }.awaitAll()
-        }
         val keep = requests.mapTo(HashSet<String>(requests.size)) { it.first }
-        fsTiles.keys.toList().forEach { key ->
-            if (RainViewerService.isBasemapTileUrl(key) && key !in keep) {
-                fsTiles.remove(key)
+        try {
+            coroutineScope {
+                requests.map { (url, isOpaque) ->
+                    async {
+                        val bmp = RainViewerService.getCachedTile(url)
+                            ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
+                        if (bmp != null && fsTiles[url] !== bmp) fsTiles[url] = bmp
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            fsTiles.keys.toList().forEach { key ->
+                if (RainViewerService.isBasemapTileUrl(key) && key !in keep) {
+                    fsTiles.remove(key)
+                }
             }
         }
     }
@@ -1046,19 +1059,21 @@ private fun FullscreenRainRadarDialog(
                 }
             }
         }.distinct()
-
-        coroutineScope {
-            urls.map { url ->
-                async {
-                    val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
-                    if (bmp != null) fsTiles[url] = bmp
-                }
-            }.awaitAll()
-        }
         val keepRadar = urls.toHashSet()
-        fsTiles.keys.toList().forEach { key ->
-            if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadar) {
-                fsTiles.remove(key)
+        try {
+            coroutineScope {
+                urls.map { url ->
+                    async {
+                        val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
+                        if (bmp != null && fsTiles[url] !== bmp) fsTiles[url] = bmp
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            fsTiles.keys.toList().forEach { key ->
+                if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadar) {
+                    fsTiles.remove(key)
+                }
             }
         }
     }

@@ -17,6 +17,7 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -29,6 +30,8 @@ import java.util.Locale
  */
 object WeatherShareHelper {
 
+    private val SAFE_FILENAME_REGEX = Regex("[^a-zA-Z0-9_]")
+
     suspend fun shareWeatherCard(
         context: Context,
         city: CityLocation,
@@ -40,7 +43,7 @@ object WeatherShareHelper {
                 val bitmap = renderWeatherCardBitmap(city, report, units)
                 try {
                     val dir = File(context.cacheDir, "shared_weather").apply { mkdirs() }
-                    val outFile = File(dir, "meteo_${city.id.replace(Regex("[^a-zA-Z0-9_]"), "_")}.png")
+                    val outFile = File(dir, "meteo_${city.id.replace(SAFE_FILENAME_REGEX, "_")}.png")
                     FileOutputStream(outFile).use { fos ->
                         bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
                     }
@@ -72,6 +75,10 @@ object WeatherShareHelper {
             }
             context.startActivity(chooser)
             true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: OutOfMemoryError) {
+            false
         } catch (_: Exception) {
             false
         }

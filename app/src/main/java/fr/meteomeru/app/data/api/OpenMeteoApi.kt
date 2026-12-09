@@ -4,6 +4,8 @@ import android.content.Context
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.Cache
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -14,12 +16,15 @@ import retrofit2.http.Query
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 interface OpenMeteoApi {
 
@@ -108,7 +113,45 @@ interface OpenMeteoGeocodingApi {
 
 object NetworkClient {
     private const val HTTP_CACHE_SIZE_BYTES = 15L * 1024L * 1024L // 15 MB disk cache
-    private const val MAX_TRANSIENT_RETRIES = 2
+    private const val MAX_TRANSIENT_RETRIES = 1
+
+    /**
+     * Suspending, cancellation-aware OkHttp call wrapper: cancels the underlying HTTP socket
+     * immediately when the owning coroutine is cancelled instead of blocking an IO thread until TCP timeout.
+     */
+    internal suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation {
+            runCatching { cancel() }
+        }
+        enqueue(object : Callback {
+            override fun onResponse(call: Call, response: Response) {
+                if (cont.isActive) {
+                    cont.resume(response)
+                } else {
+                    response.close()
+                }
+            }
+
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) {
+                    cont.resumeWithException(e)
+                }
+            }
+        })
+    }
+
+    internal fun readResponseBodyBounded(response: Response, maxBytes: Long = 1024L * 1024L): String? {
+        val body = response.body ?: return null
+        if (body.contentLength() > maxBytes) return null
+        val src = body.source()
+        src.request(maxBytes + 1)
+        if (src.buffer.size > maxBytes) return null
+        return body.string()
+    }
+
+    internal fun clearHttpDiskCache() {
+        runCatching { okHttpClient.cache?.evictAll() }
+    }
 
     @Volatile
     private var httpCacheDir: File? = null
@@ -142,7 +185,12 @@ object NetworkClient {
                 if ((code == 502 || code == 503 || code == 504) && attempt < MAX_TRANSIENT_RETRIES) {
                     response.close()
                     val backoffMs = 280L shl attempt
-                    try { Thread.sleep(backoffMs) } catch (_: InterruptedException) { break }
+                    try {
+                        Thread.sleep(backoffMs)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
                     attempt++
                     continue
                 }
@@ -156,6 +204,7 @@ object NetworkClient {
                 try {
                     Thread.sleep(backoffMs)
                 } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
                     throw ioe
                 }
                 attempt++
@@ -400,9 +449,11 @@ object NoaaSpaceWeatherService {
                             parsed = try {
                                 val reqBuilder = okhttp3.Request.Builder().url(url)
                                 if (forceRefresh) reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
-                                NetworkClient.okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                                NetworkClient.okHttpClient.newCall(reqBuilder.build()).let { call ->
+                                    with(NetworkClient) { call.awaitResponse() }
+                                }.use { resp ->
                                     if (resp.isSuccessful) {
-                                        parseNoaaKpJson(resp.body?.string().orEmpty())
+                                        parseNoaaKpJson(NetworkClient.readResponseBodyBounded(resp, 512L * 1024L).orEmpty())
                                     } else null
                                 }
                             } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -420,9 +471,11 @@ object NoaaSpaceWeatherService {
                             val reqBuilder = okhttp3.Request.Builder()
                                 .url("https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json")
                             if (forceRefresh) reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
-                            NetworkClient.okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                            NetworkClient.okHttpClient.newCall(reqBuilder.build()).let { call ->
+                                with(NetworkClient) { call.awaitResponse() }
+                            }.use { resp ->
                                 if (resp.isSuccessful) {
-                                    parseNoaaSolarWindJson(resp.body?.string().orEmpty())
+                                    parseNoaaSolarWindJson(NetworkClient.readResponseBodyBounded(resp, 256L * 1024L).orEmpty())
                                 } else null
                             }
                         } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -460,6 +513,11 @@ object NoaaSpaceWeatherService {
                 recheck ?: fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
             }
         }
+    }
+
+    fun clearCache() {
+        cachedSpaceWeather = null
+        cachedAtMillis = 0L
     }
 
     fun formatGeomagStatus(kp: Double): String = when {

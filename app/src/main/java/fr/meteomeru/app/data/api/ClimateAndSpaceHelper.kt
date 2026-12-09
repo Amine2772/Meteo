@@ -2,9 +2,8 @@ package fr.meteomeru.app.data.api
 
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.ClimateArchiveSummary
+import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -24,8 +23,13 @@ object ClimateArchiveService {
     private const val MAX_ARCHIVE_CACHE_ENTRIES = 32
     private val monthCache = ConcurrentHashMap<String, ArchiveResponseDto>()
     private val era5CityNormalsCache = ConcurrentHashMap<String, Pair<Double, Double>>()
-    private val archiveFetchMutex = Mutex()
-    private val normalsFetchMutex = Mutex()
+    private val archiveDeduplicator = InFlightRequestDeduplicator<String, ArchiveResponseDto?>()
+    private val normalsDeduplicator = InFlightRequestDeduplicator<String, Pair<Double, Double>?>()
+
+    fun clearCache() {
+        monthCache.clear()
+        era5CityNormalsCache.clear()
+    }
 
     private val OISE_BASSIN_PARISIEN_PREFIXES = setOf(
         "60", "95", "75", "77", "78", "91", "92", "93", "94", "80", "02"
@@ -105,8 +109,8 @@ object ClimateArchiveService {
 
         monthCache[cacheKey]?.let { return@withContext it }
 
-        archiveFetchMutex.withLock {
-            monthCache[cacheKey]?.let { return@withLock it }
+        archiveDeduplicator.execute(cacheKey) {
+            monthCache[cacheKey]?.let { return@execute it }
             try {
                 val fetched = NetworkClient.archiveApi.getHistoricalDaily(
                     latitude = lat,
@@ -132,6 +136,15 @@ object ClimateArchiveService {
      * Fetches a real coordinate-specific ERA5 reference (prior year same calendar month)
      * for cities outside Oise/Bassin Parisien instead of extrapolating from Oise constants.
      */
+    internal suspend fun prefetchCoordinateEra5Normal(
+        location: CityLocation,
+        cityTimeZone: TimeZone = TimeZone.getTimeZone("Europe/Paris")
+    ): Pair<Double, Double>? {
+        if (isOiseOrBassinParisien(location)) return null
+        val monthIdx = Calendar.getInstance(cityTimeZone).get(Calendar.MONTH).coerceIn(0, 11)
+        return fetchCoordinateEra5Normal(location, monthIdx, cityTimeZone)
+    }
+
     private suspend fun fetchCoordinateEra5Normal(
         location: CityLocation,
         monthIdx: Int,
@@ -154,8 +167,8 @@ object ClimateArchiveService {
         val startStr = formatIsoDate(startCal, cityTimeZone)
         val endStr = formatIsoDate(endCal, cityTimeZone)
 
-        return normalsFetchMutex.withLock {
-            era5CityNormalsCache[cacheKey]?.let { return@withLock it }
+        return normalsDeduplicator.execute(cacheKey) {
+            era5CityNormalsCache[cacheKey]?.let { return@execute it }
             try {
                 val dto = NetworkClient.archiveApi.getHistoricalDaily(
                     latitude = lat,

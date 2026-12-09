@@ -180,22 +180,24 @@ object CitySearchEngine {
             }
         }
 
-        return merged.sortedWith(
-            compareByDescending<CityLocation> { city ->
-                val normName = normalizeSearchText(city.name)
-                val normPostal = normalizeSearchText(city.postalCode)
-                when {
-                    normName == normQuery || normPostal == normQuery -> 100
-                    normName.startsWith(normQuery) || normPostal.startsWith(normQuery) -> 80
-                    queryTokens.firstOrNull()?.let { normName.startsWith(it) } == true -> 65
-                    normName.contains(normQuery) -> 50
-                    else -> 25
-                }
-            }.thenByDescending { city ->
-                // Prefer French 5-digit postal codes
-                city.postalCode.length == 5 && city.postalCode.all { it.isDigit() }
+        // Pre-compute normalized keys once in O(N) instead of O(N log N) Normalizer calls inside comparator
+        val scored = merged.map { city ->
+            val normName = normalizeSearchText(city.name)
+            val normPostal = normalizeSearchText(city.postalCode)
+            val score = when {
+                normName == normQuery || normPostal == normQuery -> 100
+                normName.startsWith(normQuery) || normPostal.startsWith(normQuery) -> 80
+                queryTokens.firstOrNull()?.let { normName.startsWith(it) } == true -> 65
+                normName.contains(normQuery) -> 50
+                else -> 25
             }
-        )
+            val isFrench5 = city.postalCode.length == 5 && city.postalCode.all { it.isDigit() }
+            Triple(city, score, isFrench5)
+        }
+        return scored.sortedWith(
+            compareByDescending<Triple<CityLocation, Int, Boolean>> { it.second }
+                .thenByDescending { it.third }
+        ).map { it.first }
     }
 
     suspend fun searchRemoteCities(rawQuery: String): List<CityLocation> = coroutineScope {
@@ -229,7 +231,7 @@ object CitySearchEngine {
         combined
     }
 
-    private fun fetchFromFrenchGouvApi(rawQuery: String): List<CityLocation> {
+    private suspend fun fetchFromFrenchGouvApi(rawQuery: String): List<CityLocation> {
         return try {
             val trimmed = rawQuery.trim()
             val postalMatch = POSTAL_CODE_REGEX.find(trimmed)?.value
@@ -253,9 +255,11 @@ object CitySearchEngine {
                 .header("Accept", "application/json")
                 .build()
 
-            NetworkClient.okHttpClient.newCall(request).execute().use { response ->
+            NetworkClient.okHttpClient.newCall(request).let { call ->
+                with(NetworkClient) { call.awaitResponse() }
+            }.use { response ->
                 if (!response.isSuccessful) return emptyList()
-                val bodyStr = response.body?.string() ?: return emptyList()
+                val bodyStr = NetworkClient.readResponseBodyBounded(response, 512L * 1024L) ?: return emptyList()
                 val jsonArray = JSONArray(bodyStr)
                 val list = ArrayList<CityLocation>(jsonArray.length())
 
@@ -414,6 +418,8 @@ object CitySearchEngine {
                     longitude = lon
                 )
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Exception) {
             emptyList()
         }
@@ -462,28 +468,39 @@ fun CityFavoritesDialog(
         CityLocation.POPULAR_FRENCH_CITIES + CityLocation.EASTER_EGG_CITIES
     }
 
+    val searchGenRef = remember { IntArray(1) }
+
     // Always scroll results list back to the very top when typing a search query
     LaunchedEffect(searchQuery) {
         listState.scrollToItem(0)
+        val myGen = ++searchGenRef[0]
         val trimmed = searchQuery.trim()
         if (trimmed.length < 2) {
             remoteResults = emptyList()
             isSearchingRemote = false
             return@LaunchedEffect
         }
+        // Clear previous query's stale remote matches immediately while fetching the new query
+        remoteResults = emptyList()
         isSearchingRemote = true
         delay(140)
         try {
             val fetched = withContext(Dispatchers.IO) {
                 CitySearchEngine.searchRemoteCities(trimmed)
             }
-            remoteResults = fetched
+            if (searchGenRef[0] == myGen) {
+                remoteResults = fetched
+            }
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (_: Exception) {
-            remoteResults = emptyList()
+            if (searchGenRef[0] == myGen) {
+                remoteResults = emptyList()
+            }
         } finally {
-            isSearchingRemote = false
+            if (searchGenRef[0] == myGen) {
+                isSearchingRemote = false
+            }
         }
     }
 

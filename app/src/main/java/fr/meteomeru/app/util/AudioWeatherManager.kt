@@ -492,7 +492,9 @@ object AudioWeatherManager {
 
     const val DEFAULT_DISCREET_VOLUME = WeatherPreferencesManager.DEFAULT_AUDIO_VOLUME
 
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Serialized single-lane lifecycle dispatcher prevents start/stop/focus races from reordering
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     // Single-threaded DSP dispatcher guarantees two AudioTrack render loops can NEVER overlap on rapid toggles
     private val dspDispatcher = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MeteoMeru-DSP").apply { isDaemon = true }
@@ -1005,6 +1007,11 @@ object AudioWeatherManager {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
         return try {
             val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // Abandon any previous AudioFocusRequest before creating a new one (prevents handle leak on LOSS_TRANSIENT -> GAIN)
+                audioFocusRequest?.let { prev ->
+                    runCatching { am.abandonAudioFocusRequest(prev) }
+                    audioFocusRequest = null
+                }
                 val attrs = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -1112,6 +1119,7 @@ object AudioWeatherManager {
         val pcmBuffer = ShortArray(BUFFER_FRAMES * CHANNELS)
         val dsp = FourLayerWeatherDsp(SAMPLE_RATE)
 
+        var writeFailed = false
         try {
             audioTrack.play()
             while (coroutineContext.isActive && _isSoundEnabledFlow.value && isAppInForeground) {
@@ -1130,6 +1138,7 @@ object AudioWeatherManager {
                 val written = audioTrack.write(pcmBuffer, 0, pcmBuffer.size, AudioTrack.WRITE_BLOCKING)
                 if (written < 0) {
                     Log.w(TAG, "AudioTrack write returned error code $written")
+                    writeFailed = true
                     break
                 }
             }
@@ -1137,7 +1146,7 @@ object AudioWeatherManager {
             throw ce
         } catch (t: Throwable) {
             Log.e(TAG, "DSP audio loop error", t)
-            _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
+            writeFailed = true
         } finally {
             runCatching {
                 if (audioTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
@@ -1152,6 +1161,16 @@ object AudioWeatherManager {
                     renderJob = null
                     activeRenderJob = null
                     unregisterBecomingNoisyReceiverLocked()
+                    if (!pausedByTransientFocusLoss) {
+                        abandonAudioFocus(context)
+                    }
+                    if (writeFailed) {
+                        _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
+                    } else if (!_isSoundEnabledFlow.value) {
+                        _playbackStatusFlow.value = AudioPlaybackStatus.IDLE
+                    } else if (!isAppInForeground) {
+                        _playbackStatusFlow.value = AudioPlaybackStatus.PAUSED_BACKGROUND
+                    }
                 }
             }
         }

@@ -154,6 +154,11 @@ object MeteoFranceVigilanceService {
     private var cachedMeteoAlarmXml: Pair<Long, String>? = null
     private const val CACHE_VALIDITY_MS = 10 * 60 * 1000L // 10 minutes cache
 
+    fun clearCache() {
+        departmentCache.clear()
+        cachedMeteoAlarmXml = null
+    }
+
     private val FRENCH_DEPT_NAME_ENTRIES_BY_LENGTH by lazy {
         FRENCH_DEPT_NAME_TO_CODE.entries.sortedByDescending { it.key.length }
     }

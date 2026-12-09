@@ -35,7 +35,7 @@ sealed interface WeatherUiState {
 }
 
 class WeatherViewModel @JvmOverloads constructor(
-    private var repository: IWeatherRepository = WeatherRepository()
+    @Volatile private var repository: IWeatherRepository = WeatherRepository()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<WeatherUiState>(WeatherUiState.Loading)
@@ -155,13 +155,20 @@ class WeatherViewModel @JvmOverloads constructor(
 
             _effects3DEnabled.value = effectsEnabled
             _selectedSource.value = savedSource
-            _cities.value = saved
+            // Preserve any live GPS city already resolved before IO restore finished
+            val alreadyResolvedGps = _currentGpsLocation.value
+            val mergedSaved = if (alreadyResolvedGps != null) {
+                saved.map { if (it.isGps) alreadyResolvedGps else it }
+            } else {
+                saved
+            }
+            _cities.value = mergedSaved
             _selectedCityIndex.value = validIdx
             _isCitiesInitialized.value = true
 
             // Stale-While-Revalidate (TTL 10 min): display local Room cache immediately (< 50 ms)
             // and trigger a silent background network refresh ONLY if missing or older than 10 min.
-            val activeCity = saved.getOrNull(validIdx)
+            val activeCity = mergedSaved.getOrNull(validIdx)
             if (activeCity != null) {
                 val activeCached = withContext(Dispatchers.IO) {
                     repository.getCachedReportForLocation(activeCity, _selectedSource.value)
@@ -354,7 +361,7 @@ class WeatherViewModel @JvmOverloads constructor(
                         targets.map { city ->
                             async {
                                 val rep = try {
-                                    repository.getWeatherForLocation(city, targetSource)
+                                    repository.getWeatherForLocation(city, targetSource, forceRefresh = true)
                                 } catch (ce: kotlinx.coroutines.CancellationException) {
                                     throw ce
                                 } catch (_: Exception) {
@@ -365,6 +372,10 @@ class WeatherViewModel @JvmOverloads constructor(
                         }.awaitAll()
                     }
                 }
+
+                // Discard stale batch if user switched weather model while batch was in flight
+                if (_selectedSource.value != targetSource) return@launch
+                val currentCityIds = _cities.value.mapTo(HashSet()) { it.id }
 
                 val mergedReports = _cityReports.value.toMutableMap()
                 val clearedErrors = _cityErrors.value.toMutableMap()
@@ -377,7 +388,7 @@ class WeatherViewModel @JvmOverloads constructor(
                 var widgetReport: MeruWeatherReport? = null
 
                 fetchedPairs.forEach { (city, rep) ->
-                    if (rep != null) {
+                    if (rep != null && city.id in currentCityIds) {
                         val ts = rep.cacheTimestamp ?: System.currentTimeMillis()
                         lastFetchTimes[fetchKey(city.id, targetSource.id)] = ts
                         mergedReports[city.id] = rep
@@ -459,6 +470,10 @@ class WeatherViewModel @JvmOverloads constructor(
                 }
             }
             val targetCity = currentList[index]
+            if (!targetCity.isGps) {
+                manualGpsRefreshJob?.cancel()
+                manualGpsRefreshJob = null
+            }
             // Cancel in-flight fetches for distant cities the user already flicked past (prevents HTTP/GC storms)
             val keepIds = buildSet {
                 add(targetCity.id)
@@ -748,6 +763,10 @@ class WeatherViewModel @JvmOverloads constructor(
                 val report = withContext(Dispatchers.IO) {
                     repository.getWeatherForLocation(city, targetSource, forceRefresh = shouldBypassTtl)
                 }
+                // Discard stale response if user switched model or removed this city while in flight
+                if (_selectedSource.value != targetSource || _cities.value.none { it.id == city.id }) {
+                    return@launch
+                }
                 val fetchedAt = report.cacheTimestamp ?: System.currentTimeMillis()
                 lastFetchTimes[cacheKey] = fetchedAt
                 val newMap = _cityReports.value.toMutableMap()
@@ -786,6 +805,9 @@ class WeatherViewModel @JvmOverloads constructor(
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (_: Exception) {
+                if (_selectedSource.value != targetSource || _cities.value.none { it.id == city.id }) {
+                    return@launch
+                }
                 // Strict offline cache fallback ONLY for this exact city.id — NEVER reuse another city's report
                 val exactCityCache = withContext(Dispatchers.IO) {
                     repository.getCachedReportForLocation(city, targetSource)
@@ -854,6 +876,18 @@ class WeatherViewModel @JvmOverloads constructor(
     fun selectSource(source: WeatherSource) {
         if (_selectedSource.value != source) {
             _selectedSource.value = source
+            neighborPreloadJob?.cancel()
+            allFavoritesRefreshJob?.cancel()
+            citySwitchFetchJob?.cancel()
+            manualGpsRefreshJob?.cancel()
+            manualGpsRefreshJob = null
+            // Cancel all in-flight fetches belonging to the previous model so stale data cannot race back
+            activeFetchJobs.entries.toList().forEach { (key, job) ->
+                if (!key.endsWith("|${source.id}")) {
+                    job.cancel()
+                    activeFetchJobs.remove(key, job)
+                }
+            }
             appContextRef?.let { fr.meteomeru.app.util.WeatherPreferencesManager.setWeatherSource(it, source) }
             loadWeather(forceRefresh = true)
         }

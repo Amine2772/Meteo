@@ -1,9 +1,16 @@
 package fr.meteomeru.app.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "weather_cache")
+@Entity(
+    tableName = "weather_cache",
+    indices = [
+        Index(value = ["cityId"]),
+        Index(value = ["fetchedAtTimestamp"])
+    ]
+)
 data class WeatherCacheEntity(
     @PrimaryKey
     val cacheKey: String, // e.g. "meru_meteofrance" or "${cityId}_${sourceId}"

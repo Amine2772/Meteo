@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class TemperatureUnit(val symbol: String, val label: String) {
@@ -113,6 +114,7 @@ object WeatherPreferencesManager {
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val initLock = Any()
+    private val modifiedBeforeInit = HashSet<String>()
 
     @Volatile
     private var isInitialized = false
@@ -164,18 +166,29 @@ object WeatherPreferencesManager {
             )
             val savedWidgetCityId = prefs.getString(KEY_WIDGET_ALERT_CITY_ID, null)?.takeIf { it.isNotBlank() }
 
-            _unitsFlow.value = WeatherUnits(
-                temperature = temp,
-                windSpeed = wind,
-                pressure = pressure
-            )
-            _themeModeFlow.value = theme
-            _weatherSourceFlow.value = source
-            _audioAcousticsModeFlow.value = acoustics
-            _audioVolumeFlow.value = volume
-            _dashboardModulesFlow.value = modules
-            _widgetAlertCityIdFlow.value = savedWidgetCityId
+            _unitsFlow.update { cur ->
+                WeatherUnits(
+                    temperature = if (KEY_TEMP_UNIT in modifiedBeforeInit) cur.temperature else temp,
+                    windSpeed = if (KEY_WIND_UNIT in modifiedBeforeInit) cur.windSpeed else wind,
+                    pressure = if (KEY_PRESSURE_UNIT in modifiedBeforeInit) cur.pressure else pressure
+                )
+            }
+            if (KEY_THEME_MODE !in modifiedBeforeInit) _themeModeFlow.value = theme
+            if (KEY_WEATHER_SOURCE !in modifiedBeforeInit) _weatherSourceFlow.value = source
+            if (KEY_AUDIO_ACOUSTICS !in modifiedBeforeInit) _audioAcousticsModeFlow.value = acoustics
+            if (KEY_AUDIO_VOLUME !in modifiedBeforeInit) _audioVolumeFlow.value = volume
+            if (KEY_MOD_RAIN_1H !in modifiedBeforeInit) _dashboardModulesFlow.value = modules
+            if (KEY_WIDGET_ALERT_CITY_ID !in modifiedBeforeInit) _widgetAlertCityIdFlow.value = savedWidgetCityId
+            modifiedBeforeInit.clear()
             isInitialized = true
+        }
+    }
+
+    private fun markDirtyIfUninitialized(key: String) {
+        if (!isInitialized) {
+            synchronized(initLock) {
+                if (!isInitialized) modifiedBeforeInit.add(key)
+            }
         }
     }
 
@@ -185,6 +198,7 @@ object WeatherPreferencesManager {
     }
 
     fun setWeatherSource(context: Context, source: WeatherSource) {
+        markDirtyIfUninitialized(KEY_WEATHER_SOURCE)
         _weatherSourceFlow.value = source
         val appContext = context.applicationContext
         ioScope.launch {
@@ -200,6 +214,7 @@ object WeatherPreferencesManager {
     }
 
     fun setAudioAcousticsMode(context: Context, mode: AudioAcousticsMode) {
+        markDirtyIfUninitialized(KEY_AUDIO_ACOUSTICS)
         _audioAcousticsModeFlow.value = mode
         val appContext = context.applicationContext
         ioScope.launch {
@@ -214,8 +229,17 @@ object WeatherPreferencesManager {
         return _audioVolumeFlow.value
     }
 
+    /**
+     * Updates the live in-memory audio volume during slider dragging without writing flash XML on every pixel.
+     */
+    fun setAudioVolumeLive(volume: Float) {
+        markDirtyIfUninitialized(KEY_AUDIO_VOLUME)
+        _audioVolumeFlow.value = volume.coerceIn(0f, 1f)
+    }
+
     fun setAudioVolume(context: Context, volume: Float) {
         val clamped = volume.coerceIn(0f, 1f)
+        markDirtyIfUninitialized(KEY_AUDIO_VOLUME)
         _audioVolumeFlow.value = clamped
         val appContext = context.applicationContext
         ioScope.launch {
@@ -226,7 +250,8 @@ object WeatherPreferencesManager {
     }
 
     fun setTemperatureUnit(context: Context, unit: TemperatureUnit) {
-        _unitsFlow.value = _unitsFlow.value.copy(temperature = unit)
+        markDirtyIfUninitialized(KEY_TEMP_UNIT)
+        _unitsFlow.update { it.copy(temperature = unit) }
         val appContext = context.applicationContext
         ioScope.launch {
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
@@ -237,7 +262,8 @@ object WeatherPreferencesManager {
     }
 
     fun setWindSpeedUnit(context: Context, unit: WindSpeedUnit) {
-        _unitsFlow.value = _unitsFlow.value.copy(windSpeed = unit)
+        markDirtyIfUninitialized(KEY_WIND_UNIT)
+        _unitsFlow.update { it.copy(windSpeed = unit) }
         val appContext = context.applicationContext
         ioScope.launch {
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
@@ -248,7 +274,8 @@ object WeatherPreferencesManager {
     }
 
     fun setPressureUnit(context: Context, unit: PressureUnit) {
-        _unitsFlow.value = _unitsFlow.value.copy(pressure = unit)
+        markDirtyIfUninitialized(KEY_PRESSURE_UNIT)
+        _unitsFlow.update { it.copy(pressure = unit) }
         val appContext = context.applicationContext
         ioScope.launch {
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
@@ -258,6 +285,7 @@ object WeatherPreferencesManager {
     }
 
     fun setThemeMode(context: Context, mode: AppThemeMode) {
+        markDirtyIfUninitialized(KEY_THEME_MODE)
         _themeModeFlow.value = mode
         val appContext = context.applicationContext
         ioScope.launch {
@@ -272,19 +300,23 @@ object WeatherPreferencesManager {
         context: Context,
         transform: (DashboardModulesConfig) -> DashboardModulesConfig
     ) {
-        val updated = transform(_dashboardModulesFlow.value)
-        _dashboardModulesFlow.value = updated
+        markDirtyIfUninitialized(KEY_MOD_RAIN_1H)
+        var updated = _dashboardModulesFlow.value
+        _dashboardModulesFlow.update { cur ->
+            transform(cur).also { updated = it }
+        }
+        val snapshot = updated
         val appContext = context.applicationContext
         ioScope.launch {
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putBoolean(KEY_MOD_RAIN_1H, updated.showRainNextHour)
-                putBoolean(KEY_MOD_RADAR, updated.showRadar)
-                putBoolean(KEY_MOD_ARCHIVE, updated.showClimateArchive)
-                putBoolean(KEY_MOD_ACTIVITY_PLANNER, updated.showActivityPlanner)
-                putBoolean(KEY_MOD_INVERSION, updated.showThermalInversion)
-                putBoolean(KEY_MOD_HOME_FOREST, updated.showHomeAndForest)
-                putBoolean(KEY_MOD_ASTRO, updated.showAstroSpace)
-                putBoolean(KEY_MOD_POLLEN, updated.showPollen)
+                putBoolean(KEY_MOD_RAIN_1H, snapshot.showRainNextHour)
+                putBoolean(KEY_MOD_RADAR, snapshot.showRadar)
+                putBoolean(KEY_MOD_ARCHIVE, snapshot.showClimateArchive)
+                putBoolean(KEY_MOD_ACTIVITY_PLANNER, snapshot.showActivityPlanner)
+                putBoolean(KEY_MOD_INVERSION, snapshot.showThermalInversion)
+                putBoolean(KEY_MOD_HOME_FOREST, snapshot.showHomeAndForest)
+                putBoolean(KEY_MOD_ASTRO, snapshot.showAstroSpace)
+                putBoolean(KEY_MOD_POLLEN, snapshot.showPollen)
             }
         }
     }
@@ -296,6 +328,7 @@ object WeatherPreferencesManager {
 
     fun setWidgetAlertCityId(context: Context, cityId: String?) {
         val normalized = cityId?.takeIf { it.isNotBlank() }
+        markDirtyIfUninitialized(KEY_WIDGET_ALERT_CITY_ID)
         _widgetAlertCityIdFlow.value = normalized
         val appContext = context.applicationContext
         ioScope.launch {

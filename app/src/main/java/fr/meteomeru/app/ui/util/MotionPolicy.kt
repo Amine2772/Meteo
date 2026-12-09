@@ -53,7 +53,7 @@ object MotionPolicyMonitor {
     private val _animationsAllowedFlow = MutableStateFlow(true)
     val animationsAllowedFlow: StateFlow<Boolean> = _animationsAllowedFlow.asStateFlow()
 
-    private fun recomputeAllowed() {
+    private fun recomputeAllowedLocked() {
         val next = isResumed && !isPowerSaveMode && isAnimatorEnabled
         if (_animationsAllowedFlow.value != next) {
             _animationsAllowedFlow.value = next
@@ -75,8 +75,11 @@ object MotionPolicyMonitor {
                     override fun onReceive(ctx: Context?, intent: Intent?) {
                         if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
                             ioScope.launch {
-                                isPowerSaveMode = queryPowerSaveMode(appContext)
-                                recomputeAllowed()
+                                val powerSave = queryPowerSaveMode(appContext)
+                                synchronized(lock) {
+                                    isPowerSaveMode = powerSave
+                                    recomputeAllowedLocked()
+                                }
                             }
                         }
                     }
@@ -95,8 +98,10 @@ object MotionPolicyMonitor {
     }
 
     fun onAppResumed(context: Context) {
-        isResumed = true
-        recomputeAllowed()
+        synchronized(lock) {
+            isResumed = true
+            recomputeAllowedLocked()
+        }
         val appContext = context.applicationContext ?: context
         ensureInitialized(appContext)
         ioScope.launch {
@@ -105,17 +110,25 @@ object MotionPolicyMonitor {
     }
 
     fun onAppPaused() {
-        isResumed = false
-        recomputeAllowed()
+        synchronized(lock) {
+            isResumed = false
+            recomputeAllowedLocked()
+        }
     }
 
     private fun refreshOffMainThread(appContext: Context, force: Boolean) {
         val now = System.currentTimeMillis()
-        if (!force && (now - lastRefreshMs) < 1000L) return
-        lastRefreshMs = now
-        isPowerSaveMode = queryPowerSaveMode(appContext)
-        isAnimatorEnabled = queryAnimatorDurationScaleEnabled(appContext)
-        recomputeAllowed()
+        synchronized(lock) {
+            if (!force && (now - lastRefreshMs) < 1000L) return
+            lastRefreshMs = now
+        }
+        val powerSave = queryPowerSaveMode(appContext)
+        val animatorEnabled = queryAnimatorDurationScaleEnabled(appContext)
+        synchronized(lock) {
+            isPowerSaveMode = powerSave
+            isAnimatorEnabled = animatorEnabled
+            recomputeAllowedLocked()
+        }
     }
 }
 

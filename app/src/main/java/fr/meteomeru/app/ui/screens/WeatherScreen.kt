@@ -721,6 +721,7 @@ fun WeatherScreen(
                                     }
                             }
 
+                            val sectionScrollGenRef = remember { IntArray(1) }
                             val handleSelectSection: (Int) -> Unit = remember(
                                 listState,
                                 sectionLayout,
@@ -730,6 +731,7 @@ fun WeatherScreen(
                                     val clampedRaw = rawSectionIdx.coerceIn(0, sectionLayout.maxSectionIndex)
                                     // 1-tap scroll-to-top when tapping the already-active section pill
                                     val sectionIdx = if (clampedRaw == pageSectionIdx && clampedRaw != 0) 0 else clampedRaw
+                                    val myGen = ++sectionScrollGenRef[0]
                                     sectionScrollJob?.cancel()
                                     programmaticTargetSection = sectionIdx
                                     pageSectionIdx = sectionIdx
@@ -759,7 +761,9 @@ fun WeatherScreen(
                                                 listState.scrollToItem(index = targetItem, scrollOffset = 0)
                                             }
                                         } finally {
-                                            programmaticTargetSection = null
+                                            if (sectionScrollGenRef[0] == myGen) {
+                                                programmaticTargetSection = null
+                                            }
                                         }
                                     }
                                 }

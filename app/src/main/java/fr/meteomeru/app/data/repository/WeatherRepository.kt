@@ -96,7 +96,13 @@ class WeatherRepository @JvmOverloads constructor(
     private val cacheDao: fr.meteomeru.app.data.local.WeatherCacheDao? = null
 ) : IWeatherRepository {
 
-    private val inFlightDeduplicator = InFlightRequestDeduplicator<String, MeruWeatherReport>()
+    // Share process-wide deduplicator in production so ViewModel, Widget & Worker coalesce identical HTTP requests,
+    // while keeping an isolated deduplicator for unit tests injecting mock APIs.
+    private val inFlightDeduplicator = if (weatherApiOverride == null && airQualityApiOverride == null) {
+        sharedInFlightDeduplicator
+    } else {
+        InFlightRequestDeduplicator<String, MeruWeatherReport>()
+    }
 
     private val weatherApi: fr.meteomeru.app.data.api.OpenMeteoApi by lazy {
         weatherApiOverride ?: NetworkClient.weatherApi
@@ -112,24 +118,34 @@ class WeatherRepository @JvmOverloads constructor(
     }
 
     companion object {
-        // Strict per-cityId memory cache so a failing city NEVER inherits another city's report
-        private val lastSuccessfulReportsByCityId = java.util.concurrent.ConcurrentHashMap<String, MeruWeatherReport>()
+        private val sharedInFlightDeduplicator = InFlightRequestDeduplicator<String, MeruWeatherReport>()
+        private val lruCacheLock = Any()
 
-        // In-memory cache aligned with Météo-France AROME 3-hour run cycles (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
-        private val aromeCycleCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MeruWeatherReport>>()
+        // Strict per-cityId LRU memory cache so a failing city NEVER inherits another city's report
+        private val lastSuccessfulReportsByCityId = object : LinkedHashMap<String, MeruWeatherReport>(24, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MeruWeatherReport>?): Boolean =
+                size > MAX_MEMORY_CACHE_ENTRIES
+        }
+
+        // In-memory LRU cache aligned with Météo-France AROME 3-hour run cycles (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
+        private val aromeCycleCache = object : LinkedHashMap<String, Pair<Long, MeruWeatherReport>>(24, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, MeruWeatherReport>>?): Boolean =
+                size > MAX_MEMORY_CACHE_ENTRIES
+        }
 
         private const val AROME_CYCLE_DURATION_MS = 3L * 3600_000L
         private const val AROME_CACHE_MAX_TTL_MS = 20L * 60_000L
         private const val MAX_MEMORY_CACHE_ENTRIES = 24
 
-        private fun <V> putBounded(map: java.util.concurrent.ConcurrentHashMap<String, V>, key: String, value: V) {
-            if (map.size >= MAX_MEMORY_CACHE_ENTRIES && !map.containsKey(key)) {
-                val iter = map.keys.iterator()
-                if (iter.hasNext()) {
-                    map.remove(iter.next())
-                }
-            }
-            map[key] = value
+        private fun <V> getBounded(map: LinkedHashMap<String, V>, key: String): V? =
+            synchronized(lruCacheLock) { map[key] }
+
+        private fun <V> removeBounded(map: LinkedHashMap<String, V>, key: String) {
+            synchronized(lruCacheLock) { map.remove(key) }
+        }
+
+        private fun <V> putBounded(map: LinkedHashMap<String, V>, key: String, value: V) {
+            synchronized(lruCacheLock) { map[key] = value }
         }
 
         fun getAromeRunCycleId(timestampMs: Long): Long = timestampMs / AROME_CYCLE_DURATION_MS
@@ -292,8 +308,14 @@ class WeatherRepository @JvmOverloads constructor(
     }
 
     override suspend fun clearCache() {
-        lastSuccessfulReportsByCityId.clear()
-        aromeCycleCache.clear()
+        synchronized(lruCacheLock) {
+            lastSuccessfulReportsByCityId.clear()
+            aromeCycleCache.clear()
+        }
+        fr.meteomeru.app.data.api.MeteoFranceVigilanceService.clearCache()
+        fr.meteomeru.app.data.api.NoaaSpaceWeatherService.clearCache()
+        fr.meteomeru.app.data.api.ClimateArchiveService.clearCache()
+        NetworkClient.clearHttpDiskCache()
         try {
             cacheDao?.clearAll()
         } catch (ce: CancellationException) {
@@ -323,11 +345,11 @@ class WeatherRepository @JvmOverloads constructor(
 
         if (forceRefresh) {
             // Explicit Pull-to-Refresh / manual refresh MUST bypass the 20-min cycle cache
-            aromeCycleCache.remove(cacheKey)
+            removeBounded(aromeCycleCache, cacheKey)
         } else {
             // Check AROME 3-hour cycle cache (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
             // Also auto-invalidate if live sunrise/sunset crossed or GPS coordinates moved > ~2 km
-            aromeCycleCache[cacheKey]?.let { (cachedAtMs, cachedReport) ->
+            getBounded(aromeCycleCache, cacheKey)?.let { (cachedAtMs, cachedReport) ->
                 val gpsCoordsMatch = !location.isGps ||
                     (kotlin.math.abs(cachedReport.latitude - lat) < 0.02 && kotlin.math.abs(cachedReport.longitude - lon) < 0.02)
                 if (gpsCoordsMatch &&
@@ -361,7 +383,7 @@ class WeatherRepository @JvmOverloads constructor(
                         }
                         return@coroutineScope cachedReport
                     } else {
-                        aromeCycleCache.remove(cacheKey)
+                        removeBounded(aromeCycleCache, cacheKey)
                     }
                 }
             }
@@ -664,16 +686,21 @@ class WeatherRepository @JvmOverloads constructor(
                         spaceWeather = knownSpaceWeather
                     )
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {}
         }
         // Strict per-(cityId, source) lookup first; if falling back to another source for this exact city,
         // preserve its truthful activeSource instead of mislabeling AROME HD data as ECMWF.
-        val exactMemoryCached = lastSuccessfulReportsByCityId[key]
-        if (exactMemoryCached != null) {
+        val exactMemoryCached = getBounded(lastSuccessfulReportsByCityId, key)
+        if (exactMemoryCached != null &&
+            (!location.isGps || (kotlin.math.abs(exactMemoryCached.latitude - lat) < 0.02 && kotlin.math.abs(exactMemoryCached.longitude - lon) < 0.02))
+        ) {
             return@withContext exactMemoryCached.copy(isFromCache = true)
         }
         val sameCityOtherSource = WeatherSource.entries
-            .mapNotNull { candidate -> lastSuccessfulReportsByCityId["${location.id}_${candidate.id}"] }
+            .mapNotNull { candidate -> getBounded(lastSuccessfulReportsByCityId, "${location.id}_${candidate.id}") }
+            .filter { !location.isGps || (kotlin.math.abs(it.latitude - lat) < 0.02 && kotlin.math.abs(it.longitude - lon) < 0.02) }
             .maxByOrNull { it.cacheTimestamp ?: 0L }
         if (sameCityOtherSource != null) {
             return@withContext sameCityOtherSource.copy(isFromCache = true)
