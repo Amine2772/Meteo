@@ -269,8 +269,16 @@ fun AlertBannerCard(
                                             .border(1.dp, bannerColor.copy(alpha = 0.38f), RoundedCornerShape(8.dp))
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
+                                        val hasOfficialMfAlert = remember(alerts) {
+                                            alerts.any { it.sourceLabel.contains("Météo-France", ignoreCase = true) }
+                                        }
                                         AutoResizedText(
-                                            text = if (isFrenchLocation) "Météo-France • $deptBadge" else "Seuils météo • $deptBadge",
+                                            text = when {
+                                                hasOfficialMfAlert -> "Vigilance Météo-France • $deptBadge"
+                                                hasAlerts -> "Suivi prévisionnel • $deptBadge"
+                                                isFrenchLocation -> "Vigilance Météo-France • $deptBadge"
+                                                else -> "Seuils météo • $deptBadge"
+                                            },
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 letterSpacing = 0.2.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -317,7 +325,8 @@ fun AlertBannerCard(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 AutoResizedText(
                                     text = when {
-                                        hasAlerts -> "${alerts.size} alerte(s) active(s) : ${alerts.joinToString { it.phenomenon }}"
+                                        alerts.size == 1 -> "1 alerte active : ${alerts.first().phenomenon}"
+                                        alerts.size > 1 -> "${alerts.size} alertes actives : ${alerts.joinToString(" • ") { it.phenomenon }}"
                                         generalVigilance != VigilanceLevel.VERT -> "Vigilance ${generalVigilance.label} en cours • $cityName"
                                         else -> "Niveau Vert • Situation calme à $cityName"
                                     },
@@ -418,8 +427,15 @@ fun AlertBannerCard(
 
 @Composable
 private fun AlertDetailItem(alert: WeatherAlert) {
-    val alertColor = alert.level.color
     val ext = LocalExtendedColors.current
+    val alertColor = remember(alert.level, ext.isDark) {
+        when (alert.level) {
+            VigilanceLevel.VERT -> if (ext.isDark) Color(0xFF10B981) else Color(0xFF047857)
+            VigilanceLevel.JAUNE -> if (ext.isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
+            VigilanceLevel.ORANGE -> if (ext.isDark) Color(0xFFF97316) else Color(0xFFC2410C)
+            VigilanceLevel.ROUGE -> if (ext.isDark) Color(0xFFEF4444) else Color(0xFFDC2626)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -498,17 +514,19 @@ private fun AlertDetailItem(alert: WeatherAlert) {
                 if (!alert.metricBadge.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(6.dp))
                             .background(alertColor.copy(alpha = 0.16f))
                             .border(1.dp, alertColor.copy(alpha = 0.38f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
-                        Text(
+                        AutoResizedText(
                             text = alert.metricBadge,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.5.sp
                             ),
+                            minFontSize = 8.5.sp,
                             color = ext.textPrimary,
                             maxLines = 1,
                             softWrap = false
@@ -520,8 +538,14 @@ private fun AlertDetailItem(alert: WeatherAlert) {
 
         Spacer(modifier = Modifier.height(6.dp))
 
+        val displayDescription = remember(alert.description) {
+            val trimmed = alert.description.trim()
+            if (trimmed.isEmpty()) "" else trimmed.replaceFirstChar { ch ->
+                if (ch.isLowerCase()) ch.titlecase(java.util.Locale.FRANCE) else ch.toString()
+            }
+        }
         Text(
-            text = alert.description,
+            text = displayDescription,
             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
             color = ext.textPrimary
         )
@@ -529,7 +553,7 @@ private fun AlertDetailItem(alert: WeatherAlert) {
         if (alert.recommendations.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Consignes de prudence :",
+                text = "Consignes de comportement :",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = alertColor
             )

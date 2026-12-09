@@ -67,6 +67,59 @@ object MeteoFranceVigilanceService {
         "majeure", "severe", "intense", "generale", "brutale"
     )
 
+    private val CAP_ENGLISH_BOILERPLATE_REGEX = Regex(
+        "(?i)\\b(warning|awareness|valid from|moderate|severe|extreme|thunderstorm|wind gusts|rain|snow/ice)\\b"
+    )
+
+    private fun vigilanceLevelTitle(level: VigilanceLevel): String = when (level) {
+        VigilanceLevel.ROUGE -> "Vigilance Rouge"
+        VigilanceLevel.ORANGE -> "Vigilance Orange"
+        VigilanceLevel.JAUNE -> "Vigilance Jaune"
+        VigilanceLevel.VERT -> "Vigilance Verte"
+    }
+
+    /**
+     * Guarantees every displayed alert sentence starts with a proper uppercase French letter
+     * and ends with clean punctuation without stray spaces or double periods.
+     */
+    internal fun polishAlertSentence(raw: String): String {
+        val cleaned = raw
+            .replace(HTML_TAG_REGEX, " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+            .trimStart('-', '•', ':', ';', ',', ' ')
+        if (cleaned.isEmpty()) return ""
+        val capitalized = cleaned.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(Locale.FRANCE) else ch.toString()
+        }
+        return if (capitalized.last() in charArrayOf('.', '!', '?')) capitalized else "$capitalized."
+    }
+
+    private fun formatDePlace(place: String): String {
+        val trimmed = place.trim()
+        if (trimmed.isEmpty()) return "votre secteur"
+        val lower = trimmed.lowercase(Locale.FRANCE)
+        return when {
+            lower.startsWith("le ") -> "du ${trimmed.substring(3)}"
+            lower.startsWith("les ") -> "des ${trimmed.substring(4)}"
+            lower.firstOrNull() in charArrayOf('a', 'e', 'i', 'o', 'u', 'y', 'à', 'â', 'é', 'è', 'ê', 'î', 'ô', 'h') -> "d'$trimmed"
+            else -> "de $trimmed"
+        }
+    }
+
+    private fun formatAreaWithOptionalCity(areaDisplay: String, cityName: String): String {
+        val cleanCity = cityName.trim()
+        if (cleanCity.isBlank() || areaDisplay.contains(cleanCity, ignoreCase = true)) {
+            return areaDisplay
+        }
+        return "$areaDisplay ($cleanCity)"
+    }
+
+    private fun isLikelyEnglishCapSummary(text: String): Boolean {
+        val matches = CAP_ENGLISH_BOILERPLATE_REGEX.findAll(text).count()
+        return matches >= 2 && !text.contains("Vigilance", ignoreCase = true) && !text.contains("prév", ignoreCase = true)
+    }
+
     private sealed class VigilanceFetchResult {
         data class Success(val alerts: List<WeatherAlert>) : VigilanceFetchResult()
         data object Failure : VigilanceFetchResult()
@@ -422,17 +475,32 @@ object MeteoFranceVigilanceService {
                 val isWindRainOrStorm = phenomId in listOf("1", "2", "3", "9")
                 val eventBadge = if (isWindRainOrStorm) liveStormName else null
                 val windowLabel = formatOfficialValidityWindow(rec.beginIso, rec.endIso, rec.hasToday, rec.hasTomorrow)
-
-                val desc = buildString {
-                    if (!eventBadge.isNullOrBlank()) {
-                        append("$eventBadge • ")
-                    }
-                    append("${level.label} Météo-France « $phenomenonTitle » en vigueur sur le département $areaDisplay ($cityName)")
-                    if (windowLabel.isNotBlank()) {
-                        append(" — créneau officiel : $windowLabel")
-                    }
-                    append(". Adaptez vos déplacements et suivez les consignes de comportement.")
+                val areaWithCity = formatAreaWithOptionalCity(areaDisplay, cityName)
+                val levelTitle = vigilanceLevelTitle(level)
+                val timeSpanLabel = when {
+                    rec.hasToday && rec.hasTomorrow -> "Aujourd'hui & Demain"
+                    rec.hasTomorrow && !rec.hasToday -> "Demain"
+                    else -> "Aujourd'hui"
                 }
+
+                val desc = polishAlertSentence(
+                    buildString {
+                        if (!eventBadge.isNullOrBlank()) {
+                            append("$eventBadge — ")
+                        }
+                        append("$levelTitle Météo-France « $phenomenonTitle » en vigueur sur le département $areaWithCity")
+                        if (windowLabel.isNotBlank()) {
+                            append(" (créneau officiel : $windowLabel)")
+                        }
+                        append(
+                            when (level) {
+                                VigilanceLevel.ROUGE -> ". Danger majeur : restez impérativement à l'abri et suivez les consignes des autorités."
+                                VigilanceLevel.ORANGE -> ". Phénomène dangereux : limitez vos déplacements et suivez les consignes de sécurité."
+                                else -> ". Soyez attentif si vous pratiquez des activités sensibles au risque météorologique."
+                            }
+                        )
+                    }
+                )
 
                 results.add(
                     WeatherAlert(
@@ -440,7 +508,7 @@ object MeteoFranceVigilanceService {
                         level = level,
                         phenomenon = phenomenonTitle,
                         description = desc,
-                        timeSpan = "Aujourd'hui",
+                        timeSpan = timeSpanLabel,
                         recommendations = getOfficialRecommendationsForPhenomenon(phenomenonTitle, level, cityName),
                         eventName = eventBadge,
                         sourceLabel = "Météo-France Vigilance Officielle ($deptCode)",
@@ -793,12 +861,9 @@ object MeteoFranceVigilanceService {
                                         phenomFr.contains("Orage", ignoreCase = true)
                                     val namedStorm = extractNamedStormOrTornado("$title $summary $event")
                                         ?: (if (isWindRainOrStorm) liveStormName else null)
-                                    val cleanSummary = summary
-                                        .replace(HTML_TAG_REGEX, " ")
-                                        .replace(MULTI_SPACE_REGEX, " ")
-                                        .trim()
+                                    val cleanSummary = polishAlertSentence(summary)
                                     val areaLabel = if (deptName.isNotBlank()) "$deptName ($deptCode)" else cityName
-                                    val finalDesc = if (cleanSummary.length >= 25) {
+                                    val finalDesc = if (cleanSummary.length >= 25 && !isLikelyEnglishCapSummary(cleanSummary)) {
                                         cleanSummary
                                     } else {
                                         buildOfficialMfDescription(phenomFr, level, areaLabel, cityName, namedStorm, null)
@@ -877,7 +942,11 @@ object MeteoFranceVigilanceService {
         val isPeakTomorrow = peakGustEntry != null && firstIsoDate != null &&
             !peakGustEntry.timeFormatted.startsWith(firstIsoDate)
         val peakGustHourLabel = when {
-            current.windGusts >= maxGust24h - 1.0 -> "en cours (${current.timeFormatted})"
+            current.windGusts >= maxGust24h - 1.0 -> if (current.timeFormatted.isNotBlank()) {
+                "en cours (${current.timeFormatted})"
+            } else {
+                "en cours"
+            }
             peakGustEntry != null && isPeakTomorrow -> "demain vers ${peakGustEntry.hourLabel}"
             peakGustEntry != null -> "aujourd'hui vers ${peakGustEntry.hourLabel}"
             (tomorrowDaily?.windGustsMax ?: 0.0) >= maxGust24h - 1.0 -> "demain (${tomorrowDaily?.dayOfWeek ?: "J+1"})"
@@ -915,7 +984,7 @@ object MeteoFranceVigilanceService {
                 )
             )
         } else if (
-            (officialWindAlert?.level == VigilanceLevel.ORANGE) ||
+            (officialWindAlert?.level == VigilanceLevel.ORANGE && maxGust24h >= 70.0) ||
             (officialWindAlert == null && (maxGust24h >= 100.0 || (maxGust24h >= 82.0 && current.surfacePressure <= 998.0)))
         ) {
             val stormTag = resolvedStormName ?: "Fort coup de vent"
@@ -924,7 +993,7 @@ object MeteoFranceVigilanceService {
                     id = "mf_vent_orange",
                     level = VigilanceLevel.ORANGE,
                     phenomenon = "Vent violent",
-                    description = "Alerte vent fort ($stormTag) : fortes rafales jusqu'à ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur le secteur de $areaLabel.",
+                    description = "Alerte vent fort ($stormTag) : fortes rafales jusqu'à ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur le secteur $areaLabel.",
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Vent violent", VigilanceLevel.ORANGE, cityName),
                     eventName = stormTag,
@@ -932,18 +1001,18 @@ object MeteoFranceVigilanceService {
                     metricBadge = "Rafales ${maxGust24h.roundToInt()} km/h"
                 )
             )
-        } else if (maxGust24h >= 62.0 || officialWindAlert != null) {
+        } else if (maxGust24h >= 62.0 || (officialWindAlert != null && maxGust24h >= 55.0)) {
+            val windYellowDesc = if (resolvedStormName != null) {
+                "$resolvedStormName : rafales soutenues atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel. Attention aux chutes de branches et aux objets sensibles au vent."
+            } else {
+                "Rafales soutenues atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel. Attention aux chutes de branches et aux objets sensibles au vent."
+            }
             alerts.add(
                 WeatherAlert(
                     id = "mf_vent_jaune",
                     level = VigilanceLevel.JAUNE,
                     phenomenon = "Vent violent",
-                    description = buildString {
-                        if (resolvedStormName != null) {
-                            append("$resolvedStormName : ")
-                        }
-                        append("rafales soutenues atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel. Attention aux chutes de branches et aux objets sensibles au vent.")
-                    },
+                    description = polishAlertSentence(windYellowDesc),
                     timeSpan = "Aujourd'hui",
                     recommendations = getOfficialRecommendationsForPhenomenon("Vent violent", VigilanceLevel.JAUNE, cityName),
                     eventName = resolvedStormName,
@@ -1150,27 +1219,41 @@ object MeteoFranceVigilanceService {
                     official.level
                 }
                 val combinedEventName = official.eventName ?: matchingPhysical.eventName
-                val combinedDesc = if (matchingPhysical.metricBadge != null && !official.description.contains("km/h") && !official.description.contains("mm")) {
-                    "${official.description} (${matchingPhysical.description})"
+                val officialPolished = polishAlertSentence(official.description)
+                val firstPhysicalSentence = polishAlertSentence(
+                    matchingPhysical.description.substringBefore(". ")
+                )
+                val combinedDesc = if (matchingPhysical.metricBadge != null &&
+                    !officialPolished.contains("km/h") &&
+                    !officialPolished.contains("mm") &&
+                    firstPhysicalSentence.isNotBlank()
+                ) {
+                    "$officialPolished Prévision locale : ${firstPhysicalSentence.replaceFirstChar { it.lowercase(Locale.FRANCE) }}"
                 } else {
-                    official.description
+                    officialPolished
+                }
+                val combinedBadge = when {
+                    official.metricBadge != null && matchingPhysical.metricBadge != null &&
+                        !official.metricBadge.equals(matchingPhysical.metricBadge, ignoreCase = true) ->
+                        "${matchingPhysical.metricBadge} • ${official.metricBadge}"
+                    else -> matchingPhysical.metricBadge ?: official.metricBadge
                 }
                 merged.add(
                     official.copy(
                         level = maxLevel,
                         eventName = combinedEventName,
-                        metricBadge = matchingPhysical.metricBadge ?: official.metricBadge,
+                        metricBadge = combinedBadge,
                         description = combinedDesc
                     )
                 )
             } else {
-                merged.add(official)
+                merged.add(official.copy(description = polishAlertSentence(official.description)))
             }
         }
 
         for (phys in physicalAlerts) {
             if (phys.id !in matchedPhysicalIds) {
-                merged.add(phys)
+                merged.add(phys.copy(description = polishAlertSentence(phys.description)))
             }
         }
 
@@ -1347,16 +1430,14 @@ object MeteoFranceVigilanceService {
         bulletinText: String?
     ): String {
         if (!bulletinText.isNullOrBlank()) {
-            return bulletinText
+            return polishAlertSentence(bulletinText)
         }
-        val levelLabel = when (level) {
-            VigilanceLevel.ROUGE -> "Vigilance Rouge"
-            VigilanceLevel.ORANGE -> "Vigilance Orange"
-            VigilanceLevel.JAUNE -> "Vigilance Jaune"
-            VigilanceLevel.VERT -> "Vigilance Verte"
-        }
-        val eventPrefix = if (!eventName.isNullOrBlank()) "$eventName • " else ""
-        return "${eventPrefix}$levelLabel Météo-France pour « $phenomenonTitle » en vigueur sur le secteur $areaDisplay ($cityName). Suivez l'évolution horaire et respectez les consignes de prudence."
+        val levelLabel = vigilanceLevelTitle(level)
+        val eventPrefix = if (!eventName.isNullOrBlank()) "$eventName — " else ""
+        val areaWithCity = formatAreaWithOptionalCity(areaDisplay, cityName)
+        return polishAlertSentence(
+            "${eventPrefix}$levelLabel Météo-France pour « $phenomenonTitle » en vigueur sur le secteur $areaWithCity. Suivez l'évolution horaire et respectez les consignes de prudence."
+        )
     }
 
     internal fun getOfficialRecommendationsForPhenomenon(
@@ -1365,45 +1446,58 @@ object MeteoFranceVigilanceService {
         cityName: String
     ): List<String> {
         val norm = normalizeText(phenomenon)
+        val deCity = formatDePlace(cityName)
         return when {
             norm.contains("vent") || norm.contains("tempete") || norm.contains("tornade") -> {
                 if (level == VigilanceLevel.ORANGE || level == VigilanceLevel.ROUGE) {
                     listOf(
-                        "Limitez vos déplacements et évitez impérativement les parcs, forêts et zones boisées autour de $cityName (risque élevé de chutes d'arbres et de branches).",
+                        "Limitez vos déplacements et évitez impérativement les parcs, forêts et zones boisées autour $deCity (risque élevé de chutes d'arbres et de branches).",
                         "Mettez à l'abri ou fixez solidement les objets sensibles au vent (mobilier de jardin, échafaudages, grues).",
                         "N'intervenez en aucun cas sur les toitures et ne touchez jamais aux câbles électriques tombés au sol."
                     )
                 } else {
                     listOf(
-                        "Prenez garde aux chutes de branches et d'objets sur le secteur de $cityName, en particulier dans les parcs et secteurs boisés.",
-                        "Soyez vigilant face aux écarts de trajectoire en deux-roues ou véhicule sur les axes dégagés."
+                        "Prenez garde aux chutes de branches et d'objets sur le secteur $deCity, en particulier dans les parcs et zones boisées.",
+                        "Soyez vigilant face aux écarts de trajectoire en deux-roues ou en véhicule sur les axes exposés."
                     )
                 }
             }
             norm.contains("orage") -> listOf(
                 "À l'approche de l'orage, mettez en sécurité vos biens exposés au vent ou à la grêle et évitez les déplacements.",
-                "Ne vous abritez jamais sous un arbre isolé ou sous un parapluie en zone dégagée autour de $cityName.",
-                "Évitez d'utiliser le téléphone et les appareils électriques branchés pendant les impacts de foudre proches."
+                "Ne vous abritez jamais sous un arbre isolé ou sous un parapluie en zone dégagée autour $deCity.",
+                "Évitez d'utiliser le téléphone filaire et les appareils électriques branchés pendant les impacts de foudre proches."
             )
             norm.contains("pluie") || norm.contains("crue") || norm.contains("inond") -> listOf(
-                "Ne vous engagez en aucun cas, à pied ou en voiture, sur une voie immergée ou un passage souterrain autour de $cityName.",
+                "Ne vous engagez en aucun cas, à pied ou en voiture, sur une voie immergée ou un passage souterrain autour $deCity.",
                 "Réduisez votre vitesse, augmentez les distances de sécurité et surveillez la montée des cours d'eau.",
                 "Dans les zones inondables, mettez hors d'eau les biens et documents situés en sous-sol."
             )
             norm.contains("neige") || norm.contains("verglas") -> listOf(
-                "Soyez très prudent et vigilant si vous devez absolument vous déplacer autour de $cityName.",
-                "Préparez votre déplacement, équipez votre véhicule et respectez les restrictions de circulation et déviations."
+                "Soyez très prudent et vigilant si vous devez absolument vous déplacer autour $deCity.",
+                "Préparez votre itinéraire, équipez votre véhicule et respectez les restrictions de circulation et déviations."
             )
             norm.contains("canicule") -> listOf(
-                "Buvez régulièrement de l'eau sans attendre d'avoir soif et maintenez votre logement frais à $cityName.",
+                "Buvez régulièrement de l'eau sans attendre d'avoir soif et maintenez votre logement frais.",
                 "Évitez les sorties et efforts physiques aux heures les plus chaudes (11h–17h) et prenez des nouvelles de vos proches vulnérables."
             )
             norm.contains("froid") -> listOf(
                 "Couvrez-vous particulièrement les extrémités et limitez les efforts physiques intenses en extérieur par grand froid.",
                 "Assurez-vous de la bonne ventilation de vos appareils de chauffage d'appoint (risque de monoxyde de carbone)."
             )
+            norm.contains("vague") || norm.contains("submersion") -> listOf(
+                "Tenez-vous éloigné des côtes, digues, jetées et estuaires exposés aux fortes vagues.",
+                "Évitez toute sortie en mer ou activité nautique et surveillez la montée de la marée."
+            )
+            norm.contains("avalanche") -> listOf(
+                "Ne pratiquez pas le hors-piste et respectez strictement les fermetures de domaines et consignes des pisteurs.",
+                "Consultez le Bulletin d'Estimation du Risque d'Avalanche (BERA) avant tout déplacement en montagne."
+            )
+            norm.contains("brouillard") -> listOf(
+                "Réduisez nettement votre vitesse, allumez vos feux de croisement et de brouillard et augmentez les distances de sécurité.",
+                "Évitez les dépassements sur le réseau secondaire autour $deCity tant que la visibilité reste réduite."
+            )
             else -> listOf(
-                "Tenez-vous informé de l'évolution de la situation météorologique sur le secteur de $cityName.",
+                "Tenez-vous informé de l'évolution de la situation météorologique sur le secteur $deCity.",
                 "Adaptez vos déplacements et vos activités extérieures aux conditions annoncées."
             )
         }
@@ -1417,7 +1511,7 @@ object MeteoFranceVigilanceService {
             .replace('-', ' ')
             .replace('\'', ' ')
             .replace('’', ' ')
-            .replace(Regex("\\s+"), " ")
+            .replace(MULTI_SPACE_REGEX, " ")
             .trim()
     }
 }
