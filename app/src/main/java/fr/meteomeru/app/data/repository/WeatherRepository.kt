@@ -11,10 +11,13 @@ import fr.meteomeru.app.data.model.MinutelyRainSlot
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.model.WeatherAlert
 import fr.meteomeru.app.data.model.WeatherSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -30,39 +33,56 @@ import kotlin.math.round
  * Coalesces concurrent identical in-flight coroutine requests by key (`cityId_sourceId`)
  * so rapid double-taps, simultaneous tab switches, or overlapping callers share one single
  * network request instead of firing parallel duplicate API calls.
+ *
+ * When [bypassExisting] is true (explicit user manual refresh), always launches a fresh
+ * leader request so a forced refresh can NEVER attach to — or be killed by — a cancelled
+ * or stale background request. If a non-bypass follower observes a leader cancellation while
+ * still active itself, it retries once as leader instead of aborting.
  */
 class InFlightRequestDeduplicator<K, V> {
     private val mutex = Mutex()
     private val inFlight = HashMap<K, CompletableDeferred<V>>()
 
-    suspend fun execute(key: K, block: suspend () -> V): V {
-        val (deferred, isLeader) = mutex.withLock {
-            val existing = inFlight[key]
-            if (existing != null && existing.isActive) {
-                existing to false
-            } else {
-                val created = CompletableDeferred<V>()
-                inFlight[key] = created
-                created to true
+    suspend fun execute(
+        key: K,
+        bypassExisting: Boolean = false,
+        block: suspend () -> V
+    ): V {
+        while (true) {
+            val (deferred, isLeader) = mutex.withLock {
+                val existing = inFlight[key]
+                if (!bypassExisting && existing != null && existing.isActive) {
+                    existing to false
+                } else {
+                    val created = CompletableDeferred<V>()
+                    inFlight[key] = created
+                    created to true
+                }
             }
-        }
 
-        if (!isLeader) {
-            return deferred.await()
-        }
+            if (!isLeader) {
+                try {
+                    return deferred.await()
+                } catch (ce: CancellationException) {
+                    // Only rethrow if THIS caller was cancelled; if only the leader was cancelled, retry as leader
+                    if (!currentCoroutineContext().isActive) throw ce
+                    continue
+                }
+            }
 
-        return try {
-            val result = block()
-            deferred.complete(result)
-            result
-        } catch (t: Throwable) {
-            deferred.completeExceptionally(t)
-            throw t
-        } finally {
-            withContext(NonCancellable) {
-                mutex.withLock {
-                    if (inFlight[key] === deferred) {
-                        inFlight.remove(key)
+            return try {
+                val result = block()
+                deferred.complete(result)
+                result
+            } catch (t: Throwable) {
+                deferred.completeExceptionally(t)
+                throw t
+            } finally {
+                withContext(NonCancellable) {
+                    mutex.withLock {
+                        if (inFlight[key] === deferred) {
+                            inFlight.remove(key)
+                        }
                     }
                 }
             }
@@ -342,8 +362,12 @@ class WeatherRepository @JvmOverloads constructor(
         val targetTimezone = if (isFrenchCity) "Europe/Paris" else "auto"
         val isOiseOrMeru = location.isDefault || location.postalCode.startsWith("60") || location.department.contains("60")
 
-        // Deduplicate concurrent network fetches for the exact same cityId + source
-        return@coroutineScope inFlightDeduplicator.execute(cacheKey) {
+        // Deduplicate concurrent silent fetches, while explicit manual forceRefresh ALWAYS starts fresh
+        // so it can never attach to — or be killed by — a cancelled/stale in-flight request.
+        return@coroutineScope inFlightDeduplicator.execute(
+            key = cacheKey,
+            bypassExisting = forceRefresh
+        ) {
             fetchWeatherNetworkOrCache(
                 location = location,
                 source = source,
@@ -352,7 +376,8 @@ class WeatherRepository @JvmOverloads constructor(
                 cacheKey = cacheKey,
                 isFrenchCity = isFrenchCity,
                 targetTimezone = targetTimezone,
-                isOiseOrMeru = isOiseOrMeru
+                isOiseOrMeru = isOiseOrMeru,
+                forceRefresh = forceRefresh
             )
         }
     }
@@ -365,7 +390,8 @@ class WeatherRepository @JvmOverloads constructor(
         cacheKey: String,
         isFrenchCity: Boolean,
         targetTimezone: String,
-        isOiseOrMeru: Boolean
+        isOiseOrMeru: Boolean,
+        forceRefresh: Boolean = false
     ): MeruWeatherReport = coroutineScope {
         // Ensure Retrofit interfaces & Moshi adapters are warmed up sequentially on IO before parallel async calls
         NetworkClient.warmUp()
@@ -470,7 +496,10 @@ class WeatherRepository @JvmOverloads constructor(
             val mfVigilanceDeferred = async {
                 if (isFrenchCity) {
                     try {
-                        fr.meteomeru.app.data.api.MeteoFranceVigilanceService.fetchRemoteDepartmentAlerts(location)
+                        fr.meteomeru.app.data.api.MeteoFranceVigilanceService.fetchRemoteDepartmentAlerts(
+                            location = location,
+                            forceRefresh = forceRefresh
+                        )
                     } catch (ce: kotlinx.coroutines.CancellationException) {
                         throw ce
                     } catch (_: Exception) {
@@ -484,7 +513,7 @@ class WeatherRepository @JvmOverloads constructor(
             // Fetch NOAA SWPC Space Weather (Planetary Kp-index & Solar Wind) in parallel
             val spaceWeatherDeferred = async {
                 try {
-                    fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
+                    fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather(forceRefresh = forceRefresh)
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce
                 } catch (_: Exception) {
@@ -573,6 +602,8 @@ class WeatherRepository @JvmOverloads constructor(
 
             putBounded(lastSuccessfulReportsByCityId, cacheKey, report)
             report
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (networkEx: Exception) {
             // If offline, retrieve from local Room/memory cache strictly for this exact city.id
             val cachedReport = getCachedReportForLocation(location, source)

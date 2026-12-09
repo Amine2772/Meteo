@@ -96,6 +96,7 @@ class WeatherViewModel @JvmOverloads constructor(
     private var citySwitchFetchJob: Job? = null
     private var manualGpsRefreshJob: Job? = null
     private var spaceWeatherRefreshJob: Job? = null
+    private val manualRefreshGen = java.util.concurrent.atomic.AtomicLong(0L)
 
     private val isCustomRepository: Boolean = repository !is WeatherRepository
     @Volatile
@@ -519,6 +520,7 @@ class WeatherViewModel @JvmOverloads constructor(
      */
     fun refreshGpsCity(context: Context, fallbackCity: CityLocation) {
         val appCtx = context.applicationContext ?: context
+        val gpsRefreshGen = manualRefreshGen.incrementAndGet()
         _isRefreshing.value = true
         manualGpsRefreshJob?.cancel()
         manualGpsRefreshJob = viewModelScope.launch {
@@ -547,7 +549,7 @@ class WeatherViewModel @JvmOverloads constructor(
             } finally {
                 if (manualGpsRefreshJob === myJob) {
                     manualGpsRefreshJob = null
-                    if (!delegatedToLoad) {
+                    if (!delegatedToLoad && manualRefreshGen.get() == gpsRefreshGen) {
                         _isRefreshing.value = false
                     }
                 }
@@ -714,11 +716,8 @@ class WeatherViewModel @JvmOverloads constructor(
         // In-flight deduplication by cityId | source: coalesce silent duplicate prefetches,
         // while an explicit user Pull-to-Refresh or fresh GPS lock ALWAYS supersedes any silent job.
         val runningSameKey = activeFetchJobs[cacheKey]
-        if (runningSameKey?.isActive == true) {
-            if (!shouldBypassTtl) {
-                return
-            }
-            runningSameKey.cancel()
+        if (runningSameKey?.isActive == true && !shouldBypassTtl) {
+            return
         }
 
         // If switching weather model on the same city, cancel any older source fetch for this city
@@ -730,14 +729,15 @@ class WeatherViewModel @JvmOverloads constructor(
         }
 
         // Only activate PullToRefreshBox / RotatingRefreshButton on explicit manual refresh!
-        // Unloaded cities during normal swipes or background GPS fixes never hijack the manual spinner.
+        // Generation counter prevents an older cancelled refresh from prematurely clearing a newer spinner.
         val didSetRefreshing = forceRefresh
+        val myRefreshGen = if (didSetRefreshing) manualRefreshGen.incrementAndGet() else 0L
         if (didSetRefreshing) {
             _isRefreshing.value = true
         }
         val refreshStartedAtMs = System.currentTimeMillis()
 
-        val job = viewModelScope.launch {
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val myJob = coroutineContext[Job]
             if (shouldBypassTtl && _cityErrors.value.containsKey(city.id)) {
                 val cleared = _cityErrors.value.toMutableMap()
@@ -819,10 +819,10 @@ class WeatherViewModel @JvmOverloads constructor(
                 if (myJob != null) {
                     activeFetchJobs.remove(cacheKey, myJob)
                 }
-                val replacedByNewer = activeFetchJobs[cacheKey]?.let { it !== myJob && it.isActive } == true
-                if (didSetRefreshing && !replacedByNewer) {
+                val isLatestManualRefresh = didSetRefreshing && manualRefreshGen.get() == myRefreshGen
+                if (isLatestManualRefresh) {
                     // Guarantee Compose observes isRefreshing=true across frames before retracting PullToRefreshBox
-                    if (forceRefresh && coroutineContext[Job]?.isActive == true) {
+                    if (coroutineContext[Job]?.isActive == true) {
                         val remainingMs = 320L - (System.currentTimeMillis() - refreshStartedAtMs)
                         if (remainingMs > 0L) {
                             try {
@@ -834,16 +834,16 @@ class WeatherViewModel @JvmOverloads constructor(
                             }
                         }
                     }
-                    val stillSuperseded = activeFetchJobs[cacheKey]?.let { it !== myJob && it.isActive } == true
-                    if (!stillSuperseded) {
+                    if (manualRefreshGen.get() == myRefreshGen) {
                         _isRefreshing.value = false
                     }
                 }
             }
         }
-        if (job.isActive) {
-            activeFetchJobs[cacheKey] = job
-        }
+        // Register new job BEFORE cancelling the previous one so no race exists in activeFetchJobs or _isRefreshing
+        activeFetchJobs[cacheKey] = job
+        runningSameKey?.cancel()
+        job.start()
     }
 
     fun loadWeather(forceRefresh: Boolean = false) {

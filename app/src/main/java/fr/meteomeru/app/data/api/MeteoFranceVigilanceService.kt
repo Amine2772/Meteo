@@ -16,7 +16,6 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
 import java.text.Normalizer
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
@@ -175,18 +174,26 @@ object MeteoFranceVigilanceService {
      * Fetches live official Météo-France departmental vigilance bulletins in the background
      * and caches them per department code. Never throws on network errors.
      */
-    suspend fun fetchRemoteDepartmentAlerts(location: CityLocation): List<WeatherAlert> = withContext(Dispatchers.IO) {
+    suspend fun fetchRemoteDepartmentAlerts(
+        location: CityLocation,
+        forceRefresh: Boolean = false
+    ): List<WeatherAlert> = withContext(Dispatchers.IO) {
         val deptCode = resolveDepartmentCode(location) ?: return@withContext emptyList()
         val deptName = CODE_TO_FRENCH_DEPT_NAME[deptCode] ?: location.department.substringBefore("(").trim()
         val now = System.currentTimeMillis()
         val cached = departmentCache[deptCode]
-        if (cached != null && (now - cached.timestamp) < CACHE_VALIDITY_MS) {
+        if (!forceRefresh && cached != null && (now - cached.timestamp) < CACHE_VALIDITY_MS) {
             return@withContext cached.alerts
+        }
+        if (forceRefresh) {
+            cachedMeteoAlarmXml = null
         }
         try {
             val fetched = fetchLiveMeteoFranceVigilance(deptCode, deptName, location.name)
             departmentCache[deptCode] = CachedVigilanceResult(now, fetched)
             fetched
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Exception) {
             cached?.alerts ?: emptyList()
         }

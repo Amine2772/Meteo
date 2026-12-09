@@ -2684,6 +2684,118 @@ class ExampleUnitTest {
       cirrusOnlyReport.clouds.effectiveOpacityPct + 40 < overcastReport.clouds.effectiveOpacityPct
     )
   }
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  @Test
+  fun testManualForceRefreshNeverPoisonedByCancelledInFlightFetch() {
+    // 1. InFlightRequestDeduplicator: a forced refresh (bypassExisting = true) must NEVER attach to
+    //    or be killed by a dying/cancelled leader, and an active follower must retry cleanly as leader.
+    kotlinx.coroutines.runBlocking {
+      val dedup = fr.meteomeru.app.data.repository.InFlightRequestDeduplicator<String, String>()
+      val leaderEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val leaderGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+      val slowLeaderJob = launch {
+        try {
+          dedup.execute("meru_arome", bypassExisting = false) {
+            leaderEntered.complete(Unit)
+            leaderGate.await()
+            "stale_leader"
+          }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+          // Expected when superseded by manual forceRefresh
+        }
+      }
+      leaderEntered.await()
+
+      // Cancel old leader AND launch manual forceRefresh concurrently (exact real-world refresh race)
+      val forcedDeferred = async {
+        dedup.execute("meru_arome", bypassExisting = true) {
+          "fresh_forced_result"
+        }
+      }
+      slowLeaderJob.cancel()
+      assertEquals("fresh_forced_result", forcedDeferred.await())
+
+      // Also verify non-bypass follower retries cleanly if its leader gets cancelled
+      val leader2Entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val leader2Gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+      var executions = 0
+      val leader2 = launch {
+        try {
+          dedup.execute("key2", bypassExisting = false) {
+            executions++
+            leader2Entered.complete(Unit)
+            leader2Gate.await()
+            "never"
+          }
+        } catch (_: kotlinx.coroutines.CancellationException) {}
+      }
+      leader2Entered.await()
+
+      val follower = async {
+        dedup.execute("key2", bypassExisting = false) {
+          executions++
+          "follower_promoted_to_leader"
+        }
+      }
+      kotlinx.coroutines.delay(25)
+      leader2.cancel()
+      assertEquals("follower_promoted_to_leader", follower.await())
+      assertEquals(2, executions)
+    }
+
+    // 2. WeatherViewModel: single forceRefresh superseding an active slow fetch updates on the 1st tap
+    val testDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+    kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
+    try {
+      val sample = createTestSampleReport(WeatherSource.AROME_HD)
+      val slowStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val callCounter = java.util.concurrent.atomic.AtomicInteger(0)
+      val repo = object : fr.meteomeru.app.data.repository.IWeatherRepository {
+        override suspend fun getMeruWeather(source: WeatherSource) = sample
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ) = getWeatherForLocation(location, source, forceRefresh = false)
+        override suspend fun getWeatherForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource,
+          forceRefresh: Boolean
+        ): fr.meteomeru.app.data.model.MeruWeatherReport {
+          val n = callCounter.incrementAndGet()
+          return if (!forceRefresh && n <= 2) {
+            slowStarted.complete(Unit)
+            kotlinx.coroutines.delay(5_000L)
+            sample.copy(lastUpdated = "16h00")
+          } else {
+            sample.copy(lastUpdated = "17h35", cacheTimestamp = System.currentTimeMillis())
+          }
+        }
+        override suspend fun getCachedReportForLocation(
+          location: fr.meteomeru.app.data.model.CityLocation,
+          source: WeatherSource
+        ): fr.meteomeru.app.data.model.MeruWeatherReport? = null
+      }
+
+      val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = repo)
+      val meru = fr.meteomeru.app.data.model.CityLocation.MERU
+      kotlinx.coroutines.runBlocking {
+        // Trigger a single manual forceRefresh while the initial silent fetch is still in flight
+        vm.loadWeatherForCity(meru, forceRefresh = true)
+        val deadline = System.currentTimeMillis() + 3_000L
+        while ((vm.cityReports.value[meru.id]?.lastUpdated != "17h35" || vm.isRefreshing.value) &&
+          System.currentTimeMillis() < deadline
+        ) {
+          kotlinx.coroutines.delay(25)
+        }
+      }
+      assertEquals("Single manual refresh tap must update immediately to 17h35", "17h35", vm.cityReports.value[meru.id]?.lastUpdated)
+      assertFalse("Spinner must cleanly return to false after manual refresh completes", vm.isRefreshing.value)
+    } finally {
+      kotlinx.coroutines.Dispatchers.resetMain()
+    }
+  }
 }
 
 

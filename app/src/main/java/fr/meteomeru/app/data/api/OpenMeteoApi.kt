@@ -373,17 +373,17 @@ object NoaaSpaceWeatherService {
         }
     }
 
-    suspend fun fetchSpaceWeather(): fr.meteomeru.app.data.model.SpaceWeatherInfo = withContext(Dispatchers.IO) {
+    suspend fun fetchSpaceWeather(forceRefresh: Boolean = false): fr.meteomeru.app.data.model.SpaceWeatherInfo = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val existing = cachedSpaceWeather
-        if (existing != null && existing.isLiveData && (now - cachedAtMillis) < 15 * 60 * 1000L) {
+        if (!forceRefresh && existing != null && existing.isLiveData && (now - cachedAtMillis) < 15 * 60 * 1000L) {
             return@withContext existing
         }
 
         fetchMutex.withLock {
             val recheckNow = System.currentTimeMillis()
             val recheck = cachedSpaceWeather
-            if (recheck != null && recheck.isLiveData && (recheckNow - cachedAtMillis) < 15 * 60 * 1000L) {
+            if (!forceRefresh && recheck != null && recheck.isLiveData && (recheckNow - cachedAtMillis) < 15 * 60 * 1000L) {
                 return@withLock recheck
             }
 
@@ -396,32 +396,39 @@ object NoaaSpaceWeatherService {
                         )
                         var parsed: Triple<Double, Double, String?>? = null
                         for (url in kpUrls) {
-                            parsed = runCatching {
-                                val kpReq = okhttp3.Request.Builder()
-                                    .url(url)
-                                    .build()
-                                NetworkClient.okHttpClient.newCall(kpReq).execute().use { resp ->
+                            parsed = try {
+                                val reqBuilder = okhttp3.Request.Builder().url(url)
+                                if (forceRefresh) reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+                                NetworkClient.okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
                                     if (resp.isSuccessful) {
                                         parseNoaaKpJson(resp.body?.string().orEmpty())
                                     } else null
                                 }
-                            }.getOrNull()
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                null
+                            }
                             if (parsed != null) break
                         }
                         parsed
                     }
 
                     val windDeferred = async {
-                        runCatching {
-                            val windReq = okhttp3.Request.Builder()
+                        try {
+                            val reqBuilder = okhttp3.Request.Builder()
                                 .url("https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json")
-                                .build()
-                            NetworkClient.okHttpClient.newCall(windReq).execute().use { resp ->
+                            if (forceRefresh) reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+                            NetworkClient.okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
                                 if (resp.isSuccessful) {
                                     parseNoaaSolarWindJson(resp.body?.string().orEmpty())
                                 } else null
                             }
-                        }.getOrNull()
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
 
                     kpDeferred.await() to windDeferred.await()
@@ -446,6 +453,8 @@ object NoaaSpaceWeatherService {
                 cachedSpaceWeather = result
                 cachedAtMillis = recheckNow
                 result
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (_: Exception) {
                 recheck ?: fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
             }

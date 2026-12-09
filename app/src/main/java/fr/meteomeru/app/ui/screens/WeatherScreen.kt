@@ -474,7 +474,26 @@ fun WeatherScreen(
         val onOpenAirQualityCallback = remember { { showAirQualityDetails = true } }
         val onOpenSettingsCallback = remember { { showSettingsDialog = true } }
         val onOpenCityManagerCallback = remember { { showCityFavoritesDialog = true } }
-        val onRefreshCallback = remember(viewModel) { { viewModel.loadWeather(forceRefresh = true) } }
+        val triggerManualRefresh: (CityLocation?) -> Unit = remember(viewModel, context, pagerState) {
+            { explicitCity ->
+                val list = currentCities
+                val targetCity = explicitCity
+                    ?: list.getOrNull(pagerState.currentPage)
+                    ?: list.getOrNull(currentSelectedIndex)
+                    ?: CityLocation.MERU
+                val targetIdx = list.indexOfFirst { it.id == targetCity.id }
+                if (targetIdx >= 0 && targetIdx != currentSelectedIndex) {
+                    viewModel.selectCityIndex(targetIdx, context)
+                }
+                if (targetCity.isGps && currentGpsPermissionGranted) {
+                    activeGpsRefreshJob?.cancel()
+                    viewModel.refreshGpsCity(context, targetCity)
+                } else {
+                    viewModel.loadWeatherForCity(targetCity, forceRefresh = true)
+                }
+            }
+        }
+        val onRefreshCallback = remember(triggerManualRefresh) { { triggerManualRefresh(null) } }
         val onNestedGestureActiveChangeCallback = remember { { active: Boolean -> isNestedGestureActive = active } }
         val onSelectSectionCallback = remember { { sectionIdx: Int -> activePageSelectSectionRef[0](sectionIdx) } }
         val onScrollToTopCallback = remember { { activePageScrollToTopRef[0]() } }
@@ -602,15 +621,7 @@ fun WeatherScreen(
                     PullToRefreshBox(
                         state = pullToRefreshState,
                         isRefreshing = isRefreshing,
-                        onRefresh = {
-                            val targetCity = activeCity
-                            if (targetCity.isGps && currentGpsPermissionGranted) {
-                                activeGpsRefreshJob?.cancel()
-                                viewModel.refreshGpsCity(context, targetCity)
-                            } else {
-                                viewModel.loadWeatherForCity(targetCity, forceRefresh = true)
-                            }
-                        },
+                        onRefresh = onRefreshCallback,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -833,7 +844,7 @@ fun WeatherScreen(
                                         modelComparison = pageModelComparison,
                                         isLoadingComparison = pageIsLoadingComparison,
                                         onRequestCompare = { viewModel.loadModelComparison(pageCity) },
-                                        onRefresh = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) },
+                                        onRefresh = { triggerManualRefresh(pageCity) },
                                         onSelectSource = onSelectSourceCallback,
                                         onOpenAirQuality = onOpenAirQualityCallback,
                                         onOpenSettings = onOpenSettingsCallback,

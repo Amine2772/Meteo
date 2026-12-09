@@ -635,14 +635,18 @@ internal fun RotatingRefreshButton(
         }
     }
 
+    val haptic = LocalHapticFeedback.current
     IconButton(
-        onClick = onRefresh,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onRefresh()
+        },
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = Color.Transparent,
             contentColor = ext.accentCyan
         ),
         modifier = Modifier
-            .width(36.dp)
+            .width(40.dp)
             .height(44.dp)
             .clip(CircleShape)
             .testTag("refresh_button")
