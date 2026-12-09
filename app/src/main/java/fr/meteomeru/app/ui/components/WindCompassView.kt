@@ -107,15 +107,24 @@ fun computeMovingFeelsLikeAt25Kmh(
     rain24hSumMm: Double
 ): Int {
     val effectiveWindKmh = (windSpeedKmh * 0.65 + 25.0).coerceAtLeast(25.0)
-    val vPow = effectiveWindKmh.pow(0.16)
-    // Environment Canada / Météo-France wind chill formula adapted for moving cyclist at 25 km/h
-    val windChill = 13.12 + 0.6215 * temperatureC - 11.37 * vPow + 0.3965 * temperatureC * vPow
+    // Environment Canada / Météo-France wind-chill equation is physically valid ONLY for T <= 10°C.
+    // Above 10°C, the formula inverts and falsely makes hot weather feel warmer; apply mild convective cooling instead.
+    val baseFeelsLike = if (temperatureC <= 10.0) {
+        val vPow = effectiveWindKmh.pow(0.16)
+        13.12 + 0.6215 * temperatureC - 11.37 * vPow + 0.3965 * temperatureC * vPow
+    } else {
+        // Smooth continuity from 10°C wind chill down to mild evaporative breeze cooling above 25°C (never warmer than air temp)
+        val chillAt10 = 13.12 + 0.6215 * 10.0 - 11.37 * effectiveWindKmh.pow(0.16) + 0.3965 * 10.0 * effectiveWindKmh.pow(0.16)
+        val coolingAt10 = (10.0 - chillAt10).coerceAtLeast(0.0)
+        val taper = ((28.0 - temperatureC) / 18.0).coerceIn(0.0, 1.0)
+        temperatureC - coolingAt10 * taper * 0.65
+    }
     val wetPenalty = when {
         currentPrecipMm >= 0.2 -> 2.2
         currentPrecipMm >= 0.1 || rain24hSumMm >= 5.0 -> 1.4
         else -> 0.0
     }
-    return (windChill - wetPenalty).roundToInt()
+    return (baseFeelsLike - wetPenalty).roundToInt()
 }
 
 @Composable

@@ -111,6 +111,9 @@ fun ModernWeatherIcon(
                 .size(size)
                 .semantics { contentDescription = weatherDescription }
                 .drawWithCache {
+                    if (this.size.width <= 0f || this.size.height <= 0f) {
+                        return@drawWithCache onDrawBehind {}
+                    }
                     val scene = WeatherIconSceneCache.getOrBuild(
                         w = this.size.width,
                         h = this.size.height,
@@ -204,6 +207,9 @@ private fun AnimatedModernWeatherIcon(
                 }
             }
             .drawWithCache {
+                if (this.size.width <= 0f || this.size.height <= 0f) {
+                    return@drawWithCache onDrawBehind {}
+                }
                 val scene = WeatherIconSceneCache.getOrBuild(
                     w = this.size.width,
                     h = this.size.height,

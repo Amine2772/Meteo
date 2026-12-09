@@ -296,6 +296,8 @@ class WeatherRepository @JvmOverloads constructor(
         aromeCycleCache.clear()
         try {
             cacheDao?.clearAll()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {}
     }
 
@@ -324,9 +326,12 @@ class WeatherRepository @JvmOverloads constructor(
             aromeCycleCache.remove(cacheKey)
         } else {
             // Check AROME 3-hour cycle cache (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
-            // Also auto-invalidate if live sunrise/sunset crossed since the report was cached
+            // Also auto-invalidate if live sunrise/sunset crossed or GPS coordinates moved > ~2 km
             aromeCycleCache[cacheKey]?.let { (cachedAtMs, cachedReport) ->
-                if (getAromeRunCycleId(nowMs) == getAromeRunCycleId(cachedAtMs) &&
+                val gpsCoordsMatch = !location.isGps ||
+                    (kotlin.math.abs(cachedReport.latitude - lat) < 0.02 && kotlin.math.abs(cachedReport.longitude - lon) < 0.02)
+                if (gpsCoordsMatch &&
+                    getAromeRunCycleId(nowMs) == getAromeRunCycleId(cachedAtMs) &&
                     (nowMs - cachedAtMs) in 0..AROME_CACHE_MAX_TTL_MS
                 ) {
                     val tz = resolveCityTimeZone(location, cachedReport.timezoneId)
@@ -341,9 +346,13 @@ class WeatherRepository @JvmOverloads constructor(
                     )
                     if (expectedIsDay == cachedReport.current.isDay) {
                         if (!cachedReport.spaceWeather.isLiveData) {
-                            val liveSpace = runCatching {
+                            val liveSpace = try {
                                 fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
-                            }.getOrNull()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                null
+                            }
                             if (liveSpace != null && liveSpace.isLiveData) {
                                 val patched = cachedReport.copy(spaceWeather = liveSpace)
                                 putBounded(aromeCycleCache, cacheKey, cachedAtMs to patched)
@@ -549,6 +558,8 @@ class WeatherRepository @JvmOverloads constructor(
                     probDto = probDto,
                     cityTimeZone = exactCityTz
                 )
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {
                 null
             }
@@ -596,6 +607,8 @@ class WeatherRepository @JvmOverloads constructor(
                                 fetchedAtTimestamp = now
                             )
                         )
+                    } catch (ce: CancellationException) {
+                        throw ce
                     } catch (_: Exception) {}
                 }
             }
@@ -628,7 +641,11 @@ class WeatherRepository @JvmOverloads constructor(
         if (entity != null && entity.cityId == location.id) {
             try {
                 val forecastDto = forecastAdapter.fromJson(entity.forecastJson)
-                if (forecastDto != null) {
+                val cachedLat = forecastDto?.latitude
+                val cachedLon = forecastDto?.longitude
+                val gpsCoordsMatch = !location.isGps || cachedLat == null || cachedLon == null ||
+                    (kotlin.math.abs(cachedLat - lat) < 0.02 && kotlin.math.abs(cachedLon - lon) < 0.02)
+                if (forecastDto != null && gpsCoordsMatch) {
                     val probDto = entity.probJson?.let { forecastAdapter.fromJson(it) }
                     val aqiDto = entity.aqiJson?.let { aqiAdapter.fromJson(it) }
                     val actualCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
@@ -790,7 +807,9 @@ class WeatherRepository @JvmOverloads constructor(
             ?: hourlyDto?.soilTemperature0to7cm?.getOrNull(startHourIndex)
         val soilTempVal = rawSoilTemp ?: round((tempVal - 1.1) * 10.0) / 10.0
 
-        val todayPrecipSum = dailyDto?.precipitationSum?.firstOrNull()
+        val todayPrecipSum = dailyDto?.precipitationSum?.getOrNull(todayDailyIndex)
+            ?: probDto?.daily?.precipitationSum?.getOrNull(todayDailyIndex)
+            ?: dailyDto?.precipitationSum?.firstOrNull()
             ?: probDto?.daily?.precipitationSum?.firstOrNull()
             ?: 0.0
 
@@ -813,7 +832,9 @@ class WeatherRepository @JvmOverloads constructor(
                 probDto?.hourly?.windGusts?.getOrNull(idx) ?: 0.0
             )
         }.maxOrNull() ?: 0.0)
-        val todayDailyMaxGust = dailyDto?.windGustsMax?.firstOrNull()
+        val todayDailyMaxGust = dailyDto?.windGustsMax?.getOrNull(todayDailyIndex)
+            ?: probDto?.daily?.windGustsMax?.getOrNull(todayDailyIndex)
+            ?: dailyDto?.windGustsMax?.firstOrNull()
             ?: probDto?.daily?.windGustsMax?.firstOrNull()
             ?: 0.0
         val past12hMaxGustsVal = maxOf(windGustsVal, recentHourlyMaxGust, todayDailyMaxGust)
@@ -952,7 +973,12 @@ class WeatherRepository @JvmOverloads constructor(
             val rawHourIsDay = hourlyDto?.isDay?.getOrNull(i) ?: probIsDayByTime[isoTime]
             val hourMin = parseMinutesFromIso(isoTime, cityTz)
             val astroHourIsDay = if (riseMin != null && setMin != null && hourMin != null) {
-                hourMin in riseMin..setMin
+                if (setMin >= riseMin) {
+                    hourMin in riseMin..setMin
+                } else {
+                    // High-latitude midnight-wrapping sunset (e.g. sunrise 02h30, sunset 00h45)
+                    hourMin >= riseMin || hourMin <= setMin
+                }
             } else null
 
             val isDay = when {
@@ -1048,8 +1074,10 @@ class WeatherRepository @JvmOverloads constructor(
             }
         }
 
-        for (i in dailyTimes.indices) {
+        val dailyLoopStart = todayDailyIndex.coerceIn(0, (dailyTimes.size - 1).coerceAtLeast(0))
+        for (i in dailyLoopStart until dailyTimes.size) {
             if (dailyList.size >= 7) break
+            val dayOffset = i - dailyLoopStart
             val isoDate = dailyTimes.getOrNull(i) ?: continue
             val (dayOfWeek, dateLabel) = formatDailyDate(isoDate, cityTz)
             val rawTMax = dailyDto?.temperatureMax?.getOrNull(i) ?: probDto?.daily?.temperatureMax?.getOrNull(i) ?: 18.0
@@ -1096,7 +1124,7 @@ class WeatherRepository @JvmOverloads constructor(
             val aCode = if (aIdx >= 0) (hourlyDto?.weatherCode?.getOrNull(aIdx) ?: probDto?.hourly?.weatherCode?.getOrNull(aIdx)) else null
             val eCode = if (eIdx >= 0) (hourlyDto?.weatherCode?.getOrNull(eIdx) ?: probDto?.hourly?.weatherCode?.getOrNull(eIdx)) else null
 
-            val reliability = when (i) {
+            val reliability = when (dayOffset) {
                 0 -> 96
                 1 -> 92
                 2 -> 87
@@ -1107,7 +1135,7 @@ class WeatherRepository @JvmOverloads constructor(
             }
             val modelLabel = resolveDailyModelName(
                 source = source,
-                dayIndex = i,
+                dayIndex = dayOffset,
                 isMetropolitanFrance = isFrenchCity
             )
 

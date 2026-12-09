@@ -7,9 +7,12 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.model.WeatherAlert
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -35,12 +38,39 @@ object MeteoFranceVigilanceService {
 
     private const val MF_TOKEN = "__Wj7dVSTjV9YGu1guveLyDq0g7S7TfTjaHBTPTpO0kj8__"
     private const val METEOALARM_FRANCE_FEED_URL = "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-france"
+    private const val MAX_VIGILANCE_BODY_BYTES = 2 * 1024 * 1024L // 2 MB cap against oversized payloads
 
     private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val PARENS_CODE_REGEX = Regex("\\((\\d{2,3}|2[abAB])\\)")
+    // Case-insensitive ONLY for the weather prefix; the storm/tornado proper name must start with an uppercase letter
     private val STORM_NAME_REGEX = Regex(
-        "(?i)\\b(temp[eê]te|d[eé]pression|ouragan|cyclone|tornade|ph[eé]nom[eè]ne tourbillonnaire)\\s+([A-ZÉÈÊÀÂÎÏÔÙÛÇ][a-zéèêàâîîïôùûç'-]{2,18})(?:\\s*\\(EF[0-5]\\))?"
+        "(?i:\\b(?:temp[eê]te|d[eé]pression|ouragan|cyclone|tornade|ph[eé]nom[eè]ne tourbillonnaire))\\s+([A-ZÉÈÊÀÂÎÏÔÙÛÇ][a-zéèêàâîïôùûç'-]{2,18})(?:\\s*\\(EF[0-5]\\))?"
     )
+    private val HTML_TAG_REGEX = Regex("<[^>]*>")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val ISO_TZ_OFFSET_REGEX = Regex("([+-])(\\d{2}):?(\\d{2})$")
+    private val CAP_RED_WORD_REGEX = Regex("\\b(red|rouge|extr[eê]me)\\b")
+    private val CAP_ORANGE_WORD_REGEX = Regex("\\b(orange|severe|s[eé]v[eè]re)\\b")
+    private val CAP_YELLOW_WORD_REGEX = Regex("\\b(yellow|jaune|moderate|mod[eé]r[eé])\\b")
+    private val CAP_WIND_WORD_REGEX = Regex("\\b(wind|winds|vent|vents)\\b")
+    private val CAP_THUNDER_WORD_REGEX = Regex("\\b(thunder\\w*|orage\\w*)\\b")
+    private val CAP_RAIN_WORD_REGEX = Regex("\\b(rain|rainfall|pluie|pluies)\\b")
+    private val CAP_SNOW_ICE_WORD_REGEX = Regex("\\b(snow\\w*|ice|icy|neige\\w*|verglas)\\b")
+    private val CAP_HEAT_WORD_REGEX = Regex("\\b(high-temperature|heat\\w*|canicule)\\b")
+    private val CAP_COLD_WORD_REGEX = Regex("\\b(low-temperature|cold|froid)\\b")
+    private val CAP_FOG_WORD_REGEX = Regex("\\b(fog|brouillard)\\b")
+
+    private val FORBIDDEN_STORM_WORDS_NORMALIZED = setOf(
+        "moderee", "forte", "violente", "locale", "possible", "prevue",
+        "attendue", "active", "orange", "rouge", "jaune", "meteo", "france",
+        "hivernale", "automnale", "estivale", "tropicale", "commune",
+        "majeure", "severe", "intense", "generale", "brutale"
+    )
+
+    private sealed class VigilanceFetchResult {
+        data class Success(val alerts: List<WeatherAlert>) : VigilanceFetchResult()
+        data object Failure : VigilanceFetchResult()
+    }
 
     // Official 2026-2027 Météo-France / EUMETNET Southwestern & Western Europe Storm Naming Lists
     val OFFICIAL_STORM_NAMES_SW = listOf(
@@ -124,6 +154,20 @@ object MeteoFranceVigilanceService {
     private var cachedMeteoAlarmXml: Pair<Long, String>? = null
     private const val CACHE_VALIDITY_MS = 10 * 60 * 1000L // 10 minutes cache
 
+    private val FRENCH_DEPT_NAME_ENTRIES_BY_LENGTH by lazy {
+        FRENCH_DEPT_NAME_TO_CODE.entries.sortedByDescending { it.key.length }
+    }
+
+    private fun readBoundedBody(response: Response, maxBytes: Long = MAX_VIGILANCE_BODY_BYTES): String? {
+        val body = response.body ?: return null
+        val contentLength = body.contentLength()
+        if (contentLength > maxBytes) return null
+        val source = body.source()
+        source.request(maxBytes + 1)
+        if (source.buffer.size > maxBytes) return null
+        return body.string()
+    }
+
     /**
      * Resolves the official French 2-digit or 3-digit department code (e.g. "60" for Oise, "95" for Val-d'Oise)
      * from any CityLocation (via department string, 5-digit postal code, or name).
@@ -135,10 +179,11 @@ object MeteoFranceVigilanceService {
             return parensMatch.groupValues[1].uppercase(Locale.FRANCE)
         }
 
-        // 2. Check 5-digit French postal code (e.g. "60110" -> "60", "95600" -> "95", "97400" -> "974")
+        // 2. Check 5-digit French postal code (e.g. "60110" -> "60", "95600" -> "95", "97400" -> "974", "98000" -> "99")
         val postal = location.postalCode.trim()
         if (postal.length == 5 && postal.all { it.isDigit() }) {
             return when {
+                postal.startsWith("980") -> "99" // Monaco
                 postal.startsWith("97") || postal.startsWith("98") -> postal.substring(0, 3)
                 postal.startsWith("200") || postal.startsWith("201") -> "2A"
                 postal.startsWith("202") || postal.startsWith("206") -> "2B"
@@ -146,11 +191,12 @@ object MeteoFranceVigilanceService {
             }
         }
 
-        // 3. Match normalized department name (e.g. "Oise", "Val-d'Oise", "Seine-Maritime")
+        // 3. Match normalized department name (longest-first with word boundaries so "ain" never matches "seine saint denis" and "oise" never matches "val d oise")
         val normDept = normalizeText(location.department.substringBefore("•").substringBefore("("))
         if (normDept.isNotBlank()) {
             FRENCH_DEPT_NAME_TO_CODE[normDept]?.let { return it }
-            FRENCH_DEPT_NAME_TO_CODE.entries.firstOrNull { (k, _) -> normDept.contains(k) }?.let { return it.value }
+            val padded = " $normDept "
+            FRENCH_DEPT_NAME_ENTRIES_BY_LENGTH.firstOrNull { (k, _) -> padded.contains(" $k ") }?.let { return it.value }
         }
 
         // 4. Narrow coordinate fallback strictly for unnamed GPS fixes inside the Méru / South-Oise basin
@@ -189,10 +235,19 @@ object MeteoFranceVigilanceService {
             cachedMeteoAlarmXml = null
         }
         try {
-            val fetched = fetchLiveMeteoFranceVigilance(deptCode, deptName, location.name)
-            departmentCache[deptCode] = CachedVigilanceResult(now, fetched)
-            fetched
-        } catch (ce: kotlinx.coroutines.CancellationException) {
+            // Use department name (not first city name) in shared departmentCache so Méru never bleeds onto Beauvais
+            val deptCityLabel = deptName.ifBlank { location.name }
+            when (val result = fetchLiveMeteoFranceVigilance(deptCode, deptName, deptCityLabel)) {
+                is VigilanceFetchResult.Success -> {
+                    departmentCache[deptCode] = CachedVigilanceResult(now, result.alerts)
+                    result.alerts
+                }
+                is VigilanceFetchResult.Failure -> {
+                    // Never poison departmentCache with emptyList() on network error: preserve last known valid alerts
+                    cached?.alerts ?: emptyList()
+                }
+            }
+        } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
             cached?.alerts ?: emptyList()
@@ -256,26 +311,41 @@ object MeteoFranceVigilanceService {
         deptCode: String,
         deptName: String,
         cityName: String
-    ): List<WeatherAlert> {
+    ): VigilanceFetchResult {
         // 1. Source A: Official Météo-France Departmental Vigilance OpenData API (`weatherref-france-vigilance-meteo-departement`)
-        val openDataAlerts = fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null)
+        val openDataResult = fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null)
 
-        // 2. Source B: Official EUMETNET / MeteoAlarm France CAP Feed (issued by Météo-France `vigilance@meteo.fr`)
-        val meteoAlarmAlerts = fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null)
-
-        // 3. Source C: Direct Météo-France Warning Webservice fallback
-        val mfWebserviceAlerts = if (openDataAlerts.isEmpty() && meteoAlarmAlerts.isEmpty()) {
-            fetchFromMeteoFranceWebservice(deptCode, deptName, cityName)
-        } else {
-            emptyList()
+        // When primary official OpenData API responds 200 OK with Vigilance Verte (no active alerts),
+        // avoid firing 3 redundant fallback HTTP calls on calm days!
+        if (openDataResult is VigilanceFetchResult.Success && openDataResult.alerts.isEmpty()) {
+            return openDataResult
         }
 
+        // 2. Source B: Official EUMETNET / MeteoAlarm France CAP Feed (enrich active alerts or fallback on Source A failure)
+        val meteoAlarmResult = fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null)
+
+        // 3. Source C: Direct Météo-France Warning Webservice fallback ONLY if both Source A and Source B failed
+        val mfWebserviceResult = if (openDataResult is VigilanceFetchResult.Failure && meteoAlarmResult is VigilanceFetchResult.Failure) {
+            fetchFromMeteoFranceWebservice(deptCode, deptName, cityName)
+        } else {
+            VigilanceFetchResult.Failure
+        }
+
+        val anySucceeded = openDataResult is VigilanceFetchResult.Success ||
+            meteoAlarmResult is VigilanceFetchResult.Success ||
+            mfWebserviceResult is VigilanceFetchResult.Success
+        if (!anySucceeded) return VigilanceFetchResult.Failure
+
+        val openDataAlerts = (openDataResult as? VigilanceFetchResult.Success)?.alerts.orEmpty()
+        val meteoAlarmAlerts = (meteoAlarmResult as? VigilanceFetchResult.Success)?.alerts.orEmpty()
+        val mfWebserviceAlerts = (mfWebserviceResult as? VigilanceFetchResult.Success)?.alerts.orEmpty()
+
         val primaryOfficial = openDataAlerts.ifEmpty { mfWebserviceAlerts }
-        if (primaryOfficial.isEmpty()) return meteoAlarmAlerts
-        if (meteoAlarmAlerts.isEmpty()) return primaryOfficial
+        if (primaryOfficial.isEmpty()) return VigilanceFetchResult.Success(meteoAlarmAlerts)
+        if (meteoAlarmAlerts.isEmpty()) return VigilanceFetchResult.Success(primaryOfficial)
 
         val namedEventFromCap = meteoAlarmAlerts.firstNotNullOfOrNull { it.eventName }
-        return primaryOfficial.map { alert ->
+        val enriched = primaryOfficial.map { alert ->
             val matchingCap = meteoAlarmAlerts.firstOrNull {
                 isSamePhenomenonFamily(it.phenomenon, alert.phenomenon)
             }
@@ -294,6 +364,7 @@ object MeteoFranceVigilanceService {
                 description = matchingCap?.description?.takeIf { it.length > alert.description.length } ?: alert.description
             )
         }
+        return VigilanceFetchResult.Success(enriched)
     }
 
     /**
@@ -305,23 +376,32 @@ object MeteoFranceVigilanceService {
         deptName: String,
         cityName: String,
         liveStormName: String?
-    ): List<WeatherAlert> {
-        val url = "https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/weatherref-france-vigilance-meteo-departement/records?where=domain_id%3D%27$deptCode%27&limit=40"
+    ): VigilanceFetchResult {
+        val url = "https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/weatherref-france-vigilance-meteo-departement/records"
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("where", "domain_id='$deptCode'")
+            .addQueryParameter("limit", "40")
+            .build()
         return try {
             val request = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
-                .header("User-Agent", "MeteoMeru/2.0 (Android)")
+                .header("User-Agent", "MeteoMeru/3.1 (Android)")
                 .build()
 
             NetworkClient.okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return emptyList()
-                val body = response.body?.string() ?: return emptyList()
-                if (body.isBlank()) return emptyList()
-                parseMeteoFranceOpenDataJson(body, deptCode, deptName, cityName, liveStormName)
+                if (!response.isSuccessful) return VigilanceFetchResult.Failure
+                val body = readBoundedBody(response) ?: return VigilanceFetchResult.Failure
+                if (body.isBlank()) return VigilanceFetchResult.Failure
+                VigilanceFetchResult.Success(
+                    parseMeteoFranceOpenDataJson(body, deptCode, deptName, cityName, liveStormName)
+                )
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
-            emptyList()
+            VigilanceFetchResult.Failure
         }
     }
 
@@ -438,18 +518,56 @@ object MeteoFranceVigilanceService {
         }
     }
 
-    private fun parseIsoUtcToParisHour(iso: String?): String? {
+    /**
+     * Parses ISO-8601 timestamps honoring explicit offsets (`Z`, `+01:00`, `+02:00`, `+0100`, etc.)
+     * without stripping the timezone offset to UTC.
+     */
+    private fun parseIsoTimestampToEpochMillis(iso: String?): Long? {
         if (iso.isNullOrBlank()) return null
         return try {
-            val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+            val trimmed = iso.trim()
+            val tzOffsetMs: Long
+            val baseDateTime: String
+            when {
+                trimmed.endsWith("Z", ignoreCase = true) -> {
+                    tzOffsetMs = 0L
+                    baseDateTime = trimmed.dropLast(1)
+                }
+                else -> {
+                    val tzMatch = ISO_TZ_OFFSET_REGEX.find(trimmed)
+                    if (tzMatch != null) {
+                        val sign = if (tzMatch.groupValues[1] == "-") -1L else 1L
+                        val hours = tzMatch.groupValues[2].toLongOrNull() ?: 0L
+                        val mins = tzMatch.groupValues[3].toLongOrNull() ?: 0L
+                        tzOffsetMs = sign * (hours * 3_600_000L + mins * 60_000L)
+                        baseDateTime = trimmed.substring(0, tzMatch.range.first)
+                    } else {
+                        tzOffsetMs = 0L
+                        baseDateTime = trimmed
+                    }
+                }
+            }
+            // Strip optional fractional seconds (e.g. .000)
+            val noMillis = baseDateTime.substringBefore(".")
+            val pattern = if (noMillis.length == 16) "yyyy-MM-dd'T'HH:mm" else "yyyy-MM-dd'T'HH:mm:ss"
+            val sdf = SimpleDateFormat(pattern, Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
-            val clean = iso.substringBefore("+").substringBefore("Z")
-            val date = sdf.parse(clean) ?: return null
+            val parsedUtcMs = sdf.parse(noMillis)?.time ?: return null
+            // Subtract explicit offset to obtain true UTC epoch ms (e.g. 14:00+02:00 == 12:00Z)
+            parsedUtcMs - tzOffsetMs
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseIsoUtcToParisHour(iso: String?): String? {
+        val epochMs = parseIsoTimestampToEpochMillis(iso) ?: return null
+        return try {
             val out = SimpleDateFormat("HH'h'", Locale.FRANCE).apply {
                 timeZone = TimeZone.getTimeZone("Europe/Paris")
             }
-            out.format(date)
+            out.format(java.util.Date(epochMs))
         } catch (_: Exception) {
             null
         }
@@ -462,12 +580,19 @@ object MeteoFranceVigilanceService {
         deptCode: String,
         deptName: String,
         cityName: String
-    ): List<WeatherAlert> {
+    ): VigilanceFetchResult {
         val urls = listOf(
-            "https://webservice.meteofrance.com/warning/full?domain=$deptCode&token=$MF_TOKEN",
-            "https://webservice.meteofrance.com/v2/warning/full?domain=$deptCode&token=$MF_TOKEN"
+            "https://webservice.meteofrance.com/warning/full".toHttpUrl().newBuilder()
+                .addQueryParameter("domain", deptCode)
+                .addQueryParameter("token", MF_TOKEN)
+                .build(),
+            "https://webservice.meteofrance.com/v2/warning/full".toHttpUrl().newBuilder()
+                .addQueryParameter("domain", deptCode)
+                .addQueryParameter("token", MF_TOKEN)
+                .build()
         )
 
+        var anySucceeded = false
         for (url in urls) {
             try {
                 val request = Request.Builder()
@@ -478,18 +603,21 @@ object MeteoFranceVigilanceService {
 
                 NetworkClient.okHttpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@use
-                    val body = response.body?.string() ?: return@use
+                    val body = readBoundedBody(response) ?: return@use
                     if (body.isBlank()) return@use
+                    anySucceeded = true
                     val parsed = parseMeteoFranceWarningJson(body, deptCode, deptName, cityName)
                     if (parsed.isNotEmpty()) {
-                        return parsed
+                        return VigilanceFetchResult.Success(parsed)
                     }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {
                 // Continue to next endpoint
             }
         }
-        return emptyList()
+        return if (anySucceeded) VigilanceFetchResult.Success(emptyList()) else VigilanceFetchResult.Failure
     }
 
     internal fun parseMeteoFranceWarningJson(
@@ -580,7 +708,7 @@ object MeteoFranceVigilanceService {
         deptName: String,
         cityName: String,
         liveStormName: String? = null
-    ): List<WeatherAlert> {
+    ): VigilanceFetchResult {
         return try {
             val now = System.currentTimeMillis()
             val cachedXml = cachedMeteoAlarmXml
@@ -598,7 +726,7 @@ object MeteoFranceVigilanceService {
                             .header("Accept", "application/atom+xml, application/xml, text/xml")
                             .build()
                         val fetchedXml = NetworkClient.okHttpClient.newCall(request).execute().use { resp ->
-                            if (resp.isSuccessful) resp.body?.string() else null
+                            if (resp.isSuccessful) readBoundedBody(resp) else null
                         }
                         if (!fetchedXml.isNullOrBlank()) {
                             cachedMeteoAlarmXml = recheckNow to fetchedXml
@@ -606,11 +734,15 @@ object MeteoFranceVigilanceService {
                         fetchedXml ?: recheck?.second
                     }
                 }
-            } ?: return emptyList()
+            } ?: return VigilanceFetchResult.Failure
 
-            parseMeteoAlarmFranceAtomXml(xmlContent, deptCode, deptName, cityName, liveStormName)
+            VigilanceFetchResult.Success(
+                parseMeteoAlarmFranceAtomXml(xmlContent, deptCode, deptName, cityName, liveStormName)
+            )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
-            emptyList()
+            VigilanceFetchResult.Failure
         }
     }
 
@@ -629,6 +761,11 @@ object MeteoFranceVigilanceService {
         try {
             val factory = XmlPullParserFactory.newInstance()
             factory.isNamespaceAware = false
+            try {
+                factory.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+            } catch (_: Exception) {
+                // Ignore if platform XmlPullParser implementation does not support disabling DOCDECL
+            }
             val parser = factory.newPullParser()
             parser.setInput(StringReader(xml))
 
@@ -703,8 +840,8 @@ object MeteoFranceVigilanceService {
                                     val namedStorm = extractNamedStormOrTornado("$title $summary $event")
                                         ?: (if (isWindRainOrStorm) liveStormName else null)
                                     val cleanSummary = summary
-                                        .replace(Regex("<[^>]*>"), " ")
-                                        .replace(Regex("\\s+"), " ")
+                                        .replace(HTML_TAG_REGEX, " ")
+                                        .replace(MULTI_SPACE_REGEX, " ")
                                         .trim()
                                     val areaLabel = if (deptName.isNotBlank()) "$deptName ($deptCode)" else cityName
                                     val finalDesc = if (cleanSummary.length >= 25) {
@@ -739,17 +876,8 @@ object MeteoFranceVigilanceService {
     }
 
     private fun isCapEntryExpired(expiresIso: String, nowMillis: Long): Boolean {
-        if (expiresIso.isBlank()) return false
-        return try {
-            val clean = expiresIso.substringBefore("+").substringBefore("Z")
-            val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }
-            val expDate = sdf.parse(clean) ?: return false
-            expDate.time < nowMillis
-        } catch (_: Exception) {
-            false
-        }
+        val expMs = parseIsoTimestampToEpochMillis(expiresIso) ?: return false
+        return expMs < nowMillis
     }
 
     /**
@@ -1120,12 +1248,7 @@ object MeteoFranceVigilanceService {
         if (match != null) {
             val kindRaw = match.groupValues[1].lowercase(Locale.FRANCE)
             val candidateName = match.groupValues[2].trim()
-            val forbiddenWords = setOf(
-                "Moderee", "Forte", "Violente", "Locale", "Possible", "Prevue",
-                "Attendue", "Active", "Orange", "Rouge", "Jaune", "Meteo", "France",
-                "Hivernale", "Automnale", "Estivale", "Tropicale", "Commune"
-            )
-            if (candidateName !in forbiddenWords) {
+            if (normalizeText(candidateName) !in FORBIDDEN_STORM_WORDS_NORMALIZED) {
                 val prefix = when {
                     kindRaw.contains("tornade") || kindRaw.contains("tourbillon") -> "Tornade"
                     kindRaw.contains("ouragan") -> "Ouragan"
@@ -1193,14 +1316,21 @@ object MeteoFranceVigilanceService {
         summary: String,
         event: String = ""
     ): VigilanceLevel {
-        val blob = "$awarenessLevel $title $summary $event".lowercase(Locale.ROOT)
+        // 1. Always trust explicit CAP numeric awareness_level prefix first ("4; red", "3; orange", "2; yellow", "1; green")
+        val trimmedLevel = awarenessLevel.trim()
+        when {
+            trimmedLevel.startsWith("4") -> return VigilanceLevel.ROUGE
+            trimmedLevel.startsWith("3") -> return VigilanceLevel.ORANGE
+            trimmedLevel.startsWith("2") -> return VigilanceLevel.JAUNE
+            trimmedLevel.startsWith("1") -> return VigilanceLevel.VERT
+        }
+
+        // 2. Fallback to strict word-boundary matching (never matches "mercredi"/"vendredi"/"redoubler" as "red")
+        val blob = "$trimmedLevel $title $event $summary".lowercase(Locale.ROOT)
         return when {
-            awarenessLevel.startsWith("4") || blob.contains("red") || blob.contains("rouge") || blob.contains("extrême") || blob.contains("extreme") ->
-                VigilanceLevel.ROUGE
-            awarenessLevel.startsWith("3") || blob.contains("orange") || blob.contains("severe") ->
-                VigilanceLevel.ORANGE
-            awarenessLevel.startsWith("2") || blob.contains("yellow") || blob.contains("jaune") || blob.contains("moderate") ->
-                VigilanceLevel.JAUNE
+            CAP_RED_WORD_REGEX.containsMatchIn(blob) -> VigilanceLevel.ROUGE
+            CAP_ORANGE_WORD_REGEX.containsMatchIn(blob) -> VigilanceLevel.ORANGE
+            CAP_YELLOW_WORD_REGEX.containsMatchIn(blob) -> VigilanceLevel.JAUNE
             else -> VigilanceLevel.VERT
         }
     }
@@ -1210,19 +1340,33 @@ object MeteoFranceVigilanceService {
         awarenessType: String,
         title: String
     ): String {
+        val typeCode = awarenessType.trim().substringBefore(";").trim()
+        when (typeCode) {
+            "1" -> return "Vent violent"
+            "2" -> return "Neige-Verglas"
+            "3" -> return "Orages"
+            "4" -> return "Brouillard dense"
+            "5" -> return "Canicule"
+            "6" -> return "Grand Froid"
+            "7" -> return "Vagues-Submersion"
+            "9" -> return "Avalanches"
+            "10" -> return "Pluie-Inondation"
+            "12" -> return "Crues & Inondations"
+        }
+
         val blob = "$event $awarenessType $title".lowercase(Locale.ROOT)
         return when {
             blob.contains("tornad") -> "Tornade & Vent violent"
-            blob.contains("wind") || blob.contains("vent") || awarenessType.startsWith("1;") -> "Vent violent"
-            blob.contains("thunder") || blob.contains("orage") || awarenessType.startsWith("3;") -> "Orages"
-            blob.contains("rain") || blob.contains("pluie") || awarenessType.startsWith("10;") -> "Pluie-Inondation"
-            blob.contains("flood") || blob.contains("crue") || blob.contains("inond") || awarenessType.startsWith("12;") -> "Crues & Inondations"
-            blob.contains("snow") || blob.contains("ice") || blob.contains("neige") || blob.contains("verglas") || awarenessType.startsWith("2;") -> "Neige-Verglas"
-            blob.contains("high-temperature") || blob.contains("heat") || blob.contains("canicule") || awarenessType.startsWith("5;") -> "Canicule"
-            blob.contains("low-temperature") || blob.contains("cold") || blob.contains("froid") || awarenessType.startsWith("6;") -> "Grand Froid"
-            blob.contains("coastal") || blob.contains("vague") || blob.contains("submersion") || awarenessType.startsWith("7;") -> "Vagues-Submersion"
-            blob.contains("avalanche") || awarenessType.startsWith("9;") -> "Avalanches"
-            blob.contains("fog") || blob.contains("brouillard") || awarenessType.startsWith("4;") -> "Brouillard dense"
+            CAP_WIND_WORD_REGEX.containsMatchIn(blob) -> "Vent violent"
+            CAP_THUNDER_WORD_REGEX.containsMatchIn(blob) -> "Orages"
+            CAP_RAIN_WORD_REGEX.containsMatchIn(blob) -> "Pluie-Inondation"
+            blob.contains("flood") || blob.contains("crue") || blob.contains("inond") -> "Crues & Inondations"
+            CAP_SNOW_ICE_WORD_REGEX.containsMatchIn(blob) -> "Neige-Verglas"
+            CAP_HEAT_WORD_REGEX.containsMatchIn(blob) -> "Canicule"
+            CAP_COLD_WORD_REGEX.containsMatchIn(blob) -> "Grand Froid"
+            blob.contains("coastal") || blob.contains("vague") || blob.contains("submersion") -> "Vagues-Submersion"
+            blob.contains("avalanche") -> "Avalanches"
+            CAP_FOG_WORD_REGEX.containsMatchIn(blob) -> "Brouillard dense"
             else -> event.ifBlank { "Vigilance Météo-France" }
         }
     }

@@ -119,8 +119,9 @@ object OutdoorActivityPlanner {
         todayForecast: DailyForecast?,
         units: WeatherUnits = WeatherUnits()
     ): OutdoorActivityPlan {
+        // Match the 12-hour forecast bar chart so the highlighted best window is always visible on-chart
         val windowSource = if (hourly.isNotEmpty()) {
-            hourly.take(16)
+            hourly.take(12)
         } else {
             val fallbackHour = current.timeFormatted.substringBefore(":").substringBefore("h").trim().toIntOrNull() ?: 12
             listOf(

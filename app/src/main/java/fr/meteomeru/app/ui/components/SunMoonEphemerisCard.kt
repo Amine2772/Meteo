@@ -312,28 +312,37 @@ fun calculateSunTime(
         cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     }
 
-    val totalDayMins = (sunsetMins - sunriseMins).coerceAtLeast(60)
+    // Support midnight-wrapping sunsets at high latitudes (e.g. sunrise 02h30, sunset 00h45 next day)
+    val wrapsPastMidnight = sunsetMins < sunriseMins
+    val effectiveSunsetMins = if (wrapsPastMidnight) sunsetMins + 24 * 60 else sunsetMins
+    val effectiveCurrentMins = if (wrapsPastMidnight && currentMins <= sunsetMins) currentMins + 24 * 60 else currentMins
+
+    val totalDayMins = (effectiveSunsetMins - sunriseMins).coerceIn(60, 24 * 60)
     val totalHours = totalDayMins / 60
     val totalMinsRemainder = totalDayMins % 60
     val totalLabel = "${totalHours}h ${String.format(Locale.FRANCE, "%02d", totalMinsRemainder)}min"
 
-    val isDaytime = currentMins in sunriseMins..sunsetMins
+    val isDaytime = effectiveCurrentMins in sunriseMins..effectiveSunsetMins
 
     val (remainingMins, remainingLabel, badge) = when {
-        currentMins < sunriseMins -> {
+        !wrapsPastMidnight && currentMins < sunriseMins -> {
             val tillSunrise = sunriseMins - currentMins
             val h = tillSunrise / 60
             val m = tillSunrise % 60
             Triple(totalDayMins, "Aube • Lever dans ${if (h > 0) "${h}h " else ""}${m}min", "Aube")
         }
-        currentMins in sunriseMins..sunsetMins -> {
-            val left = sunsetMins - currentMins
+        isDaytime -> {
+            val left = effectiveSunsetMins - effectiveCurrentMins
             val h = left / 60
             val m = left % 60
             Triple(left, "Il reste ${if (h > 0) "${h}h " else ""}${m}min de jour", "Plein jour")
         }
         else -> {
-            val tillNext = (24 * 60 - currentMins) + sunriseMins
+            val tillNext = if (wrapsPastMidnight) {
+                (sunriseMins - currentMins).coerceAtLeast(0)
+            } else {
+                (24 * 60 - currentMins) + sunriseMins
+            }
             val h = tillNext / 60
             val m = tillNext % 60
             Triple(0, "Coucher passé • Prochain lever dans ${h}h ${m}min", "Nuit")
@@ -341,16 +350,17 @@ fun calculateSunTime(
     }
 
     val progress = if (isDaytime) {
-        ((currentMins - sunriseMins).toFloat() / totalDayMins.toFloat()).coerceIn(0f, 1f)
-    } else if (currentMins > sunsetMins) {
+        ((effectiveCurrentMins - sunriseMins).toFloat() / totalDayMins.toFloat()).coerceIn(0f, 1f)
+    } else if (!wrapsPastMidnight && currentMins > sunsetMins) {
         1.0f
     } else {
         0.0f
     }
 
-    val totalNightMins = ((24 * 60 - sunsetMins) + sunriseMins).coerceAtLeast(60)
+    val totalNightMins = (24 * 60 - totalDayMins).coerceAtLeast(60)
     val nightProgress = when {
         isDaytime -> 0f
+        wrapsPastMidnight -> ((currentMins - sunsetMins).toFloat() / totalNightMins.toFloat()).coerceIn(0.04f, 0.96f)
         currentMins > sunsetMins -> ((currentMins - sunsetMins).toFloat() / totalNightMins.toFloat()).coerceIn(0.04f, 0.96f)
         else -> (((24 * 60 - sunsetMins) + currentMins).toFloat() / totalNightMins.toFloat()).coerceIn(0.04f, 0.96f)
     }
@@ -1753,52 +1763,59 @@ private fun haversineDistanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: 
     return r * c
 }
 
+private val BORTLE_CLASS9_CITIES = setOf(
+    "paris", "tokyo", "new york", "londres", "london", "madrid", "barcelone", "barcelona",
+    "rome", "roma", "milan", "milano", "berlin", "amsterdam", "bruxelles", "brussels",
+    "dubaï", "dubai", "alger", "casablanca", "montréal", "montreal", "le caire", "cairo",
+    "los angeles", "chicago", "séoul", "seoul", "shanghai", "hong kong", "singapour", "singapore",
+    "mexico", "são paulo", "istanbul", "moscou", "moscow", "athènes", "athens", "lisbonne", "lisbon"
+)
+private val BORTLE_CLASS8_CITIES = setOf(
+    "lyon", "marseille", "lille", "rouen", "toulouse", "bordeaux", "nice", "nantes",
+    "strasbourg", "montpellier", "rennes", "grenoble", "toulon", "roubaix", "tourcoing",
+    "saint-denis", "argenteuil", "montreuil", "boulogne", "boulogne-billancourt", "nanterre", "créteil", "creteil",
+    "tunis", "rabat", "oran", "marrakech", "dakar", "abidjan", "monaco", "genève", "geneve", "geneva",
+    "saint-étienne", "saint-etienne", "mulhouse", "aix-en-provence", "cannes", "antibes"
+)
+private val BORTLE_CLASS7_CITIES = setOf(
+    "cergy", "pontoise", "creil", "amiens", "reims", "dijon", "angers", "nîmes", "nimes",
+    "clermont-ferrand", "tours", "orléans", "orleans", "metz", "nancy", "caen", "brest",
+    "le havre", "versailles", "le mans", "perpignan", "besançon", "besancon", "limoges",
+    "poitiers", "pau", "avignon", "annecy", "la rochelle", "biarritz", "bayonne", "valence",
+    "chambéry", "chambery", "dunkerque", "valenciennes", "troyes", "meaux", "melun", "évry", "evry",
+    "lausanne", "luxembourg", "tanger", "agadir", "fort-de-france", "pointe-à-pitre", "pointe-a-pitre"
+)
+private val BORTLE_CLASS6_CITIES = setOf(
+    "beauvais", "compiègne", "compiegne", "chantilly", "nogent-sur-oise", "arras", "calais",
+    "saint-quentin", "chartres", "évreux", "evreux", "blois", "bourges", "colmar", "béziers", "beziers",
+    "carcassonne", "tarbes", "lorient", "vannes", "quimper", "saint-malo", "saint-brieuc",
+    "cherbourg", "ajaccio", "bastia", "soissons", "laon", "deauville"
+)
+private val BORTLE_CLASS5_CITIES = setOf(
+    "méru", "meru", "senlis", "chambly", "bornel", "l'isle-adam", "persan", "clermont",
+    "gouvieux", "noyon", "gisors", "chamonix"
+)
+private val BORTLE_CLASS4_TOWNS = setOf(
+    "amblainville", "andeville", "noailles", "chaumont-en-vexin"
+)
+
+private fun matchesMappedCityName(nameLower: String, citySet: Set<String>): Boolean {
+    val clean = nameLower.substringBefore("(").substringBefore(",").trim()
+    return clean in citySet
+}
+
 /**
  * Determines an indicative Bortle Dark-Sky Scale classification based on published VIIRS / World Atlas
  * light-pollution zones (Falchi et al., 2016) for mapped French & international cities.
  * For unmapped cities, returns an honest unmapped state (bortleClass = 0) instead of fabricating "Bortle 4".
  */
 internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation): BortleProfile {
-    val nameLower = city.name.lowercase(Locale.FRANCE)
+    val nameLower = city.name.lowercase(Locale.FRANCE).trim()
     val postal = city.postalCode.trim()
     val deptLower = city.department.lowercase(Locale.FRANCE)
+    val isInMetroFrance = city.latitude in 41.0..51.5 && city.longitude in -5.5..10.0
+    val isFrenchPostal = isInMetroFrance && postal.length == 5 && postal.all { it.isDigit() }
     val distParisKm = haversineDistanceKm(city.latitude, city.longitude, 48.8566, 2.3522)
-
-    val class9WorldCities = listOf(
-        "tokyo", "new york", "londres", "london", "madrid", "barcelone", "barcelona",
-        "rome", "roma", "milan", "milano", "berlin", "amsterdam", "bruxelles", "brussels",
-        "dubaï", "dubai", "alger", "casablanca", "montréal", "montreal", "le caire", "cairo",
-        "los angeles", "chicago", "séoul", "seoul", "shanghai", "hong kong", "singapour", "singapore",
-        "mexico", "são paulo", "istanbul", "moscou", "moscow", "athènes", "athens", "lisbonne", "lisbon"
-    )
-    val class8WorldCities = listOf(
-        "lyon", "marseille", "lille", "rouen", "toulouse", "bordeaux", "nice", "nantes",
-        "strasbourg", "montpellier", "rennes", "grenoble", "toulon", "roubaix", "tourcoing",
-        "saint-denis", "argenteuil", "montreuil", "boulogne", "nanterre", "créteil", "creteil",
-        "tunis", "rabat", "oran", "marrakech", "dakar", "abidjan", "monaco", "genève", "geneve", "geneva",
-        "saint-étienne", "saint-etienne", "mulhouse", "aix-en-provence", "cannes", "antibes"
-    )
-    val class7Cities = listOf(
-        "cergy", "pontoise", "creil", "amiens", "reims", "dijon", "angers", "nîmes", "nimes",
-        "clermont-ferrand", "tours", "orléans", "orleans", "metz", "nancy", "caen", "brest",
-        "le havre", "versailles", "le mans", "perpignan", "besançon", "besancon", "limoges",
-        "poitiers", "pau", "avignon", "annecy", "la rochelle", "biarritz", "bayonne", "valence",
-        "chambéry", "chambery", "dunkerque", "valenciennes", "troyes", "meaux", "melun", "évry", "evry",
-        "lausanne", "luxembourg", "tanger", "agadir", "fort-de-france", "pointe-à-pitre", "pointe-a-pitre"
-    )
-    val class6Cities = listOf(
-        "beauvais", "compiègne", "compiegne", "chantilly", "nogent-sur-oise", "arras", "calais",
-        "saint-quentin", "chartres", "évreux", "evreux", "blois", "bourges", "colmar", "béziers", "beziers",
-        "carcassonne", "tarbes", "lorient", "vannes", "quimper", "saint-malo", "saint-brieuc",
-        "cherbourg", "ajaccio", "bastia", "soissons", "laon", "deauville"
-    )
-    val class5Cities = listOf(
-        "méru", "meru", "senlis", "chambly", "bornel", "l'isle-adam", "persan", "clermont",
-        "gouvieux", "noyon", "gisors", "chamonix"
-    )
-    val class4Towns = listOf(
-        "amblainville", "andeville", "noailles", "chaumont-en-vexin"
-    )
 
     return when {
         // Easter Egg dark-sky locations
@@ -1821,11 +1838,11 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
         )
 
         // CLASSE 9 : Hyper-centres métropolitains mondiaux & Paris intra-muros
-        nameLower.contains("paris") ||
-                postal.startsWith("75") ||
-                deptLower.contains("paris") ||
+        // Uses exact city match & French-geo postal guard so "Le Touquet-Paris-Plage", "Venice" or US ZIP 75201 never misclassify!
+        (isFrenchPostal && postal.startsWith("75")) ||
+                (isInMetroFrance && deptLower.contains("paris (75)")) ||
                 distParisKm <= 13.0 ||
-                class9WorldCities.any { nameLower.contains(it) } -> BortleProfile(
+                matchesMappedCityName(nameLower, BORTLE_CLASS9_CITIES) -> BortleProfile(
             bortleClass = 9,
             title = "Classe 9 : Hyper-centre urbain (Bortle 9 • est.)",
             sqm = "SQM ~17.5 mag/arcsec²",
@@ -1835,21 +1852,14 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
         )
 
         // CLASSE 8 : Grandes métropoles & couronne urbaine dense
-        class8WorldCities.any { nameLower.contains(it) } ||
-                postal.startsWith("690") ||
-                postal.startsWith("130") ||
-                postal.startsWith("590") ||
-                postal.startsWith("760") ||
-                postal.startsWith("310") ||
-                postal.startsWith("330") ||
-                postal.startsWith("060") ||
-                postal.startsWith("440") ||
-                postal.startsWith("670") ||
-                postal.startsWith("340") ||
-                postal.startsWith("350") ||
-                postal.startsWith("92") ||
-                postal.startsWith("93") ||
-                postal.startsWith("94") ||
+        matchesMappedCityName(nameLower, BORTLE_CLASS8_CITIES) ||
+                (isFrenchPostal && (
+                    postal.startsWith("690") || postal.startsWith("130") || postal.startsWith("590") ||
+                        postal.startsWith("760") || postal.startsWith("310") || postal.startsWith("330") ||
+                        postal.startsWith("060") || postal.startsWith("440") || postal.startsWith("670") ||
+                        postal.startsWith("340") || postal.startsWith("350") || postal.startsWith("92") ||
+                        postal.startsWith("93") || postal.startsWith("94")
+                    )) ||
                 distParisKm <= 23.0 -> BortleProfile(
             bortleClass = 8,
             title = "Classe 8 : Ciel urbain dense (Bortle 8 • est.)",
@@ -1860,10 +1870,8 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
         )
 
         // CLASSE 7 : Agglomérations & Pôles périurbains denses
-        class7Cities.any { nameLower.contains(it) } ||
-                postal.startsWith("950") ||
-                postal == "60100" ||
-                postal.startsWith("800") ||
+        matchesMappedCityName(nameLower, BORTLE_CLASS7_CITIES) ||
+                (isFrenchPostal && (postal.startsWith("950") || postal == "60100" || postal.startsWith("800"))) ||
                 distParisKm <= 35.0 -> BortleProfile(
             bortleClass = 7,
             title = "Classe 7 : Transition urbaine (Bortle 7 • est.)",
@@ -1874,10 +1882,8 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
         )
 
         // CLASSE 6 : Villes moyennes (Beauvais, Compiègne, Chantilly, ...)
-        class6Cities.any { nameLower.contains(it) } ||
-                postal == "60000" ||
-                postal == "60200" ||
-                postal == "60500" -> BortleProfile(
+        matchesMappedCityName(nameLower, BORTLE_CLASS6_CITIES) ||
+                (isFrenchPostal && (postal == "60000" || postal == "60200" || postal == "60500")) -> BortleProfile(
             bortleClass = 6,
             title = "Classe 6 : Banlieue lumineuse (Bortle 6 • est.)",
             sqm = "SQM ~19.8 mag/arcsec²",
@@ -1887,9 +1893,8 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
         )
 
         // CLASSE 5 : Ciel périurbain (Méru centre, Senlis, couronne 35–48 km de Paris — Falchi 2016)
-        class5Cities.any { nameLower.contains(it) } ||
-                postal == "60110" ||
-                postal == "60300" ||
+        matchesMappedCityName(nameLower, BORTLE_CLASS5_CITIES) ||
+                (isFrenchPostal && (postal == "60110" || postal == "60300")) ||
                 distParisKm <= 48.0 -> BortleProfile(
             bortleClass = 5,
             title = "Classe 5 : Ciel périurbain (Bortle 5 • est.)",
@@ -1904,7 +1909,7 @@ internal fun resolveBortleProfile(city: fr.meteomeru.app.data.model.CityLocation
         )
 
         // CLASSE 4 : Communes rurales identifiées en lisière Vexin / Thelle
-        class4Towns.any { nameLower.contains(it) } -> BortleProfile(
+        matchesMappedCityName(nameLower, BORTLE_CLASS4_TOWNS) -> BortleProfile(
             bortleClass = 4,
             title = "Classe 4 : Transition rurale (Bortle 4 • est.)",
             sqm = "SQM ~20.9 mag/arcsec²",

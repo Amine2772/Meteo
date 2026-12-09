@@ -378,7 +378,7 @@ internal fun WeatherTopAppBar(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(ext.divider.copy(alpha = if (ext.isDark) 0.28f else 0.45f))
+                    .background(ext.divider)
             )
             if (isRefreshing && displayReport != null) {
                 LinearProgressIndicator(

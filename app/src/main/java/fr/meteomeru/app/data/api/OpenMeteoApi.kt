@@ -310,7 +310,8 @@ object NoaaSpaceWeatherService {
             .toList()
         if (estimatedMatches.isNotEmpty()) {
             val latestKp = estimatedMatches.last()
-            val max24h = estimatedMatches.takeLast(360).maxOrNull() ?: latestKp
+            // 1-minute planetary_k_index_1m feed: 24h = 1440 samples (was 360 = 6h)
+            val max24h = estimatedMatches.takeLast(1440).maxOrNull() ?: latestKp
             val latestTs = TIME_TAG_REGEX.findAll(body).lastOrNull()?.groupValues?.getOrNull(1)
             return Triple(latestKp, max24h, latestTs)
         }

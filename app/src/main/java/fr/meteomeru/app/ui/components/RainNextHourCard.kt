@@ -78,9 +78,15 @@ object RainNextHourAnalyzer {
             else -> "Bruine légère"
         }
 
+        val wetCount = window.count { it.precipitationMm >= WET_THRESHOLD_MM }
+        val isContinuous = wetCount >= (window.size - 1).coerceAtLeast(1)
+
         val headline = when {
-            firstWetIdx == 0 && lastWetIdx == window.lastIndex -> {
+            firstWetIdx == 0 && lastWetIdx == window.lastIndex && isContinuous -> {
                 "$intensityLabel continue sur les 2 prochaines heures"
+            }
+            firstWetIdx == 0 && lastWetIdx == window.lastIndex -> {
+                "$intensityLabel par intermittence sur les 2 prochaines heures"
             }
             firstWetIdx == 0 -> {
                 val endMin = (lastWetIdx + 1) * 15

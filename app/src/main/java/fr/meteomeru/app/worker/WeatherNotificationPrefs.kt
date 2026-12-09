@@ -16,6 +16,7 @@ object WeatherNotificationPrefs {
     private const val KEY_RAIN_1H = "alert_rain_1h"
     private const val KEY_INVERSION = "alert_morning_inversion"
     private const val KEY_LAST_PREFIX = "last_notified_"
+    private const val KEY_LAST_VIG_LEVEL_PREFIX = "last_vigilance_level_"
 
     private val _alertsEnabledFlow = MutableStateFlow(false)
     val alertsEnabledFlow: StateFlow<Boolean> = _alertsEnabledFlow.asStateFlow()
@@ -74,6 +75,46 @@ object WeatherNotificationPrefs {
 
     fun markNotified(context: Context, alertKey: String, nowMs: Long = System.currentTimeMillis()) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putLong("$KEY_LAST_PREFIX$alertKey", nowMs).apply()
+            .edit().putLong("$KEY_LAST_PREFIX$alertKey", nowMs).commit()
+    }
+
+    /**
+     * Evaluates vigilance cooldown per city while ALWAYS allowing an immediate escalation
+     * (e.g. Vigilance Orange -> Vigilance ROUGE) even inside the 6-hour cooldown window.
+     */
+    fun canNotifyVigilance(
+        context: Context,
+        cityId: String,
+        levelOrdinal: Int,
+        cooldownMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val scopedKey = "vigilance_$cityId"
+        val lastLevel = prefs.getInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0)
+        if (levelOrdinal > lastLevel) return true
+        val lastMs = prefs.getLong("$KEY_LAST_PREFIX$scopedKey", 0L)
+        return (nowMs - lastMs) >= cooldownMs
+    }
+
+    fun markVigilanceNotified(
+        context: Context,
+        cityId: String,
+        levelOrdinal: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val scopedKey = "vigilance_$cityId"
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong("$KEY_LAST_PREFIX$scopedKey", nowMs)
+            .putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", levelOrdinal)
+            .commit()
+    }
+
+    fun resetVigilanceLevelIfCalm(context: Context, cityId: String) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0) != 0) {
+            prefs.edit().putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0).commit()
+        }
     }
 }

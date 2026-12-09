@@ -97,10 +97,10 @@ fun HourlyForecastRow(
         HourlyForecastHelper.findMidnightRolloverIndex(hourlyItems)
     }
 
-    var selectedTimeKey by remember(firstTimeKey) { mutableStateOf<String?>(null) }
-    val selectedEntry = remember(hourlyItems, selectedTimeKey) {
-        val key = selectedTimeKey ?: return@remember null
-        val idx = hourlyItems.indexOfFirst { it.timeFormatted == key }
+    var selectedSlotKey by remember(firstTimeKey) { mutableStateOf<String?>(null) }
+    val selectedEntry = remember(hourlyItems, selectedSlotKey) {
+        val key = selectedSlotKey ?: return@remember null
+        val idx = hourlyItems.indices.firstOrNull { i -> "${hourlyItems[i].timeFormatted}_$i" == key } ?: -1
         if (idx >= 0) idx to hourlyItems[idx] else null
     }
     // Plain non-state ref avoids backwards Compose state writes during composition while preserving exit animation data
@@ -156,19 +156,20 @@ fun HourlyForecastRow(
         ) {
             itemsIndexed(
                 items = hourlyItems,
-                key = { _, item -> item.timeFormatted },
+                key = { index, item -> "${item.timeFormatted}_$index" },
                 contentType = { _, _ -> "hourly_forecast_card" }
             ) { index, item ->
-                val isSelected = selectedTimeKey == item.timeFormatted
+                val slotKey = "${item.timeFormatted}_$index"
+                val isSelected = selectedSlotKey == slotKey
                 HourlyItemCard(
                     forecast = item,
-                    isFirst = item.timeFormatted == firstTimeKey,
+                    isFirst = index == 0,
                     isSelected = isSelected,
                     isMidnightMarker = index == midnightRolloverIdx,
                     cardWidth = cardWidth,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedTimeKey = if (isSelected) null else item.timeFormatted
+                        selectedSlotKey = if (isSelected) null else slotKey
                     },
                     modifier = Modifier.testTag("hourly_card_${item.hourLabel}")
                 )

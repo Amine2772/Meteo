@@ -98,8 +98,26 @@ class WeatherAlertWorker(
                 enableInversion = WeatherNotificationPrefs.morningInversionAlertsFlow.value
             )
 
+            if (report.generalVigilance == VigilanceLevel.VERT) {
+                WeatherNotificationPrefs.resetVigilanceLevelIfCalm(ctx, anchorCity.id)
+            }
+
             triggers.forEach { trigger ->
-                if (WeatherNotificationPrefs.canNotify(ctx, trigger.type.key, trigger.type.cooldownMs)) {
+                val canFire = if (trigger.type == AlertTriggerType.VIGILANCE) {
+                    WeatherNotificationPrefs.canNotifyVigilance(
+                        context = ctx,
+                        cityId = anchorCity.id,
+                        levelOrdinal = report.generalVigilance.ordinal,
+                        cooldownMs = trigger.type.cooldownMs
+                    )
+                } else {
+                    WeatherNotificationPrefs.canNotify(
+                        context = ctx,
+                        alertKey = "${trigger.type.key}_${anchorCity.id}",
+                        cooldownMs = trigger.type.cooldownMs
+                    )
+                }
+                if (canFire) {
                     val shown = WeatherNotificationHelper.showAlertNotification(
                         context = ctx,
                         channelId = trigger.type.channelId,
@@ -109,7 +127,15 @@ class WeatherAlertWorker(
                         highPriority = trigger.type.highPriority
                     )
                     if (shown) {
-                        WeatherNotificationPrefs.markNotified(ctx, trigger.type.key)
+                        if (trigger.type == AlertTriggerType.VIGILANCE) {
+                            WeatherNotificationPrefs.markVigilanceNotified(
+                                context = ctx,
+                                cityId = anchorCity.id,
+                                levelOrdinal = report.generalVigilance.ordinal
+                            )
+                        } else {
+                            WeatherNotificationPrefs.markNotified(ctx, "${trigger.type.key}_${anchorCity.id}")
+                        }
                     }
                 }
             }

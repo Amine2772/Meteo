@@ -2,6 +2,8 @@ package fr.meteomeru.app.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -64,15 +66,19 @@ class MeteoMeruGlanceWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        WeatherPreferencesManager.init(context.applicationContext)
-        val snapshot = WeatherWidgetUpdater.loadSnapshot(context.applicationContext)
-        val units = WeatherPreferencesManager.unitsFlow.value
-        val themeMode = WeatherPreferencesManager.themeModeFlow.value
+        val appCtx = context.applicationContext
+        WeatherPreferencesManager.init(appCtx)
+        val initialSnapshot = WeatherWidgetUpdater.loadSnapshot(appCtx)
 
         provideContent {
+            // Observe live flows INSIDE provideContent so tapping ↻ or toggling theme/units
+            // immediately recomposes during Glance's active 45s session without stale captured values
+            val liveSnapshot by WeatherWidgetUpdater.snapshotFlow.collectAsState()
+            val units by WeatherPreferencesManager.unitsFlow.collectAsState()
+            val themeMode by WeatherPreferencesManager.themeModeFlow.collectAsState()
             GlanceTheme {
                 WidgetCardContent(
-                    snapshot = snapshot,
+                    snapshot = liveSnapshot ?: initialSnapshot,
                     units = units,
                     themeMode = themeMode
                 )

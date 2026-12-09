@@ -6,9 +6,13 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -54,6 +58,9 @@ object WeatherWidgetUpdater {
 
     private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val _snapshotFlow = MutableStateFlow<WeatherWidgetSnapshot?>(null)
+    val snapshotFlow: StateFlow<WeatherWidgetSnapshot?> = _snapshotFlow.asStateFlow()
+
     fun saveAndRefreshWidget(
         context: Context,
         city: CityLocation,
@@ -73,6 +80,8 @@ object WeatherWidgetUpdater {
         widgetScope.launch {
             try {
                 MeteoMeruGlanceWidget().updateAll(appContext)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {}
         }
     }
@@ -187,14 +196,16 @@ object WeatherWidgetUpdater {
             put("lastUpdated", snapshot.lastUpdated)
             put("nextHours", hoursArray)
         }
+        _snapshotFlow.value = snapshot
+        // Use commit() on background IO thread so WorkManager / ActionCallback never loses writes on process stop
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_SNAPSHOT_JSON, json.toString())
-            .apply()
+            .commit()
     }
 
     fun loadSnapshot(context: Context): WeatherWidgetSnapshot? {
-        return try {
+        val loaded = try {
             val raw = context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_SNAPSHOT_JSON, null) ?: return null
@@ -236,5 +247,9 @@ object WeatherWidgetUpdater {
         } catch (_: Exception) {
             null
         }
+        if (loaded != null) {
+            _snapshotFlow.value = loaded
+        }
+        return loaded
     }
 }

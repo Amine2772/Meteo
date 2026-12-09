@@ -65,6 +65,9 @@ object WeatherNotificationHelper {
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) return false
         }
+        // Check system-level app notification toggle on ALL API levels (24+) so disabled notifications never burn cooldowns
+        val nmCompat = NotificationManagerCompat.from(context)
+        if (!nmCompat.areNotificationsEnabled()) return false
 
         ensureChannels(context)
 

@@ -66,13 +66,15 @@ fun AlertBannerCard(
     }
     var isExpanded by rememberSaveable(alertsKey) { mutableStateOf(alerts.isNotEmpty()) }
 
+    val ext = LocalExtendedColors.current
+    val cardBg = ext.cardBackground
     val hasAlerts = alerts.isNotEmpty()
-    val bannerColor = remember(generalVigilance) {
+    val bannerColor = remember(generalVigilance, ext.isDark) {
         when (generalVigilance) {
-            VigilanceLevel.VERT -> Color(0xFF10B981)
-            VigilanceLevel.JAUNE -> Color(0xFFF59E0B)
-            VigilanceLevel.ORANGE -> Color(0xFFF97316)
-            VigilanceLevel.ROUGE -> Color(0xFFEF4444)
+            VigilanceLevel.VERT -> if (ext.isDark) Color(0xFF10B981) else Color(0xFF047857)
+            VigilanceLevel.JAUNE -> if (ext.isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
+            VigilanceLevel.ORANGE -> if (ext.isDark) Color(0xFFF97316) else Color(0xFFC2410C)
+            VigilanceLevel.ROUGE -> if (ext.isDark) Color(0xFFEF4444) else Color(0xFFDC2626)
         }
     }
 
@@ -87,9 +89,6 @@ fun AlertBannerCard(
         animationSpec = IosMotion.FluidFloatSpring,
         label = "alert_border_top_alpha"
     )
-
-    val ext = LocalExtendedColors.current
-    val cardBg = ext.cardBackground
 
     Box(
         modifier = modifier
@@ -245,7 +244,7 @@ fun AlertBannerCard(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (hasAlerts) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
+                                    imageVector = if (hasAlerts || generalVigilance != VigilanceLevel.VERT) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
                                     contentDescription = "Statut Vigilance",
                                     tint = bannerColor,
                                     modifier = Modifier.size(20.dp)
@@ -317,10 +316,10 @@ fun AlertBannerCard(
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 AutoResizedText(
-                                    text = if (hasAlerts) {
-                                        "${alerts.size} alerte(s) active(s) : ${alerts.joinToString { it.phenomenon }}"
-                                    } else {
-                                        "Niveau Vert • Situation calme à $cityName"
+                                    text = when {
+                                        hasAlerts -> "${alerts.size} alerte(s) active(s) : ${alerts.joinToString { it.phenomenon }}"
+                                        generalVigilance != VigilanceLevel.VERT -> "Vigilance ${generalVigilance.label} en cours • $cityName"
+                                        else -> "Niveau Vert • Situation calme à $cityName"
                                     },
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Bold,

@@ -1106,6 +1106,13 @@ private fun FullscreenRainRadarDialog(
                         nextPanY += tilePx
                         nextShiftY += 1
                     }
+                    // Clamp vertical pan at north/south Mercator world edges
+                    if (!RainViewerService.isValidTileY(baseTileY + nextShiftY - 1, activeZoom) && nextPanY > tilePx * 0.5f) {
+                        nextPanY = tilePx * 0.5f
+                    }
+                    if (!RainViewerService.isValidTileY(baseTileY + nextShiftY + 1, activeZoom) && nextPanY < -tilePx * 0.5f) {
+                        nextPanY = -tilePx * 0.5f
+                    }
                     fsPanX = nextPanX
                     fsPanY = nextPanY
                     tileShiftX = nextShiftX

@@ -84,7 +84,7 @@ fun CityTabBar(
         ext.onCardPrimary.copy(alpha = 0.36f)
     }
     val dotsCapsuleBg = ext.pillBackground.copy(alpha = if (ext.isDark) 0.62f else 0.78f)
-    val dotsCapsuleBorder = ext.pillBorder.copy(alpha = if (ext.isDark) 0.85f else 0.90f)
+    val dotsCapsuleBorder = if (ext.isDark) Color.White.copy(alpha = 0.18f) else Color(0x280F172A)
 
     // Scroll ONLY if the selected tab is actually outside the visible viewport so index 0 ("GPS") stays 100% visible
     LaunchedEffect(selectedCityIndex, cities.size) {

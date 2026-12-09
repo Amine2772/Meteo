@@ -5,15 +5,17 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="sharedpref" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="meteo_meru_widget_prefs.xml" />
+        <exclude domain="sharedpref" path="meteo_meru_notif_prefs.xml" />
+        <exclude domain="sharedpref" path="dynamic_weather_icon_prefs.xml" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="sharedpref" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="meteo_meru_widget_prefs.xml" />
+        <exclude domain="sharedpref" path="meteo_meru_notif_prefs.xml" />
+        <exclude domain="sharedpref" path="dynamic_weather_icon_prefs.xml" />
     </device-transfer>
-    -->
 </data-extraction-rules>

@@ -115,9 +115,11 @@ object PollenHealthAnalyzer {
         city: CityLocation = CityLocation.MERU,
         monthOverride: Int? = null,
         hasActiveAlert: Boolean = false,
-        units: WeatherUnits = WeatherUnits()
+        units: WeatherUnits = WeatherUnits(),
+        timezoneId: String = "Europe/Paris"
     ): PollenSituationAssessment {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("Europe/Paris"))
+        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        val cal = Calendar.getInstance(tz)
         val month = monthOverride ?: (cal.get(Calendar.MONTH) + 1)
         val dayOfMonth = if (monthOverride != null) 15 else cal.get(Calendar.DAY_OF_MONTH)
 
@@ -419,7 +421,7 @@ fun PollenAllergyCard(
     val ext = LocalExtendedColors.current
     val cardBg = ext.cardBackground
     val cardBorder = ext.cardBorder
-    val summaryTailBg = if (ext.isDark) Color(0xFF0F1E36).copy(alpha = 0.65f) else ext.cardElevated.copy(alpha = 0.85f)
+    val summaryTailBg = if (ext.isDark) Color(0xFF0F1E36).copy(alpha = 0.72f) else ext.cardElevated
 
     val assessment = remember(airQuality, current, hourly, city, hasActiveAlert, units) {
         PollenHealthAnalyzer.analyze(

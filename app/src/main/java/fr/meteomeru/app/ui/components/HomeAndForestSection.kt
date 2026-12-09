@@ -169,6 +169,7 @@ fun computeThermalInversionTelemetry(
     val valleyFmt = WeatherFormatters.formatTemperature(valleyTemp, units.temperature, showUnitSymbol = true, decimals = 1)
     val plateauFmt = WeatherFormatters.formatTemperature(effectivePlateauTemp, units.temperature, showUnitSymbol = true, decimals = 1)
     val deltaFormatted = WeatherFormatters.formatTemperatureDelta(delta, units.temperature, decimals = 1, includeSign = true)
+    val dewSpreadFormatted = WeatherFormatters.formatTemperatureDelta(dewSpread, units.temperature, decimals = 1, includeSign = false)
     val windFmt = WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)
     val nightWindFmt = WeatherFormatters.formatWindSpeed(nextNightMinWind, units.windSpeed)
 
@@ -188,7 +189,7 @@ fun computeThermalInversionTelemetry(
         isInversionNow && hasFog -> Quadruple(
             "Micro-climat : Inversion radiative & brouillard",
             "Air froid et brouillard radiatif plaqués au sol à ${city.name}",
-            "Vent calme ($windFmt), air quasi saturé (${current.humidity}%, écart rosée ${String.format(Locale.FRANCE, "%.1f", dewSpread)}°C) : refroidissement radiatif actif près du sol à ${city.name}.",
+            "Vent calme ($windFmt), air quasi saturé (${current.humidity}%, écart rosée $dewSpreadFormatted) : refroidissement radiatif actif près du sol à ${city.name}.",
             WeatherAmber
         )
         isInversionNow && hasMeasuredProbe -> Quadruple(
@@ -237,7 +238,7 @@ fun computeThermalInversionTelemetry(
             if (hasMeasuredProbe) {
                 "Le vent ($windFmt) homogénéise la masse d'air entre $valleyName (~${valleyElev} m : $valleyFmt) et $plateauName (~${plateauElev} m : $plateauFmt)."
             } else {
-                "Le vent ($windFmt) et l'écart au point de rosée (${String.format(Locale.FRANCE, "%.1f", dewSpread)}°C) assurent un brassage normal de l'air près du sol à ${city.name}."
+                "Le vent ($windFmt) et l'écart au point de rosée ($dewSpreadFormatted) assurent un brassage normal de l'air près du sol à ${city.name}."
             },
             Color(0xFF10B981)
         )

@@ -509,12 +509,22 @@ object NightSkyAstronomyEngine {
         val sunsetMin = twEvening.sunsetMins ?: (19 * 60)
         val sunriseMin = twMorning.sunriseMins ?: (7 * 60)
 
-        val nightStartMs = eveningMidnightMs + sunsetMin * 60_000L
-        val nextMidnightMs = Calendar.getInstance(tz).apply {
+        // Use Calendar hour/minute arithmetic instead of adding raw milliseconds so DST transitions stay exact
+        val nightStartMs = Calendar.getInstance(tz).apply {
+            timeInMillis = eveningMidnightMs
+            set(Calendar.HOUR_OF_DAY, (sunsetMin / 60).coerceIn(0, 23))
+            set(Calendar.MINUTE, (sunsetMin % 60).coerceIn(0, 59))
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val nightEndMs = Calendar.getInstance(tz).apply {
             timeInMillis = eveningMidnightMs
             add(Calendar.DAY_OF_YEAR, 1)
-        }.timeInMillis
-        val nightEndMs = (nextMidnightMs + sunriseMin * 60_000L).coerceAtLeast(nightStartMs + 3L * 3600_000L)
+            set(Calendar.HOUR_OF_DAY, (sunriseMin / 60).coerceIn(0, 23))
+            set(Calendar.MINUTE, (sunriseMin % 60).coerceIn(0, 59))
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis.coerceAtLeast(nightStartMs + 3L * 3600_000L)
         return nightStartMs to nightEndMs
     }
 
@@ -526,9 +536,14 @@ object NightSkyAstronomyEngine {
     private fun extractHourFromSlot(item: HourlyForecast): Int {
         val tIdx = item.timeFormatted.indexOf('T')
         if (tIdx >= 0 && tIdx + 3 <= item.timeFormatted.length) {
-            item.timeFormatted.substring(tIdx + 1, tIdx + 3).toIntOrNull()?.let { return it }
+            item.timeFormatted.substring(tIdx + 1, tIdx + 3).toIntOrNull()?.let { return it.coerceIn(0, 23) }
         }
-        return item.hourLabel.filter { it.isDigit() }.toIntOrNull() ?: 23
+        return item.hourLabel
+            .substringBefore('h')
+            .substringBefore(':')
+            .filter { it.isDigit() }
+            .toIntOrNull()
+            ?.coerceIn(0, 23) ?: 23
     }
 
     private fun magnusDewPointC(tempC: Double, humidityPct: Int): Double {
@@ -584,7 +599,7 @@ object NightSkyAstronomyEngine {
         val moonInfo = MoonCalculator.calculateCurrentMoon(midNightMs)
         val twilights = SolarTwilightCalculator.computeTwilights(city.latitude, city.longitude, timezoneId, nightStartMs)
 
-        // 1. Collect upcoming contiguous night hourly slots (!isDay)
+        // 1. Collect upcoming contiguous night hourly slots (!isDay), capped at 24h for polar winters
         val upcomingNightHours = run {
             val list = mutableListOf<HourlyForecast>()
             var started = false
@@ -592,6 +607,7 @@ object NightSkyAstronomyEngine {
                 if (!item.isDay) {
                     started = true
                     list.add(item)
+                    if (list.size >= 24) break
                 } else if (started) {
                     break
                 }
@@ -897,7 +913,7 @@ object NightSkyAstronomyEngine {
             else -> 1.8
         }
         // Only penalize Moon if Moon is actually up for a major portion of astronomical night!
-        val moonUpRatio = moonUpSteps.toDouble() / totalSteps.toDouble()
+        val moonUpRatio = (moonUpSteps.toDouble() / (totalSteps + 1).toDouble()).coerceIn(0.0, 1.0)
         val effectiveMoonGlare = moonInfo.illuminationPercent * moonUpRatio
         score -= when {
             effectiveMoonGlare <= 12.0 -> 0.0

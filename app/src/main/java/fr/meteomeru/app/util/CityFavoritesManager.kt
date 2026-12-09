@@ -70,16 +70,18 @@ object CityFavoritesManager {
             val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val jsonArray = JSONArray()
             cities.forEach { city ->
+                // Privacy: never persist live GPS coordinates to SharedPreferences XML (backed up by Android)
+                val persistedCity = if (city.isGps) CityLocation.GPS_LOCATION else city
                 val obj = JSONObject().apply {
-                    put("id", city.id)
-                    put("name", city.name)
-                    put("postalCode", city.postalCode)
-                    put("department", city.department)
-                    put("region", city.region)
-                    put("latitude", city.latitude)
-                    put("longitude", city.longitude)
-                    put("isGps", city.isGps)
-                    put("isDefault", city.isDefault)
+                    put("id", persistedCity.id)
+                    put("name", persistedCity.name)
+                    put("postalCode", persistedCity.postalCode)
+                    put("department", persistedCity.department)
+                    put("region", persistedCity.region)
+                    put("latitude", persistedCity.latitude)
+                    put("longitude", persistedCity.longitude)
+                    put("isGps", persistedCity.isGps)
+                    put("isDefault", persistedCity.isDefault)
                 }
                 jsonArray.put(obj)
             }

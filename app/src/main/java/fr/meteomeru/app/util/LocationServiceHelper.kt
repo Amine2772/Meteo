@@ -47,22 +47,24 @@ object LocationServiceHelper {
 
     @SuppressLint("MissingPermission")
     suspend fun getCurrentLocation(context: Context): CityLocation? {
-        if (!hasLocationPermission(context)) {
+        val appCtx = context.applicationContext ?: context
+        if (!hasLocationPermission(appCtx)) {
             Log.d(TAG, "Location permission not granted.")
             return null
         }
 
-        val location = fetchRawLocation(context) ?: return null
+        val location = fetchRawLocation(appCtx) ?: return null
         return withContext(Dispatchers.IO) {
-            resolveCityLocationAsync(context, location.latitude, location.longitude)
+            resolveCityLocationAsync(appCtx, location.latitude, location.longitude)
         }
     }
 
     @SuppressLint("MissingPermission")
     private suspend fun fetchRawLocation(context: Context): Location? {
+        val appCtx = context.applicationContext ?: context
         // Try Google Play Services Fused Location first (bounded 4.5s timeout so OEM GPS never hangs)
         try {
-            val fusedClient = LocationServices.getFusedLocationProviderClient(context)
+            val fusedClient = LocationServices.getFusedLocationProviderClient(appCtx)
             val cts = CancellationTokenSource()
 
             val fusedLocation = withTimeoutOrNull(4500L) {
@@ -108,23 +110,28 @@ object LocationServiceHelper {
 
         // Native Android LocationManager fallback executed strictly off Main Thread
         return withContext(Dispatchers.IO) {
-            try {
-                val locManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-                if (locManager != null) {
-                    val providers = listOf(
-                        LocationManager.GPS_PROVIDER,
-                        LocationManager.NETWORK_PROVIDER,
-                        LocationManager.PASSIVE_PROVIDER
-                    )
-                    for (p in providers) {
-                        if (locManager.isProviderEnabled(p)) {
-                            val loc = locManager.getLastKnownLocation(p)
-                            if (loc != null) return@withContext loc
-                        }
+            val locManager = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return@withContext null
+            val hasFine = ContextCompat.checkSelfPermission(
+                appCtx,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            val providers = buildList {
+                // Only query GPS_PROVIDER when ACCESS_FINE_LOCATION is granted (coarse-only throws SecurityException)
+                if (hasFine) add(LocationManager.GPS_PROVIDER)
+                add(LocationManager.NETWORK_PROVIDER)
+                add(LocationManager.PASSIVE_PROVIDER)
+            }
+            for (p in providers) {
+                try {
+                    if (locManager.isProviderEnabled(p)) {
+                        val loc = locManager.getLastKnownLocation(p)
+                        if (loc != null) return@withContext loc
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Log.w(TAG, "LocationManager provider $p failed: ${t.message}")
                 }
-            } catch (t: Throwable) {
-                Log.w(TAG, "LocationManager fallback failed: ${t.message}")
             }
             null
         }
@@ -141,9 +148,10 @@ object LocationServiceHelper {
         latitude: Double,
         longitude: Double
     ): CityLocation {
+        val appCtx = context.applicationContext ?: context
         val androidAddress: Address? = try {
             if (Geocoder.isPresent()) {
-                val geocoder = Geocoder(context, Locale.FRANCE)
+                val geocoder = Geocoder(appCtx, Locale.FRANCE)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     withTimeoutOrNull(3500L) {
                         suspendCancellableCoroutine<Address?> { cont ->
@@ -164,8 +172,12 @@ object LocationServiceHelper {
                         }
                     }
                 } else {
-                    @Suppress("DEPRECATION")
-                    geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
+                    withTimeoutOrNull(3500L) {
+                        withContext(Dispatchers.IO) {
+                            @Suppress("DEPRECATION")
+                            geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
+                        }
+                    }
                 }
             } else {
                 null
@@ -233,7 +245,9 @@ object LocationServiceHelper {
                 .build()
             NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: return null
+                val respBody = resp.body ?: return null
+                if (respBody.contentLength() > 256L * 1024L) return null
+                val body = respBody.string()
                 val arr = JSONArray(body)
                 if (arr.length() == 0) return null
                 val obj = arr.optJSONObject(0) ?: return null

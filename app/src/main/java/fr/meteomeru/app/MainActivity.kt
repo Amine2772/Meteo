@@ -29,6 +29,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    // Register HTTP disk cache directory eagerly before any ViewModel or Worker touches NetworkClient.okHttpClient
+    fr.meteomeru.app.data.api.NetworkClient.initHttpCache(applicationContext)
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -69,7 +71,6 @@ class MainActivity : ComponentActivity() {
     val appContext = applicationContext
     window.decorView.post {
       lifecycleScope.launch(Dispatchers.IO) {
-        fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appContext)
         WeatherPreferencesManager.init(appContext)
         DynamicWeatherIconManager.init(appContext)
         WeatherSoundscapeManager.init(appContext)
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     WeatherSoundscapeManager.onAppForegrounded(applicationContext)
+    NetworkConnectivityHelper.startMonitoring(applicationContext)
   }
 
   override fun onResume() {
@@ -97,8 +99,11 @@ class MainActivity : ComponentActivity() {
 
   override fun onStop() {
     super.onStop()
-    WeatherSoundscapeManager.onAppBackgrounded()
-    DynamicWeatherIconManager.onAppBackgrounded(applicationContext)
+    if (!isChangingConfigurations) {
+      WeatherSoundscapeManager.onAppBackgrounded()
+      DynamicWeatherIconManager.onAppBackgrounded(applicationContext)
+      NetworkConnectivityHelper.stopMonitoring(applicationContext)
+    }
   }
 
   @Suppress("DEPRECATION")
@@ -115,6 +120,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onDestroy() {
     super.onDestroy()
-    WeatherSoundscapeManager.releaseAllImmediate()
+    if (!isChangingConfigurations) {
+      WeatherSoundscapeManager.releaseAllImmediate()
+    }
   }
 }

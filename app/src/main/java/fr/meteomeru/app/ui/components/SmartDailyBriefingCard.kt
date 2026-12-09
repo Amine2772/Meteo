@@ -442,12 +442,14 @@ internal fun computeSmartWeatherAdvice(
     units: WeatherUnits = WeatherUnits(),
     uvIndex: Double = 0.0
 ): SmartWeatherAdvice {
-    // Parse the city's local hour from current.timeFormatted ("HH:mm" or "HHhMM") before falling back to Paris TZ
+    // Parse the city's local hour from current.timeFormatted ("HH:mm", "HHhMM", or ISO "YYYY-MM-DDTHH:mm") before falling back to Paris TZ
     val parsedLocalHour = current.timeFormatted
+        .substringAfter("T", current.timeFormatted)
         .substringBefore(":")
         .substringBefore("h")
         .trim()
         .toIntOrNull()
+        ?.takeIf { it in 0..23 }
     val hourOfDay = parsedLocalHour ?: Calendar.getInstance(TimeZone.getTimeZone("Europe/Paris")).get(Calendar.HOUR_OF_DAY)
 
     // Natural French clock-based greeting so winter early mornings (7h30) or late afternoons (16h55–17h59)

@@ -3,7 +3,9 @@ package fr.meteomeru.app.util
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.edit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -109,6 +111,9 @@ object DynamicWeatherIconManager {
     @Volatile
     private var hasManualOverride = false
 
+    @Volatile
+    private var pendingDefaultRevert = false
+
     private val _currentIconFlow = MutableStateFlow(WeatherIconType.DEFAULT)
     val currentIconFlow: StateFlow<WeatherIconType> = _currentIconFlow.asStateFlow()
 
@@ -158,12 +163,15 @@ object DynamicWeatherIconManager {
                     putBoolean(KEY_AUTO_SYNC, enabled)
                     if (enabled) putBoolean(KEY_MANUAL_OVERRIDE, false)
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {}
         }
     }
 
     fun selectManualIcon(context: Context, target: WeatherIconType) {
         hasManualOverride = target != WeatherIconType.DEFAULT
+        pendingDefaultRevert = target == WeatherIconType.DEFAULT
         setAutoSyncEnabled(context, false)
         applyIcon(context, target)
         val appContext = context.applicationContext ?: context
@@ -172,6 +180,8 @@ object DynamicWeatherIconManager {
                 appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                     putBoolean(KEY_MANUAL_OVERRIDE, hasManualOverride)
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {}
         }
     }
@@ -191,8 +201,23 @@ object DynamicWeatherIconManager {
                 appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                     putString(KEY_ACTIVE_ICON, target.name)
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {}
         }
+    }
+
+    private fun resolveSafeLauncherAliasType(target: WeatherIconType): WeatherIconType {
+        // Pre-API 26 launchers cannot load adaptive mipmap-anydpi-v26 night XMLs without legacy PNGs
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return when (target) {
+                WeatherIconType.NIGHT_CLEAR -> WeatherIconType.DEFAULT
+                WeatherIconType.NIGHT_CLOUDY -> WeatherIconType.CLOUDY
+                WeatherIconType.NIGHT_RAINY -> WeatherIconType.RAINY
+                else -> target
+            }
+        }
+        return target
     }
 
     /**
@@ -201,16 +226,19 @@ object DynamicWeatherIconManager {
      * activities, and skips Binder IPC calls for aliases that are already disabled.
      */
     fun onAppBackgrounded(context: Context) {
-        // Never mutate <activity-alias> launcher components on app switch unless explicitly opted in
-        if (!_isAutoSyncFlow.value && !hasManualOverride) return
+        // Never mutate <activity-alias> launcher components on app switch unless opted in or reverting to DEFAULT
+        if (!_isAutoSyncFlow.value && !hasManualOverride && !pendingDefaultRevert) return
         val appContext = context.applicationContext ?: context
-        val target = _currentIconFlow.value
+        val target = resolveSafeLauncherAliasType(_currentIconFlow.value)
         ioScope.launch {
             synchronized(iconSwitchLock) {
                 try {
                     val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     val installedName = prefs.getString(KEY_INSTALLED_ICON, WeatherIconType.DEFAULT.name)
-                    if (installedName == target.name) return@synchronized
+                    if (installedName == target.name) {
+                        if (target == WeatherIconType.DEFAULT) pendingDefaultRevert = false
+                        return@synchronized
+                    }
 
                     val pm = appContext.packageManager
                     val pkg = appContext.packageName
@@ -237,11 +265,16 @@ object DynamicWeatherIconManager {
                                         PackageManager.DONT_KILL_APP
                                     )
                                 }
+                            } catch (ce: CancellationException) {
+                                throw ce
                             } catch (_: Throwable) {}
                         }
                     }
 
                     prefs.edit { putString(KEY_INSTALLED_ICON, target.name) }
+                    if (target == WeatherIconType.DEFAULT) pendingDefaultRevert = false
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Throwable) {
                     // Gracefully ignore in non-manifest environments (e.g., JVM unit tests)
                 }

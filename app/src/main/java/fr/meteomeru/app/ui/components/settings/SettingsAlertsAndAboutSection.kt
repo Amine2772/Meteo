@@ -125,7 +125,7 @@ internal fun SettingsWidgetCityCard(
                             .clip(RoundedCornerShape(10.dp))
                             .background(
                                 if (isSelected) accentCyan.copy(alpha = 0.22f)
-                                else ext.cardBackground.copy(alpha = 0.55f)
+                                else ext.subtleSurface
                             )
                             .border(
                                 1.dp,
@@ -345,7 +345,7 @@ private fun NotificationSubToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(ext.cardBackground.copy(alpha = 0.55f))
+            .background(ext.subtleSurface)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween

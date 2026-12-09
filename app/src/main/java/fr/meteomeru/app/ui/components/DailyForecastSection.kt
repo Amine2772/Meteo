@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
@@ -790,7 +790,7 @@ private fun DayHourlyBreakdownStrip(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            items(items = sampledHours, key = { it.timeFormatted }) { slot ->
+            itemsIndexed(items = sampledHours, key = { idx, slot -> "${slot.timeFormatted}_$idx" }) { _, slot ->
                 val slotTemp = remember(slot.temperature, units.temperature) {
                     WeatherFormatters.formatTemperature(slot.temperature, units.temperature, showUnitSymbol = false)
                 }

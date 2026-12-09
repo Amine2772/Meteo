@@ -5,10 +5,12 @@ import android.graphics.BitmapFactory
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.squareup.moshi.JsonClass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import kotlin.math.PI
 import kotlin.math.asinh
@@ -31,16 +33,19 @@ data class RainRadarTimeline(
     val fetchedAtMs: Long
 )
 
+@JsonClass(generateAdapter = true)
 internal data class RainViewerFrameDto(
     val time: Long? = null,
     val path: String? = null
 )
 
+@JsonClass(generateAdapter = true)
 internal data class RainViewerRadarDto(
     val past: List<RainViewerFrameDto>? = null,
     val nowcast: List<RainViewerFrameDto>? = null
 )
 
+@JsonClass(generateAdapter = true)
 internal data class RainViewerMapsDto(
     val host: String? = null,
     val radar: RainViewerRadarDto? = null
@@ -64,6 +69,9 @@ object RainViewerService {
     private const val TILE_USER_AGENT = "MeteoMeruAndroid/3.1 (Weather Radar Viewer)"
     private const val MAX_CACHED_TILES = 96
     private const val MAX_TILE_CACHE_BYTES = 16L * 1024L * 1024L // 16 MB RAM ceiling
+    private const val MAX_TIMELINE_JSON_BYTES = 512L * 1024L // 512 KB cap
+    private const val MAX_TILE_PAYLOAD_BYTES = 1024L * 1024L // 1 MB cap per tile
+    private const val MAX_TILE_DIMENSION_PX = 1024 // Reject malformed / decompression-bomb images
 
     // RainViewer 2026 free public API limits: past frames only, color scheme 2 (Universal Blue), native radar max zoom 7.
     // Basemap & labels support sharp high-detail zooms up to MAX_MAP_ZOOM (11) with sub-tile radar overzooming.
@@ -234,7 +242,12 @@ object RainViewerService {
                         .build()
                     NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@withContext cachedTimeline
-                        val body = resp.body?.string() ?: return@withContext cachedTimeline
+                        val respBody = resp.body ?: return@withContext cachedTimeline
+                        if (respBody.contentLength() > MAX_TIMELINE_JSON_BYTES) return@withContext cachedTimeline
+                        val src = respBody.source()
+                        src.request(MAX_TIMELINE_JSON_BYTES + 1)
+                        if (src.buffer.size > MAX_TIMELINE_JSON_BYTES) return@withContext cachedTimeline
+                        val body = respBody.string()
                         val parsed = parseWeatherMapsJson(body) ?: return@withContext cachedTimeline
                         cachedTimeline = parsed
                         parsed
@@ -248,10 +261,23 @@ object RainViewerService {
         }
     }
 
+    private fun sanitizeRainViewerHost(rawHost: String?): String {
+        val defaultHost = "https://tilecache.rainviewer.com"
+        val candidate = rawHost?.trim()?.trimEnd('/') ?: return defaultHost
+        val parsed = candidate.toHttpUrlOrNull() ?: return defaultHost
+        if (!parsed.isHttps) return defaultHost
+        val hostLower = parsed.host.lowercase(java.util.Locale.ROOT)
+        return if (hostLower == "rainviewer.com" || hostLower.endsWith(".rainviewer.com")) {
+            candidate
+        } else {
+            defaultHost
+        }
+    }
+
     internal fun parseWeatherMapsJson(jsonString: String): RainRadarTimeline? {
         return try {
             val dto = mapsAdapter.fromJson(jsonString) ?: return null
-            val host = (dto.host?.takeIf { it.isNotBlank() } ?: "https://tilecache.rainviewer.com").trimEnd('/')
+            val host = sanitizeRainViewerHost(dto.host)
             val radar = dto.radar ?: return null
 
             val pastFrames = radar.past.orEmpty().mapNotNull { item ->
@@ -293,8 +319,23 @@ object RainViewerService {
                         .build()
                     NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@withContext null
-                        val bytes = resp.body?.bytes() ?: return@withContext null
+                        val respBody = resp.body ?: return@withContext null
+                        if (respBody.contentLength() > MAX_TILE_PAYLOAD_BYTES) return@withContext null
+                        val src = respBody.source()
+                        src.request(MAX_TILE_PAYLOAD_BYTES + 1)
+                        if (src.buffer.size > MAX_TILE_PAYLOAD_BYTES) return@withContext null
+                        val bytes = respBody.bytes()
                         if (bytes.isEmpty()) return@withContext null
+
+                        // Inspect decoded bounds before allocating pixel buffer (protects against PNG bombs)
+                        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+                        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0 ||
+                            boundsOpts.outWidth > MAX_TILE_DIMENSION_PX || boundsOpts.outHeight > MAX_TILE_DIMENSION_PX
+                        ) {
+                            return@withContext null
+                        }
+
                         val options = BitmapFactory.Options().apply {
                             inPreferredConfig = if (isOpaqueBasemap) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
                         }

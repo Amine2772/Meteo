@@ -6,8 +6,11 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Back up non-sensitive user preferences (units, theme, saved non-GPS cities) only -->
+    <include domain="sharedpref" path="." />
+    <!-- Exclude local Room weather cache (may contain GPS-derived coordinates) and transient device state -->
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="meteo_meru_widget_prefs.xml" />
+    <exclude domain="sharedpref" path="meteo_meru_notif_prefs.xml" />
+    <exclude domain="sharedpref" path="dynamic_weather_icon_prefs.xml" />
 </full-backup-content>
