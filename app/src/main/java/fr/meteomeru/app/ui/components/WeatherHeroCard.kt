@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -347,7 +346,6 @@ fun WeatherHeroCard(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
                             .clickable(interactionSource = null, indication = null) {
                                 eggTapCount++
                                 if (eggTapCount % 3 == 0) {
@@ -655,17 +653,19 @@ fun WeatherHeroCard(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Box(
                                         modifier = Modifier
+                                            .weight(1f, fill = false)
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(deviationColor.copy(alpha = 0.16f))
                                             .border(0.5.dp, deviationColor.copy(alpha = 0.40f), RoundedCornerShape(6.dp))
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
-                                        Text(
+                                        AutoResizedText(
                                             text = deviationText,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             ),
+                                            minFontSize = 8.5.sp,
                                             color = deviationColor,
                                             maxLines = 1,
                                             softWrap = false
@@ -680,37 +680,31 @@ fun WeatherHeroCard(
 
                     Row(
                         modifier = Modifier
-                            .heightIn(min = 32.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .then(
                                 if (onRefresh != null) {
-                                    Modifier
-                                        .background(ext.accentCyan.copy(alpha = 0.10f))
-                                        .bounceClick(pressedScale = 0.94f) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onRefresh()
-                                        }
+                                    Modifier.bounceClick(pressedScale = 0.94f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onRefresh()
+                                    }
                                 } else Modifier
                             )
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (onRefresh != null) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = "Actualiser",
-                                tint = ext.accentCyan,
-                                modifier = Modifier.size(13.dp)
+                                tint = ext.accentCyan.copy(alpha = 0.85f),
+                                modifier = Modifier.size(11.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                         }
                         Text(
                             text = "MAJ $lastUpdated",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = ext.textSecondary,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = ext.textTertiary,
                             maxLines = 1,
                             softWrap = false
                         )
