@@ -97,6 +97,7 @@ object NetworkConnectivityHelper {
                             )
                         if (validNow) {
                             synchronized(monitorLock) {
+                                if (!isMonitoringStarted || activeCallback !== this) return
                                 pendingLostJob?.cancel()
                                 pendingLostJob = null
                             }
@@ -108,6 +109,7 @@ object NetworkConnectivityHelper {
                     override fun onLost(network: Network) {
                         // Debounce offline declaration to allow Wi-Fi <-> Cellular handover (typically 500-1200ms)
                         synchronized(monitorLock) {
+                            if (!isMonitoringStarted || activeCallback !== this) return
                             pendingLostJob?.cancel()
                             pendingLostJob = scope.launch {
                                 delay(1500)
@@ -126,6 +128,7 @@ object NetworkConnectivityHelper {
                         val isValidated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                         if (hasInternet && !isCaptivePortal && isValidated) {
                             synchronized(monitorLock) {
+                                if (!isMonitoringStarted || activeCallback !== this) return
                                 pendingLostJob?.cancel()
                                 pendingLostJob = null
                             }
@@ -133,6 +136,7 @@ object NetworkConnectivityHelper {
                         } else {
                             // Wi-Fi router lost upstream connectivity or entered a captive portal: debounce before offline
                             synchronized(monitorLock) {
+                                if (!isMonitoringStarted || activeCallback !== this) return
                                 pendingLostJob?.cancel()
                                 pendingLostJob = scope.launch {
                                     delay(1500)

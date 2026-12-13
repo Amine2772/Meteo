@@ -250,6 +250,7 @@ class WeatherRepository @JvmOverloads constructor(
             val nowM = parts.getOrNull(1)?.take(2)?.toIntOrNull() ?: return null
             if (nowH !in 0..23 || nowM !in 0..59) return null
             val nowMin = nowH * 60 + nowM
+            if (riseMin == setMin) return null // Polar day/night: defer to model apiIsDay
             return if (riseMin <= setMin) {
                 nowMin in riseMin..setMin
             } else {
@@ -315,6 +316,8 @@ class WeatherRepository @JvmOverloads constructor(
         fr.meteomeru.app.data.api.MeteoFranceVigilanceService.clearCache()
         fr.meteomeru.app.data.api.NoaaSpaceWeatherService.clearCache()
         fr.meteomeru.app.data.api.ClimateArchiveService.clearCache()
+        fr.meteomeru.app.data.api.RainViewerService.clearMemoryCache()
+        fr.meteomeru.app.data.api.LightPollutionAtlasService.clearMemoryCache()
         NetworkClient.clearHttpDiskCache()
         try {
             cacheDao?.clearAll()
@@ -365,6 +368,7 @@ class WeatherRepository @JvmOverloads constructor(
                 val gpsCoordsMatch = !location.isGps ||
                     (kotlin.math.abs(cachedReport.latitude - lat) < 0.02 && kotlin.math.abs(cachedReport.longitude - lon) < 0.02)
                 if (gpsCoordsMatch &&
+                    (!includeAuxiliaryTelemetry || cachedReport.climateArchive != null) &&
                     getAromeRunCycleId(nowMs) == getAromeRunCycleId(cachedAtMs) &&
                     (nowMs - cachedAtMs) in 0..AROME_CACHE_MAX_TTL_MS
                 ) {
@@ -403,12 +407,18 @@ class WeatherRepository @JvmOverloads constructor(
 
         val isFrenchCity = isMetropolitanFrance(location)
         val targetTimezone = if (isFrenchCity) "Europe/Paris" else "auto"
-        val isOiseOrMeru = location.isDefault || location.postalCode.startsWith("60") || location.department.contains("60")
+        val isOiseOrMeru = location.isDefault ||
+            (isFrenchCity && (location.postalCode.startsWith("60") || location.department.contains("60")))
 
-        // Deduplicate concurrent silent fetches, while explicit manual forceRefresh ALWAYS starts fresh
-        // so it can never attach to — or be killed by — a cancelled/stale in-flight request.
+        // Deduplicate concurrent silent fetches by (city, source, rounded GPS coords, auxiliary telemetry),
+        // while explicit manual forceRefresh ALWAYS starts fresh so it never attaches to a cancelled request.
+        val dedupKey = buildString {
+            append(cacheKey)
+            if (location.isGps) append("_${lat}_${lon}")
+            if (includeAuxiliaryTelemetry) append("_aux")
+        }
         return@coroutineScope inFlightDeduplicator.execute(
-            key = cacheKey,
+            key = dedupKey,
             bypassExisting = forceRefresh
         ) {
             fetchWeatherNetworkOrCache(
@@ -661,7 +671,16 @@ class WeatherRepository @JvmOverloads constructor(
                 )
             }
 
-            putBounded(aromeCycleCache, cacheKey, now to report)
+            val existingCycle = getBounded(aromeCycleCache, cacheKey)
+            val reportToCacheInCycle = if (!includeAuxiliaryTelemetry && existingCycle != null &&
+                existingCycle.second.climateArchive != null &&
+                getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.first)
+            ) {
+                report.copy(climateArchive = existingCycle.second.climateArchive)
+            } else {
+                report
+            }
+            putBounded(aromeCycleCache, cacheKey, now to reportToCacheInCycle)
 
             // Mark online status confirmed since live data was successfully received
             fr.meteomeru.app.util.NetworkConnectivityHelper.markOnline()
@@ -713,10 +732,13 @@ class WeatherRepository @JvmOverloads constructor(
         val lon = round(location.longitude * 10000.0) / 10000.0
         val key = "${location.id}_${source.id}"
         // Strict city.id matching ONLY — never leak another city's cached report via getAnyLatest()
-        val entity = cacheDao?.getCacheByKey(key)
-            ?: cacheDao?.getLatestForCity(location.id)
+        val entity = runCatching {
+            cacheDao?.getCacheByKey(key) ?: cacheDao?.getLatestForCity(location.id)
+        }.getOrNull()
 
-        if (entity != null && entity.cityId == location.id) {
+        val nowMs = System.currentTimeMillis()
+        val maxCacheAgeMs = 48L * 3600_000L
+        if (entity != null && entity.cityId == location.id && (nowMs - entity.fetchedAtTimestamp) in 0L..maxCacheAgeMs) {
             try {
                 val forecastDto = forecastAdapter.fromJson(entity.forecastJson)
                 val cachedLat = forecastDto?.latitude
@@ -796,36 +818,52 @@ class WeatherRepository @JvmOverloads constructor(
         // Always display & evaluate against the city's actual live local clock (never a stale night cache timestamp!)
         val nowTimeFormatted = liveLocalHhMm
 
-        val tempVal = currentDto?.temperature ?: probDto?.current?.temperature ?: 15.0
-        val humVal = currentDto?.relativeHumidity ?: probDto?.current?.relativeHumidity ?: 65
-        // Dew point: from primary API, fallback API, or physical Magnus-Tetens equation; never exceeds air temperature
-        val rawDewPoint = currentDto?.dewPoint
+        val liveCityIsoHour = isoHourFmt.format(liveDate)
+        val dtoIsoHour = currentDto?.time?.substringBefore(":") ?: ""
+        val hourlyTimesList = hourlyDto?.time ?: emptyList()
+        val liveIdx = hourlyTimesList.indexOfFirst { it?.startsWith(liveCityIsoHour) == true }
+
+        // Align hourly timeline with the city's actual local clock hour
+        val startHourIndex = if (liveIdx >= 0) {
+            liveIdx
+        } else if (dtoIsoHour.isNotEmpty()) {
+            val foundDto = hourlyTimesList.indexOfFirst { it?.startsWith(dtoIsoHour) == true }
+            if (foundDto >= 0) foundDto else 0
+        } else {
+            0
+        }
+
+        // When serving an offline cache older than 45 min, read current conditions from the hourly forecast slot
+        // matching the current clock hour instead of an hours-old `currentDto` snapshot.
+        val useHourlyForStaleCache = isFromCache && cacheTimestamp != null &&
+            (System.currentTimeMillis() - cacheTimestamp) > 45L * 60_000L && liveIdx >= 0
+
+        val tempVal = (if (useHourlyForStaleCache) hourlyDto?.temperature?.getOrNull(startHourIndex) else null)
+            ?: currentDto?.temperature ?: probDto?.current?.temperature ?: 15.0
+        val humVal = (if (useHourlyForStaleCache) hourlyDto?.relativeHumidity?.getOrNull(startHourIndex) else null)
+            ?: currentDto?.relativeHumidity ?: probDto?.current?.relativeHumidity ?: 65
+        val rawDewPoint = (if (useHourlyForStaleCache) hourlyDto?.dewPoint?.getOrNull(startHourIndex) else null)
+            ?: currentDto?.dewPoint
             ?: probDto?.current?.dewPoint
             ?: computeMagnusDewPoint(tempVal, humVal)
         val calculatedDewPoint = rawDewPoint.coerceAtMost(tempVal)
-        val visibilityVal = currentDto?.visibility ?: probDto?.current?.visibility ?: 10000.0
-        val windSpeedVal = currentDto?.windSpeed ?: probDto?.current?.windSpeed ?: 14.0
+        val visibilityVal = (if (useHourlyForStaleCache) hourlyDto?.visibility?.getOrNull(startHourIndex) else null)
+            ?: currentDto?.visibility ?: probDto?.current?.visibility ?: 10000.0
+        val windSpeedVal = (if (useHourlyForStaleCache) hourlyDto?.windSpeed?.getOrNull(startHourIndex) else null)
+            ?: currentDto?.windSpeed ?: probDto?.current?.windSpeed ?: 14.0
         val windGustsVal = maxOf(
             windSpeedVal,
-            currentDto?.windGusts ?: probDto?.current?.windGusts ?: (windSpeedVal * 1.4)
+            (if (useHourlyForStaleCache) hourlyDto?.windGusts?.getOrNull(startHourIndex) else null)
+                ?: currentDto?.windGusts ?: probDto?.current?.windGusts ?: (windSpeedVal * 1.4)
         )
-
-        val liveCityIsoHour = isoHourFmt.format(Date())
-        val dtoIsoHour = currentDto?.time?.substringBefore(":") ?: ""
-
-        // Align hourly timeline with the city's actual local clock hour
-        val startHourIndex = run {
-            val hourlyTimesList = hourlyDto?.time ?: emptyList()
-            val liveIdx = hourlyTimesList.indexOfFirst { it?.startsWith(liveCityIsoHour) == true }
-            if (liveIdx >= 0) {
-                liveIdx
-            } else if (dtoIsoHour.isNotEmpty()) {
-                val foundDto = hourlyTimesList.indexOfFirst { it?.startsWith(dtoIsoHour) == true }
-                if (foundDto >= 0) foundDto else 0
-            } else {
-                0
-            }
+        val resolvedApparentTemp = if (useHourlyForStaleCache) {
+            val vaporPressure = (humVal / 100.0) * 6.105 * kotlin.math.exp(17.27 * tempVal / (237.7 + tempVal))
+            round((tempVal + 0.33 * vaporPressure - 0.70 * (windSpeedVal / 3.6) - 4.0) * 10.0) / 10.0
+        } else {
+            currentDto?.apparentTemperature ?: probDto?.current?.apparentTemperature ?: tempVal
         }
+        val resolvedSurfacePressure = (if (useHourlyForStaleCache) hourlyDto?.surfacePressure?.getOrNull(startHourIndex) else null)
+            ?: currentDto?.surfacePressure ?: probDto?.current?.surfacePressure ?: 1015.0
 
         val todayDailyIndex = run {
             val times = dailyDto?.time ?: probDto?.daily?.time ?: emptyList()
@@ -861,13 +899,19 @@ class WeatherRepository @JvmOverloads constructor(
         val hourlyStartPrecip = hourlyDto?.precipitation?.getOrNull(startHourIndex)
             ?: probDto?.hourly?.precipitation?.getOrNull(startHourIndex)
             ?: 0.0
-        val rawCurrentPrecip = maxOf(
-            currentDto?.precipitation ?: probDto?.current?.precipitation ?: 0.0,
-            if (hourlyStartPrecip >= 0.15) hourlyStartPrecip else 0.0
-        )
+        val rawCurrentPrecip = if (useHourlyForStaleCache) {
+            hourlyStartPrecip
+        } else {
+            maxOf(
+                currentDto?.precipitation ?: probDto?.current?.precipitation ?: 0.0,
+                if (hourlyStartPrecip >= 0.15) hourlyStartPrecip else 0.0
+            )
+        }
         val hourlyStartCode = hourlyDto?.weatherCode?.getOrNull(startHourIndex)
             ?: probDto?.hourly?.weatherCode?.getOrNull(startHourIndex)
-        val rawCurrentCode = run {
+        val rawCurrentCode = if (useHourlyForStaleCache && hourlyStartCode != null) {
+            hourlyStartCode
+        } else {
             val cCode = currentDto?.weatherCode ?: probDto?.current?.weatherCode ?: 1
             if (cCode in 0..3 && hourlyStartCode != null && (hourlyStartCode in 51..67 || hourlyStartCode in 80..82) && rawCurrentPrecip >= 0.1) {
                 hourlyStartCode
@@ -944,14 +988,14 @@ class WeatherRepository @JvmOverloads constructor(
 
         val currentConditions = CurrentConditions(
             temperature = tempVal,
-            apparentTemperature = currentDto?.apparentTemperature ?: probDto?.current?.apparentTemperature ?: tempVal,
+            apparentTemperature = resolvedApparentTemp,
             humidity = humVal,
             windSpeed = windSpeedVal,
             windGusts = windGustsVal,
             windDirection = currentDto?.windDirection ?: probDto?.current?.windDirection ?: 220,
             precipitation = rawCurrentPrecip,
             weatherCode = coherentCurrentCode,
-            surfacePressure = currentDto?.surfacePressure ?: probDto?.current?.surfacePressure ?: 1015.0,
+            surfacePressure = resolvedSurfacePressure,
             isDay = resolvedIsDay,
             timeFormatted = nowTimeFormatted,
             dewPoint = calculatedDewPoint,

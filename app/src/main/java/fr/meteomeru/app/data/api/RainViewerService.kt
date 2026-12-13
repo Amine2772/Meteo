@@ -236,10 +236,13 @@ object RainViewerService {
 
             withContext(Dispatchers.IO) {
                 try {
-                    val req = Request.Builder()
+                    val reqBuilder = Request.Builder()
                         .url(WEATHER_MAPS_URL)
                         .header("User-Agent", TILE_USER_AGENT)
-                        .build()
+                    if (forceRefresh) {
+                        reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+                    }
+                    val req = reqBuilder.build()
                     NetworkClient.okHttpClient.newCall(req).let { call ->
                         with(NetworkClient) { call.awaitResponse() }
                     }.use { resp ->
@@ -284,8 +287,11 @@ object RainViewerService {
 
             val pastFrames = radar.past.orEmpty().mapNotNull { item ->
                 val time = item.time ?: 0L
-                val path = item.path ?: ""
-                if (time > 0L && path.isNotBlank()) RainRadarFrame(time, path, isNowcast = false) else null
+                val path = item.path?.trim() ?: ""
+                val isSafePath = path.startsWith("/") && !path.startsWith("//") &&
+                    !path.contains("@") && !path.contains("..") &&
+                    !path.contains("?") && !path.contains("#")
+                if (time > 0L && isSafePath) RainRadarFrame(time, path, isNowcast = false) else null
             }
 
             // RainViewer 2026 free public API provides radar.past only (ignore nowcast)

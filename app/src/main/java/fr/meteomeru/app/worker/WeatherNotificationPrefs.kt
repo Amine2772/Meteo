@@ -1,9 +1,13 @@
 package fr.meteomeru.app.worker
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Persists user preferences and anti-spam cooldowns for local WorkManager weather alerts.
@@ -30,42 +34,57 @@ object WeatherNotificationPrefs {
     private val _morningInversionAlertsFlow = MutableStateFlow(true)
     val morningInversionAlertsFlow: StateFlow<Boolean> = _morningInversionAlertsFlow.asStateFlow()
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val initLock = Any()
+    private val modifiedKeysBeforeInit = HashSet<String>()
+
     @Volatile
     private var isInitialized = false
 
     fun init(context: Context) {
         if (isInitialized) return
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        _alertsEnabledFlow.value = prefs.getBoolean(KEY_ALERTS_ENABLED, false)
-        _vigilanceAlertsFlow.value = prefs.getBoolean(KEY_VIGILANCE, true)
-        _rainNextHourAlertsFlow.value = prefs.getBoolean(KEY_RAIN_1H, true)
-        _morningInversionAlertsFlow.value = prefs.getBoolean(KEY_INVERSION, true)
-        isInitialized = true
+        val appContext = context.applicationContext ?: context
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedAlerts = prefs.getBoolean(KEY_ALERTS_ENABLED, false)
+        val savedVigilance = prefs.getBoolean(KEY_VIGILANCE, true)
+        val savedRain = prefs.getBoolean(KEY_RAIN_1H, true)
+        val savedInversion = prefs.getBoolean(KEY_INVERSION, true)
+        synchronized(initLock) {
+            if (isInitialized) return
+            if (KEY_ALERTS_ENABLED !in modifiedKeysBeforeInit) _alertsEnabledFlow.value = savedAlerts
+            if (KEY_VIGILANCE !in modifiedKeysBeforeInit) _vigilanceAlertsFlow.value = savedVigilance
+            if (KEY_RAIN_1H !in modifiedKeysBeforeInit) _rainNextHourAlertsFlow.value = savedRain
+            if (KEY_INVERSION !in modifiedKeysBeforeInit) _morningInversionAlertsFlow.value = savedInversion
+            isInitialized = true
+        }
     }
 
-    fun setAlertsEnabled(context: Context, enabled: Boolean) {
-        _alertsEnabledFlow.value = enabled
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_ALERTS_ENABLED, enabled).apply()
+    private fun updatePrefBool(context: Context, key: String, value: Boolean, flow: MutableStateFlow<Boolean>) {
+        synchronized(initLock) {
+            if (!isInitialized) modifiedKeysBeforeInit.add(key)
+        }
+        flow.value = value
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            runCatching {
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().putBoolean(key, value).apply()
+            }
+        }
     }
 
-    fun setVigilanceAlerts(context: Context, enabled: Boolean) {
-        _vigilanceAlertsFlow.value = enabled
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_VIGILANCE, enabled).apply()
-    }
+    fun setAlertsEnabled(context: Context, enabled: Boolean) =
+        updatePrefBool(context, KEY_ALERTS_ENABLED, enabled, _alertsEnabledFlow)
 
-    fun setRainNextHourAlerts(context: Context, enabled: Boolean) {
-        _rainNextHourAlertsFlow.value = enabled
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_RAIN_1H, enabled).apply()
-    }
+    fun setVigilanceAlerts(context: Context, enabled: Boolean) =
+        updatePrefBool(context, KEY_VIGILANCE, enabled, _vigilanceAlertsFlow)
 
-    fun setMorningInversionAlerts(context: Context, enabled: Boolean) {
-        _morningInversionAlertsFlow.value = enabled
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_INVERSION, enabled).apply()
-    }
+    fun setRainNextHourAlerts(context: Context, enabled: Boolean) =
+        updatePrefBool(context, KEY_RAIN_1H, enabled, _rainNextHourAlertsFlow)
+
+    fun setMorningInversionAlerts(context: Context, enabled: Boolean) =
+        updatePrefBool(context, KEY_INVERSION, enabled, _morningInversionAlertsFlow)
 
     fun canNotify(context: Context, alertKey: String, cooldownMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

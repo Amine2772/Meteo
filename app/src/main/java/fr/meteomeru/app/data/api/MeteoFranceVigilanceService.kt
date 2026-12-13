@@ -7,8 +7,11 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.model.WeatherAlert
+import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -66,11 +69,14 @@ object MeteoFranceVigilanceService {
     )
 
     private val CAP_ENGLISH_BOILERPLATE_REGEX = Regex(
-        "(?i)\\b(warning|awareness|valid from|moderate|severe|extreme|thunderstorm|wind gusts|rain|snow/ice)\\b"
+        "(?i)\\b(warning|awareness|valid from|yellow|orange|red|moderate|severe|extreme|thunderstorm|wind|wind gusts|rain|flood|heat|cold|snow/ice)\\b"
     )
+    private val UNIT_METRIC_REGEX = Regex("\\b(?:km/h|mm)\\b", RegexOption.IGNORE_CASE)
+    private val SPACE_BEFORE_PUNCT_REGEX = Regex("\\s+([.,!?;:])")
+    private val MULTI_PERIOD_REGEX = Regex("\\.{2,}")
 
     private val SENTENCE_END_CHARS = charArrayOf('.', '!', '?')
-    private val VOWEL_ELISION_CHARS = charArrayOf('a', 'e', 'i', 'o', 'u', 'y', 'à', 'â', 'é', 'è', 'ê', 'î', 'ô', 'h')
+    private val VOWEL_ELISION_CHARS = charArrayOf('a', 'e', 'i', 'o', 'u', 'y', 'à', 'â', 'é', 'è', 'ê', 'ë', 'î', 'ï', 'ô', 'ù', 'û', 'ü', 'œ', 'æ', 'h')
 
     private fun vigilanceLevelTitle(level: VigilanceLevel): String = when (level) {
         VigilanceLevel.ROUGE -> "Vigilance Rouge"
@@ -87,6 +93,8 @@ object MeteoFranceVigilanceService {
         val cleaned = raw
             .replace(HTML_TAG_REGEX, " ")
             .replace(MULTI_SPACE_REGEX, " ")
+            .replace(SPACE_BEFORE_PUNCT_REGEX, "$1")
+            .replace(MULTI_PERIOD_REGEX, ".")
             .trim()
             .trimStart('-', '•', ':', ';', ',', ' ')
         if (cleaned.isEmpty()) return ""
@@ -96,15 +104,16 @@ object MeteoFranceVigilanceService {
         return if (capitalized.last() in SENTENCE_END_CHARS) capitalized else "$capitalized."
     }
 
-    private fun formatDePlace(place: String): String {
+    internal fun formatDePlace(place: String): String {
         val trimmed = place.trim()
-        if (trimmed.isEmpty()) return "votre secteur"
+        if (trimmed.isEmpty()) return "de votre secteur"
         val lower = trimmed.lowercase(Locale.FRANCE)
         val firstChar = lower.firstOrNull()
+        val isAspiratedH = lower.startsWith("haut") || lower.startsWith("havre")
         return when {
             lower.startsWith("le ") -> "du ${trimmed.substring(3)}"
             lower.startsWith("les ") -> "des ${trimmed.substring(4)}"
-            firstChar != null && firstChar in VOWEL_ELISION_CHARS -> "d'$trimmed"
+            firstChar != null && firstChar in VOWEL_ELISION_CHARS && !isAspiratedH -> "d'$trimmed"
             else -> "de $trimmed"
         }
     }
@@ -174,10 +183,12 @@ object MeteoFranceVigilanceService {
     )
 
     private val departmentCache = ConcurrentHashMap<String, CachedVigilanceResult>()
-    private val meteoAlarmLock = Any()
+    private val departmentFetchDeduplicator = InFlightRequestDeduplicator<String, VigilanceFetchResult>()
+    private val meteoAlarmMutex = Mutex()
     @Volatile
     private var cachedMeteoAlarmXml: Pair<Long, String>? = null
     private const val CACHE_VALIDITY_MS = 10 * 60 * 1000L // 10 minutes cache
+    private const val OFFLINE_CACHE_MAX_AGE_MS = 30 * 60 * 1000L // 30 minutes max for offline vigilance fallback
 
     fun clearCache() {
         departmentCache.clear()
@@ -198,11 +209,25 @@ object MeteoFranceVigilanceService {
         return body.string()
     }
 
+    private fun isFrenchGeoRegion(latitude: Double, longitude: Double): Boolean {
+        return (latitude in 41.2..51.3 && longitude in -5.3..9.8) || // Metropolitan France + Monaco + Andorra
+            (latitude in 15.7..16.6 && longitude in -61.9..-60.9) || // Guadeloupe
+            (latitude in 14.3..14.9 && longitude in -61.3..-60.7) || // Martinique
+            (latitude in 2.0..5.9 && longitude in -54.7..-51.5) ||    // Guyane
+            (latitude in -21.5..-20.8 && longitude in 55.1..55.9) ||  // La Réunion
+            (latitude in -13.1..-12.6 && longitude in 44.9..45.4)     // Mayotte
+    }
+
     /**
      * Resolves the official French 2-digit or 3-digit department code (e.g. "60" for Oise, "95" for Val-d'Oise)
-     * from any CityLocation (via department string, 5-digit postal code, or name).
+     * from any CityLocation (via department string, 5-digit French postal code, or name).
+     * Never misclassifies foreign 5-digit postal codes (e.g. Chicago 60601, Dallas 75201) as French departments.
      */
     fun resolveDepartmentCode(location: CityLocation): String? {
+        if (!location.isDefault && !isFrenchGeoRegion(location.latitude, location.longitude)) {
+            return null
+        }
+
         // 1. Check explicit "(60)" or "(95)" in location.department
         val parensMatch = PARENS_CODE_REGEX.find(location.department)
         if (parensMatch != null) {
@@ -267,20 +292,26 @@ object MeteoFranceVigilanceService {
         try {
             // Use department name (not first city name) in shared departmentCache so Méru never bleeds onto Beauvais
             val deptCityLabel = deptName.ifBlank { location.name }
-            when (val result = fetchLiveMeteoFranceVigilance(deptCode, deptName, deptCityLabel)) {
+            val result = departmentFetchDeduplicator.execute(
+                key = deptCode,
+                bypassExisting = forceRefresh
+            ) {
+                fetchLiveMeteoFranceVigilance(deptCode, deptName, deptCityLabel)
+            }
+            when (result) {
                 is VigilanceFetchResult.Success -> {
                     departmentCache[deptCode] = CachedVigilanceResult(now, result.alerts)
                     result.alerts
                 }
                 is VigilanceFetchResult.Failure -> {
                     // Never poison departmentCache with emptyList() on network error: preserve last known valid alerts
-                    cached?.alerts ?: emptyList()
+                    cached?.takeIf { (now - it.timestamp) < OFFLINE_CACHE_MAX_AGE_MS }?.alerts ?: emptyList()
                 }
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
-            cached?.alerts ?: emptyList()
+            cached?.takeIf { (now - it.timestamp) < OFFLINE_CACHE_MAX_AGE_MS }?.alerts ?: emptyList()
         }
     }
 
@@ -298,9 +329,10 @@ object MeteoFranceVigilanceService {
     ): List<WeatherAlert> {
         val deptCode = resolveDepartmentCode(location)
         val deptName = deptCode?.let { CODE_TO_FRENCH_DEPT_NAME[it] } ?: location.department.substringBefore("(").trim()
-        val effectiveRemote = remoteOfficialAlerts
-            ?: (if (deptCode != null) departmentCache[deptCode]?.alerts else null)
-            ?: emptyList()
+        val now = System.currentTimeMillis()
+        val cachedEntry = if (deptCode != null) departmentCache[deptCode] else null
+        val freshCachedAlerts = cachedEntry?.takeIf { (now - it.timestamp) < OFFLINE_CACHE_MAX_AGE_MS }?.alerts
+        val effectiveRemote = remoteOfficialAlerts ?: freshCachedAlerts ?: emptyList()
 
         val physicalAlerts = evaluateAromePhysicalVigilance(
             location = location,
@@ -316,7 +348,7 @@ object MeteoFranceVigilanceService {
         return mergeOfficialAndPhysicalAlerts(effectiveRemote, physicalAlerts)
     }
 
-    private fun fetchLiveMeteoFranceVigilance(
+    private suspend fun fetchLiveMeteoFranceVigilance(
         deptCode: String,
         deptName: String,
         cityName: String
@@ -325,7 +357,7 @@ object MeteoFranceVigilanceService {
         val openDataResult = fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null)
 
         // When primary official OpenData API responds 200 OK with Vigilance Verte (no active alerts),
-        // avoid firing 3 redundant fallback HTTP calls on calm days!
+        // avoid firing redundant fallback HTTP calls on calm days!
         if (openDataResult is VigilanceFetchResult.Success && openDataResult.alerts.isEmpty()) {
             return openDataResult
         }
@@ -345,9 +377,13 @@ object MeteoFranceVigilanceService {
         if (meteoAlarmAlerts.isEmpty()) return VigilanceFetchResult.Success(primaryOfficial)
 
         val namedEventFromCap = meteoAlarmAlerts.firstNotNullOfOrNull { it.eventName }
+        val matchedCapIds = HashSet<String>()
         val enriched = primaryOfficial.map { alert ->
             val matchingCap = meteoAlarmAlerts.firstOrNull {
                 isSamePhenomenonFamily(it.phenomenon, alert.phenomenon)
+            }
+            if (matchingCap != null) {
+                matchedCapIds.add(matchingCap.id)
             }
             val highestLevel = if (matchingCap != null && matchingCap.level.ordinal > alert.level.ordinal) {
                 matchingCap.level
@@ -364,14 +400,17 @@ object MeteoFranceVigilanceService {
                 description = matchingCap?.description?.takeIf { it.length > alert.description.length } ?: alert.description
             )
         }
-        return VigilanceFetchResult.Success(enriched)
+        val unmatchedCap = meteoAlarmAlerts.filter { cap ->
+            cap.id !in matchedCapIds && primaryOfficial.none { isSamePhenomenonFamily(cap.phenomenon, it.phenomenon) }
+        }
+        return VigilanceFetchResult.Success(enriched + unmatchedCap)
     }
 
     /**
      * Queries the official Météo-France Departmental Vigilance dataset (`weatherref-france-vigilance-meteo-departement`)
      * for exact `J` (today) and `J1` (tomorrow) departmental vigilance colors and validity windows.
      */
-    private fun fetchFromMeteoFranceOpenData(
+    private suspend fun fetchFromMeteoFranceOpenData(
         deptCode: String,
         deptName: String,
         cityName: String,
@@ -390,7 +429,8 @@ object MeteoFranceVigilanceService {
                 .header("User-Agent", "MeteoMeru/3.1 (Android)")
                 .build()
 
-            NetworkClient.okHttpClient.newCall(request).execute().use { response ->
+            val call = NetworkClient.okHttpClient.newCall(request)
+            with(NetworkClient) { call.awaitResponse() }.use { response ->
                 if (!response.isSuccessful) return VigilanceFetchResult.Failure
                 val body = readBoundedBody(response) ?: return VigilanceFetchResult.Failure
                 if (body.isBlank()) return VigilanceFetchResult.Failure
@@ -437,9 +477,13 @@ object MeteoFranceVigilanceService {
                 if (colorId <= 1) continue // 1 = Vert
 
                 val phenomId = rec.optInt("phenomenon_id", 0).toString()
-                val echeance = rec.optString("echeance", "J")
-                val beginIso = rec.optString("begin_time").takeIf { it.isNotBlank() }
-                val endIso = rec.optString("end_time").takeIf { it.isNotBlank() }
+                val echeance = if (rec.isNull("echeance")) "J" else rec.optString("echeance", "J")
+                val beginIso = if (rec.isNull("begin_time")) null else {
+                    rec.optString("begin_time", "").takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+                }
+                val endIso = if (rec.isNull("end_time")) null else {
+                    rec.optString("end_time", "").takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+                }
 
                 val existing = byPhenom[phenomId]
                 if (existing == null) {
@@ -452,12 +496,14 @@ object MeteoFranceVigilanceService {
                         endIso = endIso
                     )
                 } else {
+                    val earlierBegin = pickEarlierIso(existing.beginIso, beginIso)
+                    val laterEnd = pickLaterIso(existing.endIso, endIso)
                     byPhenom[phenomId] = existing.copy(
                         maxColorId = maxOf(existing.maxColorId, colorId),
                         hasToday = existing.hasToday || echeance.equals("J", ignoreCase = true),
                         hasTomorrow = existing.hasTomorrow || echeance.equals("J1", ignoreCase = true),
-                        beginIso = existing.beginIso ?: beginIso,
-                        endIso = endIso ?: existing.endIso
+                        beginIso = earlierBegin,
+                        endIso = laterEnd
                     )
                 }
             }
@@ -513,6 +559,22 @@ object MeteoFranceVigilanceService {
         return results
     }
 
+    private fun pickEarlierIso(a: String?, b: String?): String? {
+        if (a == null) return b
+        if (b == null) return a
+        val ta = parseIsoTimestampToEpochMillis(a) ?: return a
+        val tb = parseIsoTimestampToEpochMillis(b) ?: return a
+        return if (tb < ta) b else a
+    }
+
+    private fun pickLaterIso(a: String?, b: String?): String? {
+        if (a == null) return b
+        if (b == null) return a
+        val ta = parseIsoTimestampToEpochMillis(a) ?: return a
+        val tb = parseIsoTimestampToEpochMillis(b) ?: return a
+        return if (tb > ta) b else a
+    }
+
     private fun formatOfficialValidityWindow(
         beginIso: String?,
         endIso: String?,
@@ -522,7 +584,7 @@ object MeteoFranceVigilanceService {
         val startHour = parseIsoUtcToParisHour(beginIso)
         val endHour = parseIsoUtcToParisHour(endIso)
         val dayPrefix = when {
-            hasToday && hasTomorrow -> "Ce soir & Demain"
+            hasToday && hasTomorrow -> "Aujourd'hui & Demain"
             hasTomorrow && !hasToday -> "Demain"
             else -> "Aujourd'hui"
         }
@@ -592,7 +654,7 @@ object MeteoFranceVigilanceService {
      * Parses EUMETNET / MeteoAlarm CAP Atom Feed for France (`feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-france`),
      * which syndicates Météo-France (`vigilance@meteo.fr`) active departmental warnings in real time.
      */
-    private fun fetchFromMeteoAlarmFranceCapFeed(
+    private suspend fun fetchFromMeteoAlarmFranceCapFeed(
         deptCode: String,
         deptName: String,
         cityName: String,
@@ -604,7 +666,7 @@ object MeteoFranceVigilanceService {
             val xmlContent = if (cachedXml != null && (now - cachedXml.first) < CACHE_VALIDITY_MS) {
                 cachedXml.second
             } else {
-                synchronized(meteoAlarmLock) {
+                meteoAlarmMutex.withLock {
                     val recheckNow = System.currentTimeMillis()
                     val recheck = cachedMeteoAlarmXml
                     if (recheck != null && (recheckNow - recheck.first) < CACHE_VALIDITY_MS) {
@@ -614,7 +676,8 @@ object MeteoFranceVigilanceService {
                             .url(METEOALARM_FRANCE_FEED_URL)
                             .header("Accept", "application/atom+xml, application/xml, text/xml")
                             .build()
-                        val fetchedXml = NetworkClient.okHttpClient.newCall(request).execute().use { resp ->
+                        val call = NetworkClient.okHttpClient.newCall(request)
+                        val fetchedXml = with(NetworkClient) { call.awaitResponse() }.use { resp ->
                             if (resp.isSuccessful) readBoundedBody(resp) else null
                         }
                         if (!fetchedXml.isNullOrBlank()) {
@@ -659,14 +722,15 @@ object MeteoFranceVigilanceService {
             parser.setInput(StringReader(xml))
 
             var inEntry = false
-            var title = ""
-            var summary = ""
-            var areaDesc = ""
-            var event = ""
-            var expiresIso = ""
-            var awarenessLevel = ""
-            var awarenessType = ""
-            var currentParamValueName = ""
+            val titleBuf = StringBuilder()
+            val summaryBuf = StringBuilder()
+            val areaDescBuf = StringBuilder()
+            val eventBuf = StringBuilder()
+            val expiresIsoBuf = StringBuilder()
+            val awarenessLevelBuf = StringBuilder()
+            val awarenessTypeBuf = StringBuilder()
+            val paramNameBuf = StringBuilder()
+            val paramValueBuf = StringBuilder()
             var currentTag = ""
 
             var eventType = parser.eventType
@@ -676,78 +740,106 @@ object MeteoFranceVigilanceService {
                         currentTag = parser.name.substringAfter(':')
                         if (currentTag.equals("entry", ignoreCase = true)) {
                             inEntry = true
-                            title = ""
-                            summary = ""
-                            areaDesc = ""
-                            event = ""
-                            expiresIso = ""
-                            awarenessLevel = ""
-                            awarenessType = ""
-                            currentParamValueName = ""
+                            titleBuf.setLength(0)
+                            summaryBuf.setLength(0)
+                            areaDescBuf.setLength(0)
+                            eventBuf.setLength(0)
+                            expiresIsoBuf.setLength(0)
+                            awarenessLevelBuf.setLength(0)
+                            awarenessTypeBuf.setLength(0)
+                            paramNameBuf.setLength(0)
+                            paramValueBuf.setLength(0)
+                        } else if (inEntry && currentTag.equals("parameter", ignoreCase = true)) {
+                            paramNameBuf.setLength(0)
+                            paramValueBuf.setLength(0)
+                        } else if (inEntry && currentTag.equals("valueName", ignoreCase = true)) {
+                            paramNameBuf.setLength(0)
+                        } else if (inEntry && currentTag.equals("value", ignoreCase = true)) {
+                            paramValueBuf.setLength(0)
                         }
                     }
                     XmlPullParser.TEXT -> {
                         if (inEntry) {
-                            val text = parser.text?.trim().orEmpty()
-                            if (text.isNotEmpty()) {
+                            val text = parser.text
+                            if (!text.isNullOrEmpty()) {
                                 when (currentTag.lowercase(Locale.ROOT)) {
-                                    "title" -> title += text
-                                    "summary", "description" -> summary += text
-                                    "areadesc" -> areaDesc += text
-                                    "event" -> event += text
-                                    "expires" -> expiresIso += text
-                                    "valuename" -> currentParamValueName = text
-                                    "value" -> {
-                                        if (currentParamValueName.contains("awareness_level", ignoreCase = true)) {
-                                            awarenessLevel = text
-                                        } else if (currentParamValueName.contains("awareness_type", ignoreCase = true)) {
-                                            awarenessType = text
-                                        }
-                                    }
+                                    "title" -> titleBuf.append(text)
+                                    "summary", "description" -> summaryBuf.append(text)
+                                    "areadesc" -> areaDescBuf.append(text)
+                                    "event" -> eventBuf.append(text)
+                                    "expires" -> expiresIsoBuf.append(text)
+                                    "valuename" -> paramNameBuf.append(text)
+                                    "value" -> paramValueBuf.append(text)
                                 }
                             }
                         }
                     }
                     XmlPullParser.END_TAG -> {
                         val endTag = parser.name.substringAfter(':')
-                        if (endTag.equals("entry", ignoreCase = true) && inEntry) {
-                            inEntry = false
-                            // Strict exact match on <cap:areaDesc> so "Oise" (60) NEVER matches "Val-d'Oise" (95)
-                            val normAreaDesc = normalizeText(areaDesc)
-                            val matchesDept = (normTargetDept.isNotBlank() && normAreaDesc == normTargetDept) ||
-                                normAreaDesc == deptCode.lowercase(Locale.ROOT)
-
-                            val isExpired = isCapEntryExpired(expiresIso, nowMillis)
-
-                            if (matchesDept && !isExpired) {
-                                val level = parseCapAwarenessLevel(awarenessLevel, title, summary, event)
-                                if (level != VigilanceLevel.VERT) {
-                                    val phenomFr = translateCapEventToFrench(event, awarenessType, title)
-                                    val isWindRainOrStorm = phenomFr.contains("Vent", ignoreCase = true) ||
-                                        phenomFr.contains("Pluie", ignoreCase = true) ||
-                                        phenomFr.contains("Orage", ignoreCase = true)
-                                    val namedStorm = extractNamedStormOrTornado("$title $summary $event")
-                                        ?: (if (isWindRainOrStorm) liveStormName else null)
-                                    val cleanSummary = polishAlertSentence(summary)
-                                    val areaLabel = if (deptName.isNotBlank()) "$deptName ($deptCode)" else cityName
-                                    val finalDesc = if (cleanSummary.length >= 25 && !isLikelyEnglishCapSummary(cleanSummary)) {
-                                        cleanSummary
-                                    } else {
-                                        buildOfficialMfDescription(phenomFr, level, areaLabel, cityName, namedStorm, null)
+                        if (inEntry) {
+                            when {
+                                endTag.equals("value", ignoreCase = true) -> {
+                                    val pName = paramNameBuf.toString().trim()
+                                    val pVal = paramValueBuf.toString().trim()
+                                    if (pName.contains("awareness_level", ignoreCase = true)) {
+                                        awarenessLevelBuf.append(pVal)
+                                    } else if (pName.contains("awareness_type", ignoreCase = true)) {
+                                        awarenessTypeBuf.append(pVal)
                                     }
+                                    paramValueBuf.setLength(0)
+                                }
+                                endTag.equals("parameter", ignoreCase = true) -> {
+                                    paramNameBuf.setLength(0)
+                                    paramValueBuf.setLength(0)
+                                }
+                                endTag.equals("entry", ignoreCase = true) -> {
+                                    inEntry = false
+                                    val title = titleBuf.toString().trim()
+                                    val summary = summaryBuf.toString().trim()
+                                    val areaDesc = areaDescBuf.toString().trim()
+                                    val event = eventBuf.toString().trim()
+                                    val expiresIso = expiresIsoBuf.toString().trim()
+                                    val awarenessLevel = awarenessLevelBuf.toString().trim()
+                                    val awarenessType = awarenessTypeBuf.toString().trim()
 
-                                    alerts.add(
-                                        WeatherAlert(
-                                            id = "cap_${deptCode}_${phenomFr.lowercase(Locale.FRANCE)}_${level.name}",
-                                            level = level,
-                                            phenomenon = phenomFr,
-                                            description = finalDesc,
-                                            timeSpan = "Aujourd'hui",
-                                            recommendations = getOfficialRecommendationsForPhenomenon(phenomFr, level, cityName),
-                                            eventName = namedStorm,
-                                            sourceLabel = "Météo-France • Flux CAP Officiel"
-                                        )
-                                    )
+                                    // Strict exact match on <cap:areaDesc> so "Oise" (60) NEVER matches "Val-d'Oise" (95)
+                                    val normAreaDesc = normalizeText(areaDesc)
+                                    val matchesDept = (normTargetDept.isNotBlank() && normAreaDesc == normTargetDept) ||
+                                        normAreaDesc == deptCode.lowercase(Locale.ROOT)
+
+                                    val isExpired = isCapEntryExpired(expiresIso, nowMillis)
+
+                                    if (matchesDept && !isExpired) {
+                                        val level = parseCapAwarenessLevel(awarenessLevel, title, summary, event)
+                                        if (level != VigilanceLevel.VERT) {
+                                            val phenomFr = translateCapEventToFrench(event, awarenessType, title)
+                                            val isWindRainOrStorm = phenomFr.contains("Vent", ignoreCase = true) ||
+                                                phenomFr.contains("Pluie", ignoreCase = true) ||
+                                                phenomFr.contains("Orage", ignoreCase = true)
+                                            val namedStorm = extractNamedStormOrTornado("$title $summary $event")
+                                                ?: (if (isWindRainOrStorm) liveStormName else null)
+                                            val cleanSummary = polishAlertSentence(summary)
+                                            val areaLabel = if (deptName.isNotBlank()) "$deptName ($deptCode)" else cityName
+                                            val finalDesc = if (cleanSummary.length >= 25 && !isLikelyEnglishCapSummary(cleanSummary)) {
+                                                cleanSummary
+                                            } else {
+                                                buildOfficialMfDescription(phenomFr, level, areaLabel, cityName, namedStorm, null)
+                                            }
+
+                                            alerts.add(
+                                                WeatherAlert(
+                                                    id = "cap_${deptCode}_${phenomFr.lowercase(Locale.FRANCE)}_${level.name}",
+                                                    level = level,
+                                                    phenomenon = phenomFr,
+                                                    description = finalDesc,
+                                                    timeSpan = "Aujourd'hui",
+                                                    recommendations = getOfficialRecommendationsForPhenomenon(phenomFr, level, cityName),
+                                                    eventName = namedStorm,
+                                                    sourceLabel = "Météo-France • Flux CAP Officiel"
+                                                )
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -852,7 +944,8 @@ object MeteoFranceVigilanceService {
             )
         } else if (
             (officialWindAlert?.level == VigilanceLevel.ORANGE && maxGust24h >= 70.0) ||
-            (officialWindAlert == null && (maxGust24h >= 100.0 || (maxGust24h >= 82.0 && current.surfacePressure <= 998.0)))
+            maxGust24h >= 100.0 ||
+            (officialWindAlert == null && maxGust24h >= 82.0 && current.surfacePressure <= 998.0)
         ) {
             val stormTag = resolvedStormName ?: "Fort coup de vent"
             alerts.add(
@@ -1091,8 +1184,7 @@ object MeteoFranceVigilanceService {
                     matchingPhysical.description.substringBefore(". ")
                 )
                 val combinedDesc = if (matchingPhysical.metricBadge != null &&
-                    !officialPolished.contains("km/h") &&
-                    !officialPolished.contains("mm") &&
+                    !UNIT_METRIC_REGEX.containsMatchIn(officialPolished) &&
                     firstPhysicalSentence.isNotBlank()
                 ) {
                     "$officialPolished Prévision locale : ${firstPhysicalSentence.replaceFirstChar { it.lowercase(Locale.FRANCE) }}"
@@ -1301,6 +1393,7 @@ object MeteoFranceVigilanceService {
     ): List<String> {
         val norm = normalizeText(phenomenon)
         val deCity = formatDePlace(cityName)
+        val sectorPlace = if (cityName.isBlank()) "votre secteur" else "le secteur $deCity"
         return when {
             norm.contains("vent") || norm.contains("tempete") || norm.contains("tornade") -> {
                 if (level == VigilanceLevel.ORANGE || level == VigilanceLevel.ROUGE) {
@@ -1311,7 +1404,7 @@ object MeteoFranceVigilanceService {
                     )
                 } else {
                     listOf(
-                        "Prenez garde aux chutes de branches et d'objets sur le secteur $deCity, en particulier dans les parcs et zones boisées.",
+                        "Prenez garde aux chutes de branches et d'objets sur $sectorPlace, en particulier dans les parcs et zones boisées.",
                         "Soyez vigilant face aux écarts de trajectoire en deux-roues ou en véhicule sur les axes exposés."
                     )
                 }
@@ -1351,7 +1444,7 @@ object MeteoFranceVigilanceService {
                 "Évitez les dépassements sur le réseau secondaire autour $deCity tant que la visibilité reste réduite."
             )
             else -> listOf(
-                "Tenez-vous informé de l'évolution de la situation météorologique sur le secteur $deCity.",
+                "Tenez-vous informé de l'évolution de la situation météorologique sur $sectorPlace.",
                 "Adaptez vos déplacements et vos activités extérieures aux conditions annoncées."
             )
         }

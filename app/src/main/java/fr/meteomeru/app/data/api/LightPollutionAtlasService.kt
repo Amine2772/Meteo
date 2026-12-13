@@ -1,9 +1,8 @@
 package fr.meteomeru.app.data.api
 
 import android.content.Context
+import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.ByteArrayInputStream
@@ -18,13 +17,14 @@ import kotlin.math.ln
  * Night Sky Brightness" (https://djlorenz.github.io/astronomy/lp/), recomputed yearly from NOAA VIIRS
  * annual cloud-free night lights (Earth Observation Group, Colorado School of Mines). Grid = 1/120° (~900 m).
  *
- * Performance design (zero UI jank, minimal data):
+ * Performance & memory bounds:
  *  - One gzip tile (~120 KB) covers 5° x 5° (all of northern France = 1–2 tiles); decoded once on Dispatchers.IO.
- *  - Per-cell result cached in memory + SharedPreferences (forever; the atlas only changes yearly),
- *    so each city costs a single network request at most once per install.
- *  - Single-flight mutex: several pager pages asking at once never download the same tile twice.
+ *  - Per-tile in-flight deduplicator coalesces concurrent queries on the same tile while letting different
+ *    geographic tiles download concurrently.
+ *  - Strictly bounded LRU caches in RAM (max 128 cells) and SharedPreferences (max 64 cells).
+ *  - Last decoded tile (~360 KB) is held as a single immutable snapshot and cleared on `onTrimMemory`.
  *  - Failure back-off per tile (2 min) so offline mode never hammers the network on recomposition.
- *  - GPS positions are only cached in memory (never persisted), matching the app's privacy policy.
+ *  - GPS positions are NEVER persisted to SharedPreferences.
  */
 object LightPollutionAtlasService {
 
@@ -33,6 +33,8 @@ object LightPollutionAtlasService {
     private const val TILE_BYTES = TILE_SIDE * TILE_SIDE + 1
     private const val MAX_DOWNLOAD_BYTES = 2L * 1024L * 1024L
     private const val FAILURE_BACKOFF_MS = 2L * 60_000L
+    private const val MAX_MEMORY_ENTRIES = 128
+    private const val MAX_PERSISTED_ENTRIES = 64
     private val ATLAS_YEARS = intArrayOf(2025, 2024)
 
     /** Natural (unpolluted) zenith sky brightness used by the atlas, in mag/arcsec². */
@@ -73,20 +75,45 @@ object LightPollutionAtlasService {
         val tileKey: String get() = "${tileX}_${tileY}"
     }
 
-    private val memoryCache = ConcurrentHashMap<String, SkyBrightnessSample>()
+    private data class DecodedTile(val tileKey: String, val year: Int, val data: ByteArray)
+
+    private val memoryLock = Any()
+    private val memoryCache = object : LinkedHashMap<String, SkyBrightnessSample>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SkyBrightnessSample>?): Boolean {
+            return size > MAX_MEMORY_ENTRIES
+        }
+    }
     private val tileFailureUntil = ConcurrentHashMap<String, Long>()
-    private val tileMutex = Mutex()
+    private val tileDeduplicator = InFlightRequestDeduplicator<String, DecodedTile?>()
 
     @Volatile
     private var prefsLoaded = false
 
-    // Last decoded tile kept in memory (360 KB) so neighbouring cities resolve instantly without re-download.
+    // Last decoded tile stored atomically so reads never tear across key/year/bytes.
     @Volatile
-    private var lastTileKey: String? = null
-    @Volatile
-    private var lastTileYear: Int = 0
-    @Volatile
-    private var lastTileData: ByteArray? = null
+    private var lastTile: DecodedTile? = null
+
+    /** Releases large buffers and cached cell entries on memory pressure or Settings cache clear. */
+    fun clearMemoryCache() {
+        lastTile = null
+        synchronized(memoryLock) {
+            memoryCache.clear()
+        }
+        tileFailureUntil.clear()
+        prefsLoaded = false
+    }
+
+    /** Clears both in-memory and persisted disk entries (invoked by "Vider le cache"). */
+    fun clearAllCaches(context: Context) {
+        clearMemoryCache()
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+        }
+    }
 
     /** Mirrors the atlas web viewer's grid indexing exactly (JS Math.round == floor(x + 0.5)). */
     private fun cellFor(latitude: Double, longitude: Double): AtlasCell? {
@@ -101,10 +128,19 @@ object LightPollutionAtlasService {
         return AtlasCell(tileX, tileY, ix, iy)
     }
 
+    private fun getCachedMemorySample(key: String): SkyBrightnessSample? =
+        synchronized(memoryLock) { memoryCache[key] }
+
+    private fun putCachedMemorySample(key: String, sample: SkyBrightnessSample) {
+        synchronized(memoryLock) {
+            memoryCache[key] = sample
+        }
+    }
+
     /** Non-blocking, memory-only lookup (safe to call during composition). */
     fun peek(latitude: Double, longitude: Double): SkyBrightnessSample? {
         val cell = cellFor(latitude, longitude) ?: return null
-        return memoryCache[cell.key]
+        return getCachedMemorySample(cell.key)
     }
 
     /**
@@ -118,43 +154,59 @@ object LightPollutionAtlasService {
         persist: Boolean
     ): SkyBrightnessSample? = withContext(Dispatchers.IO) {
         val cell = cellFor(latitude, longitude) ?: return@withContext null
-        memoryCache[cell.key]?.let { return@withContext it }
+        getCachedMemorySample(cell.key)?.let { return@withContext it }
 
         val appContext = context.applicationContext
         loadPersistedCacheIfNeeded(appContext)
-        memoryCache[cell.key]?.let { return@withContext it }
+        getCachedMemorySample(cell.key)?.let { return@withContext it }
 
-        tileMutex.withLock {
-            memoryCache[cell.key]?.let { return@withLock it }
+        val failedUntil = tileFailureUntil[cell.tileKey] ?: 0L
+        if (System.currentTimeMillis() < failedUntil) return@withContext null
 
-            val failedUntil = tileFailureUntil[cell.tileKey] ?: 0L
-            if (System.currentTimeMillis() < failedUntil) return@withLock null
+        val tile = tileDeduplicator.execute(cell.tileKey) {
+            obtainTile(cell)
+        } ?: run {
+            tileFailureUntil[cell.tileKey] = System.currentTimeMillis() + FAILURE_BACKOFF_MS
+            return@withContext null
+        }
+        tileFailureUntil.remove(cell.tileKey)
 
-            val (year, data) = obtainTile(cell) ?: run {
-                tileFailureUntil[cell.tileKey] = System.currentTimeMillis() + FAILURE_BACKOFF_MS
-                return@withLock null
-            }
-            tileFailureUntil.remove(cell.tileKey)
+        val lpi = decodeLightPollutionIndex(tile.data, cell.ix, cell.iy) ?: return@withContext null
+        val sample = SkyBrightnessSample(lightPollutionIndex = lpi, atlasYear = tile.year)
+        putCachedMemorySample(cell.key, sample)
+        if (persist) {
+            persistSampleBounded(appContext, cell.key, sample)
+        }
+        sample
+    }
 
-            val lpi = decodeLightPollutionIndex(data, cell.ix, cell.iy) ?: return@withLock null
-            val sample = SkyBrightnessSample(lightPollutionIndex = lpi, atlasYear = year)
-            memoryCache[cell.key] = sample
-            if (persist) {
-                runCatching {
-                    appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                        .edit()
-                        .putString(cell.key, "${lpi};${year}")
-                        .apply()
+    private fun persistSampleBounded(context: Context, key: String, sample: SkyBrightnessSample) {
+        runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            val all = prefs.all
+            if (key !in all && all.size >= MAX_PERSISTED_ENTRIES) {
+                val oldestYear = ATLAS_YEARS.lastOrNull() ?: 0
+                val pruneCandidates = all.entries
+                    .sortedBy { entry ->
+                        val y = (entry.value as? String)?.substringAfter(';')?.toIntOrNull() ?: 0
+                        if (y < oldestYear) 0 else y
+                    }
+                    .take((all.size - MAX_PERSISTED_ENTRIES) + 1)
+                for (victim in pruneCandidates) {
+                    editor.remove(victim.key)
                 }
             }
-            sample
+            editor.putString(key, "${sample.lightPollutionIndex};${sample.atlasYear}")
+            editor.apply()
         }
     }
 
     private fun loadPersistedCacheIfNeeded(context: Context) {
         if (prefsLoaded) return
-        synchronized(this) {
+        synchronized(memoryLock) {
             if (prefsLoaded) return
+            val minAcceptedYear = ATLAS_YEARS.lastOrNull() ?: 2024
             runCatching {
                 val all = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).all
                 for ((key, value) in all) {
@@ -163,7 +215,7 @@ object LightPollutionAtlasService {
                     if (parts.size != 2) continue
                     val lpi = parts[0].toDoubleOrNull() ?: continue
                     val year = parts[1].toIntOrNull() ?: continue
-                    if (!lpi.isFinite() || lpi < 0.0) continue
+                    if (!lpi.isFinite() || lpi < 0.0 || year < minAcceptedYear) continue
                     memoryCache.putIfAbsent(key, SkyBrightnessSample(lpi, year))
                 }
             }
@@ -171,18 +223,17 @@ object LightPollutionAtlasService {
         }
     }
 
-    private suspend fun obtainTile(cell: AtlasCell): Pair<Int, ByteArray>? {
-        val cachedData = lastTileData
-        if (cachedData != null && lastTileKey == cell.tileKey) {
-            return lastTileYear to cachedData
+    private suspend fun obtainTile(cell: AtlasCell): DecodedTile? {
+        val cached = lastTile
+        if (cached != null && cached.tileKey == cell.tileKey) {
+            return cached
         }
         for (year in ATLAS_YEARS) {
             when (val result = downloadTile(year, cell.tileX, cell.tileY)) {
                 is TileDownload.Ok -> {
-                    lastTileData = result.data
-                    lastTileYear = year
-                    lastTileKey = cell.tileKey
-                    return year to result.data
+                    val decoded = DecodedTile(cell.tileKey, year, result.data)
+                    lastTile = decoded
+                    return decoded
                 }
                 TileDownload.NotFound -> continue // newest year not published yet → previous year
                 TileDownload.Failed -> return null

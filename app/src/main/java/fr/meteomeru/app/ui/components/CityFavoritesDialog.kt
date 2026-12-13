@@ -309,6 +309,8 @@ object CitySearchEngine {
                 }
                 list
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Exception) {
             emptyList()
         }
@@ -327,9 +329,11 @@ object CitySearchEngine {
                 .header("Accept", "application/json")
                 .build()
 
-            NetworkClient.okHttpClient.newCall(request).execute().use { response ->
+            NetworkClient.okHttpClient.newCall(request).let { call ->
+                with(NetworkClient) { call.awaitResponse() }
+            }.use { response ->
                 if (response.isSuccessful) {
-                    val bodyStr = response.body?.string()
+                    val bodyStr = NetworkClient.readResponseBodyBounded(response, 512L * 1024L)
                     if (!bodyStr.isNullOrBlank()) {
                         val root = JSONObject(bodyStr)
                         val results = root.optJSONArray("results")

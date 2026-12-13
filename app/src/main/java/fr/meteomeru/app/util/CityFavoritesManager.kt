@@ -138,7 +138,8 @@ object CityFavoritesManager {
 
     fun getLastSelectedCityIndex(context: Context): Int {
         cachedLastIndex?.let { return it }
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appContext = context.applicationContext ?: context
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val idx = prefs.getInt(KEY_LAST_SELECTED_INDEX, 1) // Defaults to Méru (index 1)
         cachedLastIndex = idx
         return idx
@@ -146,7 +147,8 @@ object CityFavoritesManager {
 
     fun setLastSelectedCityIndex(context: Context, index: Int) {
         cachedLastIndex = index
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appContext = context.applicationContext ?: context
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit { putInt(KEY_LAST_SELECTED_INDEX, index) }
     }
 }

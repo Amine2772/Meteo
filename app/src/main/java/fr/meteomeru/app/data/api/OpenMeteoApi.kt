@@ -189,13 +189,17 @@ object NetworkClient {
                         Thread.currentThread().interrupt()
                         break
                     }
+                    if (chain.call().isCanceled()) {
+                        throw IOException("Canceled")
+                    }
                     attempt++
                     continue
                 }
                 return@Interceptor response
             } catch (ioe: IOException) {
                 lastException = ioe
-                if (chain.call().isCanceled() || attempt >= MAX_TRANSIENT_RETRIES) {
+                val nonRetryable = ioe is java.net.UnknownHostException || ioe is javax.net.ssl.SSLException
+                if (nonRetryable || chain.call().isCanceled() || attempt >= MAX_TRANSIENT_RETRIES) {
                     throw ioe
                 }
                 val backoffMs = 280L shl attempt
@@ -451,7 +455,7 @@ object NoaaSpaceWeatherService {
                                     with(NetworkClient) { call.awaitResponse() }
                                 }.use { resp ->
                                     if (resp.isSuccessful) {
-                                        parseNoaaKpJson(NetworkClient.readResponseBodyBounded(resp, 512L * 1024L).orEmpty())
+                                        parseNoaaKpJson(NetworkClient.readResponseBodyBounded(resp, 1024L * 1024L).orEmpty())
                                     } else null
                                 }
                             } catch (ce: kotlinx.coroutines.CancellationException) {

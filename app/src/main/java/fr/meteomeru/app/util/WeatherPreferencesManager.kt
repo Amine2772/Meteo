@@ -112,7 +112,8 @@ object WeatherPreferencesManager {
 
     const val DEFAULT_AUDIO_VOLUME = 0.30f
 
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val initLock = Any()
     private val modifiedBeforeInit = HashSet<String>()
 

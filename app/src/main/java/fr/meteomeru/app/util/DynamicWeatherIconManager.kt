@@ -105,7 +105,8 @@ object DynamicWeatherIconManager {
     private const val KEY_AUTO_SYNC = "auto_icon_sync_enabled"
     private const val KEY_MANUAL_OVERRIDE = "manual_launcher_icon_override"
 
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val iconSwitchLock = Any()
 
     @Volatile
@@ -144,15 +145,24 @@ object DynamicWeatherIconManager {
 
     fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
         _isAutoSyncFlow.value = enabled
+        var revertToDefault = false
         if (enabled) {
             hasManualOverride = false
+        } else if (!hasManualOverride && _currentIconFlow.value != WeatherIconType.DEFAULT) {
+            _currentIconFlow.value = WeatherIconType.DEFAULT
+            pendingDefaultRevert = true
+            revertToDefault = true
         }
         val appContext = context.applicationContext ?: context
         ioScope.launch {
             try {
                 appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                     putBoolean(KEY_AUTO_SYNC, enabled)
-                    if (enabled) putBoolean(KEY_MANUAL_OVERRIDE, false)
+                    if (enabled) {
+                        putBoolean(KEY_MANUAL_OVERRIDE, false)
+                    } else if (revertToDefault) {
+                        putString(KEY_ACTIVE_ICON, WeatherIconType.DEFAULT.name)
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -161,15 +171,18 @@ object DynamicWeatherIconManager {
     }
 
     fun selectManualIcon(context: Context, target: WeatherIconType) {
-        hasManualOverride = target != WeatherIconType.DEFAULT
-        pendingDefaultRevert = target == WeatherIconType.DEFAULT
-        setAutoSyncEnabled(context, false)
-        applyIcon(context, target)
+        val isManual = target != WeatherIconType.DEFAULT
+        hasManualOverride = isManual
+        pendingDefaultRevert = !isManual
+        _isAutoSyncFlow.value = false
+        _currentIconFlow.value = target
         val appContext = context.applicationContext ?: context
         ioScope.launch {
             try {
                 appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                    putBoolean(KEY_MANUAL_OVERRIDE, hasManualOverride)
+                    putBoolean(KEY_AUTO_SYNC, false)
+                    putBoolean(KEY_MANUAL_OVERRIDE, isManual)
+                    putString(KEY_ACTIVE_ICON, target.name)
                 }
             } catch (ce: CancellationException) {
                 throw ce

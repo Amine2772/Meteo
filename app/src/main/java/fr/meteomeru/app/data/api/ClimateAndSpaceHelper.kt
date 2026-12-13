@@ -70,10 +70,14 @@ object ClimateArchiveService {
     /**
      * Returns true ONLY when the city lies in Oise / Nord-Bassin Parisien where the
      * Beauvais-Tillé / Méru 1991-2020 Météo-France normals are climatologically valid.
+     * Coordinates are ALWAYS checked first so foreign 5-digit postal codes (e.g. Chicago 60601)
+     * never inherit Île-de-France / Oise climate normals.
      */
     fun isOiseOrBassinParisien(location: CityLocation): Boolean {
         if (location.isDefault) return true
         if (location.id.startsWith("int_") || location.region == "Outre-Mer") return false
+        val inBassinParisienBounds = location.latitude in 48.2..50.2 && location.longitude in 1.2..3.8
+        if (!inBassinParisienBounds) return false
         val cpPrefix = location.postalCode.take(2)
         if (cpPrefix.length == 2 && cpPrefix in OISE_BASSIN_PARISIEN_PREFIXES) {
             return true
@@ -139,10 +143,10 @@ object ClimateArchiveService {
     internal suspend fun prefetchCoordinateEra5Normal(
         location: CityLocation,
         cityTimeZone: TimeZone = TimeZone.getTimeZone("Europe/Paris")
-    ): Pair<Double, Double>? {
-        if (isOiseOrBassinParisien(location)) return null
+    ): Pair<Double, Double>? = withContext(Dispatchers.IO) {
+        if (isOiseOrBassinParisien(location)) return@withContext null
         val monthIdx = Calendar.getInstance(cityTimeZone).get(Calendar.MONTH).coerceIn(0, 11)
-        return fetchCoordinateEra5Normal(location, monthIdx, cityTimeZone)
+        fetchCoordinateEra5Normal(location, monthIdx, cityTimeZone)
     }
 
     private suspend fun fetchCoordinateEra5Normal(
@@ -152,11 +156,10 @@ object ClimateArchiveService {
     ): Pair<Double, Double>? {
         val lat = round(location.latitude * 100.0) / 100.0
         val lon = round(location.longitude * 100.0) / 100.0
-        val cacheKey = "norm_${lat}_${lon}_${monthIdx}"
-        era5CityNormalsCache[cacheKey]?.let { return it }
-
         val cal = Calendar.getInstance(cityTimeZone)
         val refYear = cal.get(Calendar.YEAR) - 1
+        val cacheKey = "norm_${lat}_${lon}_${refYear}_${monthIdx}"
+        era5CityNormalsCache[cacheKey]?.let { return it }
         val startCal = Calendar.getInstance(cityTimeZone).apply {
             set(refYear, monthIdx, 1, 0, 0, 0)
         }
