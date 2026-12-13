@@ -105,8 +105,9 @@ internal fun SettingsWidgetCityCard(
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                val deptSuffix = resolvedTarget.department.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
                 Text(
-                    text = "Suivie en arrière-plan : ${resolvedTarget.name} (${resolvedTarget.department})",
+                    text = "Suivie en arrière-plan : ${resolvedTarget.name}$deptSuffix",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = accentCyan
                 )
@@ -310,7 +311,7 @@ internal fun SettingsAlertsNotificationCard() {
                     )
                     NotificationSubToggleRow(
                         title = "Pluie imminente dans l'heure",
-                        subtitle = "Préviens avant une averse ou pluie modérée (≥ 55%)",
+                        subtitle = "Prévient avant une averse ou pluie modérée (≥ 55%)",
                         checked = rainEnabled,
                         testTag = "toggle_alert_rain",
                         onCheckedChange = {

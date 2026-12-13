@@ -123,7 +123,12 @@ object OutdoorActivityPlanner {
         val windowSource = if (hourly.isNotEmpty()) {
             hourly.take(12)
         } else {
-            val fallbackHour = current.timeFormatted.substringBefore(":").substringBefore("h").trim().toIntOrNull() ?: 12
+            val fallbackHour = current.timeFormatted
+                .substringAfter("T")
+                .substringBefore(":")
+                .substringBefore("h")
+                .trim()
+                .toIntOrNull() ?: 12
             listOf(
                 HourlyForecast(
                     timeFormatted = current.timeFormatted,
@@ -386,11 +391,21 @@ object OutdoorActivityPlanner {
 
     private fun parseForecastHour(formatted: String?): Int? {
         if (formatted.isNullOrBlank()) return null
-        return formatted.substringBefore("h").substringBefore(":").trim().toIntOrNull()?.coerceIn(0, 23)
+        return formatted.substringAfter("T")
+            .substringBefore("h")
+            .substringBefore(":")
+            .trim()
+            .toIntOrNull()
+            ?.coerceIn(0, 23)
     }
 
     private fun parseHourLabel(label: String): Int? =
-        label.removeSuffix("h").substringBefore(":").trim().toIntOrNull()?.coerceIn(0, 23)
+        label.substringAfter("T")
+            .removeSuffix("h")
+            .substringBefore(":")
+            .trim()
+            .toIntOrNull()
+            ?.coerceIn(0, 23)
 
     private fun buildSummary(
         type: OutdoorActivityType,
@@ -534,7 +549,7 @@ fun OutdoorActivityPlannerCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Créneaux & Activités (24h)",
+                            text = "Créneaux & Activités (12h)",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp

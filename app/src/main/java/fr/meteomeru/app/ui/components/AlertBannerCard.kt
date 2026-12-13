@@ -61,8 +61,8 @@ fun AlertBannerCard(
     isFrenchLocation: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val alertsKey = remember(cityName, alerts) {
-        "$cityName:${alerts.size}:${alerts.joinToString(",") { it.phenomenon }}"
+    val alertsKey = remember(cityName, generalVigilance, alerts) {
+        "$cityName:${generalVigilance.name}:${alerts.size}:${alerts.joinToString(",") { "${it.phenomenon}:${it.level.name}" }}"
     }
     var isExpanded by rememberSaveable(alertsKey) { mutableStateOf(alerts.isNotEmpty()) }
 
@@ -264,6 +264,7 @@ fun AlertBannerCard(
                                 ) {
                                     Box(
                                         modifier = Modifier
+                                            .weight(1f, fill = false)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(bannerColor.copy(alpha = 0.18f))
                                             .border(1.dp, bannerColor.copy(alpha = 0.38f), RoundedCornerShape(8.dp))
@@ -392,10 +393,15 @@ fun AlertBannerCard(
                                     .padding(11.dp)
                             ) {
                                 Text(
-                                    text = if (isFrenchLocation) {
-                                        "Aucune vigilance météorologique particulière en vigueur sur le département $deptBadge. Conditions atmosphériques calmes pour les prochaines 24 heures à $cityName."
-                                    } else {
-                                        "Aucun phénomène météo intense détecté sur les prochaines 24 heures à $cityName d'après les seuils prévisionnels Open-Meteo. (La vigilance officielle Météo-France couvre uniquement la France.)"
+                                    text = when {
+                                        generalVigilance != VigilanceLevel.VERT && isFrenchLocation ->
+                                            "Vigilance ${generalVigilance.label} en cours sur le département $deptBadge à $cityName • Détail bulletin temporairement indisponible."
+                                        generalVigilance != VigilanceLevel.VERT ->
+                                            "Vigilance ${generalVigilance.label} détectée pour $cityName d'après les seuils prévisionnels • Détail bulletin indisponible."
+                                        isFrenchLocation ->
+                                            "Aucune vigilance météorologique particulière en vigueur sur le département $deptBadge. Conditions atmosphériques calmes pour les prochaines 24 heures à $cityName."
+                                        else ->
+                                            "Aucun phénomène météo intense détecté sur les prochaines 24 heures à $cityName d'après les seuils prévisionnels Open-Meteo. (La vigilance officielle Météo-France couvre uniquement la France.)"
                                     },
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 11.5.sp,

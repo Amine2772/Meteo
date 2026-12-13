@@ -45,6 +45,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.WeatherCyan
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.roundedCardSurface
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.WeatherUnits
@@ -571,7 +572,7 @@ fun ThermalInversionCard(
                             Icon(
                                 imageVector = if (thermalInversion.isInversionActive) Icons.Rounded.WarningAmber else Icons.Rounded.Thermostat,
                                 contentDescription = "Micro-climat & Inversion thermique",
-                                tint = thermalInversion.badgeColor,
+                                tint = thermalInversion.badgeColor.readableOnSurface(ext.isDark),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -631,7 +632,7 @@ fun ThermalInversionCard(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
                             ),
-                            color = thermalInversion.badgeColor,
+                            color = thermalInversion.badgeColor.readableOnSurface(ext.isDark),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -889,7 +890,7 @@ fun HomeComfortCard(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
                             ),
-                            color = homeComfort.badgeColor
+                            color = homeComfort.badgeColor.readableOnSurface(ext.isDark)
                         )
                     }
                 }
@@ -918,7 +919,7 @@ fun HomeComfortCard(
                         Icon(
                             imageVector = Icons.Rounded.WaterDrop,
                             contentDescription = null,
-                            tint = homeComfort.badgeColor,
+                            tint = homeComfort.badgeColor.readableOnSurface(ext.isDark),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -941,7 +942,7 @@ fun HomeComfortCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp
                         ),
-                        color = homeComfort.badgeColor
+                        color = homeComfort.badgeColor.readableOnSurface(ext.isDark)
                     )
                     Text(
                         text = homeComfort.verdictDetail,
@@ -1110,7 +1111,7 @@ fun ForestTrailsCard(
                             Icon(
                                 imageVector = Icons.Rounded.Forest,
                                 contentDescription = "Sentiers et sous-bois",
-                                tint = forestTelemetry.trailBadgeColor,
+                                tint = forestTelemetry.trailBadgeColor.readableOnSurface(ext.isDark),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1164,7 +1165,7 @@ fun ForestTrailsCard(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp
                             ),
-                            color = forestTelemetry.trailBadgeColor
+                            color = forestTelemetry.trailBadgeColor.readableOnSurface(ext.isDark)
                         )
                     }
                 }
@@ -1201,7 +1202,7 @@ fun ForestTrailsCard(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.5.sp
                             ),
-                            color = forestTelemetry.trailBadgeColor,
+                            color = forestTelemetry.trailBadgeColor.readableOnSurface(ext.isDark),
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1251,7 +1252,7 @@ fun ForestTrailsCard(
                         Icon(
                             imageVector = Icons.Rounded.Schedule,
                             contentDescription = null,
-                            tint = forestTelemetry.calmWindowColor,
+                            tint = forestTelemetry.calmWindowColor.readableOnSurface(ext.isDark),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1261,7 +1262,7 @@ fun ForestTrailsCard(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             ),
-                            color = forestTelemetry.calmWindowColor
+                            color = forestTelemetry.calmWindowColor.readableOnSurface(ext.isDark)
                         )
                     }
                     Text(
@@ -1300,7 +1301,7 @@ fun ForestTrailsCard(
                     Icon(
                         imageVector = if (forestTelemetry.hasResidualForestRisk) Icons.Rounded.WarningAmber else Icons.Rounded.Air,
                         contentDescription = null,
-                        tint = riskTextColor,
+                        tint = riskTextColor.readableOnSurface(ext.isDark),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1311,7 +1312,7 @@ fun ForestTrailsCard(
                             fontSize = 11.5.sp,
                             lineHeight = 15.sp
                         ),
-                        color = riskTextColor
+                        color = riskTextColor.readableOnSurface(ext.isDark)
                     )
                 }
             }

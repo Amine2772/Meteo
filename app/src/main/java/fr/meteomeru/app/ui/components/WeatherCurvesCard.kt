@@ -69,6 +69,7 @@ import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
@@ -473,7 +474,7 @@ fun WeatherCurvesCard(
                                 letterSpacing = (-0.15).sp
                             ),
                             minFontSize = 8.5.sp,
-                            color = if (isSelected) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isSelected) activeAccent.readableOnSurface(ext.isDark) else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -598,11 +599,12 @@ fun WeatherCurvesCard(
                             )
                         }
 
+                        val humidityColor = HUMIDITY_COLOR.readableOnSurface(ext.isDark)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.Opacity,
                                 contentDescription = null,
-                                tint = HUMIDITY_COLOR,
+                                tint = humidityColor,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(2.dp))
@@ -611,16 +613,17 @@ fun WeatherCurvesCard(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
-                                    color = HUMIDITY_COLOR
+                                    color = humidityColor
                                 )
                             )
                         }
 
+                        val rainColor = RAIN_BAR_COLOR.readableOnSurface(ext.isDark)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.WaterDrop,
                                 contentDescription = null,
-                                tint = RAIN_BAR_COLOR,
+                                tint = rainColor,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(2.dp))
@@ -634,7 +637,7 @@ fun WeatherCurvesCard(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
-                                    color = RAIN_BAR_COLOR
+                                    color = rainColor
                                 ),
                                 maxLines = 1,
                                 softWrap = false
@@ -1026,7 +1029,14 @@ fun WeatherCurvesCard(
                         }
                 )
 
-                // Time labels (strictly regular 4h intervals: H, H+4, H+8, H+12, H+16, H+20, H+24)
+                // Time labels (regular 4h intervals plus final point if < 25 points)
+                val xLabelIndices = remember(data24h.size) {
+                    (0 until data24h.size step 4).toMutableList().apply {
+                        if (data24h.isNotEmpty() && lastOrNull() != data24h.lastIndex) {
+                            add(data24h.lastIndex)
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1034,7 +1044,7 @@ fun WeatherCurvesCard(
                         .padding(start = 44.dp, end = 44.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    for (idx in 0 until data24h.size step 4) {
+                    xLabelIndices.forEach { idx ->
                         Text(
                             text = data24h[idx].hourLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
@@ -1043,12 +1053,12 @@ fun WeatherCurvesCard(
                     }
                 }
 
-                // Left Y-Axis Scale Indicator (Température en orange)
+                // Left Y-Axis Scale Indicator (aligned with canvas padTop=20dp..baseline=136dp)
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 4.dp, top = 16.dp, bottom = 32.dp)
-                        .height(132.dp),
+                        .padding(start = 4.dp, top = 14.dp, bottom = 38.dp)
+                        .height(128.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
@@ -1065,7 +1075,7 @@ fun WeatherCurvesCard(
                             fontWeight = FontWeight.Normal,
                             fontSize = 8.5.sp
                         ),
-                        color = ext.accentAmber.copy(alpha = 0.72f)
+                        color = ext.accentAmber.copy(alpha = 0.85f)
                     )
                     Text(
                         text = WeatherFormatters.formatTemperature(minTemp, units.temperature),
@@ -1077,12 +1087,12 @@ fun WeatherCurvesCard(
                     )
                 }
 
-                // Right Y-Axis Scale Indicator (% - Humidité & Pluie en bleu ciel)
+                // Right Y-Axis Scale Indicator (% - aligned with canvas padTop=20dp..baseline=136dp)
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(end = 4.dp, top = 16.dp, bottom = 32.dp)
-                        .height(132.dp),
+                        .padding(end = 4.dp, top = 14.dp, bottom = 38.dp)
+                        .height(128.dp),
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -1100,7 +1110,7 @@ fun WeatherCurvesCard(
                             fontWeight = FontWeight.Normal,
                             fontSize = 8.5.sp
                         ),
-                        color = ext.accentCyan.copy(alpha = 0.72f)
+                        color = ext.accentCyan.copy(alpha = 0.85f)
                     )
                     Text(
                         text = "0%",
@@ -1134,13 +1144,13 @@ fun WeatherCurvesCard(
                 MetricHighlight(
                     label = "Humidité",
                     value = "$minHumidity% - $maxHumidity%",
-                    accent = HUMIDITY_COLOR
+                    accent = HUMIDITY_COLOR.readableOnSurface(ext.isDark)
                 )
                 Box(modifier = Modifier.width(1.dp).height(24.dp).background(ext.divider))
                 MetricHighlight(
                     label = "Risque pluie max",
                     value = "$maxPrecipProb%",
-                    accent = RAIN_BAR_COLOR
+                    accent = RAIN_BAR_COLOR.readableOnSurface(ext.isDark)
                 )
             }
         }

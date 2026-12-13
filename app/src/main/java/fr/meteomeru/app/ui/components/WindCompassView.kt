@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import kotlin.math.cos
@@ -456,7 +457,7 @@ fun WindCompassView(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.DirectionsBike,
                             contentDescription = "Trajets vélo et micro-mobilité",
-                            tint = mobilityColor,
+                            tint = mobilityColor.readableOnSurface(ext.isDark),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -481,13 +482,16 @@ fun WindCompassView(
                                 .background(mobilityColor.copy(alpha = 0.18f))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text(
+                            AutoResizedText(
                                 text = mobilityTitle,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = mobilityColor
+                                minFontSize = 8.sp,
+                                color = mobilityColor.readableOnSurface(ext.isDark),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
@@ -506,7 +510,7 @@ fun WindCompassView(
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
                                 contentDescription = if (showMobilityDetails) "Réduire" else "Ouvrir",
-                                tint = mobilityColor,
+                                tint = mobilityColor.readableOnSurface(ext.isDark),
                                 modifier = Modifier
                                     .size(16.dp)
                                     .graphicsLayer { rotationZ = mobilityArrowRotationState.value }
@@ -586,7 +590,7 @@ fun WindCompassView(
                         Icon(
                             imageVector = Icons.Rounded.WarningAmber,
                             contentDescription = null,
-                            tint = roadStatus.color,
+                            tint = roadStatus.color.readableOnSurface(ext.isDark),
                             modifier = Modifier.size(11.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
@@ -597,7 +601,7 @@ fun WindCompassView(
                                 fontWeight = FontWeight.Bold
                             ),
                             minFontSize = 7.5.sp,
-                            color = roadStatus.color,
+                            color = roadStatus.color.readableOnSurface(ext.isDark),
                             maxLines = 1,
                             softWrap = false
                         )

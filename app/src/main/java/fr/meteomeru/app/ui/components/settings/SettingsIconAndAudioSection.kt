@@ -46,6 +46,7 @@ import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.WeatherAmbianceType
 import fr.meteomeru.app.util.WeatherIconType
 import fr.meteomeru.app.util.WeatherSoundscapeManager
+import kotlin.math.roundToInt
 
 @Composable
 internal fun SettingsDynamicIconCard(
@@ -373,7 +374,7 @@ internal fun SettingsSoundscapeCard() {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Volume ambiance : ${(soundVolume * 100).toInt()}%",
+                    text = "Volume ambiance : ${(soundVolume * 100f).roundToInt()}%",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -403,7 +404,7 @@ internal fun SettingsSoundscapeCard() {
                     WeatherSoundscapeManager.setVolumeLive(newVol)
                 },
                 onValueChangeFinished = {
-                    WeatherSoundscapeManager.setVolume(context, soundVolume)
+                    WeatherSoundscapeManager.setVolume(context, WeatherSoundscapeManager.volumeFlow.value)
                 },
                 valueRange = 0.0f..1.0f,
                 colors = SliderDefaults.colors(

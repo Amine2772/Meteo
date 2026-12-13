@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Info
@@ -361,7 +363,9 @@ fun ModelSelectorBar(
             },
             text = {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     SourceExplanationCard(
@@ -600,26 +604,29 @@ private fun ModelComparisonDrawer(
                             size = 22.dp,
                             animated = false
                         )
-                        Text(
+                        AutoResizedText(
                             text = "$minStr / $maxStr",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp
                             ),
+                            minFontSize = 8.5.sp,
                             color = ext.textPrimary,
                             maxLines = 1,
                             softWrap = false
                         )
-                        Text(
+                        AutoResizedText(
                             text = "$rainStr (${entry.todayPrecipProb}%)",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            minFontSize = 7.5.sp,
                             color = if (entry.todayPrecipMm >= 0.5) ext.accentCyan else ext.textSecondary,
                             maxLines = 1,
                             softWrap = false
                         )
-                        Text(
+                        AutoResizedText(
                             text = "Raf. $gustsStr",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            minFontSize = 7.5.sp,
                             color = ext.textTertiary,
                             maxLines = 1,
                             softWrap = false

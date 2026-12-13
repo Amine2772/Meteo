@@ -2796,6 +2796,72 @@ class ExampleUnitTest {
       kotlinx.coroutines.Dispatchers.resetMain()
     }
   }
+
+  @Test
+  fun auditV2_vigilanceGrammarAndGeoGuards_behaveCorrectly() {
+    // 1. Storm regex capturing group must extract named storms/tornadoes without crashing
+    assertEquals(
+      "Tempête Benjamin",
+      fr.meteomeru.app.data.api.MeteoFranceVigilanceService.extractNamedStormOrTornado("Tempête Benjamin sur le littoral")
+    )
+    assertNull(
+      fr.meteomeru.app.data.api.MeteoFranceVigilanceService.extractNamedStormOrTornado("Vigilance vent fort prévue")
+    )
+
+    // 2. Sentence polishing: capitalize first char, strip stray punctuation spacing & double dots
+    assertEquals(
+      "Fortes rafales attendues ce soir.",
+      fr.meteomeru.app.data.api.MeteoFranceVigilanceService.polishAlertSentence("•  fortes rafales   attendues ce soir .. ")
+    )
+
+    // 3. French place prepositions (aspirated h, elision, article contraction, empty fallback)
+    assertEquals("de Haute-Savoie", fr.meteomeru.app.data.api.MeteoFranceVigilanceService.formatDePlace("Haute-Savoie"))
+    assertEquals("d'Oise", fr.meteomeru.app.data.api.MeteoFranceVigilanceService.formatDePlace("Oise"))
+    assertEquals("du Havre", fr.meteomeru.app.data.api.MeteoFranceVigilanceService.formatDePlace("Le Havre"))
+    assertEquals("de votre secteur", fr.meteomeru.app.data.api.MeteoFranceVigilanceService.formatDePlace("   "))
+
+    // 4. Non-French cities with 5-digit postal codes (US) must never map to French vigilance departments
+    val chicago = fr.meteomeru.app.data.model.CityLocation(
+      id = "us_chicago",
+      name = "Chicago",
+      department = "Illinois",
+      region = "United States",
+      postalCode = "60601",
+      latitude = 41.88,
+      longitude = -87.63
+    )
+    val dallas = fr.meteomeru.app.data.model.CityLocation(
+      id = "us_dallas",
+      name = "Dallas",
+      department = "Texas",
+      region = "United States",
+      postalCode = "75201",
+      latitude = 32.78,
+      longitude = -96.80
+    )
+    assertNull(fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(chicago))
+    assertNull(fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(dallas))
+  }
+
+  @Test
+  fun auditV2_skyBrightnessSampleAndFormatters_handleEdgeValuesSafely() {
+    // 1. LightPollutionAtlasService.SkyBrightnessSample sqm & zone derivation
+    val pristine = fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample(
+      lightPollutionIndex = 0.0,
+      atlasYear = 2024
+    )
+    assertTrue("Pristine sky SQM should be near 22.0", pristine.sqm in 21.9..22.1)
+    assertTrue("Pristine zone should be non-blank", pristine.zone.isNotBlank())
+
+    // 2. Non-finite & negative-zero formatting guards
+    assertEquals("--", fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(Double.NaN))
+    assertEquals("--", fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(Double.POSITIVE_INFINITY))
+    assertEquals("--", fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperatureDelta(Double.NaN))
+    assertEquals("--", fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(Double.NaN))
+    assertEquals("--", fr.meteomeru.app.ui.util.WeatherFormatters.formatPressure(Double.NaN))
+    assertEquals("0°", fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(-0.02))
+    assertEquals("0°C", fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(-0.02, showUnitSymbol = true))
+  }
 }
 
 

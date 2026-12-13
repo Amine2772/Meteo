@@ -53,6 +53,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
@@ -586,7 +590,7 @@ fun PollenAllergyCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 ),
-                                color = assessment.overallColor
+                                color = assessment.overallColor.readableOnSurface(ext.isDark)
                             )
                         }
 
@@ -1030,7 +1034,7 @@ private fun SimplePollenPill(
                         fontSize = 10.5.sp
                     ),
                     minFontSize = 8.5.sp,
-                    color = taxon.color,
+                    color = taxon.color.readableOnSurface(ext.isDark),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -1066,7 +1070,7 @@ private fun SimpleBodyReactionRow(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = accentColor,
+                        tint = accentColor.readableOnSurface(ext.isDark),
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -1077,7 +1081,7 @@ private fun SimpleBodyReactionRow(
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp
                     ),
-                    color = accentColor
+                    color = accentColor.readableOnSurface(ext.isDark)
                 )
             }
 
@@ -1160,8 +1164,12 @@ fun PollenDetailDialog(
                                 Text(
                                     text = "${taxon.nameFr} (${taxon.simpleCategory})",
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (assessment.isLiveCamsData) {
                                         "${taxon.riskLabel} • ${PollenHealthAnalyzer.formatGrains(taxon.grainsPerM3)} gr/m³"
@@ -1169,11 +1177,16 @@ fun PollenDetailDialog(
                                         "Non mesuré"
                                     },
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (assessment.isLiveCamsData) taxon.color else ext.textSecondary
+                                    color = if (assessment.isLiveCamsData) taxon.color.readableOnSurface(ext.isDark) else ext.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                             LinearProgressIndicator(
-                                progress = { (taxon.riskScore / 5f).coerceIn(0.08f, 1f) },
+                                progress = {
+                                    if (!assessment.isLiveCamsData || taxon.riskScore <= 0) 0f
+                                    else (taxon.riskScore / 5f).coerceIn(0.10f, 1f)
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(4.dp)

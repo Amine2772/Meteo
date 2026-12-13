@@ -69,15 +69,16 @@ fun AutoResizedText(
     overflow: TextOverflow = TextOverflow.Ellipsis
 ) {
     val targetFontSize = if (style.fontSize.isSpecified) style.fontSize else 14.sp
-    val safeMinSp = minOf(minFontSize.value, targetFontSize.value).coerceAtLeast(6f)
-    val safeMaxSp = maxOf(minFontSize.value, targetFontSize.value).coerceAtLeast(safeMinSp)
+    val minFontSp = if (minFontSize.isSpecified) minFontSize.value else 10f
+    val safeMinSp = minOf(minFontSp, targetFontSize.value).coerceAtLeast(6f)
+    val safeMaxSp = maxOf(minFontSp, targetFontSize.value).coerceAtLeast(safeMinSp)
 
     val autoSizeSpec = remember(safeMinSp, safeMaxSp) {
         if (safeMaxSp - safeMinSp >= 0.5f) {
             TextAutoSize.StepBased(
                 minFontSize = safeMinSp.sp,
                 maxFontSize = safeMaxSp.sp,
-                stepSize = 1.sp
+                stepSize = 0.5.sp
             )
         } else {
             null

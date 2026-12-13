@@ -62,6 +62,7 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
@@ -289,17 +290,19 @@ fun WeatherHeroCard(
                                 val parts = listOf(city.department.trim(), city.region.trim())
                                     .filter { it.isNotBlank() }
                                     .distinctBy { it.lowercase() }
-                                if (parts.isNotEmpty()) parts.joinToString(" • ") else "France"
+                                parts.joinToString(" • ")
                             }
-                            AutoResizedText(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                minFontSize = 9.5.sp,
-                                color = ext.textSecondary,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (subtitle.isNotBlank()) {
+                                AutoResizedText(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                    minFontSize = 9.5.sp,
+                                    color = ext.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
 
@@ -531,7 +534,7 @@ fun WeatherHeroCard(
                                     fontSize = 11.sp
                                 ),
                                 minFontSize = 9.sp,
-                                color = inversionInfo.badgeColor,
+                                color = inversionInfo.badgeColor.readableOnSurface(ext.isDark),
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -551,7 +554,7 @@ fun WeatherHeroCard(
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = inversionInfo.badgeColor,
+                                    color = inversionInfo.badgeColor.readableOnSurface(ext.isDark),
                                     maxLines = 1,
                                     softWrap = false
                                 )

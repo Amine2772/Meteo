@@ -491,10 +491,10 @@ object NightSkyAstronomyEngine {
         val nowLocalMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val sunriseMinsToday = twToday.sunriseMins ?: (7 * 60 + 30)
 
-        // If we are currently before sunrise (+45 min margin), "tonight" started yesterday evening
+        // If we are currently before sunrise, "tonight" started yesterday evening
         val anchorDayCal = Calendar.getInstance(tz).apply {
             timeInMillis = nowMillis
-            if (nowLocalMins < sunriseMinsToday + 45) {
+            if (nowLocalMins < sunriseMinsToday) {
                 add(Calendar.DAY_OF_YEAR, -1)
             }
             set(Calendar.HOUR_OF_DAY, 0)
@@ -811,7 +811,8 @@ object NightSkyAstronomyEngine {
             else -> "Lune à ${moonInfo.illuminationPercent}%"
         }
 
-        val darkMoonlessMinutes = darkMoonlessSteps * 10
+        val actualStepMin = (nightSpanMs.toDouble() / totalSteps.toDouble()) / 60_000.0
+        val darkMoonlessMinutes = ((darkMoonlessSteps - 1).coerceAtLeast(0) * actualStepMin).roundToInt()
         val trueDarkWindowLabel = when {
             !hasAstroNight -> "Pas de nuit astro (Soleil > -18°)"
             bestDarkNoMoonStartMs != null && bestDarkNoMoonEndMs != null && darkMoonlessMinutes >= 30 ->
@@ -1092,7 +1093,7 @@ object NightSkyAstronomyEngine {
                 "Les nuages empêchent l'observation des étoiles et de la Voie lactée.",
                 Color(0xFFEF4444)
             )
-            bortle.bortleClass >= 8 -> Triple(
+            bortle.bortleClass >= 8 && effectiveOpacity <= 45 -> Triple(
                 "Bon pour la Lune et les planètes",
                 "Ciel exploitable, mais la pollution lumineuse de ${city.name} (Bortle ${bortle.bortleClass}) masque la Voie lactée.",
                 WeatherAmber
@@ -1310,8 +1311,28 @@ object NightSkyAstronomyEngine {
             )
         }
 
-        // Gate 5: Bortle 5 (peri-urban like Méru) vs Bortle 1–4 (dark rural) vs Unmapped (0)
-        val unmappedSuffix = if (bortle.bortleClass == 0) " (à condition d'être loin des lumières)" else ""
+        // Gate 5: Unmapped / Pending vs Bortle 5 (peri-urban like Méru) vs Bortle 1–4 (dark rural)
+        if (bortle.bortleClass == 0) {
+            return MilkyWayForecast(
+                status = ObservationStatus.FAINT_OR_PARTIAL,
+                badge = if (bortle.source == BortleSource.PENDING) "Analyse…" else "Selon lumières",
+                headline = if (bortle.source == BortleSource.PENDING) {
+                    "Analyse de la pollution lumineuse en cours"
+                } else {
+                    "Voie lactée incertaine (carte lumineuse indisponible)"
+                },
+                detail = if (isCoreSeasonTonight && coreWindowLabel != null) {
+                    "Le cœur galactique culmine vers le ${coreDirection ?: "Sud"} ($coreWindowLabel, max ${coreMaxAltDeg}°), mais visibilité non vérifiable sans données satellite locales."
+                } else {
+                    "La bande d'hiver culmine vers ${archMaxAltDeg}° cette nuit, mais la pollution lumineuse locale n'est pas encore mesurée."
+                },
+                isCoreSeasonTonight = isCoreSeasonTonight,
+                coreMaxAltitudeDeg = coreMaxAltDeg,
+                coreWindowLabel = coreWindowLabel,
+                coreDirection = coreDirection,
+                color = if (bortle.source == BortleSource.PENDING) Color(0xFF94A3B8) else cyan
+            )
+        }
         return if (isCoreSeasonTonight) {
             if (bortle.bortleClass == 5) {
                 MilkyWayForecast(
@@ -1333,7 +1354,7 @@ object NightSkyAstronomyEngine {
                 MilkyWayForecast(
                     status = ObservationStatus.IDEAL,
                     badge = "Visible !",
-                    headline = "Voie lactée & Cœur galactique visibles$unmappedSuffix",
+                    headline = "Voie lactée & Cœur galactique visibles",
                     detail = buildString {
                         append("Regardez vers le ${coreDirection ?: "Sud"}")
                         if (coreWindowLabel != null) append(" entre $coreWindowLabel")
@@ -1364,7 +1385,7 @@ object NightSkyAstronomyEngine {
                 MilkyWayForecast(
                     status = ObservationStatus.GOOD,
                     badge = "Bande d'hiver",
-                    headline = "Voie lactée d'hiver visible au zénith$unmappedSuffix",
+                    headline = "Voie lactée d'hiver visible au zénith",
                     detail = "Le cœur brillant (Sagittaire) est sous l'horizon cette saison (retour mars–octobre), mais l'arche d'hiver (Cassiopée → Orion, max ${archMaxAltDeg}°) traverse le ciel noir sans Lune.",
                     isCoreSeasonTonight = false,
                     coreMaxAltitudeDeg = coreMaxAltDeg,

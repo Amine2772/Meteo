@@ -55,6 +55,7 @@ import fr.meteomeru.app.data.model.HourlyForecast
 import androidx.compose.ui.graphics.graphicsLayer
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import java.util.Locale
@@ -354,15 +355,18 @@ private fun DailyItemRow(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                AutoResizedText(
                     text = minTempLabel,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.5.sp
                     ),
+                    minFontSize = 9.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.width(24.dp)
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.width(30.dp)
                 )
 
                 Spacer(
@@ -374,10 +378,10 @@ private fun DailyItemRow(
                             val trackCorner = CornerRadius(size.height / 2f, size.height / 2f)
 
                             onDrawBehind {
-                                val sr = animatedStartRatio.value
-                                val er = animatedEndRatio.value
-                                val barStart = size.width * sr
+                                val sr = animatedStartRatio.value.coerceIn(0f, 1f)
+                                val er = animatedEndRatio.value.coerceIn(sr, 1f)
                                 val barWidth = (size.width * (er - sr)).coerceAtLeast(size.height)
+                                val safeStart = (size.width * sr).coerceAtMost((size.width - barWidth).coerceAtLeast(0f))
                                 drawRoundRect(
                                     color = trackBgColor,
                                     size = size,
@@ -385,7 +389,7 @@ private fun DailyItemRow(
                                 )
                                 drawRoundRect(
                                     brush = barGradient,
-                                    topLeft = Offset(barStart, 0f),
+                                    topLeft = Offset(safeStart, 0f),
                                     size = Size(barWidth, size.height),
                                     cornerRadius = trackCorner
                                 )
@@ -393,12 +397,13 @@ private fun DailyItemRow(
                         }
                 )
 
-                Text(
+                AutoResizedText(
                     text = maxTempLabel,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp
                     ),
+                    minFontSize = 9.5.sp,
                     color = ext.textPrimary,
                     modifier = Modifier.width(30.dp),
                     maxLines = 1,
@@ -554,7 +559,7 @@ private fun DailyItemRow(
                         Icon(
                             imageVector = Icons.Rounded.Verified,
                             contentDescription = null,
-                            tint = relColor,
+                            tint = relColor.readableOnSurface(ext.isDark),
                             modifier = Modifier.size(11.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
@@ -564,7 +569,7 @@ private fun DailyItemRow(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = relColor
+                            color = relColor.readableOnSurface(ext.isDark)
                         )
                     }
                 }

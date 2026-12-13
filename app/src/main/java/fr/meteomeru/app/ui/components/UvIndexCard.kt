@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import java.util.Locale
 
@@ -356,7 +359,7 @@ fun UvIndexCard(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 24.sp
                         ),
-                        color = category.color
+                        color = category.color.readableOnSurface(ext.isDark)
                     )
                 }
 
@@ -475,9 +478,11 @@ fun UvIndexCard(
 
             if (category.protectionItems.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     category.protectionItems.forEach { (icon, label) ->
                         Row(
@@ -490,7 +495,7 @@ fun UvIndexCard(
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = category.color,
+                                tint = category.color.readableOnSurface(ext.isDark),
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))

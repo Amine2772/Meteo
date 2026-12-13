@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,7 +106,7 @@ fun SettingsDialog(
     val weatherUnits by WeatherPreferencesManager.unitsFlow.collectAsStateWithLifecycle()
     val modulesConfig by WeatherPreferencesManager.dashboardModulesFlow.collectAsStateWithLifecycle()
 
-    var activeTab by remember { mutableStateOf(SettingsTab.DISPLAY) }
+    var activeTab by rememberSaveable { mutableStateOf(SettingsTab.DISPLAY) }
     var showCacheConfirmation by remember { mutableStateOf(false) }
     var expandedVersion by remember { mutableStateOf<String?>(AppVersionInfo.currentVersionName) }
     var showAllReleases by remember { mutableStateOf(false) }
@@ -557,7 +558,7 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = "Créneaux & Activités (24h)",
+            title = "Créneaux & Activités (12h)",
             subtitle = "Meilleur créneau course, vélo, linge, jardin & photo",
             checked = config.showActivityPlanner,
             accentColor = accentCyan,

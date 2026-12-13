@@ -67,6 +67,7 @@ import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import java.util.Calendar
 import java.util.Locale
@@ -347,7 +348,7 @@ fun calculateSunTime(
             }
             val h = tillNext / 60
             val m = tillNext % 60
-            Triple(0, "Coucher passé • Prochain lever dans ${h}h ${m}min", "Nuit")
+            Triple(0, "Coucher passé • Prochain lever dans ${h}h ${String.format(Locale.FRANCE, "%02d", m)}min", "Nuit")
         }
     }
 
@@ -532,7 +533,7 @@ fun SunCyclesAndMoonCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.5.sp
                         ),
-                        color = if (sunCalc.isDaytime) Color(0xFFFBBF24) else Color(0xFFA5B4FC)
+                        color = (if (sunCalc.isDaytime) Color(0xFFFBBF24) else Color(0xFFA5B4FC)).readableOnSurface(ext.isDark)
                     )
                 }
             }
@@ -1012,7 +1013,7 @@ fun AstroNightSkyCard(
     var atlasPending by remember(city.id, city.latitude, city.longitude) {
         mutableStateOf(atlasEligible && atlasSample == null)
     }
-    LaunchedEffect(city.id, city.latitude, city.longitude) {
+    LaunchedEffect(city.id, city.latitude, city.longitude, current.timeFormatted) {
         if (atlasEligible && atlasSample == null) {
             atlasSample = fr.meteomeru.app.data.api.LightPollutionAtlasService.resolve(
                 context = appContext,
@@ -1167,7 +1168,7 @@ fun AstroNightSkyCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp
                         ),
-                        color = nightReport.verdictColor,
+                        color = nightReport.verdictColor.readableOnSurface(ext.isDark),
                         maxLines = 1,
                         softWrap = false
                     )
@@ -1217,7 +1218,7 @@ fun AstroNightSkyCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp
                     ),
-                    color = nightReport.verdictColor
+                    color = nightReport.verdictColor.readableOnSurface(ext.isDark)
                 )
                 Text(
                     text = nightReport.verdictSubtitle,
@@ -1368,7 +1369,7 @@ fun AstroNightSkyCard(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp
                                     ),
-                                    color = nightReport.milkyWay.color,
+                                    color = nightReport.milkyWay.color.readableOnSurface(ext.isDark),
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -1412,7 +1413,7 @@ fun AstroNightSkyCard(
                                 Icon(
                                     imageVector = Icons.Rounded.Stars,
                                     contentDescription = null,
-                                    tint = nightReport.bortle.badgeColor,
+                                    tint = nightReport.bortle.badgeColor.readableOnSurface(ext.isDark),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -1422,7 +1423,7 @@ fun AstroNightSkyCard(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     ),
-                                    color = nightReport.bortle.badgeColor
+                                    color = nightReport.bortle.badgeColor.readableOnSurface(ext.isDark)
                                 )
                             }
                             Spacer(modifier = Modifier.width(6.dp))
@@ -1572,13 +1573,13 @@ fun AstroNightSkyCard(
                             label = "Lune cette nuit",
                             value = nightReport.moonTonightSummary
                         )
-                        val dewTint = if (nightReport.isDewRisk) WeatherAmber else ext.accentCyan
+                        val dewTint = if (nightReport.isDewRisk) WeatherAmber.readableOnSurface(ext.isDark) else ext.accentCyan
                         AstroConditionRow(
                             icon = Icons.Rounded.WaterDrop,
                             iconTint = dewTint,
                             label = "Transparence de l'air & Buée",
                             value = nightReport.airTransparencySummary,
-                            valueColor = if (nightReport.isDewRisk) WeatherAmber else ext.textPrimary
+                            valueColor = if (nightReport.isDewRisk) WeatherAmber.readableOnSurface(ext.isDark) else ext.textPrimary
                         )
                     }
 
@@ -1661,7 +1662,7 @@ private fun AstroVerdictTile(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = verdict.color,
+                    tint = verdict.color.readableOnSurface(ext.isDark),
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
@@ -1689,7 +1690,7 @@ private fun AstroVerdictTile(
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.5.sp
                 ),
-                color = verdict.color,
+                color = verdict.color.readableOnSurface(ext.isDark),
                 maxLines = 1,
                 softWrap = false
             )
@@ -1904,7 +1905,7 @@ private fun atlasBortleProfile(
     }
     val badgeColor = when (bortleClass) {
         1, 2, 3 -> Color(0xFF10B981)
-        4 -> WeatherAmber
+        4 -> Color(0xFF22C55E)
         5 -> Color(0xFF84CC16)
         6 -> Color(0xFFEAB308)
         7 -> Color(0xFFF59E0B)
@@ -2052,7 +2053,7 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
             title = "Classe 4 : Transition rurale (Bortle 4 • est.)",
             sqm = "SQM ~20.9 mag/arcsec²",
             summary = "Secteur rural autour de ${city.name} : Voie Lactée visible au zénith par nuit sans Lune, halo modéré vers l'horizon sud (Paris/Cergy).",
-            badgeColor = WeatherAmber,
+            badgeColor = Color(0xFF22C55E),
             scorePenalty = 0.0
         )
 

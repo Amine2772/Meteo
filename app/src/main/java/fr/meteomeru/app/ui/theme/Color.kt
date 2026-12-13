@@ -31,5 +31,36 @@ val GlassCardBackgroundLight = Color(0xEBFFFFFF)
 val GlassCardBorderLight = Color(0x240F172A)
 val GlassCardElevatedLight = Color(0xF5F8FAFC)
 val GlassPillBackgroundLight = Color(0xE6FFFFFF)
-val WeatherCyanLightMode = Color(0xFF0284C7)
-val WeatherAmberLightMode = Color(0xFFD97706)
+val WeatherCyanLightMode = Color(0xFF0369A1)
+val WeatherAmberLightMode = Color(0xFFB45309)
+
+/**
+ * Ensures accent and telemetry text/badge colors meet WCAG AA (>= 4.5:1) contrast
+ * on bright Light-mode card surfaces while keeping Dark-mode neon accents intact.
+ */
+fun Color.readableOnSurface(isDark: Boolean): Color {
+    if (isDark) return this
+    return when (this.value) {
+        Color(0xFFF59E0B).value,
+        Color(0xFFFBBF24).value,
+        Color(0xFFEAB308).value -> WeatherAmberLightMode
+        Color(0xFF10B981).value,
+        Color(0xFF22C55E).value -> Color(0xFF047857)
+        Color(0xFF84CC16).value -> Color(0xFF4D7C0F)
+        Color(0xFFFB923C).value,
+        Color(0xFFF97316).value -> Color(0xFFC2410C)
+        Color(0xFFEF4444).value -> Color(0xFFDC2626)
+        Color(0xFF38BDF8).value,
+        Color(0xFF06B6D4).value,
+        Color(0xFF0284C7).value -> WeatherCyanLightMode
+        Color(0xFF2DD4BF).value -> Color(0xFF0F766E)
+        Color(0xFF60A5FA).value -> Color(0xFF1D4ED8)
+        Color(0xFFA78BFA).value,
+        Color(0xFF8B5CF6).value -> Color(0xFF6D28D9)
+        Color(0xFFEC4899).value -> Color(0xFFBE185D)
+        Color(0xFFA5B4FC).value,
+        Color(0xFF818CF8).value -> Color(0xFF4338CA)
+        Color(0xFF94A3B8).value -> Color(0xFF475569)
+        else -> this
+    }
+}

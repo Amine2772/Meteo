@@ -46,6 +46,7 @@ import fr.meteomeru.app.data.model.SpaceWeatherInfo
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import java.util.Calendar
 import java.util.Locale
@@ -310,7 +311,7 @@ fun ClimateArchiveCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (rainDeltaPct >= 15) ext.accentCyan else if (rainDeltaPct <= -15) ext.accentAmber else Color(0xFF10B981)
+                                color = (if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (rainDeltaPct >= 15) ext.accentCyan else if (rainDeltaPct <= -15) ext.accentAmber else Color(0xFF10B981)).readableOnSurface(ext.isDark)
                             )
                         }
                     }
@@ -383,7 +384,7 @@ fun ClimateArchiveCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (sunDeltaPct >= 12) ext.accentAmber else if (sunDeltaPct <= -12) ext.textSecondary else Color(0xFF10B981)
+                                color = (if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (sunDeltaPct >= 12) ext.accentAmber else if (sunDeltaPct <= -12) ext.textSecondary else Color(0xFF10B981)).readableOnSurface(ext.isDark)
                             )
                         }
                     }
@@ -455,23 +456,29 @@ fun DeepSkyAndSpaceWeatherPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                AutoResizedText(
                     text = "Frise de la nuit (Lune & Nuages)",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp
                     ),
+                    minFontSize = 9.5.sp,
                     color = ext.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(
+                AutoResizedText(
                     text = timeline.trueDarkWindowLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp
                     ),
-                    color = ext.accentCyan
+                    minFontSize = 8.sp,
+                    color = ext.accentCyan,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -568,26 +575,37 @@ fun DeepSkyAndSpaceWeatherPanel(
             // Time markers under timeline bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                AutoResizedText(
                     text = "Coucher ${timeline.sunsetLabel}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                    color = ext.textSecondary
+                    minFontSize = 7.5.sp,
+                    color = ext.textSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
-                Text(
+                AutoResizedText(
                     text = if (timeline.hasAstronomicalNight) {
                         "Nuit astro ${timeline.astroDuskLabel} – ${timeline.astroDawnLabel}"
                     } else {
                         "Crépuscule persistant (> -18°)"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Medium),
-                    color = ext.textPrimary
+                    minFontSize = 7.5.sp,
+                    color = ext.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
+                AutoResizedText(
                     text = "Lever ${timeline.sunriseLabel}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                    color = ext.textSecondary
+                    minFontSize = 7.5.sp,
+                    color = ext.textSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -659,7 +677,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                     Icon(
                         imageVector = Icons.Rounded.Public,
                         contentDescription = "Activité solaire NOAA",
-                        tint = kpColor,
+                        tint = kpColor.readableOnSurface(ext.isDark),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -690,7 +708,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp
                             ),
-                            color = kpColor
+                            color = kpColor.readableOnSurface(ext.isDark)
                         )
                     }
                 }
@@ -756,7 +774,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                     lineHeight = 15.sp,
                     fontWeight = if (isAuroraProbableHere || isAuroraPhotoHere) FontWeight.Bold else FontWeight.Normal
                 ),
-                color = if (isAuroraProbableHere || isAuroraPhotoHere) Color(0xFFEC4899) else ext.textSecondary
+                color = (if (isAuroraProbableHere || isAuroraPhotoHere) Color(0xFFEC4899) else ext.textSecondary).readableOnSurface(ext.isDark)
             )
         }
 

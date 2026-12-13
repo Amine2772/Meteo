@@ -72,6 +72,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -90,11 +91,15 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
@@ -641,7 +646,7 @@ fun RainRadarCard(
                                     val fetched = RainViewerService.fetchTimeline(forceRefresh = true)
                                     timeline = fetched
                                     if (fetched != null) {
-                                        frameIndex = fetched.nowIndex
+                                        frameIndex = if (fetched.frames.isEmpty()) 0 else fetched.nowIndex.coerceIn(0, fetched.frames.lastIndex)
                                     } else {
                                         hasTimelineError = true
                                     }
@@ -677,7 +682,7 @@ fun RainRadarCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(8.dp)
+                        .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 56.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xB8091426))
                         .border(
@@ -698,6 +703,8 @@ fun RainRadarCard(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = if (isPanned) Color(0xFFFDE68A) else Color.White
                     )
                 }
@@ -1023,14 +1030,21 @@ private fun FullscreenRainRadarDialog(
         }
         val keep = requests.mapTo(HashSet<String>(requests.size)) { it.first }
         try {
-            coroutineScope {
+            val loaded = coroutineScope {
+                val sem = Semaphore(6)
                 requests.map { (url, isOpaque) ->
                     async {
-                        val bmp = RainViewerService.getCachedTile(url)
-                            ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
-                        if (bmp != null && fsTiles[url] !== bmp) fsTiles[url] = bmp
+                        sem.withPermit {
+                            val bmp = RainViewerService.getCachedTile(url)
+                                ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
+                            if (bmp != null) url to bmp else null
+                        }
                     }
-                }.awaitAll()
+                }.awaitAll().filterNotNull()
+            }
+            val updates = loaded.filter { (url, bmp) -> fsTiles[url] !== bmp }
+            if (updates.isNotEmpty()) {
+                fsTiles.putAll(updates.toMap())
             }
         } finally {
             fsTiles.keys.toList().forEach { key ->
@@ -1064,13 +1078,20 @@ private fun FullscreenRainRadarDialog(
         }.distinct()
         val keepRadar = urls.toHashSet()
         try {
-            coroutineScope {
+            val loaded = coroutineScope {
+                val sem = Semaphore(6)
                 urls.map { url ->
                     async {
-                        val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
-                        if (bmp != null && fsTiles[url] !== bmp) fsTiles[url] = bmp
+                        sem.withPermit {
+                            val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
+                            if (bmp != null) url to bmp else null
+                        }
                     }
-                }.awaitAll()
+                }.awaitAll().filterNotNull()
+            }
+            val updates = loaded.filter { (url, bmp) -> fsTiles[url] !== bmp }
+            if (updates.isNotEmpty()) {
+                fsTiles.putAll(updates.toMap())
             }
         } finally {
             fsTiles.keys.toList().forEach { key ->
@@ -1100,6 +1121,40 @@ private fun FullscreenRainRadarDialog(
                 val isPanned = tileShiftX != 0 || tileShiftY != 0 || abs(fsPanX) > 4f || abs(fsPanY) > 4f
                 val latestFsZoom by rememberUpdatedState(fsZoom)
                 val latestCityTileY by rememberUpdatedState(cityTileY)
+                val latestTileShiftX by rememberUpdatedState(tileShiftX)
+                val latestTileShiftY by rememberUpdatedState(tileShiftY)
+                val latestFsPanX by rememberUpdatedState(fsPanX)
+                val latestFsPanY by rememberUpdatedState(fsPanY)
+
+                fun updateZoomPreservingCenter(newZoom: Int) {
+                    val clampedNew = newZoom.coerceIn(RainViewerService.MIN_RADAR_ZOOM, RainViewerService.MAX_MAP_ZOOM)
+                    val oldZoom = latestFsZoom
+                    if (clampedNew == oldZoom) return
+                    val (oldCtx, oldCty, oldFrac) = RainViewerService.tileCenterAndFraction(city.latitude, city.longitude, oldZoom)
+                    val oldGlobalX = oldCtx + oldFrac.first + latestTileShiftX - (latestFsPanX / tilePx).toDouble()
+                    val oldGlobalY = oldCty + oldFrac.second + latestTileShiftY - (latestFsPanY / tilePx).toDouble()
+                    val scale = 2.0.pow((clampedNew - oldZoom).toDouble())
+                    val newGlobalX = oldGlobalX * scale
+                    val newGlobalY = oldGlobalY * scale
+                    val (newCtx, newCty, newFrac) = RainViewerService.tileCenterAndFraction(city.latitude, city.longitude, clampedNew)
+                    val deltaX = newGlobalX - (newCtx + newFrac.first)
+                    val deltaY = newGlobalY - (newCtx.let { newCty + newFrac.second })
+                    var nextShiftX = round(deltaX).toInt()
+                    var nextShiftY = round(deltaY).toInt()
+                    var nextPanX = ((nextShiftX - deltaX) * tilePx).toFloat()
+                    var nextPanY = ((nextShiftY - deltaY) * tilePx).toFloat()
+                    if (!RainViewerService.isValidTileY(newCty + nextShiftY - 1, clampedNew) && nextPanY > tilePx * 0.5f) {
+                        nextPanY = tilePx * 0.5f
+                    }
+                    if (!RainViewerService.isValidTileY(newCty + nextShiftY + 1, clampedNew) && nextPanY < -tilePx * 0.5f) {
+                        nextPanY = -tilePx * 0.5f
+                    }
+                    fsZoom = clampedNew
+                    tileShiftX = nextShiftX
+                    tileShiftY = nextShiftY
+                    fsPanX = nextPanX
+                    fsPanY = nextPanY
+                }
 
                 fun applyFreePan(dx: Float, dy: Float) {
                     val activeZoom = latestFsZoom
@@ -1141,15 +1196,11 @@ private fun FullscreenRainRadarDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(city.id) {
+                        .pointerInput(city.id, tilePx) {
                             detectTapGestures(
                                 onDoubleTap = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    fsZoom = RainViewerService.nextDoubleTapZoom(latestFsZoom)
-                                    tileShiftX = 0
-                                    tileShiftY = 0
-                                    fsPanX = 0f
-                                    fsPanY = 0f
+                                    updateZoomPreservingCenter(RainViewerService.nextDoubleTapZoom(latestFsZoom))
                                 }
                             )
                         }
@@ -1174,19 +1225,11 @@ private fun FullscreenRainRadarDialog(
                                             val currentZ = latestFsZoom
                                             if (cumulativeZoom >= 1.30f && currentZ < RainViewerService.MAX_MAP_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                fsZoom = currentZ + 1
-                                                tileShiftX = 0
-                                                tileShiftY = 0
-                                                fsPanX = 0f
-                                                fsPanY = 0f
+                                                updateZoomPreservingCenter(currentZ + 1)
                                                 cumulativeZoom = 1f
                                             } else if (cumulativeZoom <= 0.76f && currentZ > RainViewerService.MIN_RADAR_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                fsZoom = currentZ - 1
-                                                tileShiftX = 0
-                                                tileShiftY = 0
-                                                fsPanX = 0f
-                                                fsPanY = 0f
+                                                updateZoomPreservingCenter(currentZ - 1)
                                                 cumulativeZoom = 1f
                                             }
                                         }
@@ -1307,6 +1350,7 @@ private fun FullscreenRainRadarDialog(
                 ) {
                     Row(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xCC091426))
                             .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
@@ -1324,12 +1368,16 @@ private fun FullscreenRainRadarDialog(
                             Text(
                                 text = "Radar Plein Écran • ${city.name}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Zoom $fsZoom • Glissez librement",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = Color(0xFFCBD5E1)
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1392,11 +1440,7 @@ private fun FullscreenRainRadarDialog(
                         onClick = {
                             if (fsZoom < RainViewerService.MAX_MAP_ZOOM) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                fsZoom++
-                                tileShiftX = 0
-                                tileShiftY = 0
-                                fsPanX = 0f
-                                fsPanY = 0f
+                                updateZoomPreservingCenter(fsZoom + 1)
                             }
                         },
                         enabled = fsZoom < RainViewerService.MAX_MAP_ZOOM
@@ -1411,11 +1455,7 @@ private fun FullscreenRainRadarDialog(
                         onClick = {
                             if (fsZoom > RainViewerService.MIN_RADAR_ZOOM) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                fsZoom--
-                                tileShiftX = 0
-                                tileShiftY = 0
-                                fsPanX = 0f
-                                fsPanY = 0f
+                                updateZoomPreservingCenter(fsZoom - 1)
                             }
                         },
                         enabled = fsZoom > RainViewerService.MIN_RADAR_ZOOM

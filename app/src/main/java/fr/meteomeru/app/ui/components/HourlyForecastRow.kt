@@ -328,9 +328,12 @@ private fun HourlyDetailStrip(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f, fill = false)
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.WaterDrop,
                     contentDescription = null,
@@ -338,16 +341,20 @@ private fun HourlyDetailStrip(
                     modifier = Modifier.size(12.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
-                Text(
+                AutoResizedText(
                     text = rainStr,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
+                    minFontSize = 8.sp,
                     color = rainColor,
                     maxLines = 1,
                     softWrap = false
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1.2f, fill = false)
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Air,
                     contentDescription = null,
@@ -355,9 +362,10 @@ private fun HourlyDetailStrip(
                     modifier = Modifier.size(12.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
-                Text(
+                AutoResizedText(
                     text = "Raf. $windDetailStr",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                    minFontSize = 8.sp,
                     color = if (gustSpeed >= 50.0) ext.accentAmber else ext.textPrimary,
                     maxLines = 1,
                     softWrap = false
@@ -372,16 +380,20 @@ private fun HourlyDetailStrip(
                     modifier = Modifier.size(12.dp)
                 )
                 Spacer(modifier = Modifier.width(2.dp))
-                Text(
+                AutoResizedText(
                     text = "${forecast.humidity}%",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                    minFontSize = 8.sp,
                     color = humidityColor,
                     maxLines = 1,
                     softWrap = false
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f, fill = false)
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.FilterDrama,
                     contentDescription = null,
@@ -389,9 +401,10 @@ private fun HourlyDetailStrip(
                     modifier = Modifier.size(12.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
-                Text(
+                AutoResizedText(
                     text = pressureStr,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontSize = 10.5.sp),
+                    minFontSize = 8.sp,
                     color = ext.textSecondary,
                     maxLines = 1,
                     softWrap = false

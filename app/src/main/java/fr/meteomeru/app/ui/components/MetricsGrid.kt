@@ -810,16 +810,18 @@ private fun PollutantBadge(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(
+        AutoResizedText(
             text = name,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+            minFontSize = 7.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             softWrap = false
         )
-        Text(
+        AutoResizedText(
             text = value,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+            minFontSize = 7.5.sp,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false

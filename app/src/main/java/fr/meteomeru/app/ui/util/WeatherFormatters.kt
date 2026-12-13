@@ -41,7 +41,10 @@ object WeatherFormatters {
         showUnitSymbol: Boolean = false,
         decimals: Int = 0
     ): String {
-        val converted = convertTemperature(tempC, unit)
+        if (!tempC.isFinite()) return "--"
+        val convertedRaw = convertTemperature(tempC, unit)
+        val zeroThreshold = if (decimals <= 0) 0.5 else 0.5 / Math.pow(10.0, decimals.toDouble())
+        val converted = if (kotlin.math.abs(convertedRaw) < zeroThreshold) 0.0 else convertedRaw
         val suffix = if (showUnitSymbol) unit.symbol else "°"
         return if (decimals <= 0) {
             "${converted.roundToInt()}$suffix"
@@ -56,6 +59,7 @@ object WeatherFormatters {
         decimals: Int = 1,
         includeSign: Boolean = true
     ): String {
+        if (!deltaC.isFinite()) return "--"
         val rawConverted = convertTemperatureDelta(deltaC, unit)
         val zeroThreshold = if (decimals <= 0) 0.5 else 0.5 / Math.pow(10.0, decimals.toDouble())
         val converted = if (kotlin.math.abs(rawConverted) < zeroThreshold) 0.0 else rawConverted
@@ -79,7 +83,10 @@ object WeatherFormatters {
         unit: WindSpeedUnit = WindSpeedUnit.KMH,
         includeUnit: Boolean = true
     ): String {
-        val converted = convertWindSpeed(kmh, unit)
+        if (!kmh.isFinite()) return "--"
+        val convertedRaw = convertWindSpeed(kmh, unit).coerceAtLeast(0.0)
+        val zeroThreshold = if (unit == WindSpeedUnit.MS) 0.05 else 0.5
+        val converted = if (convertedRaw < zeroThreshold) 0.0 else convertedRaw
         val numberStr = when (unit) {
             WindSpeedUnit.MS -> String.format(Locale.FRANCE, "%.1f", converted)
             WindSpeedUnit.KMH, WindSpeedUnit.MPH -> converted.roundToInt().toString()
@@ -97,6 +104,7 @@ object WeatherFormatters {
         unit: PressureUnit = PressureUnit.HPA,
         includeUnit: Boolean = true
     ): String {
+        if (!hpa.isFinite()) return "--"
         val converted = convertPressure(hpa, unit)
         val numberStr = converted.roundToInt().toString()
         return if (includeUnit) "$numberStr ${unit.symbol}" else numberStr
@@ -106,6 +114,7 @@ object WeatherFormatters {
         deltaHpa: Double,
         unit: PressureUnit = PressureUnit.HPA
     ): String {
+        if (!deltaHpa.isFinite()) return "--"
         val converted = convertPressure(deltaHpa, unit).roundToInt()
         return when {
             converted <= -2 -> "↘ $converted ${unit.symbol}/3h"
