@@ -1886,6 +1886,7 @@ private fun atlasBortleProfile(
     city: fr.meteomeru.app.data.model.CityLocation,
     atlas: fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample
 ): BortleProfile {
+    val zone = atlas.zone
     val bortleClass = atlas.bortleClass
     val label = when (bortleClass) {
         1 -> "Ciel noir exceptionnel"
