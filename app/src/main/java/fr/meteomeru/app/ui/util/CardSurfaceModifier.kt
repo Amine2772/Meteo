@@ -25,7 +25,7 @@ fun Modifier.roundedCardSurface(
     val sw = borderWidth.toPx()
     val hs = sw / 2f
     val borderTopLeft = Offset(hs, hs)
-    val borderSize = Size(size.width - sw, size.height - sw)
+    val borderSize = Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
     val borderStroke = Stroke(width = sw)
     onDrawBehind {
         drawRoundRect(color = backgroundColor, cornerRadius = cr)

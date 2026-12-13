@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
 /**
@@ -261,7 +262,9 @@ private class BounceScaleNode(
     override fun onAttach() {
         coroutineScope.launch {
             scaleAnim.snapTo(1f)
-            interactionSource.interactions.collectLatest { interaction ->
+            interactionSource.interactions
+                .filterIsInstance<PressInteraction>()
+                .collectLatest { interaction ->
                 when (interaction) {
                     is PressInteraction.Press -> {
                         scaleAnim.animateTo(

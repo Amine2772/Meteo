@@ -4,12 +4,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +44,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -240,8 +238,8 @@ internal fun WeatherTopAppBar(
                         onClick = onOpenCityManager,
                         colors = pillButtonColors,
                         modifier = Modifier
-                            .width(36.dp)
-                            .height(44.dp)
+                            .width(38.dp)
+                            .height(46.dp)
                             .clip(CircleShape)
                             .testTag("manage_cities_top_button")
                     ) {
@@ -258,8 +256,8 @@ internal fun WeatherTopAppBar(
                         enabled = displayReport != null,
                         colors = pillButtonColors,
                         modifier = Modifier
-                            .width(36.dp)
-                            .height(44.dp)
+                            .width(38.dp)
+                            .height(46.dp)
                             .clip(CircleShape)
                             .testTag("share_weather_button")
                     ) {
@@ -280,8 +278,8 @@ internal fun WeatherTopAppBar(
                         onClick = onToggleSound,
                         colors = pillButtonColors,
                         modifier = Modifier
-                            .width(36.dp)
-                            .height(44.dp)
+                            .width(38.dp)
+                            .height(46.dp)
                             .clip(CircleShape)
                             .testTag("sound_toggle_button")
                     ) {
@@ -302,26 +300,25 @@ internal fun WeatherTopAppBar(
                             )
                             if (isSoundEnabled) {
                                 val soundAnimAllowed = rememberAreAnimationsAllowed()
-                                val pulseState: androidx.compose.runtime.State<Float> = if (soundAnimAllowed) {
-                                    val pulseTransition = rememberInfiniteTransition(label = "sound_dot_pulse")
-                                    pulseTransition.animateFloat(
-                                        initialValue = 0.78f,
-                                        targetValue = 1.22f,
-                                        animationSpec = infiniteRepeatable(
-                                            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-                                            repeatMode = RepeatMode.Reverse
-                                        ),
-                                        label = "sound_dot_scale"
-                                    )
-                                } else {
-                                    remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+                                val pulseState = remember { mutableFloatStateOf(1f) }
+                                LaunchedEffect(isSoundEnabled, soundAnimAllowed) {
+                                    if (!soundAnimAllowed) {
+                                        pulseState.floatValue = 1f
+                                        return@LaunchedEffect
+                                    }
+                                    var phaseRad = 0f
+                                    while (true) {
+                                        pulseState.floatValue = 1f + 0.22f * kotlin.math.sin(phaseRad)
+                                        phaseRad = (phaseRad + 0.314f) % (2f * Math.PI.toFloat())
+                                        delay(60L)
+                                    }
                                 }
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .size(5.dp)
                                         .graphicsLayer {
-                                            val s = pulseState.value
+                                            val s = pulseState.floatValue
                                             scaleX = s
                                             scaleY = s
                                             alpha = (0.65f + (s - 0.78f) * 0.8f).coerceIn(0.6f, 1f)
@@ -337,8 +334,8 @@ internal fun WeatherTopAppBar(
                         onClick = onOpenSettings,
                         colors = pillButtonColors,
                         modifier = Modifier
-                            .width(36.dp)
-                            .height(44.dp)
+                            .width(38.dp)
+                            .height(46.dp)
                             .clip(CircleShape)
                             .testTag("settings_button")
                     ) {
@@ -537,7 +534,7 @@ internal fun QuickJumpAnchorBar(
                         drawRoundRect(
                             color = idleBorderColor,
                             topLeft = Offset(sx + halfStroke, halfStroke),
-                            size = Size(pillW - strokeW, pillH - strokeW),
+                            size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
                             cornerRadius = corner,
                             style = borderStroke
                         )
@@ -553,7 +550,7 @@ internal fun QuickJumpAnchorBar(
                     drawRoundRect(
                         color = activeBorderColor,
                         topLeft = Offset(activeX + halfStroke, halfStroke),
-                        size = Size(pillW - strokeW, pillH - strokeW),
+                        size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
                         cornerRadius = corner,
                         style = borderStroke
                     )
@@ -574,12 +571,13 @@ internal fun QuickJumpAnchorBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(50))
                     .bounceClick(pressedScale = 0.94f) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectSection(idx)
                     }
-                    .padding(horizontal = 6.dp, vertical = 7.dp)
+                    .padding(horizontal = 6.dp, vertical = 8.dp)
                     .then(if (enableTestTags) Modifier.testTag("quick_jump_pill_$idx") else Modifier),
                 contentAlignment = Alignment.Center
             ) {
@@ -622,7 +620,6 @@ internal fun RotatingRefreshButton(
                     animationSpec = tween(durationMillis = 820, easing = LinearEasing)
                 )
                 rotationAnim.snapTo(rotationAnim.value % 360f)
-                delay(16L)
             }
         } else if (rotationAnim.value % 360f > 0.5f) {
             val currentMod = rotationAnim.value % 360f
@@ -647,7 +644,7 @@ internal fun RotatingRefreshButton(
         ),
         modifier = Modifier
             .width(40.dp)
-            .height(44.dp)
+            .height(46.dp)
             .clip(CircleShape)
             .testTag("refresh_button")
     ) {

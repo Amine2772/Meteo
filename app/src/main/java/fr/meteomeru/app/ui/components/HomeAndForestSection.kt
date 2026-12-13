@@ -610,10 +610,11 @@ fun ThermalInversionCard(
                                 val sw = 1.dp.toPx()
                                 val hs = sw / 2f
                                 val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                                val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                                val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                                val borderStroke = Stroke(width = sw)
                                 onDrawBehind {
                                     drawRoundRect(color = bg, cornerRadius = cr)
-                                    drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                    drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                                 }
                             }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -648,10 +649,11 @@ fun ThermalInversionCard(
                             val sw = 1.dp.toPx()
                             val hs = sw / 2f
                             val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                            val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                            val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                            val borderStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = bg, cornerRadius = cr)
-                                drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                             }
                         }
                         .padding(12.dp),
@@ -689,10 +691,11 @@ fun ThermalInversionCard(
                                 val sw = 1.dp.toPx()
                                 val hs = sw / 2f
                                 val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                                val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                                val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                                val borderStroke = Stroke(width = sw)
                                 onDrawBehind {
                                     drawRoundRect(color = subtleBg, cornerRadius = cr)
-                                    drawRoundRect(color = subtleBorder, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                    drawRoundRect(color = subtleBorder, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                                 }
                             }
                             .padding(10.dp)
@@ -736,10 +739,11 @@ fun ThermalInversionCard(
                                 val sw = 1.dp.toPx()
                                 val hs = sw / 2f
                                 val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                                val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                                val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                                val borderStroke = Stroke(width = sw)
                                 onDrawBehind {
                                     drawRoundRect(color = subtleBg, cornerRadius = cr)
-                                    drawRoundRect(color = subtleBorder, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                    drawRoundRect(color = subtleBorder, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                                 }
                             }
                             .padding(10.dp)
@@ -870,10 +874,11 @@ fun HomeComfortCard(
                                 val sw = 1.dp.toPx()
                                 val hs = sw / 2f
                                 val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                                val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                                val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                                val borderStroke = Stroke(width = sw)
                                 onDrawBehind {
                                     drawRoundRect(color = bg, cornerRadius = cr)
-                                    drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                    drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                                 }
                             }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -899,10 +904,11 @@ fun HomeComfortCard(
                             val sw = 1.dp.toPx()
                             val hs = sw / 2f
                             val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                            val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                            val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                            val borderStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = subtleBg, cornerRadius = cr)
-                                drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                             }
                         }
                         .padding(12.dp),
@@ -956,10 +962,11 @@ fun HomeComfortCard(
                             val sw = 1.dp.toPx()
                             val hs = sw / 2f
                             val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                            val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                            val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                            val borderStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = subtleBg, cornerRadius = cr)
-                                drawRoundRect(color = subtleBorder, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                drawRoundRect(color = subtleBorder, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                             }
                         }
                         .padding(12.dp),
@@ -1011,10 +1018,11 @@ fun HomeComfortCard(
                             val sw = 1.dp.toPx()
                             val hs = sw / 2f
                             val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                            val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                            val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                            val borderStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = bg, cornerRadius = cr)
-                                drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                             }
                         }
                         .padding(12.dp),
@@ -1137,10 +1145,11 @@ fun ForestTrailsCard(
                                 val sw = 1.dp.toPx()
                                 val hs = sw / 2f
                                 val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                                val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                                val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                                val borderStroke = Stroke(width = sw)
                                 onDrawBehind {
                                     drawRoundRect(color = bg, cornerRadius = cr)
-                                    drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                    drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                                 }
                             }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1171,10 +1180,11 @@ fun ForestTrailsCard(
                             val sw = 1.dp.toPx()
                             val hs = sw / 2f
                             val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                            val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                            val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                            val borderStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = bg, cornerRadius = cr)
-                                drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                drawRoundRect(color = border, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                             }
                         }
                         .padding(12.dp),
@@ -1227,10 +1237,11 @@ fun ForestTrailsCard(
                             val sw = 1.dp.toPx()
                             val hs = sw / 2f
                             val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                            val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                            val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                            val borderStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = subtleBg, cornerRadius = cr)
-                                drawRoundRect(color = subtleBorder, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                drawRoundRect(color = subtleBorder, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                             }
                         }
                         .padding(12.dp),
@@ -1276,10 +1287,11 @@ fun ForestTrailsCard(
                             val sw = 1.dp.toPx()
                             val hs = sw / 2f
                             val tl = androidx.compose.ui.geometry.Offset(hs, hs)
-                            val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                            val sz = androidx.compose.ui.geometry.Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
+                            val borderStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = riskBg, cornerRadius = cr)
-                                drawRoundRect(color = riskBorder, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(width = sw))
+                                drawRoundRect(color = riskBorder, topLeft = tl, size = sz, cornerRadius = cr, style = borderStroke)
                             }
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),

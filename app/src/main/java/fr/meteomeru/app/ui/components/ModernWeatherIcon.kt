@@ -156,28 +156,36 @@ private fun AnimatedModernWeatherIcon(
     val lastWeatherKey = remember { mutableIntStateOf((weatherCode shl 1) or (if (isDay) 1 else 0)) }
     val currentKey = (weatherCode shl 1) or (if (isDay) 1 else 0)
 
-    LaunchedEffect(currentKey) {
+    // LTPO & battery-aware motion gate: pauses smoothly without tearing down the composable tree
+    val isMotionAllowed = fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed()
+
+    LaunchedEffect(currentKey, isMotionAllowed) {
         if (lastWeatherKey.intValue != currentKey) {
             lastWeatherKey.intValue = currentKey
-            entranceProgress.snapTo(0f)
-            entranceProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.76f,
-                    stiffness = Spring.StiffnessMediumLow
+            if (!isMotionAllowed) {
+                entranceProgress.snapTo(1f)
+            } else {
+                entranceProgress.snapTo(0f)
+                entranceProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.76f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
                 )
-            )
+            }
+        } else if (!isMotionAllowed && entranceProgress.value < 1f) {
+            entranceProgress.snapTo(1f)
         }
     }
 
-    // LTPO & battery-aware motion gate: pauses smoothly without tearing down the composable tree
-    val isMotionAllowed = fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed()
     val phaseState = remember { mutableFloatStateOf(0f) }
+    val clockRadiansRef = remember { FloatArray(1) }
 
     LaunchedEffect(enableSubtleMotion, isMotionAllowed, freezeMotion) {
         if (!enableSubtleMotion || !isMotionAllowed || freezeMotion) return@LaunchedEffect
         var lastFrameNanos = 0L
-        var clockRadians = 0f
+        var clockRadians = clockRadiansRef[0]
         val omega = (2.0 * PI / 8.4).toFloat() // 8.4s full breath cycle (matches 4.2s reverse tween)
         while (true) {
             delay(30L)
@@ -185,6 +193,7 @@ private fun AnimatedModernWeatherIcon(
                 if (lastFrameNanos != 0L) {
                     val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.064f)
                     clockRadians = (clockRadians + dtSec * omega) % (2f * PI.toFloat())
+                    clockRadiansRef[0] = clockRadians
                     phaseState.floatValue = sin(clockRadians)
                 }
                 lastFrameNanos = frameNanos

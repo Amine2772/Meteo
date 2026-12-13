@@ -80,6 +80,7 @@ private fun AnimatedHeroTemperatureText(
     val animationsAllowed = rememberAreAnimationsAllowed()
     val heroStyle = MaterialTheme.typography.displayLarge.copy(
         fontSize = fontSize,
+        lineHeight = (fontSize.value * 1.08f).sp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = (-2.5).sp
     )

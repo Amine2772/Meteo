@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -117,9 +119,9 @@ object MotionPolicyMonitor {
     }
 
     private fun refreshOffMainThread(appContext: Context, force: Boolean) {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         synchronized(lock) {
-            if (!force && (now - lastRefreshMs) < 1000L) return
+            if (!force && lastRefreshMs != 0L && (now - lastRefreshMs) < 1000L) return
             lastRefreshMs = now
         }
         val powerSave = queryPowerSaveMode(appContext)
@@ -146,7 +148,9 @@ object MotionPolicyMonitor {
 @Composable
 fun rememberAreAnimationsAllowed(): Boolean {
     val context = LocalContext.current
-    MotionPolicyMonitor.ensureInitialized(context)
+    LaunchedEffect(context) {
+        MotionPolicyMonitor.ensureInitialized(context)
+    }
     val allowed by MotionPolicyMonitor.animationsAllowedFlow.collectAsStateWithLifecycle()
     return allowed
 }

@@ -79,6 +79,9 @@ fun FullScreenWeatherAtmosphereView(
     // Always crossfade sky smoothly on city/weather change when system motion policy allows it
     // (never skipped by the 150 ms post-swipe atmosphere pause debounce!).
     LaunchedEffect(targetBrush, isMotionAllowed) {
+        if (!isMotionAllowed && skyCrossfade.value < 1f) {
+            skyCrossfade.snapTo(1f)
+        }
         if (activeBrushState.value !== targetBrush) {
             previousBrushState.value = activeBrushState.value
             activeBrushState.value = targetBrush
@@ -246,8 +249,6 @@ fun WeatherAtmosphere3DView(
     val starfield = remember { CosmosStarfield(count = 65) }
 
     // Pre-allocated reusable Paths
-    val cloudPath = remember { Path() }
-    val cloudRimPath = remember { Path() }
     val godRayPath = remember { Path() }
     val fogPath = remember { Path() }
     val lightningPath = remember { Path() }
@@ -257,6 +258,9 @@ fun WeatherAtmosphere3DView(
     val previousSceneState = remember { mutableStateOf(scene) }
     val sceneFadeAlpha = remember { Animatable(1f) }
     LaunchedEffect(scene, isMotionAllowed) {
+        if (!isMotionAllowed && sceneFadeAlpha.value < 1f) {
+            sceneFadeAlpha.snapTo(1f)
+        }
         if (previousSceneState.value != scene) {
             previousSceneState.value = scene
             if (!isMotionAllowed) {
@@ -277,11 +281,12 @@ fun WeatherAtmosphere3DView(
 
     LaunchedEffect(scene.requiresHighFps, isPaused, isMotionAllowed) {
         if (isPaused || !isMotionAllowed) return@LaunchedEffect
-        // Active precipitation capped at silky 60 fps (-50% background GPU on 120 Hz OLED) WITHOUT any
-        // delay() yield: under list-scroll load a 12 ms delay could overshoot the 16.6 ms VSync and drop
-        // rain to 40/30 fps (visible stutter). Calm sky scenes still yield 30 ms so LTPO can step down.
-        val minStepNanos = if (scene.requiresHighFps) 15_500_000L else 32_000_000L
-        val idleYieldMs = if (scene.requiresHighFps) 0L else 30L
+        // Active precipitation targets smooth 60 fps across 60/90/120 Hz OLEDs:
+        // - 8 ms yield halves 120 Hz Choreographer wakeups while leaving 8.6 ms margin before the 16.6 ms VSync
+        // - 13.5 ms step prevents dropping to 30 fps under minor 60 Hz jitter
+        // - calm sky scenes use a 24 ms step with 30 ms yield (eliminating the 62 ms double-sleep jump).
+        val minStepNanos = if (scene.requiresHighFps) 13_500_000L else 24_000_000L
+        val idleYieldMs = if (scene.requiresHighFps) 8L else 30L
         var lastFrameNanos = 0L
         while (true) {
             if (idleYieldMs > 0L) {
@@ -438,8 +443,6 @@ fun WeatherAtmosphere3DView(
                             sunCoronaBrush = sunCoronaBrush ?: return@onDrawBehind,
                             strokes = strokes,
                             godRayPath = godRayPath,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             bokehPool = bokehPool,
                             clouds = cloudPool,
                             windSpeedKmh = windSpeedKmh,
@@ -455,8 +458,6 @@ fun WeatherAtmosphere3DView(
                             sunCoronaBrush = sunCoronaBrush ?: return@onDrawBehind,
                             strokes = strokes,
                             godRayPath = godRayPath,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             bokehPool = bokehPool,
                             clouds = cloudPool,
                             windSpeedKmh = windSpeedKmh,
@@ -471,8 +472,6 @@ fun WeatherAtmosphere3DView(
                             sunCenter = sunCenter,
                             sunCoronaBrush = sunCoronaBrush,
                             godRayPath = godRayPath,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             clouds = cloudPool,
                             windSpeedKmh = windSpeedKmh,
                             isOvercast = false,
@@ -486,8 +485,6 @@ fun WeatherAtmosphere3DView(
                             sunCenter = sunCenter,
                             sunCoronaBrush = null,
                             godRayPath = godRayPath,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             clouds = cloudPool,
                             windSpeedKmh = windSpeedKmh,
                             isOvercast = true,
@@ -520,8 +517,6 @@ fun WeatherAtmosphere3DView(
                             splashes = splashRipples,
                             bokehPool = bokehPool,
                             clouds = cloudPool,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             windSpeedKmh = windSpeedKmh,
                             windDirectionDegrees = windDirectionDegrees,
                             intensityTier = rainIntensityTier,
@@ -540,8 +535,6 @@ fun WeatherAtmosphere3DView(
                             splashes = splashRipples,
                             bokehPool = bokehPool,
                             clouds = cloudPool,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             windSpeedKmh = windSpeedKmh,
                             windDirectionDegrees = windDirectionDegrees,
                             intensityTier = rainIntensityTier.coerceAtLeast(1),
@@ -560,8 +553,6 @@ fun WeatherAtmosphere3DView(
                             splashes = splashRipples,
                             bokehPool = bokehPool,
                             clouds = cloudPool,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             lightningPath = lightningPath,
                             windSpeedKmh = windSpeedKmh,
                             windDirectionDegrees = windDirectionDegrees,
@@ -576,8 +567,6 @@ fun WeatherAtmosphere3DView(
                             elapsed = elapsed,
                             particles = particlePool,
                             clouds = cloudPool,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             windSpeedKmh = windSpeedKmh,
                             windDirectionDegrees = windDirectionDegrees,
                             heavySnow = isHeavySnow,
@@ -595,8 +584,6 @@ fun WeatherAtmosphere3DView(
                             moonSkyColor = skyTopColor,
                             stars = starfield,
                             clouds = cloudPool,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             windSpeedKmh = windSpeedKmh,
                             moonPhaseFraction = moonPhaseFraction,
                             isCloudyNight = false,
@@ -615,8 +602,6 @@ fun WeatherAtmosphere3DView(
                             moonSkyColor = skyTopColor,
                             stars = starfield,
                             clouds = cloudPool,
-                            cloudPath = cloudPath,
-                            cloudRimPath = cloudRimPath,
                             windSpeedKmh = windSpeedKmh,
                             moonPhaseFraction = moonPhaseFraction,
                             isCloudyNight = true,

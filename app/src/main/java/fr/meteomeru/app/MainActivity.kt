@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         val barStyle = if (isDarkTheme) {
           SystemBarStyle.dark(Color.TRANSPARENT)
         } else {
-          SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+          SystemBarStyle.light(Color.TRANSPARENT, Color.argb(0x80, 0x1B, 0x1B, 0x1B))
         }
         enableEdgeToEdge(
           statusBarStyle = barStyle,
@@ -76,7 +76,6 @@ class MainActivity : ComponentActivity() {
         WeatherSoundscapeManager.init(appContext)
         fr.meteomeru.app.worker.WeatherNotificationPrefs.init(appContext)
         fr.meteomeru.app.worker.WeatherNotificationScheduler.syncSchedule(appContext)
-        NetworkConnectivityHelper.startMonitoring(appContext)
       }
     }
   }
@@ -84,7 +83,9 @@ class MainActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     WeatherSoundscapeManager.onAppForegrounded(applicationContext)
-    NetworkConnectivityHelper.startMonitoring(applicationContext)
+    lifecycleScope.launch(Dispatchers.IO) {
+      NetworkConnectivityHelper.startMonitoring(applicationContext)
+    }
   }
 
   override fun onResume() {
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
     super.onTrimMemory(level)
     if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
       fr.meteomeru.app.data.api.RainViewerService.clearMemoryCache()
+      fr.meteomeru.app.data.api.LightPollutionAtlasService.clearMemoryCache()
       fr.meteomeru.app.ui.components.WeatherIconSceneCache.clear()
       if (!WeatherSoundscapeManager.isSoundEnabledFlow.value || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
         WeatherSoundscapeManager.releaseAllImmediate()

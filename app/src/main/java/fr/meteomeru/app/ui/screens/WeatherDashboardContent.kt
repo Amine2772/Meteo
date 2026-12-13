@@ -89,6 +89,8 @@ internal fun LazyListScope.weatherDashboardItems(
     isOnline: Boolean = true,
     showOfflineCacheBanner: Boolean = false,
     isWideLayout: Boolean = false,
+    hasRainNextHourPrecomputed: Boolean? = null,
+    isFrenchCityPrecomputed: Boolean? = null,
     isPageSettledProvider: () -> Boolean = { true },
     selectedSource: WeatherSource,
     effects3DEnabled: Boolean,
@@ -110,7 +112,11 @@ internal fun LazyListScope.weatherDashboardItems(
             val ageMin = if (report.cacheTimestamp != null) {
                 ((System.currentTimeMillis() - report.cacheTimestamp) / 60000).coerceAtLeast(1)
             } else 15L
-            val ageStr = if (ageMin < 60) "il y a $ageMin min" else "il y a ${ageMin / 60}h ${ageMin % 60} min"
+            val ageStr = when {
+                ageMin < 60L -> "il y a $ageMin min"
+                ageMin < 24L * 60L -> "il y a ${ageMin / 60}h ${ageMin % 60} min"
+                else -> "il y a ${ageMin / (24L * 60L)}j ${(ageMin % (24L * 60L)) / 60L}h"
+            }
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -160,8 +166,8 @@ internal fun LazyListScope.weatherDashboardItems(
         }
     }
 
-    val hasRainNextHour = modulesConfig.showRainNextHour &&
-        RainNextHourAnalyzer.analyze(report.minutely15Rain) != null
+    val hasRainNextHour = hasRainNextHourPrecomputed
+        ?: (modulesConfig.showRainNextHour && RainNextHourAnalyzer.analyze(report.minutely15Rain) != null)
 
     if (isWideLayout) {
         // First Screen Hierarchy: Hero temperature & Smart Briefing lead immediately at the top
@@ -199,7 +205,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 RainNextHourCard(slots = report.minutely15Rain)
             }
         }
-        val isFrenchCity = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(city) != null
+        val isFrenchCity = isFrenchCityPrecomputed
+            ?: (fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(city) != null)
         item(key = "${city.id}_alerts", contentType = "alerts") {
             AlertBannerCard(
                 generalVigilance = report.generalVigilance,
@@ -239,7 +246,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 RainNextHourCard(slots = report.minutely15Rain)
             }
         }
-        val isFrenchCity = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(city) != null
+        val isFrenchCity = isFrenchCityPrecomputed
+            ?: (fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(city) != null)
         item(key = "${city.id}_alerts", contentType = "alerts") {
             AlertBannerCard(
                 generalVigilance = report.generalVigilance,
@@ -747,7 +755,7 @@ private fun ShimmerGlassCard(
                 val strokeW = 1.dp.toPx()
                 val half = strokeW / 2f
                 val borderOffset = Offset(half, half)
-                val borderSize = Size(size.width - strokeW, size.height - strokeW)
+                val borderSize = Size((size.width - strokeW).coerceAtLeast(0f), (size.height - strokeW).coerceAtLeast(0f))
                 val borderStroke = Stroke(width = strokeW)
                 val sweepWidth = size.width * 0.48f
                 val shimmerBrush = Brush.linearGradient(

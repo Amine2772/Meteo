@@ -21,8 +21,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -126,9 +130,9 @@ fun WeatherScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var showAirQualityDetails by remember { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
-    var showCityFavoritesDialog by remember { mutableStateOf(false) }
+    var showAirQualityDetails by rememberSaveable { mutableStateOf(false) }
+    var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
+    var showCityFavoritesDialog by rememberSaveable { mutableStateOf(false) }
     var easterEggToast by remember { mutableStateOf<String?>(null) }
     var topIconTapCount by remember { mutableIntStateOf(0) }
 
@@ -154,11 +158,7 @@ fun WeatherScreen(
         }
         viewModel.setGpsPermissionGranted(hasPermission)
         if (hasPermission) {
-            delay(450)
-            val loc = LocationServiceHelper.getCurrentLocation(context)
-            if (loc != null) {
-                viewModel.updateGpsLocation(loc)
-            }
+            viewModel.fetchInitialGpsIfNeeded(context)
         }
     }
 
@@ -211,6 +211,7 @@ fun WeatherScreen(
                 targetCityIndex = targetIndex
                 isProgrammaticScroll = true
                 activeScrollJob = coroutineScope.launch {
+                    var completedNormally = false
                     try {
                         val pageDistance = abs(targetIndex - pagerState.currentPage)
                         if (pagerState.isScrollInProgress || pageDistance > 1) {
@@ -222,28 +223,34 @@ fun WeatherScreen(
                                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
                             )
                         }
+                        completedNormally = true
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (_: Exception) {
                         if (scrollCoordinator.isCurrent(requestId)) {
-                            try { pagerState.scrollToPage(targetIndex) } catch (_: Exception) {}
+                            try {
+                                pagerState.scrollToPage(targetIndex)
+                                completedNormally = true
+                            } catch (_: Exception) {}
                         }
                     } finally {
                         if (scrollCoordinator.completeIfCurrent(requestId)) {
                             isProgrammaticScroll = false
                             activeScrollJob = null
-                            val latestList = currentCities
-                            if (targetIndex in latestList.indices) {
-                                lastSyncedCityId = latestList[targetIndex].id
-                                lastSyncedIndex = targetIndex
-                                viewModel.selectCityIndex(targetIndex, context)
-                                val active = latestList.getOrNull(targetIndex)
-                                if (active?.isGps == true && currentGpsPermissionGranted) {
-                                    activeGpsRefreshJob?.cancel()
-                                    activeGpsRefreshJob = coroutineScope.launch {
-                                        val loc = LocationServiceHelper.getCurrentLocation(context)
-                                        if (loc != null) {
-                                            viewModel.updateGpsLocation(loc)
+                            if (completedNormally) {
+                                val latestList = currentCities
+                                if (targetIndex in latestList.indices) {
+                                    lastSyncedCityId = latestList[targetIndex].id
+                                    lastSyncedIndex = targetIndex
+                                    viewModel.selectCityIndex(targetIndex, context)
+                                    val active = latestList.getOrNull(targetIndex)
+                                    if (active?.isGps == true && currentGpsPermissionGranted) {
+                                        activeGpsRefreshJob?.cancel()
+                                        activeGpsRefreshJob = coroutineScope.launch {
+                                            val loc = LocationServiceHelper.getCurrentLocation(context)
+                                            if (loc != null) {
+                                                viewModel.updateGpsLocation(loc)
+                                            }
                                         }
                                     }
                                 }
@@ -450,9 +457,9 @@ fun WeatherScreen(
         ) {
             Surface(
                 modifier = Modifier
+                    .padding(horizontal = 20.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable { easterEggToast = null }
-                    .padding(horizontal = 20.dp),
+                    .clickable { easterEggToast = null },
                 shape = RoundedCornerShape(16.dp),
                 color = ext.dialogBackground,
                 border = BorderStroke(1.2.dp, ext.accentCyan)
@@ -543,6 +550,7 @@ fun WeatherScreen(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 WeatherTopAppBar(
                     activeCity = activeCity,
@@ -704,6 +712,8 @@ fun WeatherScreen(
                                     val lockedTarget = programmaticTargetSection
                                     val sec = if (lockedTarget != null) {
                                         lockedTarget.coerceIn(0, sectionLayout.maxSectionIndex)
+                                    } else if (!listState.canScrollForward && listState.canScrollBackward) {
+                                        sectionLayout.maxSectionIndex
                                     } else {
                                         sectionLayout.resolveSectionForItem(listState.firstVisibleItemIndex)
                                     }
@@ -804,17 +814,30 @@ fun WeatherScreen(
                                 }
                             }
 
+                            val pageIsFrenchCity = remember(pageCity) {
+                                fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(pageCity) != null
+                            }
+                            val onPageRequestCompare = remember(viewModel, pageCity) {
+                                { viewModel.loadModelComparison(pageCity) }
+                            }
+                            val onPageRefresh = remember(triggerManualRefresh, pageCity) {
+                                { triggerManualRefresh(pageCity) }
+                            }
+                            val onPageRetry = remember(viewModel, pageCity) {
+                                { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) }
+                            }
+                            val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .navigationBarsPadding()
                                     .testTag("weather_scroll_column_$pageIndex"),
                                 contentPadding = PaddingValues(
                                     start = horizontalContentPadding,
                                     end = horizontalContentPadding,
                                     top = 4.dp,
-                                    bottom = 28.dp
+                                    bottom = navBarBottomPadding + 28.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -840,6 +863,8 @@ fun WeatherScreen(
                                         isOnline = pageIsOnline,
                                         showOfflineCacheBanner = showOfflineCacheBanner,
                                         isWideLayout = isWideLayout,
+                                        hasRainNextHourPrecomputed = hasRainNextHour,
+                                        isFrenchCityPrecomputed = pageIsFrenchCity,
                                         isPageSettledProvider = pageSettledProvider,
                                         selectedSource = pageSelectedSource,
                                         effects3DEnabled = pageEffects3D,
@@ -847,8 +872,8 @@ fun WeatherScreen(
                                         modulesConfig = pageDashboardModules,
                                         modelComparison = pageModelComparison,
                                         isLoadingComparison = pageIsLoadingComparison,
-                                        onRequestCompare = { viewModel.loadModelComparison(pageCity) },
-                                        onRefresh = { triggerManualRefresh(pageCity) },
+                                        onRequestCompare = onPageRequestCompare,
+                                        onRefresh = onPageRefresh,
                                         onSelectSource = onSelectSourceCallback,
                                         onOpenAirQuality = onOpenAirQualityCallback,
                                         onOpenSettings = onOpenSettingsCallback,
@@ -860,7 +885,7 @@ fun WeatherScreen(
                                             ErrorCityCard(
                                                 cityName = pageCity.name,
                                                 message = pageError,
-                                                onRetry = { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) }
+                                                onRetry = onPageRetry
                                             )
                                         } else {
                                             LoadingCityCard(cityName = pageCity.name)
@@ -872,50 +897,26 @@ fun WeatherScreen(
                     }
                 }
 
-                // Discreet one-handed iOS floating "Back to top" button when scrolled past Hero Card
-                val showBackToTop = !activePageHeroVisible &&
-                    !showSettingsDialog &&
-                    !showCityFavoritesDialog &&
-                    !showAirQualityDetails
-                val fabHaptic = LocalHapticFeedback.current
-                AnimatedVisibility(
-                    visible = showBackToTop,
-                    enter = fadeIn(animationSpec = tween(180)) + scaleIn(
-                        initialScale = 0.82f,
-                        animationSpec = IosMotion.SnappyFloatSpring
-                    ),
-                    exit = fadeOut(animationSpec = tween(140)) + scaleOut(
-                        targetScale = 0.82f,
-                        animationSpec = IosMotion.SnappyFloatSpring
-                    ),
+                // Discreet one-handed iOS floating "Back to top" button isolated in its own scope
+                BackToTopFab(
+                    isVisibleProvider = {
+                        !activePageHeroVisible &&
+                            !showSettingsDialog &&
+                            !showCityFavoritesDialog &&
+                            !showAirQualityDetails
+                    },
+                    onClick = onScrollToTopCallback,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
                         .padding(end = 16.dp, bottom = 18.dp)
                         .zIndex(20f)
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .bounceClick(pressedScale = 0.94f) {
-                                fabHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onScrollToTopCallback()
-                            }
-                            .testTag("scroll_to_top_fab"),
-                        shape = CircleShape,
-                        color = ext.dialogBackground.copy(alpha = 0.94f),
-                        border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.55f))
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = "Remonter en haut de la page",
-                                tint = ext.accentCyan,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
+                )
+            }
+
+            LaunchedEffect(showAirQualityDetails, currentReport) {
+                if (showAirQualityDetails && currentReport == null) {
+                    showAirQualityDetails = false
                 }
             }
 
@@ -957,6 +958,51 @@ fun WeatherScreen(
                     onRemoveCity = { cityId -> viewModel.removeFavoriteCity(cityId, context) },
                     onMoveCity = { from, to -> viewModel.moveFavoriteCity(from, to, context) },
                     onDismiss = { showCityFavoritesDialog = false }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackToTopFab(
+    isVisibleProvider: () -> Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val fabHaptic = LocalHapticFeedback.current
+    AnimatedVisibility(
+        visible = isVisibleProvider(),
+        enter = fadeIn(animationSpec = tween(180)) + scaleIn(
+            initialScale = 0.82f,
+            animationSpec = IosMotion.SnappyFloatSpring
+        ),
+        exit = fadeOut(animationSpec = tween(140)) + scaleOut(
+            targetScale = 0.82f,
+            animationSpec = IosMotion.SnappyFloatSpring
+        ),
+        modifier = modifier
+    ) {
+        Surface(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .bounceClick(pressedScale = 0.94f) {
+                    fabHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+                .testTag("scroll_to_top_fab"),
+            shape = CircleShape,
+            color = ext.dialogBackground.copy(alpha = 0.94f),
+            border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.55f))
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = "Remonter en haut de la page",
+                    tint = ext.accentCyan,
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
