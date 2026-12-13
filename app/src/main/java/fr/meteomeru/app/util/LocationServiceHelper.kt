@@ -16,6 +16,7 @@ import fr.meteomeru.app.data.model.CityLocation
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -217,7 +218,12 @@ object LocationServiceHelper {
         }
 
         // Keyless official French reverse-geocoding fallback when Android Geocoder is unavailable
-        if (latitude in 41.0..51.5 && longitude in -5.5..10.0) {
+        val inFrenchTerritory = (latitude in 41.0..51.5 && longitude in -5.5..10.0) ||
+            (latitude in 14.2..16.7 && longitude in -62.0..-60.7) || // Guadeloupe & Martinique
+            (latitude in 2.0..5.9 && longitude in -54.7..-51.5) ||    // Guyane
+            (latitude in -21.5..-20.8 && longitude in 55.1..55.9) ||  // La Réunion
+            (latitude in -13.1..-12.6 && longitude in 44.9..45.4)     // Mayotte
+        if (inFrenchTerritory) {
             reverseGeocodeFrenchGouv(latitude, longitude)?.let { return it }
         }
 
@@ -234,20 +240,20 @@ object LocationServiceHelper {
         )
     }
 
-    private fun reverseGeocodeFrenchGouv(latitude: Double, longitude: Double): CityLocation? {
+    private suspend fun reverseGeocodeFrenchGouv(latitude: Double, longitude: Double): CityLocation? {
         return try {
-            val latStr = String.format(Locale.US, "%.5f", latitude)
-            val lonStr = String.format(Locale.US, "%.5f", longitude)
+            // Privacy minimization: 3 decimal places (~110 m) suffices for French commune reverse-geocoding
+            val latStr = String.format(Locale.US, "%.3f", latitude)
+            val lonStr = String.format(Locale.US, "%.3f", longitude)
             val url = "https://geo.api.gouv.fr/communes?lat=$latStr&lon=$lonStr&fields=nom,code,codesPostaux,departement,region&limit=1"
             val req = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
                 .build()
-            NetworkClient.okHttpClient.newCall(req).execute().use { resp ->
+            val call = NetworkClient.okHttpClient.newCall(req)
+            with(NetworkClient) { call.awaitResponse() }.use { resp ->
                 if (!resp.isSuccessful) return null
-                val respBody = resp.body ?: return null
-                if (respBody.contentLength() > 256L * 1024L) return null
-                val body = respBody.string()
+                val body = NetworkClient.readResponseBodyBounded(resp, 256L * 1024L) ?: return null
                 val arr = JSONArray(body)
                 if (arr.length() == 0) return null
                 val obj = arr.optJSONObject(0) ?: return null
@@ -279,6 +285,8 @@ object LocationServiceHelper {
                     isDefault = false
                 )
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             null
         }

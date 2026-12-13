@@ -652,7 +652,7 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
-                    text = "Mise à jour : 6 décembre 2026 • v${AppVersionInfo.currentVersionName}",
+                    text = "Mise à jour : 13 décembre 2026 • v${AppVersionInfo.currentVersionName}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -667,17 +667,17 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
             ) {
                 PrivacySectionBlock(
                     title = "1. Zéro compte & localisation au premier plan",
-                    body = "• Aucun compte utilisateur, aucun serveur personnel et aucun suivi comportemental.\n• L'accès GPS (facultatif) n'est utilisé qu'au premier plan sur l'onglet GPS — jamais en arrière-plan.\n• Vos coordonnées ne sont ni stockées sur nos serveurs ni revendues.",
+                    body = "• Aucun compte utilisateur, aucun serveur personnel et aucun suivi comportemental.\n• L'accès GPS (facultatif, via Play Services / Geocoder) n'est utilisé qu'au premier plan sur l'onglet GPS — jamais en arrière-plan.\n• Vos coordonnées ne sont ni stockées sur nos serveurs ni revendues.",
                     accentColor = ext.accentCyan
                 )
                 PrivacySectionBlock(
                     title = "2. Services météo & cartes publics (HTTPS)",
-                    body = "• Open-Meteo : prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens CAMS, archives ERA5 et recherche mondiale.\n• Météo-France / MeteoAlarm : vigilances départementales officielles.\n• RainViewer & Esri ArcGIS Online : radar pluie et fonds de carte publics (sans clé API).\n• API Géo (geo.api.gouv.fr) : recherche des 35 000 communes françaises.\n• NOAA SWPC : indice géomagnétique Kp & vent solaire.",
+                    body = "• Open-Meteo : prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens CAMS, archives ERA5 et recherche mondiale.\n• Météo-France (public.opendatasoft.com & feeds.meteoalarm.org) : vigilances départementales officielles.\n• RainViewer & Esri ArcGIS Online : radar pluie et fonds de carte publics (sans clé API).\n• API Géo (geo.api.gouv.fr) : recherche et géocodage inverse arrondi (~110 m) des communes françaises.\n• NOAA SWPC : indice géomagnétique Kp & vent solaire.\n• World Atlas VIIRS (djlorenz.github.io) : tuiles statiques 5°×5° de pollution lumineuse (sans persistance des positions GPS).",
                     accentColor = ext.accentCyan
                 )
                 PrivacySectionBlock(
-                    title = "3. Stockage 100 % local, Audio DSP & Widget",
-                    body = "• Le cache hors-ligne (Room SQLite) et vos préférences (favoris, unités, thème, alertes) restent sur votre appareil et peuvent être effacés à tout moment via « Vider le cache ».\n• L'ambiance sonore météo est synthétisée à 100 % en local (aucun accès microphone).\n• Le widget Glance, les alertes locales WorkManager et le partage PNG (FileProvider) fonctionnent uniquement selon vos actions et réglages.",
+                    title = "3. Stockage local, Auto Backup, Audio DSP & Widget",
+                    body = "• Le cache hors-ligne (Room SQLite) et le cache pollution lumineuse restent exclusivement sur votre appareil et peuvent être effacés via « Vider le cache ».\n• Seules vos préférences non sensibles (favoris manuels non-GPS, unités, thème, modules) peuvent utiliser Android Auto Backup (désactivable dans Android) ; la base Room, les widgets, notifications et coordonnées GPS en sont exclus.\n• L'ambiance sonore météo est synthétisée à 100 % en local (aucun accès microphone).\n• Le widget Glance, les alertes locales WorkManager et le partage PNG (FileProvider) fonctionnent uniquement selon vos actions et réglages.",
                     accentColor = ext.accentCyan
                 )
                 PrivacySectionBlock(

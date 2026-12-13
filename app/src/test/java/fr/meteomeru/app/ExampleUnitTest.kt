@@ -822,6 +822,7 @@ class ExampleUnitTest {
       }
 
       val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = failingNoCacheRepo)
+      vm.registerCitiesForTest(listOf(lyon))
       val deadline1 = System.currentTimeMillis() + 3000L
       while (vm.cityReports.value[fr.meteomeru.app.data.model.CityLocation.MERU.id] == null && System.currentTimeMillis() < deadline1) {
         Thread.sleep(15)
@@ -856,6 +857,7 @@ class ExampleUnitTest {
       }
 
       val vm2 = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = failingWithExactCacheRepo)
+      vm2.registerCitiesForTest(listOf(lyon))
       vm2.loadWeatherForCity(lyon, forceRefresh = true)
       val deadline3 = System.currentTimeMillis() + 3000L
       while (vm2.cityReports.value[lyon.id] == null && System.currentTimeMillis() < deadline3) {
@@ -1220,6 +1222,7 @@ class ExampleUnitTest {
       }
 
       val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = slowRepo)
+      vm.registerCitiesForTest(listOf(lyon))
       vm.loadWeatherForCity(lyon, forceRefresh = true)
       kotlinx.coroutines.runBlocking { lyonStarted.await() }
       // Rapid second refresh tap for the exact same city + source must coalesce with the active job

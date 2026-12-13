@@ -313,6 +313,7 @@ class ExampleRobolectricTest {
     }
 
     val vmWithCache = WeatherViewModel(repository = failingWithExactCacheRepo)
+    vmWithCache.addFavoriteCity(lyon, context)
     vmWithCache.loadWeatherForCity(lyon, forceRefresh = true)
     val deadline3 = System.currentTimeMillis() + 3000L
     while (vmWithCache.cityReports.value[lyon.id] == null && System.currentTimeMillis() < deadline3) {

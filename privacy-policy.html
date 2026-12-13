@@ -207,7 +207,7 @@
 
     <h1>Politique de Confidentialité — Météo Méru</h1>
     <p class="meta">
-      <strong>Dernière mise à jour :</strong> 6 décembre 2026 &nbsp;•&nbsp;
+      <strong>Dernière mise à jour :</strong> 13 décembre 2026 &nbsp;•&nbsp;
       <strong>Package :</strong> <code>com.aistudio.meteomeru.vjklra</code> &nbsp;•&nbsp;
       <strong>Éditeur :</strong> Amine
     </p>
@@ -216,7 +216,7 @@
       <strong>En résumé :</strong> Météo Méru est <strong>100 % gratuite et sans publicité</strong>. Elle fonctionne <strong>sans création de compte</strong>,
       <strong>sans serveur personnel</strong>, <strong>sans suivi GPS en arrière-plan</strong>,
       <strong>sans collecte de données personnelles</strong> et <strong>sans SDK publicitaire</strong>.
-      Vos villes favorites, préférences et données hors-ligne restent exclusivement stockés sur votre appareil.
+      Vos données météo et réglages sont stockés localement sur votre appareil.
     </div>
 
     <h2>1. Aucune collecte de données personnelles</h2>
@@ -235,7 +235,7 @@
     <ul>
       <li>Les autorisations <code>ACCESS_FINE_LOCATION</code> et <code>ACCESS_COARSE_LOCATION</code> sont utilisées <strong>uniquement au premier plan</strong> lorsque vous ouvrez ou actualisez l'onglet GPS.</li>
       <li>L'application <strong>ne demande jamais</strong> la localisation en arrière-plan (<code>ACCESS_BACKGROUND_LOCATION</code>).</li>
-      <li>Vos coordonnées (latitude / longitude) sont transmises de manière strictement ponctuelle via HTTPS aux services météo publics afin d'obtenir vos prévisions locales, le radar pluie et la vigilance départementale. Elles ne sont jamais enregistrées sur un serveur distant ni liées à votre identité.</li>
+      <li>Vos coordonnées (latitude / longitude) sont transmises de manière strictement ponctuelle via HTTPS aux services météo publics afin d'obtenir vos prévisions locales, le radar pluie, la vigilance départementale et la luminosité du ciel nocturne. Le service système Android (<code>Geocoder</code>) et Google Play Services Location (<code>FusedLocationProvider</code>) peuvent être sollicités localement au premier plan pour résoudre la commune. Elles ne sont jamais enregistrées sur un serveur distant ni liées à votre identité.</li>
       <li>Vous pouvez révoquer l'accès à la localisation à tout moment depuis les paramètres système Android sans bloquer le reste de l'application.</li>
     </ul>
 
@@ -261,9 +261,9 @@
             <td>Prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air &amp; pollens Copernicus CAMS, archives ERA5, recherche mondiale</td>
           </tr>
           <tr>
-            <td><strong>Météo-France / MeteoAlarm</strong></td>
-            <td><code>feeds.meteoalarm.org</code></td>
-            <td>Aucune donnée personnelle (flux publics par département)</td>
+            <td><strong>Météo-France / OpenDataSoft / MeteoAlarm</strong></td>
+            <td><code>public.opendatasoft.com</code>, <code>feeds.meteoalarm.org</code></td>
+            <td>Aucune donnée personnelle (code département uniquement / flux publics)</td>
             <td>Alertes officielles de vigilance météorologique et bulletins tempêtes/orages</td>
           </tr>
           <tr>
@@ -281,14 +281,20 @@
           <tr>
             <td><strong>API Géo (Gouvernement Français)</strong></td>
             <td><code>geo.api.gouv.fr</code></td>
-            <td>Nom de commune ou code postal saisi dans la recherche</td>
-            <td>Recherche instantanée parmi les 35 000 communes françaises</td>
+            <td>Nom de commune, code postal ou coordonnées GPS arrondies (~110 m) pour le géocodage inverse en France</td>
+            <td>Recherche et identification parmi les 35 000 communes françaises</td>
           </tr>
           <tr>
             <td><strong>NOAA SWPC</strong></td>
             <td><code>services.swpc.noaa.gov</code></td>
             <td>Aucune coordonnée personnelle (flux global planétaire)</td>
             <td>Indice géomagnétique planétaire Kp et vitesse du vent solaire</td>
+          </tr>
+          <tr>
+            <td><strong>World Atlas VIIRS (D. Lorenz / GitHub Pages)</strong></td>
+            <td><code>djlorenz.github.io</code></td>
+            <td>Indice de tuile statique 5&deg;&times;5&deg; (aucune coordonnée GPS exacte ni identifiant ; non persisté pour la position GPS)</td>
+            <td>Luminosité artificielle du ciel nocturne (SQM / échelle de Bortle)</td>
           </tr>
         </tbody>
       </table>
@@ -334,8 +340,8 @@
 
     <h2>5. Stockage 100 % local, Audio DSP, Widget et Partage</h2>
     <ul>
-      <li><strong>Base locale Room SQLite :</strong> conserve temporairement les derniers bulletins météo de vos villes favorites pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis <strong>Paramètres &rarr; Vider le cache</strong>.</li>
-      <li><strong>Préférences locales (<code>SharedPreferences</code>) :</strong> mémorise vos villes favorites, unités (&deg;C/&deg;F, km/h, hPa/mmHg), thème (Clair/Sombre/Système), modules du tableau de bord, modèle actif, préférences d'alertes, icône dynamique et réglages audio.</li>
+      <li><strong>Base locale Room SQLite &amp; caches locaux :</strong> conservent temporairement les derniers bulletins météo et tuiles de pollution lumineuse de vos villes enregistrées (jamais les coordonnées GPS) pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis <strong>Paramètres &rarr; Vider le cache</strong>.</li>
+      <li><strong>Préférences locales (<code>SharedPreferences</code>) &amp; Sauvegarde Android (Auto Backup) :</strong> mémorise vos villes favorites non-GPS, unités (&deg;C/&deg;F, km/h/m/s/mph, hPa/mmHg), thème (Clair/Sombre/Système), modules du tableau de bord, modèle actif, préférences d'alertes, icône dynamique et réglages audio. Seuls ces réglages non sensibles et favoris manuels peuvent être inclus dans Android Auto Backup ; la base Room, les coordonnées GPS, l'état des widgets/notifications, de l'icône dynamique et du cache VIIRS en sont strictement exclus.</li>
       <li><strong>Ambiance sonore météo (DSP 4 couches) :</strong> les ambiances sonores (pluie, vent, neige, tonnerre, oiseaux) sont <strong>synthétisées procéduralement à 100 % sur l'appareil</strong>. L'application n'accède jamais au microphone et ne télécharge aucun fichier audio tiers.</li>
       <li><strong>Widget écran d'accueil (Jetpack Glance) &amp; Alertes locales (WorkManager) :</strong> le widget et les vérifications périodiques d'alertes s'exécutent localement pour la ville configurée et n'utilisent pas votre GPS en arrière-plan.</li>
       <li><strong>Partage de bulletin météo :</strong> la génération d'une image PNG temporaire via <code>FileProvider</code> n'est déclenchée que lorsque vous appuyez explicitement sur le bouton <strong>Partager</strong>.</li>
@@ -350,7 +356,7 @@
     <h2>7. Sécurité, conformité RGPD et droits des utilisateurs</h2>
     <ul>
       <li><strong>Chiffrement en transit :</strong> l'ensemble des échanges avec les API météorologiques et cartographiques s'effectue exclusivement via <strong>HTTPS (TLS)</strong>.</li>
-      <li><strong>Contrôle et suppression immédiate :</strong> aucune donnée n'étant conservée sur des serveurs distants, vider le cache dans les Paramètres ou désinstaller l'application supprime immédiatement toutes vos données locales.</li>
+      <li><strong>Contrôle et suppression immédiate :</strong> aucune donnée n'étant conservée sur des serveurs développeur, vider le cache dans les Paramètres ou désinstaller l'application supprime immédiatement vos données et caches locaux (et Android Auto Backup est désactivable dans les paramètres système Android).</li>
       <li><strong>Protection des mineurs :</strong> Météo Méru est une application d'information météorologique grand public ne collectant aucune donnée personnelle, y compris auprès des enfants de moins de 13 ans.</li>
       <li><strong>Droits RGPD (Union européenne) :</strong> pour toute question relative à la protection de vos données, vous pouvez contacter directement le développeur ci-dessous.</li>
     </ul>

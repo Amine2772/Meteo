@@ -30,11 +30,12 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 | Service | Usage dans l'application |
 | :--- | :--- |
 | **Open-Meteo** | Prévisions Météo-France (AROME HD / ARPEGE), ECMWF IFS, Qualité de l'air & pollens CAMS, Archives ERA5, Géocodage mondial |
-| **Météo-France / MeteoAlarm** | Vigilance météorologique officielle par département et bulletins tempêtes/orages |
+| **Météo-France / OpenDataSoft / MeteoAlarm** | Vigilance météorologique officielle par département et bulletins tempêtes/orages |
 | **RainViewer** | Flux temporel et tuiles radar de précipitations en direct |
 | **Esri / ArcGIS Online** | Fonds de carte publics *Dark/Light Gray Canvas* et calques d'étiquettes géographiques |
-| **API Géo (`geo.api.gouv.fr`)** | Recherche instantanée des communes françaises et codes postaux |
+| **API Géo (`geo.api.gouv.fr`)** | Recherche instantanée et géocodage inverse arrondi des communes françaises |
 | **NOAA SWPC** | Indice géomagnétique planétaire Kp et vitesse du vent solaire |
+| **World Atlas VIIRS (`djlorenz.github.io`)** | Luminosité artificielle du ciel nocturne (SQM & équivalent Bortle indicatif) |
 
 ---
 
@@ -42,7 +43,7 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 
 - **UI 100 % Jetpack Compose (Material 3)** : thème clair / sombre adaptatif, physiques ressorts inspirées iOS (`IosMotion`), `Modifier.drawWithCache` et rendu GPU (`graphicsLayer`) sans allocations parasites.
 - **Résilience hors-ligne** : cache local **Room SQLite** isolé par ville et modèle avec politique *Stale-While-Revalidate* (10 min) et déduplication des requêtes réseau concurrentes.
-- **Réseau optimisé** : **OkHttp 4** (HTTP/2) + **Retrofit 2** + **Moshi Codegen**, avec cache mémoire borné pour les tuiles radar et les icônes vectorielles.
+- **Réseau optimisé** : **OkHttp 5** (HTTP/2) + **Retrofit 3** + **Moshi Codegen**, avec cache mémoire borné pour les tuiles radar, l'atlas VIIRS et les icônes vectorielles.
 
 ---
 

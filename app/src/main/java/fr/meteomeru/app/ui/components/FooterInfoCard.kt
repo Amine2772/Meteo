@@ -146,7 +146,7 @@ fun FooterInfoCard(
             }
 
             Text(
-                text = "Données météo Open-Meteo (Météo-France AROME/ARPEGE, ECMWF IFS 0,25°), vigilance Météo-France / MeteoAlarm (France), radar RainViewer & cartes Esri ArcGIS, air & pollens Copernicus CAMS, espace NOAA SWPC.",
+                text = "Données météo Open-Meteo (Météo-France AROME/ARPEGE, ECMWF IFS 0,25°), vigilance Météo-France (OpenDataSoft / MeteoAlarm), radar RainViewer & cartes Esri ArcGIS, air & pollens Copernicus CAMS, espace NOAA SWPC, pollution lumineuse World Atlas VIIRS (D. Lorenz).",
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp

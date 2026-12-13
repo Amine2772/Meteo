@@ -92,6 +92,7 @@ class WeatherViewModel @JvmOverloads constructor(
 
     private val lastFetchTimes = ConcurrentHashMap<String, Long>()
     private val activeFetchJobs = ConcurrentHashMap<String, Job>()
+    private val activeForcedFetchKeys = ConcurrentHashMap.newKeySet<String>()
     private var neighborPreloadJob: Job? = null
     private var citySwitchFetchJob: Job? = null
     private var manualGpsRefreshJob: Job? = null
@@ -472,7 +473,6 @@ class WeatherViewModel @JvmOverloads constructor(
             val targetCity = currentList[index]
             if (!targetCity.isGps) {
                 manualGpsRefreshJob?.cancel()
-                manualGpsRefreshJob = null
             }
             // Cancel in-flight fetches for distant cities the user already flicked past (prevents HTTP/GC storms)
             val keepIds = buildSet {
@@ -542,7 +542,13 @@ class WeatherViewModel @JvmOverloads constructor(
             val myJob = coroutineContext[Job]
             var delegatedToLoad = false
             try {
-                val freshLoc = fr.meteomeru.app.util.LocationServiceHelper.getCurrentLocation(appCtx)
+                val freshLoc = try {
+                    fr.meteomeru.app.util.LocationServiceHelper.getCurrentLocation(appCtx)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    null
+                }
                 val targetCity = if (freshLoc != null) {
                     _currentGpsLocation.value = freshLoc
                     val currentList = _cities.value.toMutableList()
@@ -564,9 +570,9 @@ class WeatherViewModel @JvmOverloads constructor(
             } finally {
                 if (manualGpsRefreshJob === myJob) {
                     manualGpsRefreshJob = null
-                    if (!delegatedToLoad && manualRefreshGen.get() == gpsRefreshGen) {
-                        _isRefreshing.value = false
-                    }
+                }
+                if (!delegatedToLoad && manualRefreshGen.get() == gpsRefreshGen) {
+                    _isRefreshing.value = false
                 }
             }
         }
@@ -728,10 +734,12 @@ class WeatherViewModel @JvmOverloads constructor(
             }
         }
 
-        // In-flight deduplication by cityId | source: coalesce silent duplicate prefetches,
-        // while an explicit user Pull-to-Refresh or fresh GPS lock ALWAYS supersedes any silent job.
+        // In-flight deduplication by cityId | source:
+        // - Silent duplicates coalesce onto any active fetch;
+        // - Rapid double-taps on manual refresh ALSO coalesce onto an already-running forced fetch;
+        // - Only a manual refresh preempts an older background/silent prefetch.
         val runningSameKey = activeFetchJobs[cacheKey]
-        if (runningSameKey?.isActive == true && !shouldBypassTtl) {
+        if (runningSameKey?.isActive == true && (!shouldBypassTtl || cacheKey in activeForcedFetchKeys)) {
             return
         }
 
@@ -838,8 +846,8 @@ class WeatherViewModel @JvmOverloads constructor(
                     }
                 }
             } finally {
-                if (myJob != null) {
-                    activeFetchJobs.remove(cacheKey, myJob)
+                if (myJob != null && activeFetchJobs.remove(cacheKey, myJob)) {
+                    activeForcedFetchKeys.remove(cacheKey)
                 }
                 val isLatestManualRefresh = didSetRefreshing && manualRefreshGen.get() == myRefreshGen
                 if (isLatestManualRefresh) {
@@ -864,8 +872,17 @@ class WeatherViewModel @JvmOverloads constructor(
         }
         // Register new job BEFORE cancelling the previous one so no race exists in activeFetchJobs or _isRefreshing
         activeFetchJobs[cacheKey] = job
+        if (shouldBypassTtl) {
+            activeForcedFetchKeys.add(cacheKey)
+        } else {
+            activeForcedFetchKeys.remove(cacheKey)
+        }
         runningSameKey?.cancel()
         job.start()
+    }
+
+    internal fun registerCitiesForTest(extraCities: List<CityLocation>) {
+        _cities.value = (_cities.value + extraCities).distinctBy { it.id }
     }
 
     fun loadWeather(forceRefresh: Boolean = false) {
@@ -880,7 +897,6 @@ class WeatherViewModel @JvmOverloads constructor(
             allFavoritesRefreshJob?.cancel()
             citySwitchFetchJob?.cancel()
             manualGpsRefreshJob?.cancel()
-            manualGpsRefreshJob = null
             // Cancel all in-flight fetches belonging to the previous model so stale data cannot race back
             activeFetchJobs.entries.toList().forEach { (key, job) ->
                 if (!key.endsWith("|${source.id}")) {

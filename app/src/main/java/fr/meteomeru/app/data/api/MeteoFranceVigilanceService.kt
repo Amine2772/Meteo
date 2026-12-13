@@ -31,12 +31,10 @@ import kotlin.math.roundToInt
  * 1. Official Météo-France Departmental Vigilance OpenData API (`weatherref-france-vigilance-meteo-departement`)
  * 2. Official EUMETNET / MeteoAlarm CAP Atom Feed for France (`feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-france`)
  *    issued by Météo-France (`vigilance@meteo.fr`)
- * 3. Direct Météo-France Warning Webservice fallback
- * 4. Transparent local forecast threshold analysis (clearly labeled as model-based, never masquerading as official vigilance)
+ * 3. Transparent local forecast threshold analysis (clearly labeled as model-based, never masquerading as official vigilance)
  */
 object MeteoFranceVigilanceService {
 
-    private const val MF_TOKEN = "__Wj7dVSTjV9YGu1guveLyDq0g7S7TfTjaHBTPTpO0kj8__"
     private const val METEOALARM_FRANCE_FEED_URL = "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-france"
     private const val MAX_VIGILANCE_BODY_BYTES = 2 * 1024 * 1024L // 2 MB cap against oversized payloads
 
@@ -44,7 +42,7 @@ object MeteoFranceVigilanceService {
     private val PARENS_CODE_REGEX = Regex("\\((\\d{2,3}|2[abAB])\\)")
     // Case-insensitive ONLY for the weather prefix; the storm/tornado proper name must start with an uppercase letter
     private val STORM_NAME_REGEX = Regex(
-        "(?i:\\b(?:temp[eê]te|d[eé]pression|ouragan|cyclone|tornade|ph[eé]nom[eè]ne tourbillonnaire))\\s+([A-ZÉÈÊÀÂÎÏÔÙÛÇ][a-zéèêàâîïôùûç'-]{2,18})(?:\\s*\\(EF[0-5]\\))?"
+        "(?i:\\b(temp[eê]te|d[eé]pression|ouragan|cyclone|tornade|ph[eé]nom[eè]ne tourbillonnaire))\\s+([A-ZÉÈÊÀÂÎÏÔÙÛÇ][a-zéèêàâîïôùûç'-]{2,18})(?:\\s*\\(EF[0-5]\\))?"
     )
     private val HTML_TAG_REGEX = Regex("<[^>]*>")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
@@ -335,23 +333,14 @@ object MeteoFranceVigilanceService {
         // 2. Source B: Official EUMETNET / MeteoAlarm France CAP Feed (enrich active alerts or fallback on Source A failure)
         val meteoAlarmResult = fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null)
 
-        // 3. Source C: Direct Météo-France Warning Webservice fallback ONLY if both Source A and Source B failed
-        val mfWebserviceResult = if (openDataResult is VigilanceFetchResult.Failure && meteoAlarmResult is VigilanceFetchResult.Failure) {
-            fetchFromMeteoFranceWebservice(deptCode, deptName, cityName)
-        } else {
-            VigilanceFetchResult.Failure
-        }
-
         val anySucceeded = openDataResult is VigilanceFetchResult.Success ||
-            meteoAlarmResult is VigilanceFetchResult.Success ||
-            mfWebserviceResult is VigilanceFetchResult.Success
+            meteoAlarmResult is VigilanceFetchResult.Success
         if (!anySucceeded) return VigilanceFetchResult.Failure
 
         val openDataAlerts = (openDataResult as? VigilanceFetchResult.Success)?.alerts.orEmpty()
         val meteoAlarmAlerts = (meteoAlarmResult as? VigilanceFetchResult.Success)?.alerts.orEmpty()
-        val mfWebserviceAlerts = (mfWebserviceResult as? VigilanceFetchResult.Success)?.alerts.orEmpty()
 
-        val primaryOfficial = openDataAlerts.ifEmpty { mfWebserviceAlerts }
+        val primaryOfficial = openDataAlerts
         if (primaryOfficial.isEmpty()) return VigilanceFetchResult.Success(meteoAlarmAlerts)
         if (meteoAlarmAlerts.isEmpty()) return VigilanceFetchResult.Success(primaryOfficial)
 
@@ -597,132 +586,6 @@ object MeteoFranceVigilanceService {
         } catch (_: Exception) {
             null
         }
-    }
-
-    /**
-     * Queries Météo-France warning JSON endpoint (`/warning/full` and `/v2/warning/full`).
-     */
-    private fun fetchFromMeteoFranceWebservice(
-        deptCode: String,
-        deptName: String,
-        cityName: String
-    ): VigilanceFetchResult {
-        val urls = listOf(
-            "https://webservice.meteofrance.com/warning/full".toHttpUrl().newBuilder()
-                .addQueryParameter("domain", deptCode)
-                .addQueryParameter("token", MF_TOKEN)
-                .build(),
-            "https://webservice.meteofrance.com/v2/warning/full".toHttpUrl().newBuilder()
-                .addQueryParameter("domain", deptCode)
-                .addQueryParameter("token", MF_TOKEN)
-                .build()
-        )
-
-        var anySucceeded = false
-        for (url in urls) {
-            try {
-                val request = Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/json")
-                    .header("User-Agent", "MeteoFrance/6.5.2 (Android)")
-                    .build()
-
-                NetworkClient.okHttpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@use
-                    val body = readBoundedBody(response) ?: return@use
-                    if (body.isBlank()) return@use
-                    anySucceeded = true
-                    val parsed = parseMeteoFranceWarningJson(body, deptCode, deptName, cityName)
-                    if (parsed.isNotEmpty()) {
-                        return VigilanceFetchResult.Success(parsed)
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {
-                // Continue to next endpoint
-            }
-        }
-        return if (anySucceeded) VigilanceFetchResult.Success(emptyList()) else VigilanceFetchResult.Failure
-    }
-
-    internal fun parseMeteoFranceWarningJson(
-        jsonStr: String,
-        deptCode: String,
-        deptName: String,
-        cityName: String
-    ): List<WeatherAlert> {
-        val results = mutableListOf<WeatherAlert>()
-        try {
-            val root = JSONObject(jsonStr)
-            val rawTextForStormName = jsonStr
-            val detectedStormName = extractNamedStormOrTornado(rawTextForStormName)
-
-            // Support both direct root `phenomenons_items` / `timelaps` and nested `product.periods`
-            val phenomenonItems = root.optJSONArray("phenomenons_items")
-                ?: root.optJSONArray("phenomenon_items")
-                ?: run {
-                    val product = root.optJSONObject("product")
-                    val periods = product?.optJSONArray("periods")
-                    val firstPeriod = periods?.optJSONObject(0)
-                    val timelaps = firstPeriod?.optJSONObject("timelaps")
-                    val domains = timelaps?.optJSONArray("domain_ids")
-                    var foundArray: org.json.JSONArray? = null
-                    if (domains != null) {
-                        for (i in 0 until domains.length()) {
-                            val d = domains.optJSONObject(i) ?: continue
-                            if (d.optString("domain_id") == deptCode) {
-                                foundArray = d.optJSONArray("phenomenon_items")
-                                break
-                            }
-                        }
-                    }
-                    foundArray
-                }
-
-            val commentsText = extractBulletinTextFromMfJson(root)
-            val areaDisplay = if (deptName.isNotBlank()) "$deptName ($deptCode)" else "Département $deptCode"
-
-            if (phenomenonItems != null) {
-                for (i in 0 until phenomenonItems.length()) {
-                    val item = phenomenonItems.optJSONObject(i) ?: continue
-                    val phenomId = item.optString("phenomenon_id", item.optInt("phenomenon_id", 0).toString())
-                    val colorId = item.optInt(
-                        "phenomenon_max_color_id",
-                        item.optInt("color_id", item.optInt("max_color_id", 1))
-                    )
-                    if (colorId <= 1) continue // 1 = Vert (Pas de vigilance particulière)
-
-                    val level = mapMfColorIdToVigilanceLevel(colorId)
-                    val phenomenonTitle = mapMfPhenomenonIdToName(phenomId)
-                    val isWindOrStorm = phenomId in listOf("1", "3", "9")
-                    val eventBadge = if (isWindOrStorm) detectedStormName else null
-
-                    val desc = buildOfficialMfDescription(
-                        phenomenonTitle = phenomenonTitle,
-                        level = level,
-                        areaDisplay = areaDisplay,
-                        cityName = cityName,
-                        eventName = eventBadge,
-                        bulletinText = commentsText
-                    )
-
-                    results.add(
-                        WeatherAlert(
-                            id = "mf_official_${deptCode}_$phenomId",
-                            level = level,
-                            phenomenon = phenomenonTitle,
-                            description = desc,
-                            timeSpan = "Bulletin officiel en cours",
-                            recommendations = getOfficialRecommendationsForPhenomenon(phenomenonTitle, level, cityName),
-                            eventName = eventBadge,
-                            sourceLabel = "Météo-France Vigilance ($deptCode)"
-                        )
-                    )
-                }
-            }
-        } catch (_: Exception) {}
-        return results
     }
 
     /**
@@ -1287,9 +1150,9 @@ object MeteoFranceVigilanceService {
         // 1. Check explicit regex match for "Tempête <Nom>", "Tornade <Nom>", "Dépression <Nom>"
         val match = STORM_NAME_REGEX.find(rawText)
         if (match != null) {
-            val kindRaw = match.groupValues[1].lowercase(Locale.FRANCE)
-            val candidateName = match.groupValues[2].trim()
-            if (normalizeText(candidateName) !in FORBIDDEN_STORM_WORDS_NORMALIZED) {
+            val kindRaw = match.groupValues.getOrNull(1)?.lowercase(Locale.FRANCE).orEmpty()
+            val candidateName = match.groupValues.getOrNull(2)?.trim().orEmpty()
+            if (candidateName.isNotEmpty() && normalizeText(candidateName) !in FORBIDDEN_STORM_WORDS_NORMALIZED) {
                 val prefix = when {
                     kindRaw.contains("tornade") || kindRaw.contains("tourbillon") -> "Tornade"
                     kindRaw.contains("ouragan") -> "Ouragan"
@@ -1410,19 +1273,6 @@ object MeteoFranceVigilanceService {
             CAP_FOG_WORD_REGEX.containsMatchIn(blob) -> "Brouillard dense"
             else -> event.ifBlank { "Vigilance Météo-France" }
         }
-    }
-
-    private fun extractBulletinTextFromMfJson(root: JSONObject): String? {
-        try {
-            val comments = root.optJSONObject("comments") ?: root.optJSONObject("text_bloc_items")
-            if (comments != null) {
-                val textArr = comments.optJSONArray("text")
-                if (textArr != null && textArr.length() > 0) {
-                    return textArr.optString(0)?.takeIf { it.isNotBlank() }
-                }
-            }
-        } catch (_: Exception) {}
-        return null
     }
 
     private fun buildOfficialMfDescription(

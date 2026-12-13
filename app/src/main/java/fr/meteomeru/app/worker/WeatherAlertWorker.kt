@@ -74,7 +74,7 @@ class WeatherAlertWorker(
             val report = repo.getWeatherForLocation(
                 location = anchorCity,
                 source = savedSource,
-                forceRefresh = false,
+                forceRefresh = true,
                 includeAuxiliaryTelemetry = false
             )
 
@@ -100,7 +100,7 @@ class WeatherAlertWorker(
                 enableInversion = WeatherNotificationPrefs.morningInversionAlertsFlow.value
             )
 
-            if (report.generalVigilance == VigilanceLevel.VERT) {
+            if (report.generalVigilance < VigilanceLevel.ORANGE) {
                 WeatherNotificationPrefs.resetVigilanceLevelIfCalm(ctx, anchorCity.id)
             }
 

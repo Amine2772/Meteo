@@ -1,11 +1,11 @@
 # Politique de Confidentialité — Météo Méru
 
-- **Dernière mise à jour :** 6 décembre 2026
+- **Dernière mise à jour :** 13 décembre 2026
 - **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v3.1.0)
 - **Éditeur / Développeur :** Amine
 - **Contact :** [amineaboudrar48@gmail.com](mailto:amineaboudrar48@gmail.com)
 
-> **En résumé :** Météo Méru est **100 % gratuite et sans publicité**. Elle fonctionne **sans création de compte**, **sans serveur personnel**, **sans suivi GPS en arrière-plan**, **sans collecte de données personnelles** et **sans SDK publicitaire**. Vos villes favorites, préférences et données hors-ligne restent exclusivement stockés sur votre appareil.
+> **En résumé :** Météo Méru est **100 % gratuite et sans publicité**. Elle fonctionne **sans création de compte**, **sans serveur personnel**, **sans suivi GPS en arrière-plan**, **sans collecte de données personnelles** et **sans SDK publicitaire**. Vos données météo et réglages sont stockés localement sur votre appareil.
 
 ---
 
@@ -27,7 +27,7 @@ Si vous choisissez volontairement d'activer l'onglet **Position GPS** :
 
 - Les autorisations `ACCESS_FINE_LOCATION` et `ACCESS_COARSE_LOCATION` sont utilisées **uniquement au premier plan** lorsque vous ouvrez ou actualisez l'onglet GPS.
 - L'application **ne demande jamais** l'autorisation de localisation en arrière-plan (`ACCESS_BACKGROUND_LOCATION`).
-- Vos coordonnées géographiques (latitude / longitude) sont transmises de manière strictement ponctuelle via HTTPS aux services météo publics afin d'obtenir vos prévisions locales, le radar pluie et la vigilance départementale. Elles ne sont jamais enregistrées sur un serveur distant ni liées à votre identité.
+- Vos coordonnées géographiques (latitude / longitude) sont transmises de manière strictement ponctuelle via HTTPS aux services météo publics afin d'obtenir vos prévisions locales, le radar pluie, la vigilance départementale et la luminosité du ciel nocturne. Le service système Android (`Geocoder`) et Google Play Services Location (`FusedLocationProvider`) peuvent être sollicités localement au premier plan pour obtenir la position et le nom de la commune. Elles ne sont jamais enregistrées sur un serveur distant ni liées à votre identité.
 - Vous pouvez révoquer l'accès à la localisation à tout moment depuis les paramètres système d'Android sans affecter le reste de l'application.
 
 ---
@@ -39,11 +39,12 @@ Pour afficher des bulletins météorologiques scientifiques et un radar en direc
 | Fournisseur | Domaines interrogés | Données transmises | Finalité |
 | :--- | :--- | :--- | :--- |
 | **Open-Meteo** | `api.open-meteo.com`, `air-quality-api.open-meteo.com`, `archive-api.open-meteo.com`, `geocoding-api.open-meteo.com` | Coordonnées de la ville consultée ou terme de recherche | Prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens Copernicus CAMS, archives ERA5, recherche mondiale |
-| **Météo-France / MeteoAlarm** | `feeds.meteoalarm.org` | Aucune donnée personnelle (flux publics par département) | Alertes officielles de vigilance météorologique et bulletins tempêtes/orages |
+| **Météo-France / OpenDataSoft / MeteoAlarm** | `public.opendatasoft.com`, `feeds.meteoalarm.org` | Aucune donnée personnelle (code département uniquement / flux publics) | Alertes officielles de vigilance météorologique et bulletins tempêtes/orages |
 | **RainViewer** | `api.rainviewer.com`, `tilecache.rainviewer.com` | Indices de tuiles cartographiques autour de la ville affichée | Flux temporel et calques radar de précipitations en direct |
 | **Esri / ArcGIS Online** | `services.arcgisonline.com` | Indices de tuiles cartographiques autour de la ville affichée | Fonds de carte *Dark/Light Gray Canvas* et noms de villes (sans clé API) |
-| **API Géo (Gouvernement Français)** | `geo.api.gouv.fr` | Nom de commune ou code postal saisi dans la recherche | Recherche instantanée parmi les 35 000 communes françaises |
+| **API Géo (Gouvernement Français)** | `geo.api.gouv.fr` | Nom de commune, code postal ou coordonnées GPS arrondies (~110 m) pour le géocodage inverse en France | Recherche et identification des 35 000 communes françaises |
 | **NOAA SWPC** | `services.swpc.noaa.gov` | Aucune coordonnée personnelle (flux global planétaire) | Indice géomagnétique planétaire Kp et vitesse du vent solaire |
+| **World Atlas VIIRS (D. Lorenz / GitHub Pages)** | `djlorenz.github.io` | Indice de tuile statique 5°×5° (aucune coordonnée GPS exacte ni identifiant ; non persisté pour la position GPS) | Luminosité artificielle du ciel nocturne (SQM / échelle de Bortle) |
 
 Comme pour toute connexion Internet, ces serveurs tiers reçoivent techniquement votre adresse IP afin de renvoyer la réponse réseau, conformément à leurs politiques de confidentialité respectives.
 
@@ -64,8 +65,8 @@ Comme pour toute connexion Internet, ces serveurs tiers reçoivent techniquement
 
 Toutes les données de personnalisation et de confort sont stockées **exclusivement sur votre appareil** :
 
-- **Base locale Room SQLite** : conserve temporairement les derniers bulletins météo de vos villes favorites pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis **Paramètres → Vider le cache**.
-- **Préférences locales (`SharedPreferences`)** : mémorise vos villes favorites, unités (°C/°F, km/h/m/s/mph, hPa/mmHg), thème (Clair/Sombre/Système), cartes affichées dans le tableau de bord, choix de modèle, préférences d'alertes, icône dynamique et réglages audio.
+- **Base locale Room SQLite & caches locaux :** conservent temporairement les derniers bulletins météo et tuiles de pollution lumineuse des villes enregistrées (jamais les coordonnées GPS) pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis **Paramètres → Vider le cache**.
+- **Préférences locales (`SharedPreferences`) & Sauvegarde Android (Auto Backup) :** mémorise vos villes favorites non-GPS, unités (°C/°F, km/h/m/s/mph, hPa/mmHg), thème (Clair/Sombre/Système), cartes affichées dans le tableau de bord, choix de modèle, préférences d'alertes, icône dynamique et réglages audio. Seuls ces réglages non sensibles et favoris manuels peuvent être inclus dans Android Auto Backup (Google Drive chiffré par votre compte Android) ; la base Room, les coordonnées GPS, l'état des widgets/notifications, de l'icône dynamique et du cache atlas VIIRS en sont strictement exclus (`backup_rules.xml` & `data_extraction_rules.xml`).
 - **Ambiance sonore météo (DSP 4 couches)** : les sons d'ambiance (pluie, vent, neige, tonnerre, oiseaux) sont **synthétisés procéduralement à 100 % sur l'appareil**. L'application n'accède jamais au microphone et ne télécharge aucun fichier audio tiers.
 - **Widget écran d'accueil (Jetpack Glance) & Alertes locales (WorkManager)** : le widget et les vérifications périodiques d'alertes s'exécutent localement pour la ville configurée et n'utilisent pas votre GPS en arrière-plan.
 - **Partage de bulletin météo** : la génération d'une carte météo PNG temporaire via `FileProvider` n'est déclenchée que lorsque vous appuyez explicitement sur le bouton **Partager**.
@@ -82,7 +83,7 @@ Toutes les données de personnalisation et de confort sont stockées **exclusive
 ## 7. Sécurité, conformité RGPD et droits des utilisateurs
 
 - **Chiffrement en transit** : l'ensemble des échanges avec les API météorologiques et cartographiques s'effectue exclusivement via **HTTPS (TLS)**.
-- **Suppression et contrôle total** : puisque aucune donnée n'est stockée sur des serveurs distants, la purge du cache dans les Paramètres ou la désinstallation de l'application efface immédiatement et définitivement toutes les données locales.
+- **Suppression et contrôle total** : puisque aucune donnée personnelle n'est stockée sur des serveurs développeur, la purge du cache dans les Paramètres ou la désinstallation de l'application efface immédiatement les données et caches locaux sur l'appareil (et vous pouvez désactiver Android Auto Backup dans les paramètres système Android).
 - **Protection des mineurs** : Météo Méru est une application d'information météorologique grand public ne collectant aucune donnée personnelle, y compris auprès des enfants de moins de 13 ans.
 - **Droits RGPD (Union européenne)** : pour toute question relative à la protection de vos données ou demande d'information, vous pouvez nous écrire directement à l'adresse ci-dessous.
 
