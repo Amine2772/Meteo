@@ -1,0 +1,34 @@
+name: Proposer une amélioration
+description: Suggérer une nouvelle fonctionnalité ou optimisation pour Météo Méru
+title: "[Amélioration] : "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci pour votre idée ! **Météo Méru** privilégie des données scientifiques réelles, sans clé API ni collecte de données personnelles.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Besoin ou limitation actuelle
+      description: Quel besoin souhaitez-vous adresser ou quel manque avez-vous constaté ?
+      placeholder: "ex. Pouvoir comparer plus facilement..."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Solution souhaitée
+      description: Décrivez le fonctionnement idéal pour l'utilisateur (interface, données affichées, widget...).
+      placeholder: Décrivez précisément ce que vous aimeriez voir dans l'application.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Compatibilité avec les engagements du projet (optionnel)
+      options:
+        - label: Cette suggestion fonctionne sans clé API payante ni création de compte
+          required: false
+        - label: Cette suggestion respecte l'absence totale de publicité et de pistage utilisateur
+          required: false

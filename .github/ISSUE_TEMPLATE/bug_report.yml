@@ -1,0 +1,69 @@
+name: Signaler un bug
+description: Signaler un dysfonctionnement, crash ou problème d'affichage dans Météo Méru
+title: "[Bug] : "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci d'aider à améliorer **Météo Méru** ! Merci de remplir les champs ci-dessous avec le maximum de précision.
+        Pour une faille de sécurité ou fuite de données, utilisez la procédure privée décrite dans `SECURITY.md`.
+  - type: textarea
+    id: description
+    attributes:
+      label: Description du problème
+      description: Que s'est-il passé exactement ?
+      placeholder: Décrivez le bug constaté (texte coupé, donnée incohérente, crash, animation figée...)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire
+      description: Comment reproduire ce comportement ?
+      placeholder: |
+        1. Ouvrir l'application sur la ville '...'
+        2. Appuyer sur '...'
+        3. Faire défiler jusqu'à '...'
+        4. Constater l'erreur
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportement attendu
+      description: Qu'aurait-il dû se passer normalement ?
+    validations:
+      required: false
+  - type: input
+    id: app_version
+    attributes:
+      label: Version de l'application
+      description: Visible dans Paramètres → À propos ou dans le diagnostic.
+      placeholder: "ex. 3.1.0 (Build 24)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Appareil & version Android
+      description: Modèle du smartphone et version d'Android.
+      placeholder: "ex. Samsung Galaxy S24 — Android 15 (API 35)"
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Contexte météo / thème (optionnel)
+      description: Ville consultée, modèle actif, thème Clair/Sombre, mode hors-ligne éventuel.
+      placeholder: "ex. Méru (60110), AROME HD, thème Sombre, Wi-Fi actif"
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Journaux, trace ou captures d'écran (optionnel)
+      description: Vous pouvez coller une stacktrace ou glisser-déposer une capture d'écran ici.
+      render: text
+    validations:
+      required: false

@@ -7,6 +7,7 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 ![Version](https://img.shields.io/badge/Version-3.1.0%20(Build%2024)-06B6D4)
 ![Confidentialité](https://img.shields.io/badge/Cl%C3%A9s%20API-0%20requise-10B981)
+![Licence](https://img.shields.io/badge/Licence-MIT-blue.svg)
 
 ---
 
@@ -84,6 +85,16 @@ Prérequis : **JDK 17+** et **Android SDK (API 36)**.
 # Lancer la suite de tests unitaires & Robolectric
 ./gradlew testDebugUnitTest
 ```
+
+---
+
+## Licence & Communauté
+
+Ce projet est distribué sous licence **MIT** — voir [LICENSE](LICENSE) pour plus de détails.
+
+- **Contribuer :** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Code de conduite :** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- **Sécurité :** [SECURITY.md](SECURITY.md)
 
 ---
 
