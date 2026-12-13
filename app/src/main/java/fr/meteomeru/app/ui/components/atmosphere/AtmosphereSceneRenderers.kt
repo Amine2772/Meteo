@@ -421,8 +421,6 @@ internal fun DrawScope.drawXiaomiRain3DScene(
         height = height,
         elapsed = elapsed,
         clouds = clouds,
-        cloudPath = cloudPath,
-        cloudRimPath = cloudRimPath,
         windSpeedKmh = windSpeedKmh.coerceAtLeast(14.0),
         maxClusters = if (intensityTier >= 2) 6 else 5,
         bodyColor = if (isLightTheme) Color(0xFF94A3B8) else Color(0xFF17253B),

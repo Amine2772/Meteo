@@ -256,8 +256,8 @@ internal fun WeatherTopAppBar(
                         enabled = displayReport != null,
                         colors = pillButtonColors,
                         modifier = Modifier
-                            .width(38.dp)
-                            .height(46.dp)
+                            .width(40.dp)
+                            .height(48.dp)
                             .clip(CircleShape)
                             .testTag("share_weather_button")
                     ) {
@@ -278,8 +278,8 @@ internal fun WeatherTopAppBar(
                         onClick = onToggleSound,
                         colors = pillButtonColors,
                         modifier = Modifier
-                            .width(38.dp)
-                            .height(46.dp)
+                            .width(40.dp)
+                            .height(48.dp)
                             .clip(CircleShape)
                             .testTag("sound_toggle_button")
                     ) {
@@ -334,8 +334,8 @@ internal fun WeatherTopAppBar(
                         onClick = onOpenSettings,
                         colors = pillButtonColors,
                         modifier = Modifier
-                            .width(38.dp)
-                            .height(46.dp)
+                            .width(40.dp)
+                            .height(48.dp)
                             .clip(CircleShape)
                             .testTag("settings_button")
                     ) {
@@ -643,8 +643,8 @@ internal fun RotatingRefreshButton(
             contentColor = ext.accentCyan
         ),
         modifier = Modifier
-            .width(40.dp)
-            .height(46.dp)
+            .width(42.dp)
+            .height(48.dp)
             .clip(CircleShape)
             .testTag("refresh_button")
     ) {
