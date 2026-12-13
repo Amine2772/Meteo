@@ -19,6 +19,7 @@ object WeatherNotificationPrefs {
     private const val KEY_VIGILANCE = "alert_vigilance"
     private const val KEY_RAIN_1H = "alert_rain_1h"
     private const val KEY_INVERSION = "alert_morning_inversion"
+    private const val KEY_ASTRO_AURORA = "alert_astro_aurora"
     private const val KEY_LAST_PREFIX = "last_notified_"
     private const val KEY_LAST_VIG_LEVEL_PREFIX = "last_vigilance_level_"
 
@@ -33,6 +34,9 @@ object WeatherNotificationPrefs {
 
     private val _morningInversionAlertsFlow = MutableStateFlow(true)
     val morningInversionAlertsFlow: StateFlow<Boolean> = _morningInversionAlertsFlow.asStateFlow()
+
+    private val _astroAuroraAlertsFlow = MutableStateFlow(true)
+    val astroAuroraAlertsFlow: StateFlow<Boolean> = _astroAuroraAlertsFlow.asStateFlow()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -50,12 +54,14 @@ object WeatherNotificationPrefs {
         val savedVigilance = prefs.getBoolean(KEY_VIGILANCE, true)
         val savedRain = prefs.getBoolean(KEY_RAIN_1H, true)
         val savedInversion = prefs.getBoolean(KEY_INVERSION, true)
+        val savedAstroAurora = prefs.getBoolean(KEY_ASTRO_AURORA, true)
         synchronized(initLock) {
             if (isInitialized) return
             if (KEY_ALERTS_ENABLED !in modifiedKeysBeforeInit) _alertsEnabledFlow.value = savedAlerts
             if (KEY_VIGILANCE !in modifiedKeysBeforeInit) _vigilanceAlertsFlow.value = savedVigilance
             if (KEY_RAIN_1H !in modifiedKeysBeforeInit) _rainNextHourAlertsFlow.value = savedRain
             if (KEY_INVERSION !in modifiedKeysBeforeInit) _morningInversionAlertsFlow.value = savedInversion
+            if (KEY_ASTRO_AURORA !in modifiedKeysBeforeInit) _astroAuroraAlertsFlow.value = savedAstroAurora
             isInitialized = true
         }
     }
@@ -85,6 +91,9 @@ object WeatherNotificationPrefs {
 
     fun setMorningInversionAlerts(context: Context, enabled: Boolean) =
         updatePrefBool(context, KEY_INVERSION, enabled, _morningInversionAlertsFlow)
+
+    fun setAstroAuroraAlerts(context: Context, enabled: Boolean) =
+        updatePrefBool(context, KEY_ASTRO_AURORA, enabled, _astroAuroraAlertsFlow)
 
     fun canNotify(context: Context, alertKey: String, cooldownMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

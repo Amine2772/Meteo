@@ -2862,6 +2862,158 @@ class ExampleUnitTest {
     assertEquals("0°", fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(-0.02))
     assertEquals("0°C", fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(-0.02, showUnitSymbol = true))
   }
+
+  @Test
+  fun astroSpotMap_bortleZoneAndRowBandDecoding_matchPointDecoder() {
+    val lp = fr.meteomeru.app.data.api.LightPollutionAtlasService
+    // 1. Canonical Bortle mapping & sample helper
+    assertEquals(1, lp.bortleClassFromZone("0"))
+    assertEquals(4, lp.bortleClassFromZone("3b"))
+    assertEquals(5, lp.bortleClassFromZone("4a"))
+    assertEquals(8, lp.bortleClassFromZone("7a"))
+    assertEquals(9, lp.bortleClassFromZone("7b"))
+    assertEquals("Nord-Est", lp.compassLabelFromBearing(42.0))
+    assertEquals("Sud-Ouest", lp.compassLabelFromBearing(225.0))
+    assertTrue(lp.estimateDriveMinutes(22.0) >= 3)
+
+    // 2. Synthetic 600x600+1 atlas tile verifying decodeRowBand matches decodeLightPollutionIndex bit-for-bit
+    val tileBytes = ByteArray(600 * 600 + 1)
+    tileBytes[0] = 0
+    tileBytes[1] = 20
+    for (y in 1 until 20) {
+      tileBytes[600 * y + 1] = ((y % 5) - 2).toByte()
+    }
+    for (y in 5..15) {
+      val rowBase = 600 * (y - 1) + 1
+      for (x in 1..20) {
+        tileBytes[rowBase + x] = (((x + y) % 7) - 3).toByte()
+      }
+    }
+    val band = lp.decodeRowBand(tileBytes, minIy = 5, maxIy = 12, minIx = 4, maxIx = 14)
+    assertNotNull(band)
+    val bandArr = band!!
+    val bandWidth = 14 - 4 + 1
+    for (iy in 5..12) {
+      for (ix in 4..14) {
+        val fromPoint = lp.decodeLightPollutionIndex(tileBytes, ix, iy)!!
+        val fromBand = lp.compressedToLpi(bandArr[(iy - 5) * bandWidth + (ix - 4)])
+        assertEquals("Mismatch at ($ix,$iy)", fromPoint, fromBand, 1e-9)
+      }
+    }
+
+    // 3. sampleGridPoint on any global coordinates (e.g., Tokyo / Santiago / Méru)
+    val n = 9
+    val lpiGrid = FloatArray(n * n) { idx -> (idx % 5).toFloat() * 0.4f }
+    val sqmGrid = FloatArray(n * n) { idx -> lp.sqmFromLpi(lpiGrid[idx].toDouble()).toFloat() }
+    val sampleMap = lp.LocalLightPollutionMap(
+      centerLat = 35.6762,
+      centerLon = 139.6503,
+      radiusKm = 30.0,
+      atlasYear = 2025,
+      gridSize = n,
+      lpiGrid = lpiGrid,
+      sqmGrid = sqmGrid,
+      centerSample = lp.SkyBrightnessSample(lightPollutionIndex = 4.0, atlasYear = 2025),
+      bestSpot = null
+    )
+    val northSpot = lp.sampleGridPoint(sampleMap, normX = 0.5f, normY = 0.0f)
+    assertNotNull(northSpot)
+    assertEquals("Nord", northSpot!!.compassDirection)
+    assertTrue(northSpot.distanceKm in 25.0..35.0)
+  }
+
+  @Test
+  fun astroAuroraNotifications_triggerAccuratelyForAnyCityLatitude() {
+    val base = createTestSampleReport()
+    val clearHours = base.hourly.map { it.copy(weatherCode = 0, cloudCoverPercent = 5, precipitationProbability = 0) }
+    val cloudyHours = base.hourly.map { it.copy(weatherCode = 3, cloudCoverPercent = 85, precipitationProbability = 20) }
+    val clearReport = base.copy(cityName = "Tromsø", hourly = clearHours)
+    val cloudyReport = base.copy(cityName = "Tromsø", hourly = cloudyHours)
+    val newMoonUtcMs = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+      set(2026, java.util.Calendar.DECEMBER, 9, 20, 0, 0)
+    }.timeInMillis
+
+    val strongKp = fr.meteomeru.app.data.model.SpaceWeatherInfo(
+      kpIndex = 7.2,
+      kpMax24h = 7.5,
+      solarWindSpeedKms = 620,
+      geomagStatus = "Tempête G3",
+      auroraBortle4Alert = true,
+      sourceLabel = "NOAA SWPC",
+      isLiveData = true
+    )
+    val moderateKp = strongKp.copy(kpIndex = 3.5, kpMax24h = 3.8, geomagStatus = "Actif", auroraBortle4Alert = false)
+
+    // 1. Early evening clear dark sky -> fires ASTRO_NIGHT + AURORA_ALERT at Tromso (69.65°N)
+    val nightTriggers = fr.meteomeru.app.worker.WeatherAlertWorker.evaluateNotificationTriggers(
+      report = clearReport,
+      localHourOfDay = 19,
+      enableVigilance = false,
+      enableRain = false,
+      enableInversion = false,
+      enableAstroAurora = true,
+      cityLatitude = 69.6492,
+      spaceWeather = moderateKp,
+      nowMillis = newMoonUtcMs
+    )
+    assertTrue("Expected ASTRO_NIGHT", nightTriggers.any { it.type == fr.meteomeru.app.worker.AlertTriggerType.ASTRO_NIGHT })
+    assertTrue("Expected AURORA_ALERT in Tromso at Kp 3.5", nightTriggers.any { it.type == fr.meteomeru.app.worker.AlertTriggerType.AURORA_ALERT })
+
+    // 2. Afternoon (14h) -> must NOT fire astro or aurora alerts
+    val afternoonTriggers = fr.meteomeru.app.worker.WeatherAlertWorker.evaluateNotificationTriggers(
+      report = clearReport,
+      localHourOfDay = 14,
+      enableVigilance = false,
+      enableRain = false,
+      enableInversion = false,
+      enableAstroAurora = true,
+      cityLatitude = 69.6492,
+      spaceWeather = strongKp,
+      nowMillis = newMoonUtcMs
+    )
+    assertTrue("Must not fire Astro/Aurora during afternoon", afternoonTriggers.isEmpty())
+
+    // 3. Overcast sky (85% clouds) -> must NOT fire astro or aurora even at Kp 7.2
+    val cloudyTriggers = fr.meteomeru.app.worker.WeatherAlertWorker.evaluateNotificationTriggers(
+      report = cloudyReport,
+      localHourOfDay = 21,
+      enableVigilance = false,
+      enableRain = false,
+      enableInversion = false,
+      enableAstroAurora = true,
+      cityLatitude = 49.2358,
+      spaceWeather = strongKp,
+      nowMillis = newMoonUtcMs
+    )
+    assertTrue("Must not fire Astro/Aurora under overcast sky", cloudyTriggers.isEmpty())
+
+    // 4. Mid-latitude city (Méru 49.24°N) fires Aurora at Kp 7.2, while Equatorial city (Singapore 1.35°N) does NOT
+    val meruAurora = fr.meteomeru.app.worker.WeatherAlertWorker.evaluateNotificationTriggers(
+      report = clearReport.copy(cityName = "Méru"),
+      localHourOfDay = 22,
+      enableVigilance = false,
+      enableRain = false,
+      enableInversion = false,
+      enableAstroAurora = true,
+      cityLatitude = 49.2358,
+      spaceWeather = strongKp,
+      nowMillis = newMoonUtcMs
+    )
+    assertTrue("Expected Aurora alert in Méru at Kp 7.2", meruAurora.any { it.type == fr.meteomeru.app.worker.AlertTriggerType.AURORA_ALERT })
+
+    val singaporeAurora = fr.meteomeru.app.worker.WeatherAlertWorker.evaluateNotificationTriggers(
+      report = clearReport.copy(cityName = "Singapour"),
+      localHourOfDay = 22,
+      enableVigilance = false,
+      enableRain = false,
+      enableInversion = false,
+      enableAstroAurora = true,
+      cityLatitude = 1.3521,
+      spaceWeather = strongKp,
+      nowMillis = newMoonUtcMs
+    )
+    assertFalse("Must not fire Aurora near equator", singaporeAurora.any { it.type == fr.meteomeru.app.worker.AlertTriggerType.AURORA_ALERT })
+  }
 }
 
 

@@ -3,14 +3,22 @@ package fr.meteomeru.app.data.api
 import android.content.Context
 import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.ByteArrayInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.ln
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Real artificial night-sky brightness (zenith) from David Lorenz's "World Atlas of the Artificial
@@ -35,10 +43,45 @@ object LightPollutionAtlasService {
     private const val FAILURE_BACKOFF_MS = 2L * 60_000L
     private const val MAX_MEMORY_ENTRIES = 128
     private const val MAX_PERSISTED_ENTRIES = 64
+    private const val MAX_DECODED_TILES = 4
+    const val DEFAULT_MAP_GRID_SIZE = 65
     private val ATLAS_YEARS = intArrayOf(2025, 2024)
 
     /** Natural (unpolluted) zenith sky brightness used by the atlas, in mag/arcsec². */
     private const val NATURAL_SKY_MPSAS = 22.0
+
+    fun sqmFromLpi(lpi: Double): Double =
+        NATURAL_SKY_MPSAS - 5.0 * ln(1.0 + lpi.coerceAtLeast(0.0)) / ln(100.0)
+
+    fun zoneFromLpi(lpi: Double): String = when {
+        lpi < 0.01 -> "0"
+        lpi < 0.06 -> "1a"
+        lpi < 0.11 -> "1b"
+        lpi < 0.19 -> "2a"
+        lpi < 0.33 -> "2b"
+        lpi < 0.58 -> "3a"
+        lpi < 1.00 -> "3b"
+        lpi < 1.73 -> "4a"
+        lpi < 3.00 -> "4b"
+        lpi < 5.20 -> "5a"
+        lpi < 9.00 -> "5b"
+        lpi < 15.59 -> "6a"
+        lpi < 27.00 -> "6b"
+        lpi < 46.77 -> "7a"
+        else -> "7b"
+    }
+
+    fun bortleClassFromZone(zone: String): Int = when (zone) {
+        "0", "1a" -> 1
+        "1b", "2a" -> 2
+        "2b" -> 3
+        "3a", "3b" -> 4
+        "4a", "4b" -> 5
+        "5a", "5b" -> 6
+        "6a", "6b" -> 7
+        "7a" -> 8
+        else -> 9
+    }
 
     data class SkyBrightnessSample(
         /** Ratio artificial / natural zenith brightness (Light Pollution Index). 0 = pristine sky. */
@@ -47,40 +90,60 @@ object LightPollutionAtlasService {
     ) {
         /** Zenith sky brightness in mag/arcsec² (Sky Quality Meter equivalent). */
         val sqm: Double
-            get() = NATURAL_SKY_MPSAS - 5.0 * ln(1.0 + lightPollutionIndex) / ln(100.0)
+            get() = sqmFromLpi(lightPollutionIndex)
 
         /** Official atlas Light Pollution Zone (same thresholds as the atlas colour key). */
         val zone: String
-            get() = when {
-                lightPollutionIndex < 0.01 -> "0"
-                lightPollutionIndex < 0.06 -> "1a"
-                lightPollutionIndex < 0.11 -> "1b"
-                lightPollutionIndex < 0.19 -> "2a"
-                lightPollutionIndex < 0.33 -> "2b"
-                lightPollutionIndex < 0.58 -> "3a"
-                lightPollutionIndex < 1.00 -> "3b"
-                lightPollutionIndex < 1.73 -> "4a"
-                lightPollutionIndex < 3.00 -> "4b"
-                lightPollutionIndex < 5.20 -> "5a"
-                lightPollutionIndex < 9.00 -> "5b"
-                lightPollutionIndex < 15.59 -> "6a"
-                lightPollutionIndex < 27.00 -> "6b"
-                lightPollutionIndex < 46.77 -> "7a"
-                else -> "7b"
-            }
+            get() = zoneFromLpi(lightPollutionIndex)
+
+        /** Indicative Bortle class matching the official World Atlas NPS mapping. */
+        val bortleClass: Int
+            get() = bortleClassFromZone(zone)
     }
+
+    data class DarkSkySpot(
+        val latitude: Double,
+        val longitude: Double,
+        val distanceKm: Double,
+        val bearingDeg: Double,
+        val compassDirection: String,
+        val estimatedDriveMin: Int,
+        val lightPollutionIndex: Double,
+        val sqm: Double,
+        val bortleClass: Int,
+        val normX: Float,
+        val normY: Float
+    )
+
+    class LocalLightPollutionMap(
+        val centerLat: Double,
+        val centerLon: Double,
+        val radiusKm: Double,
+        val atlasYear: Int,
+        val gridSize: Int,
+        val lpiGrid: FloatArray,
+        val sqmGrid: FloatArray,
+        val centerSample: SkyBrightnessSample,
+        val bestSpot: DarkSkySpot?
+    )
 
     private data class AtlasCell(val tileX: Int, val tileY: Int, val ix: Int, val iy: Int) {
         val key: String get() = "${tileX}_${tileY}_${ix}_${iy}"
         val tileKey: String get() = "${tileX}_${tileY}"
     }
 
-    private data class DecodedTile(val tileKey: String, val year: Int, val data: ByteArray)
+    private data class DecodedTile(val tileKey: String, val tileX: Int, val tileY: Int, val year: Int, val data: ByteArray)
 
     private val memoryLock = Any()
     private val memoryCache = object : LinkedHashMap<String, SkyBrightnessSample>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SkyBrightnessSample>?): Boolean {
             return size > MAX_MEMORY_ENTRIES
+        }
+    }
+    private val tileLock = Any()
+    private val tileCache = object : LinkedHashMap<String, DecodedTile>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DecodedTile>?): Boolean {
+            return size > MAX_DECODED_TILES
         }
     }
     private val tileFailureUntil = ConcurrentHashMap<String, Long>()
@@ -89,13 +152,11 @@ object LightPollutionAtlasService {
     @Volatile
     private var prefsLoaded = false
 
-    // Last decoded tile stored atomically so reads never tear across key/year/bytes.
-    @Volatile
-    private var lastTile: DecodedTile? = null
-
     /** Releases large buffers and cached cell entries on memory pressure or Settings cache clear. */
     fun clearMemoryCache() {
-        lastTile = null
+        synchronized(tileLock) {
+            tileCache.clear()
+        }
         synchronized(memoryLock) {
             memoryCache.clear()
         }
@@ -164,7 +225,7 @@ object LightPollutionAtlasService {
         if (System.currentTimeMillis() < failedUntil) return@withContext null
 
         val tile = tileDeduplicator.execute(cell.tileKey) {
-            obtainTile(cell)
+            obtainTile(cell.tileX, cell.tileY)
         } ?: run {
             tileFailureUntil[cell.tileKey] = System.currentTimeMillis() + FAILURE_BACKOFF_MS
             return@withContext null
@@ -178,6 +239,275 @@ object LightPollutionAtlasService {
             persistSampleBounded(appContext, cell.key, sample)
         }
         sample
+    }
+
+    /**
+     * Resolves a local [gridSize] x [gridSize] real satellite light-pollution map centered on ANY city
+     * within VIIRS atlas coverage (65°S–75°N), stitching up to 4 neighboring 5°x5° tiles around borders
+     * and identifying the closest significantly darker observation spot within [radiusKm].
+     */
+    suspend fun resolveLocalMap(
+        context: Context,
+        latitude: Double,
+        longitude: Double,
+        radiusKm: Double = 30.0,
+        gridSize: Int = DEFAULT_MAP_GRID_SIZE
+    ): LocalLightPollutionMap? = withContext(Dispatchers.IO) {
+        if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -65.0..75.0) {
+            return@withContext null
+        }
+        val safeGridSize = gridSize.coerceIn(17, 97)
+        val safeRadiusKm = radiusKm.coerceIn(5.0, 100.0)
+        val centerCell = cellFor(latitude, longitude) ?: return@withContext null
+
+        val failedUntil = tileFailureUntil[centerCell.tileKey] ?: 0L
+        if (System.currentTimeMillis() < failedUntil) return@withContext null
+
+        val degPerKmLat = 1.0 / 111.32
+        val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.15)
+        val degPerKmLon = 1.0 / (111.32 * cosLat)
+
+        val totalCells = safeGridSize * safeGridSize
+        val cellLats = DoubleArray(totalCells)
+        val cellLons = DoubleArray(totalCells)
+        val gridCells = arrayOfNulls<AtlasCell>(totalCells)
+
+        data class TileBounds(
+            val tileX: Int,
+            val tileY: Int,
+            var minIx: Int,
+            var maxIx: Int,
+            var minIy: Int,
+            var maxIy: Int
+        )
+        val tileBoundsMap = HashMap<String, TileBounds>(4)
+
+        val denom = (safeGridSize - 1).toDouble()
+        for (row in 0 until safeGridSize) {
+            val yNorm = 1.0 - (row * 2.0 / denom) // +1 North (top), -1 South (bottom)
+            val cLat = latitude + yNorm * safeRadiusKm * degPerKmLat
+            for (col in 0 until safeGridSize) {
+                val xNorm = (col * 2.0 / denom) - 1.0 // -1 West (left), +1 East (right)
+                val rawLon = longitude + xNorm * safeRadiusKm * degPerKmLon
+                val cLon = ((rawLon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+                val idx = row * safeGridSize + col
+                cellLats[idx] = cLat
+                cellLons[idx] = cLon
+                val cell = if (cLat in -65.0..75.0) cellFor(cLat, cLon) else null
+                gridCells[idx] = cell
+                if (cell != null) {
+                    val b = tileBoundsMap[cell.tileKey]
+                    if (b == null) {
+                        tileBoundsMap[cell.tileKey] = TileBounds(cell.tileX, cell.tileY, cell.ix, cell.ix, cell.iy, cell.iy)
+                    } else {
+                        if (cell.ix < b.minIx) b.minIx = cell.ix
+                        if (cell.ix > b.maxIx) b.maxIx = cell.ix
+                        if (cell.iy < b.minIy) b.minIy = cell.iy
+                        if (cell.iy > b.maxIy) b.maxIy = cell.iy
+                    }
+                }
+            }
+        }
+        // Ensure centerCell is included inside center tile bounds
+        val cb = tileBoundsMap[centerCell.tileKey]
+        if (cb == null) {
+            tileBoundsMap[centerCell.tileKey] = TileBounds(centerCell.tileX, centerCell.tileY, centerCell.ix, centerCell.ix, centerCell.iy, centerCell.iy)
+        } else {
+            if (centerCell.ix < cb.minIx) cb.minIx = centerCell.ix
+            if (centerCell.ix > cb.maxIx) cb.maxIx = centerCell.ix
+            if (centerCell.iy < cb.minIy) cb.minIy = centerCell.iy
+            if (centerCell.iy > cb.maxIy) cb.maxIy = centerCell.iy
+        }
+
+        // Fetch up to 4 neighboring tiles concurrently (usually only 1 tile!)
+        val fetchedTiles = coroutineScope {
+            tileBoundsMap.entries.map { (tileKey, bounds) ->
+                async {
+                    val tile = tileDeduplicator.execute(tileKey) {
+                        obtainTile(bounds.tileX, bounds.tileY)
+                    }
+                    tileKey to tile
+                }
+            }.awaitAll().toMap()
+        }
+
+        val centerTile = fetchedTiles[centerCell.tileKey] ?: run {
+            tileFailureUntil[centerCell.tileKey] = System.currentTimeMillis() + FAILURE_BACKOFF_MS
+            return@withContext null
+        }
+        tileFailureUntil.remove(centerCell.tileKey)
+
+        // Decode only the needed rectangular band of each fetched tile
+        val decodedBands = HashMap<String, Pair<TileBounds, IntArray>>(tileBoundsMap.size)
+        for ((tileKey, bounds) in tileBoundsMap) {
+            val tile = fetchedTiles[tileKey] ?: continue
+            val band = decodeRowBand(tile.data, bounds.minIy, bounds.maxIy, bounds.minIx, bounds.maxIx) ?: continue
+            decodedBands[tileKey] = bounds to band
+        }
+
+        val lpiGrid = FloatArray(totalCells) { Float.NaN }
+        val sqmGrid = FloatArray(totalCells) { Float.NaN }
+
+        for (idx in 0 until totalCells) {
+            val cell = gridCells[idx] ?: continue
+            val entry = decodedBands[cell.tileKey] ?: continue
+            val (bounds, band) = entry
+            val bandW = bounds.maxIx - bounds.minIx + 1
+            val localRow = cell.iy - bounds.minIy
+            val localCol = cell.ix - bounds.minIx
+            val compressed = band[localRow * bandW + localCol]
+            val lpi = compressedToLpi(compressed)
+            lpiGrid[idx] = lpi.toFloat()
+            sqmGrid[idx] = sqmFromLpi(lpi).toFloat()
+        }
+
+        val centerLpi = decodeLightPollutionIndex(centerTile.data, centerCell.ix, centerCell.iy)
+            ?: return@withContext null
+        val centerSample = SkyBrightnessSample(lightPollutionIndex = centerLpi, atlasYear = centerTile.year)
+        putCachedMemorySample(centerCell.key, centerSample)
+
+        // Identify the closest dark sky spot within [3 km .. radiusKm] providing a meaningful darkening
+        var bestScore = Double.NEGATIVE_INFINITY
+        var bestIdx = -1
+        var bestDistKm = 0.0
+        var bestSqmVal = 0.0
+        var bestLpiVal = 0.0
+
+        for (row in 0 until safeGridSize) {
+            val yNorm = 1.0 - (row * 2.0 / denom)
+            val dyKm = yNorm * safeRadiusKm
+            for (col in 0 until safeGridSize) {
+                val xNorm = (col * 2.0 / denom) - 1.0
+                val dxKm = xNorm * safeRadiusKm
+                val distKm = hypot(dxKm, dyKm)
+                if (distKm < 3.0 || distKm > safeRadiusKm) continue
+                val idx = row * safeGridSize + col
+                val lpi = lpiGrid[idx].toDouble()
+                val sqm = sqmGrid[idx].toDouble()
+                if (!lpi.isFinite() || !sqm.isFinite()) continue
+                val score = sqm - (distKm / safeRadiusKm) * 0.18
+                if (score > bestScore) {
+                    bestScore = score
+                    bestIdx = idx
+                    bestDistKm = distKm
+                    bestSqmVal = sqm
+                    bestLpiVal = lpi
+                }
+            }
+        }
+
+        val minImprovement = if (centerSample.bortleClass > 2) 0.25 else 0.35
+        val bestSpot = if (bestIdx >= 0 && bestSqmVal >= centerSample.sqm + minImprovement) {
+            val bRow = bestIdx / safeGridSize
+            val bCol = bestIdx % safeGridSize
+            val spotLat = cellLats[bestIdx]
+            val spotLon = cellLons[bestIdx]
+            val bearing = computeBearingDeg(latitude, longitude, spotLat, spotLon)
+            val hDistKm = haversineKm(latitude, longitude, spotLat, spotLon).coerceAtLeast(bestDistKm)
+            DarkSkySpot(
+                latitude = spotLat,
+                longitude = spotLon,
+                distanceKm = hDistKm,
+                bearingDeg = bearing,
+                compassDirection = compassLabelFromBearing(bearing),
+                estimatedDriveMin = estimateDriveMinutes(hDistKm),
+                lightPollutionIndex = bestLpiVal,
+                sqm = bestSqmVal,
+                bortleClass = bortleClassFromZone(zoneFromLpi(bestLpiVal)),
+                normX = (bCol / denom).toFloat(),
+                normY = (bRow / denom).toFloat()
+            )
+        } else {
+            null
+        }
+
+        LocalLightPollutionMap(
+            centerLat = latitude,
+            centerLon = longitude,
+            radiusKm = safeRadiusKm,
+            atlasYear = centerTile.year,
+            gridSize = safeGridSize,
+            lpiGrid = lpiGrid,
+            sqmGrid = sqmGrid,
+            centerSample = centerSample,
+            bestSpot = bestSpot
+        )
+    }
+
+    /** Pure O(1) lookup for interactive map tap at normalized canvas coordinates (0..1). */
+    fun sampleGridPoint(map: LocalLightPollutionMap, normX: Float, normY: Float): DarkSkySpot? {
+        if (map.gridSize < 2 || map.lpiGrid.size < map.gridSize * map.gridSize) return null
+        val clampedX = normX.coerceIn(0f, 1f)
+        val clampedY = normY.coerceIn(0f, 1f)
+        val maxIdx = map.gridSize - 1
+        val col = (clampedX * maxIdx).roundToInt().coerceIn(0, maxIdx)
+        val row = (clampedY * maxIdx).roundToInt().coerceIn(0, maxIdx)
+        val idx = row * map.gridSize + col
+        val lpi = map.lpiGrid[idx].toDouble()
+        val sqm = map.sqmGrid[idx].toDouble()
+        if (!lpi.isFinite() || !sqm.isFinite()) return null
+
+        val denom = maxIdx.toDouble()
+        val xNorm = (col * 2.0 / denom) - 1.0
+        val yNorm = 1.0 - (row * 2.0 / denom)
+        val degPerKmLat = 1.0 / 111.32
+        val cosLat = cos(Math.toRadians(map.centerLat)).coerceAtLeast(0.15)
+        val degPerKmLon = 1.0 / (111.32 * cosLat)
+        val spotLat = (map.centerLat + yNorm * map.radiusKm * degPerKmLat).coerceIn(-65.0, 75.0)
+        val rawLon = map.centerLon + xNorm * map.radiusKm * degPerKmLon
+        val spotLon = ((rawLon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+        val distKm = haversineKm(map.centerLat, map.centerLon, spotLat, spotLon)
+        val bearing = computeBearingDeg(map.centerLat, map.centerLon, spotLat, spotLon)
+        return DarkSkySpot(
+            latitude = spotLat,
+            longitude = spotLon,
+            distanceKm = distKm,
+            bearingDeg = bearing,
+            compassDirection = if (distKm < 0.8) "Sur place" else compassLabelFromBearing(bearing),
+            estimatedDriveMin = if (distKm < 0.8) 0 else estimateDriveMinutes(distKm),
+            lightPollutionIndex = lpi,
+            sqm = sqm,
+            bortleClass = bortleClassFromZone(zoneFromLpi(lpi)),
+            normX = (col / denom).toFloat(),
+            normY = (row / denom).toFloat()
+        )
+    }
+
+    fun compassLabelFromBearing(bearingDeg: Double): String {
+        val norm = ((bearingDeg % 360.0) + 360.0) % 360.0
+        val sector = ((norm + 22.5) / 45.0).toInt() % 8
+        return when (sector) {
+            0 -> "Nord"
+            1 -> "Nord-Est"
+            2 -> "Est"
+            3 -> "Sud-Est"
+            4 -> "Sud"
+            5 -> "Sud-Ouest"
+            6 -> "Ouest"
+            else -> "Nord-Ouest"
+        }
+    }
+
+    fun estimateDriveMinutes(distanceKm: Double): Int =
+        ((distanceKm * 1.25 / 55.0) * 60.0).roundToInt().coerceAtLeast(3)
+
+    private fun computeBearingDeg(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val phi1 = Math.toRadians(lat1)
+        val phi2 = Math.toRadians(lat2)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val y = sin(dLon) * cos(phi2)
+        val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLon)
+        return ((Math.toDegrees(atan2(y, x)) % 360.0) + 360.0) % 360.0
+    }
+
+    private fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2.0) * sin(dLat / 2.0) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+            sin(dLon / 2.0) * sin(dLon / 2.0)
+        return r * 2.0 * atan2(kotlin.math.sqrt(a), kotlin.math.sqrt((1.0 - a).coerceAtLeast(0.0)))
     }
 
     private fun persistSampleBounded(context: Context, key: String, sample: SkyBrightnessSample) {
@@ -223,16 +553,14 @@ object LightPollutionAtlasService {
         }
     }
 
-    private suspend fun obtainTile(cell: AtlasCell): DecodedTile? {
-        val cached = lastTile
-        if (cached != null && cached.tileKey == cell.tileKey) {
-            return cached
-        }
+    private suspend fun obtainTile(tileX: Int, tileY: Int): DecodedTile? {
+        val key = "${tileX}_${tileY}"
+        synchronized(tileLock) { tileCache[key] }?.let { return it }
         for (year in ATLAS_YEARS) {
-            when (val result = downloadTile(year, cell.tileX, cell.tileY)) {
+            when (val result = downloadTile(year, tileX, tileY)) {
                 is TileDownload.Ok -> {
-                    val decoded = DecodedTile(cell.tileKey, year, result.data)
-                    lastTile = decoded
+                    val decoded = DecodedTile(key, tileX, tileY, year, result.data)
+                    synchronized(tileLock) { tileCache[key] = decoded }
                     return decoded
                 }
                 TileDownload.NotFound -> continue // newest year not published yet → previous year
@@ -304,7 +632,7 @@ object LightPollutionAtlasService {
      * Same delta-decoding as the atlas viewer: first 2 bytes = absolute value of the lower-left corner,
      * then signed 1-byte deltas along the first column (latitude) and along the target row (longitude).
      */
-    private fun decodeLightPollutionIndex(data: ByteArray, ix: Int, iy: Int): Double? {
+    internal fun decodeLightPollutionIndex(data: ByteArray, ix: Int, iy: Int): Double? {
         if (data.size < TILE_BYTES) return null
         var compressed = 128 * data[0].toInt() + data[1].toInt()
         for (i in 1 until iy) {
@@ -314,7 +642,51 @@ object LightPollutionAtlasService {
         for (i in 1 until ix) {
             compressed += data[rowBase + i].toInt()
         }
+        return compressedToLpi(compressed)
+    }
+
+    internal fun compressedToLpi(compressed: Int): Double {
         val lpi = (5.0 / 195.0) * (exp(0.0195 * compressed) - 1.0)
-        return if (lpi.isFinite()) lpi.coerceAtLeast(0.0) else null
+        return if (lpi.isFinite()) lpi.coerceAtLeast(0.0) else 0.0
+    }
+
+    /**
+     * Decodes a rectangular cell sub-band [minIy..maxIy] x [minIx..maxIx] in a single linear sweep,
+     * making full 65x65 local light-pollution map extraction ~150x faster than repeated point queries.
+     */
+    internal fun decodeRowBand(
+        data: ByteArray,
+        minIy: Int,
+        maxIy: Int,
+        minIx: Int,
+        maxIx: Int
+    ): IntArray? {
+        if (data.size < TILE_BYTES) return null
+        if (minIy < 1 || maxIy < minIy || maxIy > TILE_SIDE) return null
+        if (minIx < 1 || maxIx < minIx || maxIx > TILE_SIDE) return null
+        val bandWidth = maxIx - minIx + 1
+        val bandHeight = maxIy - minIy + 1
+        val out = IntArray(bandWidth * bandHeight)
+        var colVal = 128 * data[0].toInt() + data[1].toInt()
+        for (y in 1..maxIy) {
+            if (y >= minIy) {
+                var v = colVal
+                val rowOutBase = (y - minIy) * bandWidth
+                if (minIx == 1) {
+                    out[rowOutBase] = v
+                }
+                val rowBase = TILE_SIDE * (y - 1) + 1
+                for (x in 2..maxIx) {
+                    v += data[rowBase + (x - 1)].toInt()
+                    if (x >= minIx) {
+                        out[rowOutBase + (x - minIx)] = v
+                    }
+                }
+            }
+            if (y < maxIy) {
+                colVal += data[TILE_SIDE * y + 1].toInt()
+            }
+        }
+        return out
     }
 }

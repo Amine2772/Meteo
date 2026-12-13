@@ -1455,6 +1455,12 @@ fun AstroNightSkyCard(
                         )
                     }
 
+                    // 3B-bis. Interactive Global VIIRS Light-Pollution "Spot Astro" Map
+                    AstroSpotMapCard(
+                        city = city,
+                        refreshKey = current.timeFormatted
+                    )
+
                     // 3C. Visible Naked-Eye Planets Tonight (Real NASA JPL J2000 Ephemeris)
                     Column(
                         modifier = Modifier
@@ -1880,18 +1886,7 @@ private fun atlasBortleProfile(
     city: fr.meteomeru.app.data.model.CityLocation,
     atlas: fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample
 ): BortleProfile {
-    val zone = atlas.zone
-    val bortleClass = when (zone) {
-        "0", "1a" -> 1
-        "1b", "2a" -> 2
-        "2b" -> 3
-        "3a", "3b" -> 4
-        "4a", "4b" -> 5
-        "5a", "5b" -> 6
-        "6a", "6b" -> 7
-        "7a" -> 8
-        else -> 9
-    }
+    val bortleClass = atlas.bortleClass
     val label = when (bortleClass) {
         1 -> "Ciel noir exceptionnel"
         2 -> "Ciel très sombre"

@@ -41,6 +41,20 @@ enum class AlertTriggerType(
         notificationId = 3103,
         cooldownMs = 18L * 60L * 60L * 1000L, // Once per morning
         highPriority = false
+    ),
+    ASTRO_NIGHT(
+        key = "astro_night",
+        channelId = WeatherNotificationHelper.CHANNEL_ASTRO,
+        notificationId = 3104,
+        cooldownMs = 18L * 60L * 60L * 1000L, // Once per clear evening
+        highPriority = false
+    ),
+    AURORA_ALERT(
+        key = "aurora_alert",
+        channelId = WeatherNotificationHelper.CHANNEL_ASTRO,
+        notificationId = 3105,
+        cooldownMs = 8L * 60L * 60L * 1000L,
+        highPriority = true
     )
 }
 
@@ -91,13 +105,22 @@ class WeatherAlertWorker(
                 TimeZone.getTimeZone("Europe/Paris")
             }
             val localHour = Calendar.getInstance(cityTz).get(Calendar.HOUR_OF_DAY)
+            val enableAstroAurora = WeatherNotificationPrefs.astroAuroraAlertsFlow.value
+            val spaceWeather = if (enableAstroAurora && (localHour in 17..23 || localHour in 0..4)) {
+                runCatching { fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather() }.getOrNull()
+            } else {
+                null
+            }
 
             val triggers = evaluateNotificationTriggers(
                 report = report,
                 localHourOfDay = localHour,
                 enableVigilance = WeatherNotificationPrefs.vigilanceAlertsFlow.value,
                 enableRain = WeatherNotificationPrefs.rainNextHourAlertsFlow.value,
-                enableInversion = WeatherNotificationPrefs.morningInversionAlertsFlow.value
+                enableInversion = WeatherNotificationPrefs.morningInversionAlertsFlow.value,
+                enableAstroAurora = enableAstroAurora,
+                cityLatitude = anchorCity.latitude,
+                spaceWeather = spaceWeather
             )
 
             if (report.generalVigilance < VigilanceLevel.ORANGE) {
@@ -159,7 +182,11 @@ class WeatherAlertWorker(
             localHourOfDay: Int,
             enableVigilance: Boolean,
             enableRain: Boolean,
-            enableInversion: Boolean
+            enableInversion: Boolean,
+            enableAstroAurora: Boolean = false,
+            cityLatitude: Double = 49.2358,
+            spaceWeather: fr.meteomeru.app.data.model.SpaceWeatherInfo? = null,
+            nowMillis: Long = System.currentTimeMillis()
         ): List<WeatherAlertTrigger> {
             val triggers = mutableListOf<WeatherAlertTrigger>()
 
@@ -213,7 +240,73 @@ class WeatherAlertWorker(
                 }
             }
 
+            // 4. Geomagnetic Aurora alert (evaluated globally for any tracked city's latitude)
+            if (enableAstroAurora && (localHourOfDay in 17..23 || localHourOfDay in 0..4) && spaceWeather?.isLiveData == true) {
+                val probableKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(cityLatitude)
+                val photoKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(cityLatitude)
+                if (photoKp != null && spaceWeather.kpIndex >= photoKp) {
+                    val evalSlots = report.hourly.take(6)
+                    val avgClouds = if (evalSlots.isNotEmpty()) {
+                        evalSlots.map(::estimateSlotCloudCover).average().toInt()
+                    } else {
+                        estimateCodeCloudCover(report.current.weatherCode)
+                    }
+                    if (avgClouds <= 55) {
+                        val horizonDir = if (cityLatitude >= 0.0) "Nord" else "Sud"
+                        val isProbable = probableKp != null && spaceWeather.kpIndex >= probableKp
+                        val kpStr = String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)
+                        triggers.add(
+                            WeatherAlertTrigger(
+                                type = AlertTriggerType.AURORA_ALERT,
+                                title = if (isProbable) {
+                                    "Aurore visible probable • ${report.cityName}"
+                                } else {
+                                    "Aurore photo possible • ${report.cityName}"
+                                },
+                                message = if (isProbable) {
+                                    "Activité NOAA Kp $kpStr et ciel dégagé (~$avgClouds% nuages) : observez l'horizon $horizonDir dès la nuit tombée !"
+                                } else {
+                                    "Kp $kpStr (~$avgClouds% nuages) : aurore faible capturable en pose longue vers l'horizon $horizonDir."
+                                }
+                            )
+                        )
+                    }
+                }
+            }
+
+            // 5. Clear Dark Astro Night alert in early evening (17h..21h)
+            if (enableAstroAurora && localHourOfDay in 17..21) {
+                val nightSlots = report.hourly.take(8)
+                if (nightSlots.isNotEmpty()) {
+                    val avgCloud = nightSlots.map(::estimateSlotCloudCover).average().toInt()
+                    val maxRainProb = nightSlots.maxOf { it.precipitationProbability }
+                    val moonInfo = fr.meteomeru.app.ui.components.MoonCalculator.calculateCurrentMoon(nowMillis)
+                    if (avgCloud <= 22 && maxRainProb < 20 && (moonInfo.illuminationPercent <= 35 || avgCloud <= 12)) {
+                        triggers.add(
+                            WeatherAlertTrigger(
+                                type = AlertTriggerType.ASTRO_NIGHT,
+                                title = "Soirée Astro favorable • ${report.cityName}",
+                                message = "Ciel très dégagé (~$avgCloud% nuages) et Lune à ${moonInfo.illuminationPercent}% (${moonInfo.phaseName}). Ouvrez la carte Spot Astro !"
+                            )
+                        )
+                    }
+                }
+            }
+
             return triggers
+        }
+
+        private fun estimateSlotCloudCover(slot: fr.meteomeru.app.data.model.HourlyForecast): Int {
+            slot.cloudCoverPercent?.let { return it.coerceIn(0, 100) }
+            return estimateCodeCloudCover(slot.weatherCode)
+        }
+
+        private fun estimateCodeCloudCover(weatherCode: Int): Int = when (weatherCode) {
+            0 -> 5
+            1 -> 20
+            2 -> 50
+            3 -> 85
+            else -> 95
         }
     }
 }

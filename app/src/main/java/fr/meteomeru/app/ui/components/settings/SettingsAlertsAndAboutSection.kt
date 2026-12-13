@@ -173,6 +173,7 @@ internal fun SettingsAlertsNotificationCard() {
     val vigilanceEnabled by WeatherNotificationPrefs.vigilanceAlertsFlow.collectAsStateWithLifecycle()
     val rainEnabled by WeatherNotificationPrefs.rainNextHourAlertsFlow.collectAsStateWithLifecycle()
     val inversionEnabled by WeatherNotificationPrefs.morningInversionAlertsFlow.collectAsStateWithLifecycle()
+    val astroAuroraEnabled by WeatherNotificationPrefs.astroAuroraAlertsFlow.collectAsStateWithLifecycle()
     var permissionDeniedNote by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -244,7 +245,7 @@ internal fun SettingsAlertsNotificationCard() {
                             text = if (alertsEnabled) {
                                 "Surveillance horaire active (WorkManager)"
                             } else {
-                                "Vigilance Orange/Rouge, pluie 1h & brouillard matinal"
+                                "Vigilance, pluie 1h, brouillard & soirée Astro/Aurores"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = if (alertsEnabled) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
@@ -325,6 +326,15 @@ internal fun SettingsAlertsNotificationCard() {
                         testTag = "toggle_alert_inversion",
                         onCheckedChange = {
                             WeatherNotificationPrefs.setMorningInversionAlerts(context, it)
+                        }
+                    )
+                    NotificationSubToggleRow(
+                        title = "Soirée Astro & Aurores boréales",
+                        subtitle = "Prévient en soirée si ciel dégagé sans Lune ou activité aurore (Kp) favorable",
+                        checked = astroAuroraEnabled,
+                        testTag = "toggle_alert_astro",
+                        onCheckedChange = {
+                            WeatherNotificationPrefs.setAstroAuroraAlerts(context, it)
                         }
                     )
                 }

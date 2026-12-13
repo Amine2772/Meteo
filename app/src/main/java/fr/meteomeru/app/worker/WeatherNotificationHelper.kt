@@ -19,6 +19,7 @@ object WeatherNotificationHelper {
     const val CHANNEL_VIGILANCE = "meteo_meru_vigilance"
     const val CHANNEL_RAIN = "meteo_meru_rain"
     const val CHANNEL_INVERSION = "meteo_meru_inversion"
+    const val CHANNEL_ASTRO = "meteo_meru_astro"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -45,6 +46,13 @@ object WeatherNotificationHelper {
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Alerte brouillard et risque d'inversion thermique le matin"
+            },
+            NotificationChannel(
+                CHANNEL_ASTRO,
+                "Soirée Astro & Aurores",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Alerte ciel nocturne idéal et aurores boréales / australes"
             }
         )
         channels.forEach { nm.createNotificationChannel(it) }
