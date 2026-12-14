@@ -5,7 +5,7 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 ![Android](https://img.shields.io/badge/Android-API%2024%E2%80%9336-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
-![Version](https://img.shields.io/badge/Version-3.1.0%20(Build%2024)-06B6D4)
+![Version](https://img.shields.io/badge/Version-3.6.0%20(Build%2029)-06B6D4)
 ![Confidentialité](https://img.shields.io/badge/Cl%C3%A9s%20API-0%20requise-10B981)
 ![Licence](https://img.shields.io/badge/Licence-MIT-blue.svg)
 
@@ -20,7 +20,7 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 - **Planificateur d'Activités (24h) & Garde-Robe Intelligente** : calcul automatique des meilleurs créneaux horaires pour **Course, Vélo, Séchage du linge, Jardin/Auto et Photo (Golden Hour)**, accompagné de micro-badges vestimentaires contextuels.
 - **Vigilance officielle & Santé** : alertes départementales **Météo-France / MeteoAlarm**, détection des tempêtes nommées, qualité de l'air européenne (**EAQI**) et pollens **Copernicus CAMS** (6 taxons, indice RAEP).
 - **Mobilité, Habitat & Micro-climat** : conseils vélo/route, conseiller d'aération VMC (humidité absolue en g/m³), alerte fenêtres de toit, état des sentiers forestiers et détection d'inversion thermique dans la cuvette de l'Esches.
-- **Astronomie, Espace & Climat** : trajectoire solaire, Lune 3D procédurale, frise de vraie nuit noire, classe de Bortle, météo spatiale **NOAA SWPC** (indice Kp & aurores) et archives climatiques **ERA5 (1991–2020)**.
+- **Astronomie, Espace & Climat** : trajectoire solaire, Lune 3D procédurale, frise de vraie nuit noire, classe de Bortle et carte interactive **Spot Astro** (VIIRS mondial 15–50 km avec détection du meilleur ciel noir et itinéraire), météo spatiale **NOAA SWPC** (indice Kp, alertes **Nuit Astro & Aurores** automatiques) et archives climatiques **ERA5 (1991–2020)**.
 - **Immersion, Personnalisation & Partage Studio** : tableau de bord modulable par carte, onglets villes avec températures en direct et rafraîchissement global des favoris, atmosphère 3D adaptative, synthétiseur d'ambiance sonore **DSP 4 couches** 100 % local, icône d'application dynamique, widget **Jetpack Glance** adaptatif (2×2 / 4×2 / 4×3) sur la ville de votre choix, alertes locales **WorkManager** et partage d'image PNG enrichie (qualité de l'air + prévisions 6h).
 
 ---

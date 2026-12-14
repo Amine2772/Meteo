@@ -18,6 +18,75 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.6.0",
+            buildNumber = 29,
+            releaseDate = "14 Décembre 2026",
+            title = "Audit Complet v3 : Sécurité Frontalière & RGPD, Alertes Nocturnes, Perf 120 Hz & VIIRS IO",
+            isMajor = true,
+            changes = listOf(
+                "🔴 [CRITIQUE] Sécurité, RGPD & Réseau : Saut de la persistance Room SQLite pour les positions GPS, fermeture garantie des réponses OkHttp sur annulation, filtre countryCode anti-faux-positifs frontaliers (Vigilance Météo-France) et verrouillage spinner GPS corrigé",
+                "🟠 [MAJEUR] Alertes Nocturnes & Cycle de Vie : Canal dédié Aurores boréales, filtrage strictement nocturne (!isDay) pour Astro/Aurores, calculs polaires/minuit fiabilisés, goAsync() sur le widget Glance, reprise permission GPS ON_RESUME et sérialisation sans courses des gestionnaires",
+                "⚡ [PERFORMANCE] VIIRS IO, Radar par Lots & 120 Hz : Précalcul ARGB de la carte pollution lumineuse sur Dispatchers.IO (@Immutable), tuiles radar limitées à 6 téléchargements groupés (putAll), comparateur multi-modèles allégé et suppression du uiState redondant (pluie fluide conservée au scroll vertical)",
+                "🔵 [PRÉCISION] Radar & Carte Astro : Carte VIIRS isotrope 1:1, recentrage fluide ±0,5 tuile et dimensionnement plein écran 20:9, fournisseur GPS le plus frais et repli géo-API pour communes/codes postaux français",
+                "🟢 [ERGONOMIE] Mode Clair, Audio DSP & Backup : Liste blanche explicite Auto Backup, correctifs contrastes mode clair (.readableOnSurface), garde-fous NaN/isFinite (DSP audio, climat, pollens, activités, Beaufort) et purge/ellipsage du partage PNG"
+            )
+        ),
+        VersionRelease(
+            version = "3.5.0",
+            buildNumber = 28,
+            releaseDate = "13 Décembre 2026",
+            title = "Carte Interactive « Spot Astro » VIIRS, Alertes Astro/Aurores & Standards Communauté",
+            isMajor = true,
+            changes = listOf(
+                "🟣 [ASTRO] Carte Interactive « Spot Astro » Mondiale : Visualisation satellite NOAA/Lorenz VIIRS autour de n'importe quelle ville (rayon 15 / 30 / 50 km), détection du meilleur ciel noir, sondage tactile et itinéraire GPS en un clic",
+                "🟠 [MAJEUR] Alertes Automatiques Nuit Astro & Aurores : Notification locale lorsque le ciel est dégagé et la Lune favorable ou l'indice géomagnétique Kp suffisant selon la latitude de votre ville",
+                "⚡ [PERFORMANCE] Fluide 60/120 Hz & LTPO : Rythme pluie 60 fps LTPO, polices réelles Outfit et Plus Jakarta Sans intégrées, suppression du double padding de barre de navigation et mise en cache des Stroke",
+                "🔵 [PRÉCISION] Fiabilité Données & Migration Room : Garde géographique des codes postaux, grammaire vigilance Météo-France suspendue, migration Room 1→2 sécurisée et cache atlas VIIRS borné",
+                "🟢 [ERGONOMIE] Mode Clair, 360dp & Open Source : Contraste mode clair renforcé sur l'ensemble des cartes, ajustements écrans compacts 360dp, icône notification 24dp et standards GitHub (Licence MIT, Sécurité, Contribution)"
+            )
+        ),
+        VersionRelease(
+            version = "3.4.0",
+            buildNumber = 27,
+            releaseDate = "9 Décembre 2026",
+            title = "Moteur d'Astronomie Sphérique, Atlas VIIRS Mondial & Audit Performance / Sécurité",
+            isMajor = true,
+            changes = listOf(
+                "🟣 [ASTRO] Moteur d'Astronomie Sphérique Réel : Calcul exact de la visibilité de la Voie lactée, positions des planètes visibles à l'œil nu, crépuscules astronomiques et rafraîchissement NOAA Kp/vent solaire au démarrage",
+                "🟣 [ASTRO] Atlas Mondial VIIRS pour Toutes les Villes : Mesure réelle de la brillance du ciel (SQM & classe de Bortle) via tuiles satellites 5°×5° sur l'ensemble du globe, sans aucune clé API",
+                "⚡ [PERFORMANCE] APK Allégé & Audio DSP Optimisé : Suppression de kotlin-reflect (-2,5 Mo), synthèse DSP 4 couches à cadence de contrôle, widget à consommation nulle (updatePeriod=0) et requêtes ERA5 parallélisées",
+                "🔴 [CRITIQUE] Audit Sécurité, Mémoire & Rafraîchissement : Actualisation manuelle 1-tap garantie sans conflit de déduplication, règles Auto Backup privées, élimination des fuites bitmaps radar et crash DST corrigé",
+                "🟢 [ERGONOMIE] Pluie 3D Continue au Scroll & Vigilances : Maintien de l'animation de pluie pendant le défilement vertical, textes d'alerte Météo-France capitalisés/nettoyés et carte Hero compacte préservée"
+            )
+        ),
+        VersionRelease(
+            version = "3.3.0",
+            buildNumber = 26,
+            releaseDate = "6 Décembre 2026",
+            title = "Éradication des ANR 120 Hz, Stack Android 2026 & Fiabilisation Globale des Sources",
+            isMajor = true,
+            changes = listOf(
+                "🔴 [CRITIQUE] Éradication Définitive des Gels ANR : Suppression de la récursion DerivedSnapshotState dans LazyColumn au changement de ville, retrait des IPC MotionPolicy sur le thread principal et stabilisation d'AutoResizedText",
+                "⚡ [ARCHITECTURE] Montée de Stack Android 2026 (SDK 36) : Migration Compose BOM 2026.06, Lifecycle 2.10, Room 2.8.5, WorkManager 2.11, Glance 1.2, OkHttp 5.3, Retrofit 3.0 et KSP 2.3.14",
+                "🔵 [PRÉCISION] Fiabilisation 100 % des Calculs : Harmonisation météo, pollens, qualité de l'air, sol, astronomie, bascule jour/nuit astronomique en direct et PullToRefreshBox débloqué",
+                "🟢 [ERGONOMIE] Géolocalisation Android 13+ & Radar Dédupliqué : Géocodage asynchrone moderne, requêtes radar dédupliquées et barre d'onglets villes ancrée hors du pager"
+            )
+        ),
+        VersionRelease(
+            version = "3.2.0",
+            buildNumber = 25,
+            releaseDate = "6 Décembre 2026",
+            title = "Refonte UX, Radar Pluie Plein Écran, Planificateur 24h, Atmosphère 3D & Partage Studio",
+            isMajor = true,
+            changes = listOf(
+                "🟠 [MAJEUR] Radar Pluie Plein Écran & Pluie dans l'Heure : Superposition RainViewer + ArcGIS avec glisser illimité, zoom pincé jusqu'au niveau 11, vitesse 1×/2× et prévision 15 min dans l'heure",
+                "🟠 [MAJEUR] Planificateur 24h, Comparateur 3 Modèles & Partage Studio : Meilleurs créneaux Course/Vélo/Linge/Jardin/Photo, garde-robe intelligente, consensus AROME/Multi-Sources/ECMWF et carte PNG partagée enrichie",
+                "🟣 [IMMERSION] Atmosphère 3D (11 Scénarios) & Animations 120 Hz : Ciels dynamiques inspirés HyperOS, compteur odomètre, reflets verre, étoiles filantes et boussole plus court chemin",
+                "🟢 [ERGONOMIE] Réglages 3 Onglets & Tableau de Bord Modulable : Cartes activables individuellement, températures en direct dans les onglets villes, widget Glance responsive (2×2 / 4×2 / 4×3) sur ville choisie",
+                "🔵 [CONFIDENTIALITÉ] 100 % Sans Publicité & Namespace Propre : Suppression complète de tout SDK/code publicitaire, migration du package fr.meteomeru.app et mise en conformité RGPD"
+            )
+        ),
+        VersionRelease(
             version = "3.1.0",
             buildNumber = 24,
             releaseDate = "25 Octobre 2026",

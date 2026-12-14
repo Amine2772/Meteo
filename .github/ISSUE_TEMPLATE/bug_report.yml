@@ -40,7 +40,7 @@ body:
     attributes:
       label: Version de l'application
       description: Visible dans Paramètres → À propos ou dans le diagnostic.
-      placeholder: "ex. 3.1.0 (Build 24)"
+      placeholder: "ex. 3.6.0 (Build 29)"
     validations:
       required: true
   - type: input

@@ -10,8 +10,8 @@ Seule la branche courante publiée est maintenue avec des correctifs de sécurit
 
 | Version | Prise en charge |
 | :--- | :---: |
-| `3.1.x` | ✅ Oui |
-| `< 3.1.0` | ❌ Non |
+| `3.6.x` | ✅ Oui |
+| `< 3.6.0` | ❌ Non |
 
 ---
 
@@ -26,7 +26,7 @@ Si vous découvrez une faille de sécurité, une fuite potentielle de données o
 
 Merci d'inclure autant de détails que possible pour faciliter la reproduction et la correction :
 
-- Version de l'application concernée (ex. `3.1.0`) et version d'Android ;
+- Version de l'application concernée (ex. `3.6.0`) et version d'Android ;
 - Composant ou fichier source concerné ;
 - Étapes de reproduction ou preuve de concept ;
 - Impact potentiel évalué.

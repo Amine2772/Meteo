@@ -646,7 +646,14 @@ private fun parseChangelogEntry(change: String): Triple<String?, Color?, String>
         change.contains("[") && change.contains("]") -> {
             val tag = change.substringAfter("[").substringBefore("]")
             val rest = change.substringAfter("]").trim().removePrefix(":").trim()
-            Triple(tag, Color(0xFF10B981), rest)
+            val badgeColor = when {
+                change.startsWith("🔴") -> Color(0xFFEF4444)
+                change.startsWith("🟠") || change.startsWith("⚡") -> Color(0xFFF59E0B)
+                change.startsWith("🔵") -> Color(0xFF06B6D4)
+                change.startsWith("🟣") -> Color(0xFFA855F7)
+                else -> Color(0xFF10B981)
+            }
+            Triple(tag, badgeColor, rest)
         }
         else -> Triple(null, null, change)
     }
@@ -664,7 +671,7 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
-                    text = "Mise à jour : 13 décembre 2026 • v${AppVersionInfo.currentVersionName}",
+                    text = "Mise à jour : 14 décembre 2026 • v${AppVersionInfo.currentVersionName}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
