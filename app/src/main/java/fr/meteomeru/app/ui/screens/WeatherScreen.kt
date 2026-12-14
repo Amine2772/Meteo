@@ -163,6 +163,8 @@ fun WeatherScreen(
         }
     }
 
+    val currentGpsPermissionGranted by rememberUpdatedState(isGpsPermissionGranted)
+
     // Re-check location permission on resume (e.g. granted/revoked in Android System Settings or expired one-time grant)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         coroutineScope.launch {
@@ -211,7 +213,6 @@ fun WeatherScreen(
     val currentCities by rememberUpdatedState(cities)
     val currentSelectedIndex by rememberUpdatedState(selectedCityIndex)
     val currentCitiesInitialized by rememberUpdatedState(isCitiesInitialized)
-    val currentGpsPermissionGranted by rememberUpdatedState(isGpsPermissionGranted)
 
     var activePageSectionIndex by remember { mutableIntStateOf(0) }
     var activePageHeroVisible by remember { mutableStateOf(true) }
