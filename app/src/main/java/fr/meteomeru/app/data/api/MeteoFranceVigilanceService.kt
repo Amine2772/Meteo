@@ -898,20 +898,22 @@ object MeteoFranceVigilanceService {
             "Analyse seuils prévisionnels (Open-Meteo)"
         }
 
-        val slice24 = hourly.take(28)
+        val slice24 = hourly.take(24)
+        val slice28 = hourly.take(28)
         val todayDaily = daily.firstOrNull()
         val tomorrowDaily = daily.getOrNull(1)
-        val firstIsoDate = slice24.firstOrNull()?.timeFormatted?.substringBefore("T")
+        val firstIsoDate = slice28.firstOrNull()?.timeFormatted?.substringBefore("T")
 
         // Find peak wind gusts & timing over next 28h + J/J+1 daily max
-        val peakGustEntry = slice24.maxByOrNull { it.windGusts }
+        val peakGustEntry = slice28.maxByOrNull { it.windGusts }
         val maxGust24h = maxOf(
             current.windGusts,
             peakGustEntry?.windGusts ?: 0.0,
             todayDaily?.windGustsMax ?: 0.0,
             tomorrowDaily?.windGustsMax ?: 0.0
         )
-        val isPeakTomorrow = peakGustEntry != null && firstIsoDate != null &&
+        val hourlyMatchesPeak = (peakGustEntry?.windGusts ?: 0.0) >= maxGust24h - 1.0
+        val isPeakTomorrow = hourlyMatchesPeak && peakGustEntry != null && firstIsoDate != null &&
             !peakGustEntry.timeFormatted.startsWith(firstIsoDate)
         val peakGustHourLabel = when {
             current.windGusts >= maxGust24h - 1.0 -> if (current.timeFormatted.isNotBlank()) {
@@ -919,8 +921,8 @@ object MeteoFranceVigilanceService {
             } else {
                 "en cours"
             }
-            peakGustEntry != null && isPeakTomorrow -> "demain vers ${peakGustEntry.hourLabel}"
-            peakGustEntry != null -> "aujourd'hui vers ${peakGustEntry.hourLabel}"
+            hourlyMatchesPeak && peakGustEntry != null && isPeakTomorrow -> "demain vers ${peakGustEntry.hourLabel}"
+            hourlyMatchesPeak && peakGustEntry != null -> "aujourd'hui vers ${peakGustEntry.hourLabel}"
             (tomorrowDaily?.windGustsMax ?: 0.0) >= maxGust24h - 1.0 -> "demain (${tomorrowDaily?.dayOfWeek ?: "J+1"})"
             else -> "dans les prochaines 24h"
         }
@@ -930,7 +932,7 @@ object MeteoFranceVigilanceService {
         val resolvedStormName = resolveActiveStormOrTornadoName(
             maxGustKmh = maxGust24h,
             surfacePressureHpa = current.surfacePressure,
-            hasThunderstorm = slice24.any { it.weatherCode in listOf(95, 96, 99) } || current.weatherCode in listOf(95, 96, 99),
+            hasThunderstorm = slice28.any { it.weatherCode in listOf(95, 96, 99) } || current.weatherCode in listOf(95, 96, 99),
             deptCode = deptCode,
             remoteEventName = remoteNamedStorm
         )

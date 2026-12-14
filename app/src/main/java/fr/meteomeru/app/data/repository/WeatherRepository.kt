@@ -1094,6 +1094,20 @@ class WeatherRepository @JvmOverloads constructor(
 
         val riseMin = todaySunriseIso?.let { parseMinutesFromIso(it, cityTz) }
         val setMin = todaySunsetIso?.let { parseMinutesFromIso(it, cityTz) }
+        val hasValidTodaySun = riseMin != null && setMin != null && riseMin != setMin
+
+        val sunDateSource = dailyDto?.time ?: probDto?.daily?.time ?: emptyList()
+        val sunTimesByDate = HashMap<String, Pair<Int, Int>>(sunDateSource.size)
+        for (dIdx in sunDateSource.indices) {
+            val dKey = sunDateSource.getOrNull(dIdx)?.take(10) ?: continue
+            val sr = (dailyDto?.sunrise?.getOrNull(dIdx) ?: probDto?.daily?.sunrise?.getOrNull(dIdx))
+                ?.let { parseMinutesFromIso(it, cityTz) }
+            val ss = (dailyDto?.sunset?.getOrNull(dIdx) ?: probDto?.daily?.sunset?.getOrNull(dIdx))
+                ?.let { parseMinutesFromIso(it, cityTz) }
+            if (sr != null && ss != null && sr != ss) {
+                sunTimesByDate[dKey] = sr to ss
+            }
+        }
 
         for (i in startHourIndex until hourlyTimes.size) {
             if (i - startHourIndex >= 72) break
@@ -1108,12 +1122,15 @@ class WeatherRepository @JvmOverloads constructor(
             val hum = hourlyDto?.relativeHumidity?.getOrNull(i) ?: 65
             val rawHourIsDay = hourlyDto?.isDay?.getOrNull(i) ?: probIsDayByTime[isoTime]
             val hourMin = parseMinutesFromIso(isoTime, cityTz)
-            val astroHourIsDay = if (riseMin != null && setMin != null && hourMin != null) {
-                if (setMin >= riseMin) {
-                    hourMin in riseMin..setMin
+            val slotSun = sunTimesByDate[isoTime.take(10)]
+                ?: if (hasValidTodaySun && riseMin != null && setMin != null) riseMin to setMin else null
+            val astroHourIsDay = if (slotSun != null && hourMin != null) {
+                val (slotRise, slotSet) = slotSun
+                if (slotSet > slotRise) {
+                    hourMin in slotRise..slotSet
                 } else {
                     // High-latitude midnight-wrapping sunset (e.g. sunrise 02h30, sunset 00h45)
-                    hourMin >= riseMin || hourMin <= setMin
+                    hourMin >= slotRise || hourMin <= slotSet
                 }
             } else null
 

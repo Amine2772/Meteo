@@ -293,14 +293,30 @@ class WeatherViewModel @JvmOverloads constructor(
 
     fun clearCacheAndRefresh() {
         viewModelScope.launch {
+            neighborPreloadJob?.cancel()
+            allFavoritesRefreshJob?.cancel()
+            citySwitchFetchJob?.cancel()
+            manualGpsRefreshJob?.cancel()
+            comparisonJob?.cancel()
+            activeFetchJobs.entries.toList().forEach { (key, job) ->
+                job.cancel()
+                if (activeFetchJobs.remove(key, job)) {
+                    activeForcedFetchKeys.remove(key)
+                }
+            }
+            activeForcedFetchKeys.clear()
             lastFetchTimes.clear()
             _cityReports.value = emptyMap()
             _cityErrors.value = emptyMap()
             _cityNetworkFallbackIds.value = emptySet()
             _modelComparisons.value = emptyMap()
+            _uiState.value = WeatherUiState.Loading
             withContext(Dispatchers.IO) {
                 repository.clearCache()
-                appContextRef?.let { fr.meteomeru.app.data.api.LightPollutionAtlasService.clearAllCaches(it) }
+                appContextRef?.let { ctx ->
+                    fr.meteomeru.app.data.api.LightPollutionAtlasService.clearAllCaches(ctx)
+                    runCatching { java.io.File(ctx.cacheDir, "shared_weather").deleteRecursively() }
+                }
             }
             loadWeather(forceRefresh = true)
         }
@@ -477,7 +493,9 @@ class WeatherViewModel @JvmOverloads constructor(
             val cityId = cityIdFromFetchKey(key)
             if (cityId !in keepCityIds && job.isActive) {
                 job.cancel()
-                activeFetchJobs.remove(key, job)
+                if (activeFetchJobs.remove(key, job)) {
+                    activeForcedFetchKeys.remove(key)
+                }
             }
         }
     }
@@ -617,19 +635,21 @@ class WeatherViewModel @JvmOverloads constructor(
         if (gpsIdx >= 0) {
             currentList[gpsIdx] = location
             _cities.value = currentList
-            // Invalidate prior GPS TTL timestamps & stale in-memory report so moved coordinates always refresh
-            val gpsPrefix = "${location.id}|"
-            lastFetchTimes.keys.filter { it.startsWith(gpsPrefix) }.forEach { lastFetchTimes.remove(it) }
-            if (movedFar && _cityReports.value.containsKey(location.id)) {
-                val nextReports = _cityReports.value.toMutableMap()
-                nextReports.remove(location.id)
-                _cityReports.value = nextReports
+            // Invalidate prior GPS TTL timestamps & stale in-memory report ONLY when coordinates moved meaningfully
+            if (movedFar) {
+                val gpsPrefix = "${location.id}|"
+                lastFetchTimes.keys.filter { it.startsWith(gpsPrefix) }.forEach { lastFetchTimes.remove(it) }
+                if (_cityReports.value.containsKey(location.id)) {
+                    val nextReports = _cityReports.value.toMutableMap()
+                    nextReports.remove(location.id)
+                    _cityReports.value = nextReports
+                }
             }
             if (_selectedCityIndex.value == gpsIdx) {
                 loadWeatherForCity(
                     city = location,
                     forceRefresh = showRefreshSpinner,
-                    bypassCacheTtl = true
+                    bypassCacheTtl = movedFar || showRefreshSpinner
                 )
             }
         }
@@ -644,9 +664,7 @@ class WeatherViewModel @JvmOverloads constructor(
         }
         _cities.value = updated
         val appCtx = context.applicationContext ?: context
-        viewModelScope.launch(Dispatchers.IO) {
-            CityFavoritesManager.saveFavoriteCities(appCtx, updated)
-        }
+        CityFavoritesManager.saveFavoriteCitiesAsync(appCtx, updated)
         val newIdx = updated.indexOfFirst { CityFavoritesManager.isSameCity(it, city) }
         if (newIdx >= 0) {
             selectCityIndex(newIdx, appCtx)
@@ -669,9 +687,7 @@ class WeatherViewModel @JvmOverloads constructor(
         _cities.value = updated
 
         val appCtx = context.applicationContext ?: context
-        viewModelScope.launch(Dispatchers.IO) {
-            CityFavoritesManager.saveFavoriteCities(appCtx, updated)
-        }
+        CityFavoritesManager.saveFavoriteCitiesAsync(appCtx, updated)
 
         // Cancel any in-flight jobs and reclaim memory caches for the removed city
         neighborPreloadJob?.cancel()
@@ -731,9 +747,7 @@ class WeatherViewModel @JvmOverloads constructor(
 
         _cities.value = updated
         val appCtx = context.applicationContext ?: context
-        viewModelScope.launch(Dispatchers.IO) {
-            CityFavoritesManager.saveFavoriteCities(appCtx, updated)
-        }
+        CityFavoritesManager.saveFavoriteCitiesAsync(appCtx, updated)
         if (activeCityId != null) {
             val newSelectedIdx = updated.indexOfFirst { it.id == activeCityId }
             if (newSelectedIdx in updated.indices && newSelectedIdx != _selectedCityIndex.value) {
@@ -949,10 +963,19 @@ class WeatherViewModel @JvmOverloads constructor(
             allFavoritesRefreshJob?.cancel()
             citySwitchFetchJob?.cancel()
             manualGpsRefreshJob?.cancel()
-            // Drop cached reports belonging to the previous model so stale AROME/ECMWF data never masquerades under the new source
+            // Drop cached reports, stale errors & fallback flags belonging to the previous model
             val keptReports = _cityReports.value.filterValues { it.activeSource == source }
             if (keptReports.size != _cityReports.value.size) {
                 _cityReports.value = keptReports
+            }
+            _cityErrors.value = emptyMap()
+            _cityNetworkFallbackIds.value = emptySet()
+            val currentCityId = _cities.value.getOrNull(_selectedCityIndex.value)?.id
+            val currentReport = currentCityId?.let { keptReports[it] }
+            _uiState.value = if (currentReport != null) {
+                WeatherUiState.Success(currentReport)
+            } else {
+                WeatherUiState.Loading
             }
             // Cancel all in-flight fetches belonging to the previous model so stale data cannot race back
             activeFetchJobs.entries.toList().forEach { (key, job) ->

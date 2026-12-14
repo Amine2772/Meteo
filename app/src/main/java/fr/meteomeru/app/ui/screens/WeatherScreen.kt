@@ -60,6 +60,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,7 +139,7 @@ fun WeatherScreen(
     var topIconTapCount by remember { mutableIntStateOf(0) }
 
     // Defer non-critical visual/audio work until after Hero Card commits frame 0
-    var isFirstFrameSettled by remember { mutableStateOf(false) }
+    var isFirstFrameSettled by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         delay(350)
@@ -159,6 +161,23 @@ fun WeatherScreen(
         viewModel.setGpsPermissionGranted(hasPermission)
         if (hasPermission) {
             viewModel.fetchInitialGpsIfNeeded(context)
+        }
+    }
+
+    // Re-check location permission on resume (e.g. granted/revoked in Android System Settings or expired one-time grant)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        coroutineScope.launch {
+            val granted = withContext(Dispatchers.Default) {
+                LocationServiceHelper.hasLocationPermission(context)
+            }
+            val wasGranted = currentGpsPermissionGranted
+            viewModel.setGpsPermissionGranted(granted)
+            if (granted && !wasGranted) {
+                val loc = LocationServiceHelper.getCurrentLocation(context)
+                if (loc != null) {
+                    viewModel.updateGpsLocation(loc)
+                }
+            }
         }
     }
 
@@ -192,6 +211,7 @@ fun WeatherScreen(
     var lastSyncedIndex by remember { mutableIntStateOf(selectedCityIndex) }
     val currentCities by rememberUpdatedState(cities)
     val currentSelectedIndex by rememberUpdatedState(selectedCityIndex)
+    val currentCitiesInitialized by rememberUpdatedState(isCitiesInitialized)
     val currentGpsPermissionGranted by rememberUpdatedState(isGpsPermissionGranted)
 
     var activePageSectionIndex by remember { mutableIntStateOf(0) }
@@ -237,7 +257,9 @@ fun WeatherScreen(
                         if (scrollCoordinator.completeIfCurrent(requestId)) {
                             isProgrammaticScroll = false
                             activeScrollJob = null
-                            if (completedNormally) {
+                            if (!completedNormally) {
+                                targetCityIndex = pagerState.settledPage
+                            } else {
                                 val latestList = currentCities
                                 if (targetIndex in latestList.indices) {
                                     lastSyncedCityId = latestList[targetIndex].id
@@ -267,7 +289,9 @@ fun WeatherScreen(
             .distinctUntilChanged()
             .collect { settledPage ->
                 val list = currentCities
-                if (!scrollCoordinator.isProgrammaticScroll &&
+                if (currentCitiesInitialized &&
+                    hasAppliedInitialRestore &&
+                    !scrollCoordinator.isProgrammaticScroll &&
                     !isProgrammaticScroll &&
                     activeScrollJob?.isActive != true &&
                     settledPage in list.indices &&
@@ -343,6 +367,8 @@ fun WeatherScreen(
                     }
                 }
             }
+        } else if (isCitiesInitialized && !hasAppliedInitialRestore) {
+            hasAppliedInitialRestore = true
         }
     }
 
@@ -949,7 +975,7 @@ fun WeatherScreen(
             if (showCityFavoritesDialog) {
                 CityFavoritesDialog(
                     cities = cities,
-                    selectedCityIndex = targetCityIndex,
+                    selectedCityIndex = visualTabIndex,
                     cityReports = cityReports,
                     isRefreshingAll = isRefreshingAllCities,
                     onRefreshAllCities = { viewModel.refreshAllFavoriteCities() },

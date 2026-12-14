@@ -83,9 +83,7 @@ class MainActivity : ComponentActivity() {
   override fun onStart() {
     super.onStart()
     WeatherSoundscapeManager.onAppForegrounded(applicationContext)
-    lifecycleScope.launch(Dispatchers.IO) {
-      NetworkConnectivityHelper.startMonitoring(applicationContext)
-    }
+    NetworkConnectivityHelper.startMonitoring(applicationContext)
   }
 
   override fun onResume() {

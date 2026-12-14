@@ -170,7 +170,7 @@ object WeatherWidgetUpdater {
                 put(
                     JSONObject().apply {
                         put("hourLabel", slot.hourLabel)
-                        put("tempC", slot.tempC)
+                        put("tempC", slot.tempC.takeIf { it.isFinite() } ?: 15.0)
                         put("weatherCode", slot.weatherCode)
                         put("isDay", slot.isDay)
                         put("precipProb", slot.precipProb)
@@ -182,10 +182,10 @@ object WeatherWidgetUpdater {
             put("cityId", snapshot.cityId)
             put("cityName", snapshot.cityName)
             put("department", snapshot.department)
-            put("temperatureC", snapshot.temperatureC)
-            put("minTempC", snapshot.minTempC)
-            put("maxTempC", snapshot.maxTempC)
-            put("windSpeedKmh", snapshot.windSpeedKmh)
+            put("temperatureC", snapshot.temperatureC.takeIf { it.isFinite() } ?: 15.0)
+            put("minTempC", snapshot.minTempC.takeIf { it.isFinite() } ?: 10.0)
+            put("maxTempC", snapshot.maxTempC.takeIf { it.isFinite() } ?: 19.0)
+            put("windSpeedKmh", snapshot.windSpeedKmh.takeIf { it.isFinite() } ?: 10.0)
             put("weatherCode", snapshot.weatherCode)
             put("isDay", snapshot.isDay)
             put("conditionLabel", snapshot.conditionLabel)
@@ -196,12 +196,12 @@ object WeatherWidgetUpdater {
             put("lastUpdated", snapshot.lastUpdated)
             put("nextHours", hoursArray)
         }
-        _snapshotFlow.value = snapshot
         // Use commit() on background IO thread so WorkManager / ActionCallback never loses writes on process stop
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_SNAPSHOT_JSON, json.toString())
             .commit()
+        _snapshotFlow.value = snapshot
     }
 
     fun loadSnapshot(context: Context): WeatherWidgetSnapshot? {
@@ -248,7 +248,7 @@ object WeatherWidgetUpdater {
             null
         }
         if (loaded != null) {
-            _snapshotFlow.value = loaded
+            _snapshotFlow.compareAndSet(null, loaded)
         }
         return loaded
     }

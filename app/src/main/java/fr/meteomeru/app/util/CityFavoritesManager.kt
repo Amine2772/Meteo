@@ -3,6 +3,11 @@ package fr.meteomeru.app.util
 import android.content.Context
 import androidx.core.content.edit
 import fr.meteomeru.app.data.model.CityLocation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,6 +21,8 @@ object CityFavoritesManager {
     private const val KEY_LAST_SELECTED_INDEX = "last_selected_city_index"
 
     private val lock = Any()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     @Volatile
     private var cachedCities: List<CityLocation>? = null
@@ -65,30 +72,52 @@ object CityFavoritesManager {
     }
 
     fun saveFavoriteCities(context: Context, cities: List<CityLocation>) {
+        val snapshot = cities.toList()
         synchronized(lock) {
-            cachedCities = cities
-            val appCtx = context.applicationContext ?: context
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val jsonArray = JSONArray()
-            cities.forEach { city ->
-                // Privacy: never persist live GPS coordinates to SharedPreferences XML (backed up by Android)
-                val persistedCity = if (city.isGps) CityLocation.GPS_LOCATION else city
-                val obj = JSONObject().apply {
-                    put("id", persistedCity.id)
-                    put("name", persistedCity.name)
-                    put("postalCode", persistedCity.postalCode)
-                    put("department", persistedCity.department)
-                    put("region", persistedCity.region)
-                    put("latitude", persistedCity.latitude)
-                    put("longitude", persistedCity.longitude)
-                    put("isGps", persistedCity.isGps)
-                    put("isDefault", persistedCity.isDefault)
-                    put("countryCode", persistedCity.countryCode)
-                }
-                jsonArray.put(obj)
-            }
-            prefs.edit { putString(KEY_CITIES, jsonArray.toString()) }
+            cachedCities = snapshot
+            persistFavoriteCitiesLocked(context, snapshot)
         }
+    }
+
+    /**
+     * Updates the in-memory favorite cache synchronously and persists XML sequentially on a
+     * single-lane IO dispatcher so rapid consecutive mutations never reorder on disk.
+     */
+    fun saveFavoriteCitiesAsync(context: Context, cities: List<CityLocation>) {
+        val snapshot = cities.toList()
+        synchronized(lock) {
+            cachedCities = snapshot
+        }
+        val appCtx = context.applicationContext ?: context
+        ioScope.launch {
+            synchronized(lock) {
+                persistFavoriteCitiesLocked(appCtx, snapshot)
+            }
+        }
+    }
+
+    private fun persistFavoriteCitiesLocked(context: Context, cities: List<CityLocation>) {
+        val appCtx = context.applicationContext ?: context
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val jsonArray = JSONArray()
+        cities.forEach { city ->
+            // Privacy: never persist live GPS coordinates to SharedPreferences XML (backed up by Android)
+            val persistedCity = if (city.isGps) CityLocation.GPS_LOCATION else city
+            val obj = JSONObject().apply {
+                put("id", persistedCity.id)
+                put("name", persistedCity.name)
+                put("postalCode", persistedCity.postalCode)
+                put("department", persistedCity.department)
+                put("region", persistedCity.region)
+                put("latitude", persistedCity.latitude)
+                put("longitude", persistedCity.longitude)
+                put("isGps", persistedCity.isGps)
+                put("isDefault", persistedCity.isDefault)
+                put("countryCode", persistedCity.countryCode)
+            }
+            jsonArray.put(obj)
+        }
+        prefs.edit { putString(KEY_CITIES, jsonArray.toString()) }
     }
 
     fun isSameCity(a: CityLocation, b: CityLocation): Boolean {

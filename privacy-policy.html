@@ -332,7 +332,7 @@
           <tr>
             <td><code>POST_NOTIFICATIONS</code></td>
             <td>Facultative</td>
-            <td>Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique)</td>
+            <td>Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique, soir&eacute;e Astro &amp; aurores bor&eacute;ales)</td>
           </tr>
         </tbody>
       </table>
@@ -341,7 +341,7 @@
     <h2>5. Stockage 100 % local, Audio DSP, Widget et Partage</h2>
     <ul>
       <li><strong>Base locale Room SQLite &amp; caches locaux :</strong> conservent temporairement les derniers bulletins météo et tuiles de pollution lumineuse de vos villes enregistrées (jamais les coordonnées GPS) pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis <strong>Paramètres &rarr; Vider le cache</strong>.</li>
-      <li><strong>Préférences locales (<code>SharedPreferences</code>) &amp; Sauvegarde Android (Auto Backup) :</strong> mémorise vos villes favorites non-GPS, unités (&deg;C/&deg;F, km/h/m/s/mph, hPa/mmHg), thème (Clair/Sombre/Système), modules du tableau de bord, modèle actif, préférences d'alertes, icône dynamique et réglages audio. Seuls ces réglages non sensibles et favoris manuels peuvent être inclus dans Android Auto Backup ; la base Room, les coordonnées GPS, l'état des widgets/notifications, de l'icône dynamique et du cache VIIRS en sont strictement exclus.</li>
+      <li><strong>Pr&eacute;f&eacute;rences locales (<code>SharedPreferences</code>) &amp; Sauvegarde Android (Auto Backup) :</strong> m&eacute;morise vos villes favorites non-GPS, unit&eacute;s (&deg;C/&deg;F, km/h/m/s/mph, hPa/mmHg), th&egrave;me (Clair/Sombre/Syst&egrave;me), modules du tableau de bord, mod&egrave;le actif, pr&eacute;f&eacute;rences d'alertes, ic&ocirc;ne dynamique et r&eacute;glages audio. Seuls ces r&eacute;glages non sensibles et favoris manuels peuvent &ecirc;tre inclus dans Android Auto Backup ; la base Room, les coordonn&eacute;es GPS, l'&eacute;tat WorkManager/widgets/notifications, l'ic&ocirc;ne dynamique et le cache VIIRS en sont strictement exclus.</li>
       <li><strong>Ambiance sonore météo (DSP 4 couches) :</strong> les ambiances sonores (pluie, vent, neige, tonnerre, oiseaux) sont <strong>synthétisées procéduralement à 100 % sur l'appareil</strong>. L'application n'accède jamais au microphone et ne télécharge aucun fichier audio tiers.</li>
       <li><strong>Widget écran d'accueil (Jetpack Glance) &amp; Alertes locales (WorkManager) :</strong> le widget et les vérifications périodiques d'alertes s'exécutent localement pour la ville configurée et n'utilisent pas votre GPS en arrière-plan.</li>
       <li><strong>Partage de bulletin météo :</strong> la génération d'une image PNG temporaire via <code>FileProvider</code> n'est déclenchée que lorsque vous appuyez explicitement sur le bouton <strong>Partager</strong>.</li>

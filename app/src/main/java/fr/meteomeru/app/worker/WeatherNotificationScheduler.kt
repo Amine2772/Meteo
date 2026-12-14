@@ -22,35 +22,40 @@ object WeatherNotificationScheduler {
     private val scheduleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     fun syncSchedule(context: Context) {
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         scheduleScope.launch {
-            WeatherNotificationPrefs.init(appContext)
-            val alertsEnabled = WeatherNotificationPrefs.alertsEnabledFlow.value
-            val hasActiveWidgets = runCatching {
-                GlanceAppWidgetManager(appContext)
-                    .getGlanceIds(MeteoMeruGlanceWidget::class.java)
-                    .isNotEmpty()
-            }.getOrDefault(false)
+            syncScheduleNow(appContext)
+        }
+    }
 
-            val wm = WorkManager.getInstance(appContext)
-            if (alertsEnabled || hasActiveWidgets) {
-                if (alertsEnabled) {
-                    WeatherNotificationHelper.ensureChannels(appContext)
-                }
-                val constraints = Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .build()
-                val request = PeriodicWorkRequestBuilder<WeatherAlertWorker>(1, TimeUnit.HOURS)
-                    .setConstraints(constraints)
-                    .build()
-                wm.enqueueUniquePeriodicWork(
-                    UNIQUE_WORK_NAME,
-                    ExistingPeriodicWorkPolicy.KEEP,
-                    request
-                )
-            } else {
-                wm.cancelUniqueWork(UNIQUE_WORK_NAME)
+    suspend fun syncScheduleNow(context: Context) {
+        val appContext = context.applicationContext ?: context
+        WeatherNotificationPrefs.init(appContext)
+        val alertsEnabled = WeatherNotificationPrefs.alertsEnabledFlow.value
+        val hasActiveWidgets = runCatching {
+            GlanceAppWidgetManager(appContext)
+                .getGlanceIds(MeteoMeruGlanceWidget::class.java)
+                .isNotEmpty()
+        }.getOrDefault(false)
+
+        val wm = WorkManager.getInstance(appContext)
+        if (alertsEnabled || hasActiveWidgets) {
+            if (alertsEnabled) {
+                WeatherNotificationHelper.ensureChannels(appContext)
             }
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val request = PeriodicWorkRequestBuilder<WeatherAlertWorker>(1, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .build()
+            wm.enqueueUniquePeriodicWork(
+                UNIQUE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        } else {
+            wm.cancelUniqueWork(UNIQUE_WORK_NAME)
         }
     }
 }

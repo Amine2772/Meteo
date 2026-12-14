@@ -20,6 +20,7 @@ object WeatherNotificationHelper {
     const val CHANNEL_RAIN = "meteo_meru_rain"
     const val CHANNEL_INVERSION = "meteo_meru_inversion"
     const val CHANNEL_ASTRO = "meteo_meru_astro"
+    const val CHANNEL_AURORA = "meteo_meru_aurora"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -49,10 +50,17 @@ object WeatherNotificationHelper {
             },
             NotificationChannel(
                 CHANNEL_ASTRO,
-                "Soirée Astro & Aurores",
+                "Soirée Astro",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Alerte ciel nocturne idéal et aurores boréales / australes"
+                description = "Alerte ciel nocturne clair favorable à l'observation des étoiles"
+            },
+            NotificationChannel(
+                CHANNEL_AURORA,
+                "Alerte Aurores boréales",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alerte prioritaire en cas d'orage géomagnétique NOAA (Kp) favorable"
             }
         )
         channels.forEach { nm.createNotificationChannel(it) }

@@ -51,7 +51,7 @@ enum class AlertTriggerType(
     ),
     AURORA_ALERT(
         key = "aurora_alert",
-        channelId = WeatherNotificationHelper.CHANNEL_ASTRO,
+        channelId = WeatherNotificationHelper.CHANNEL_AURORA,
         notificationId = 3105,
         cooldownMs = 8L * 60L * 60L * 1000L,
         highPriority = true
@@ -107,7 +107,13 @@ class WeatherAlertWorker(
             val localHour = Calendar.getInstance(cityTz).get(Calendar.HOUR_OF_DAY)
             val enableAstroAurora = WeatherNotificationPrefs.astroAuroraAlertsFlow.value
             val spaceWeather = if (enableAstroAurora && (localHour in 17..23 || localHour in 0..4)) {
-                runCatching { fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather() }.getOrNull()
+                try {
+                    fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    null
+                }
             } else {
                 null
             }
@@ -123,7 +129,9 @@ class WeatherAlertWorker(
                 spaceWeather = spaceWeather
             )
 
-            if (report.generalVigilance < VigilanceLevel.ORANGE) {
+            if (report.generalVigilance < VigilanceLevel.ORANGE &&
+                WeatherNotificationPrefs.canNotify(ctx, "vigilance_${anchorCity.id}", 2L * 60L * 60L * 1000L)
+            ) {
                 WeatherNotificationPrefs.resetVigilanceLevelIfCalm(ctx, anchorCity.id)
             }
 
@@ -204,11 +212,16 @@ class WeatherAlertWorker(
                 val nextHour = report.hourly.getOrNull(1) ?: report.hourly.firstOrNull()
                 if (nextHour != null && (nextHour.precipitationProbability >= 55 || nextHour.precipitationAmount >= 0.4)) {
                     val mmStr = String.format(Locale.FRANCE, "%.1f", nextHour.precipitationAmount)
+                    val rainMsg = if (nextHour.precipitationProbability > 0) {
+                        "Probabilité ${nextHour.precipitationProbability}% (${mmStr} mm attendus). Pensez au parapluie !"
+                    } else {
+                        "Précipitations estimées : ${mmStr} mm attendus. Pensez au parapluie !"
+                    }
                     triggers.add(
                         WeatherAlertTrigger(
                             type = AlertTriggerType.RAIN_NEXT_HOUR,
                             title = "Pluie prévue vers ${nextHour.hourLabel} à ${report.cityName}",
-                            message = "Probabilité ${nextHour.precipitationProbability}% (${mmStr} mm attendus). Pensez au parapluie !"
+                            message = rainMsg
                         )
                     )
                 }
@@ -240,21 +253,30 @@ class WeatherAlertWorker(
                 }
             }
 
-            // 4. Geomagnetic Aurora alert (evaluated globally for any tracked city's latitude)
-            if (enableAstroAurora && (localHourOfDay in 17..23 || localHourOfDay in 0..4) && spaceWeather?.isLiveData == true) {
+            val darkSlots = if (enableAstroAurora) {
+                report.hourly.take(12).filter { !it.isDay }
+            } else {
+                emptyList()
+            }
+
+            // 4. Geomagnetic Aurora alert (dark hours only; works globally for any tracked city's latitude)
+            if (enableAstroAurora && (localHourOfDay in 17..23 || localHourOfDay in 0..4) &&
+                darkSlots.isNotEmpty() && spaceWeather?.isLiveData == true
+            ) {
                 val probableKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(cityLatitude)
                 val photoKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(cityLatitude)
                 if (photoKp != null && spaceWeather.kpIndex >= photoKp) {
-                    val evalSlots = report.hourly.take(6)
-                    val avgClouds = if (evalSlots.isNotEmpty()) {
-                        evalSlots.map(::estimateSlotCloudCover).average().toInt()
-                    } else {
-                        estimateCodeCloudCover(report.current.weatherCode)
-                    }
+                    val evalSlots = darkSlots.take(6)
+                    val avgClouds = evalSlots.map(::estimateSlotCloudCover).average().toInt()
                     if (avgClouds <= 55) {
                         val horizonDir = if (cityLatitude >= 0.0) "Nord" else "Sud"
                         val isProbable = probableKp != null && spaceWeather.kpIndex >= probableKp
                         val kpStr = String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)
+                        val timingPhrase = if (localHourOfDay in 0..4) {
+                            "observez l'horizon $horizonDir maintenant !"
+                        } else {
+                            "observez l'horizon $horizonDir dès la nuit tombée !"
+                        }
                         triggers.add(
                             WeatherAlertTrigger(
                                 type = AlertTriggerType.AURORA_ALERT,
@@ -264,7 +286,7 @@ class WeatherAlertWorker(
                                     "Aurore photo possible • ${report.cityName}"
                                 },
                                 message = if (isProbable) {
-                                    "Activité NOAA Kp $kpStr et ciel dégagé (~$avgClouds% nuages) : observez l'horizon $horizonDir dès la nuit tombée !"
+                                    "Activité NOAA Kp $kpStr et ciel dégagé (~$avgClouds% nuages) : $timingPhrase"
                                 } else {
                                     "Kp $kpStr (~$avgClouds% nuages) : aurore faible capturable en pose longue vers l'horizon $horizonDir."
                                 }
@@ -274,22 +296,20 @@ class WeatherAlertWorker(
                 }
             }
 
-            // 5. Clear Dark Astro Night alert in early evening (17h..21h)
-            if (enableAstroAurora && localHourOfDay in 17..21) {
-                val nightSlots = report.hourly.take(8)
-                if (nightSlots.isNotEmpty()) {
-                    val avgCloud = nightSlots.map(::estimateSlotCloudCover).average().toInt()
-                    val maxRainProb = nightSlots.maxOf { it.precipitationProbability }
-                    val moonInfo = fr.meteomeru.app.ui.components.MoonCalculator.calculateCurrentMoon(nowMillis)
-                    if (avgCloud <= 22 && maxRainProb < 20 && (moonInfo.illuminationPercent <= 35 || avgCloud <= 12)) {
-                        triggers.add(
-                            WeatherAlertTrigger(
-                                type = AlertTriggerType.ASTRO_NIGHT,
-                                title = "Soirée Astro favorable • ${report.cityName}",
-                                message = "Ciel très dégagé (~$avgCloud% nuages) et Lune à ${moonInfo.illuminationPercent}% (${moonInfo.phaseName}). Ouvrez la carte Spot Astro !"
-                            )
+            // 5. Clear Dark Astro Night alert in early evening (17h..21h, requires upcoming dark hours)
+            if (enableAstroAurora && localHourOfDay in 17..21 && darkSlots.isNotEmpty()) {
+                val nightSlots = darkSlots.take(8)
+                val avgCloud = nightSlots.map(::estimateSlotCloudCover).average().toInt()
+                val maxRainProb = nightSlots.maxOf { it.precipitationProbability }
+                val moonInfo = fr.meteomeru.app.ui.components.MoonCalculator.calculateCurrentMoon(nowMillis)
+                if (avgCloud <= 22 && maxRainProb < 20 && (moonInfo.illuminationPercent <= 35 || avgCloud <= 12)) {
+                    triggers.add(
+                        WeatherAlertTrigger(
+                            type = AlertTriggerType.ASTRO_NIGHT,
+                            title = "Soirée Astro favorable • ${report.cityName}",
+                            message = "Ciel nocturne très dégagé (~$avgCloud% nuages) et Lune à ${moonInfo.illuminationPercent}% (${moonInfo.phaseName}). Ouvrez la carte Spot Astro !"
                         )
-                    }
+                    )
                 }
             }
 

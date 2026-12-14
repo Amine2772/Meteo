@@ -509,21 +509,23 @@ object NightSkyAstronomyEngine {
         val sunsetMin = twEvening.sunsetMins ?: (19 * 60)
         val sunriseMin = twMorning.sunriseMins ?: (7 * 60)
 
-        // Use Calendar hour/minute arithmetic instead of adding raw milliseconds so DST transitions stay exact
+        // Use Calendar minute offsets from 00:00 so sunset >= 1440 (past midnight) or sunrise < 0 roll across days cleanly
         val nightStartMs = Calendar.getInstance(tz).apply {
             timeInMillis = eveningMidnightMs
-            set(Calendar.HOUR_OF_DAY, (sunsetMin / 60).coerceIn(0, 23))
-            set(Calendar.MINUTE, (sunsetMin % 60).coerceIn(0, 59))
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
+            add(Calendar.MINUTE, sunsetMin)
         }.timeInMillis
         val nightEndMs = Calendar.getInstance(tz).apply {
             timeInMillis = eveningMidnightMs
-            add(Calendar.DAY_OF_YEAR, 1)
-            set(Calendar.HOUR_OF_DAY, (sunriseMin / 60).coerceIn(0, 23))
-            set(Calendar.MINUTE, (sunriseMin % 60).coerceIn(0, 59))
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, 1)
+            add(Calendar.MINUTE, sunriseMin)
         }.timeInMillis.coerceAtLeast(nightStartMs + 3L * 3600_000L)
         return nightStartMs to nightEndMs
     }

@@ -117,16 +117,21 @@ object LocationServiceHelper {
                 Manifest.permission.ACCESS_FINE_LOCATION
             ) == PackageManager.PERMISSION_GRANTED
             val providers = buildList {
-                // Only query GPS_PROVIDER when ACCESS_FINE_LOCATION is granted (coarse-only throws SecurityException)
-                if (hasFine) add(LocationManager.GPS_PROVIDER)
+                // Only query GPS/PASSIVE providers when ACCESS_FINE_LOCATION is granted (coarse-only can throw or stall)
+                if (hasFine) {
+                    add(LocationManager.GPS_PROVIDER)
+                    add(LocationManager.PASSIVE_PROVIDER)
+                }
                 add(LocationManager.NETWORK_PROVIDER)
-                add(LocationManager.PASSIVE_PROVIDER)
             }
+            var bestLocation: Location? = null
             for (p in providers) {
                 try {
                     if (locManager.isProviderEnabled(p)) {
                         val loc = locManager.getLastKnownLocation(p)
-                        if (loc != null) return@withContext loc
+                        if (loc != null && (bestLocation == null || loc.time > bestLocation.time)) {
+                            bestLocation = loc
+                        }
                     }
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce
@@ -134,7 +139,7 @@ object LocationServiceHelper {
                     Log.w(TAG, "LocationManager provider $p failed: ${t.message}")
                 }
             }
-            null
+            bestLocation
         }
     }
 
@@ -190,12 +195,21 @@ object LocationServiceHelper {
             null
         }
 
+        val inFrenchTerritory = (latitude in 41.0..51.5 && longitude in -5.5..10.0) ||
+            (latitude in 14.2..16.7 && longitude in -62.0..-60.7) || // Guadeloupe & Martinique
+            (latitude in 2.0..5.9 && longitude in -54.7..-51.5) ||    // Guyane
+            (latitude in -21.5..-20.8 && longitude in 55.1..55.9) ||  // La Réunion
+            (latitude in -13.1..-12.6 && longitude in 44.9..45.4)     // Mayotte
+
         if (androidAddress != null) {
+            val postalCode = androidAddress.postalCode.orEmpty().trim()
+            if (inFrenchTerritory && (postalCode.isBlank() || androidAddress.locality.isNullOrBlank())) {
+                reverseGeocodeFrenchGouv(latitude, longitude)?.let { return it }
+            }
             val cityName = androidAddress.locality
                 ?: androidAddress.subAdminArea
                 ?: androidAddress.adminArea
                 ?: "Ma position"
-            val postalCode = androidAddress.postalCode.orEmpty().trim()
             val department = androidAddress.subAdminArea?.takeIf { it.isNotBlank() }
                 ?: androidAddress.adminArea?.takeIf { it.isNotBlank() }
                 ?: androidAddress.countryName?.takeIf { it.isNotBlank() }
@@ -219,11 +233,6 @@ object LocationServiceHelper {
         }
 
         // Keyless official French reverse-geocoding fallback when Android Geocoder is unavailable
-        val inFrenchTerritory = (latitude in 41.0..51.5 && longitude in -5.5..10.0) ||
-            (latitude in 14.2..16.7 && longitude in -62.0..-60.7) || // Guadeloupe & Martinique
-            (latitude in 2.0..5.9 && longitude in -54.7..-51.5) ||    // Guyane
-            (latitude in -21.5..-20.8 && longitude in 55.1..55.9) ||  // La Réunion
-            (latitude in -13.1..-12.6 && longitude in 44.9..45.4)     // Mayotte
         if (inFrenchTerritory) {
             reverseGeocodeFrenchGouv(latitude, longitude)?.let { return it }
         }

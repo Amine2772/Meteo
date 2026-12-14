@@ -527,8 +527,18 @@ object AudioWeatherManager {
     @Volatile
     private var isInitialized = false
 
-    @Volatile
-    private var userInteractedBeforeInit = false
+    private val dirtyKeysBeforeInit = HashSet<String>()
+    private val KEY_RUNTIME_VOLUME = "runtime_volume"
+    private val KEY_RUNTIME_ACOUSTICS = "runtime_acoustics"
+
+    private fun markDirtyBeforeInit(vararg keys: String) {
+        if (isInitialized) return
+        synchronized(engineLock) {
+            if (!isInitialized) {
+                keys.forEach { dirtyKeysBeforeInit.add(it) }
+            }
+        }
+    }
 
     @Volatile
     private var isAppInForeground = true
@@ -659,17 +669,29 @@ object AudioWeatherManager {
             val savedAcoustics = WeatherPreferencesManager.getAudioAcousticsMode(appContext)
             val savedVolume = WeatherPreferencesManager.getAudioVolume(appContext)
 
-            // Do not overwrite settings if the user already toggled controls before async IO restore completed
-            if (userInteractedBeforeInit) return@launch
+            var dirtySnapshot: Set<String> = emptySet()
+            var resolvedEnabled = savedEnabled
+            var resolvedAutoSync = savedAutoSync
+            var resolvedAmbiance = savedAmbiance
+            var resolvedAcoustics = savedAcoustics
 
-            _isAutoSyncFlow.value = savedAutoSync
-            _acousticsModeFlow.value = savedAcoustics
-            _volumeFlow.value = savedVolume
-            _activeAmbianceFlow.value = savedAmbiance
-            _isSoundEnabledFlow.value = savedEnabled
+            synchronized(engineLock) {
+                val dirty = dirtyKeysBeforeInit.toSet()
+                dirtySnapshot = dirty
+                if (KEY_AUTO_SYNC !in dirty) _isAutoSyncFlow.value = savedAutoSync
+                if (KEY_RUNTIME_ACOUSTICS !in dirty) _acousticsModeFlow.value = savedAcoustics
+                if (KEY_RUNTIME_VOLUME !in dirty) _volumeFlow.value = savedVolume
+                if (KEY_MANUAL_AMBIANCE !in dirty) _activeAmbianceFlow.value = savedAmbiance
+                if (KEY_SOUND_ENABLED !in dirty) _isSoundEnabledFlow.value = savedEnabled
+                dirtyKeysBeforeInit.clear()
+                resolvedEnabled = _isSoundEnabledFlow.value
+                resolvedAutoSync = _isAutoSyncFlow.value
+                resolvedAmbiance = _activeAmbianceFlow.value
+                resolvedAcoustics = _acousticsModeFlow.value
+            }
 
             val initialProfile = lastLiveWeatherSnapshot?.let { snap ->
-                if (savedAutoSync) {
+                if (resolvedAutoSync) {
                     SoundscapeMixProfile.fromWeather(
                         weatherCode = snap.weatherCode,
                         isDay = snap.isDay,
@@ -679,16 +701,18 @@ object AudioWeatherManager {
                         precipitationMm = snap.precipitationMm,
                         humidity = snap.humidity,
                         cloudCover = snap.cloudCover,
-                        acousticsMode = savedAcoustics
+                        acousticsMode = resolvedAcoustics
                     )
                 } else {
-                    SoundscapeMixProfile.fromPreset(savedAmbiance, savedAcoustics)
+                    SoundscapeMixProfile.fromPreset(resolvedAmbiance, resolvedAcoustics)
                 }
-            } ?: SoundscapeMixProfile.fromPreset(savedAmbiance, savedAcoustics)
+            } ?: SoundscapeMixProfile.fromPreset(resolvedAmbiance, resolvedAcoustics)
 
-            applyProfile(initialProfile)
+            if (dirtySnapshot.isEmpty() || KEY_MANUAL_AMBIANCE !in dirtySnapshot || KEY_RUNTIME_ACOUSTICS !in dirtySnapshot) {
+                applyProfile(initialProfile)
+            }
 
-            if (savedEnabled && isAppInForeground) {
+            if (resolvedEnabled && isAppInForeground) {
                 ensureEngineRunning(appContext)
             }
         }
@@ -703,7 +727,7 @@ object AudioWeatherManager {
     fun setSoundEnabled(context: Context, enabled: Boolean) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
-        userInteractedBeforeInit = true
+        markDirtyBeforeInit(KEY_SOUND_ENABLED)
         _isSoundEnabledFlow.value = enabled
         pausedByTransientFocusLoss = false
 
@@ -734,7 +758,7 @@ object AudioWeatherManager {
      * Updates the live DSP gain in memory during slider dragging without writing flash XML per pixel.
      */
     fun setVolumeLive(volume: Float) {
-        userInteractedBeforeInit = true
+        markDirtyBeforeInit(KEY_RUNTIME_VOLUME)
         val clamped = volume.coerceIn(0f, 1f)
         _volumeFlow.value = clamped
         WeatherPreferencesManager.setAudioVolumeLive(clamped)
@@ -743,7 +767,7 @@ object AudioWeatherManager {
     fun setVolume(context: Context, volume: Float) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
-        userInteractedBeforeInit = true
+        markDirtyBeforeInit(KEY_RUNTIME_VOLUME)
         val clamped = volume.coerceIn(0f, 1f)
         _volumeFlow.value = clamped
         WeatherPreferencesManager.setAudioVolume(appContext, clamped)
@@ -752,7 +776,7 @@ object AudioWeatherManager {
     fun setAutoSync(context: Context, autoSync: Boolean) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
-        userInteractedBeforeInit = true
+        markDirtyBeforeInit(KEY_AUTO_SYNC)
         _isAutoSyncFlow.value = autoSync
 
         ioScope.launch {
@@ -794,7 +818,7 @@ object AudioWeatherManager {
     fun setAcousticsMode(context: Context, mode: AudioAcousticsMode) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
-        userInteractedBeforeInit = true
+        markDirtyBeforeInit(KEY_RUNTIME_ACOUSTICS)
         if (_acousticsModeFlow.value == mode) return
         _acousticsModeFlow.value = mode
         WeatherPreferencesManager.setAudioAcousticsMode(appContext, mode)
@@ -821,7 +845,11 @@ object AudioWeatherManager {
     fun selectManualAmbiance(context: Context, type: WeatherAmbianceType, autoEnableSound: Boolean = true) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
-        userInteractedBeforeInit = true
+        if (autoEnableSound) {
+            markDirtyBeforeInit(KEY_AUTO_SYNC, KEY_MANUAL_AMBIANCE, KEY_SOUND_ENABLED)
+        } else {
+            markDirtyBeforeInit(KEY_AUTO_SYNC, KEY_MANUAL_AMBIANCE)
+        }
         _isAutoSyncFlow.value = false
         _activeAmbianceFlow.value = type
 

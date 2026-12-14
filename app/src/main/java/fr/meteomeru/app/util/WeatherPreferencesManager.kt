@@ -201,8 +201,9 @@ object WeatherPreferencesManager {
     fun setWeatherSource(context: Context, source: WeatherSource) {
         markDirtyIfUninitialized(KEY_WEATHER_SOURCE)
         _weatherSourceFlow.value = source
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         ioScope.launch {
+            init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putString(KEY_WEATHER_SOURCE, source.name)
             }
@@ -217,8 +218,9 @@ object WeatherPreferencesManager {
     fun setAudioAcousticsMode(context: Context, mode: AudioAcousticsMode) {
         markDirtyIfUninitialized(KEY_AUDIO_ACOUSTICS)
         _audioAcousticsModeFlow.value = mode
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         ioScope.launch {
+            init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putString(KEY_AUDIO_ACOUSTICS, mode.name)
             }
@@ -242,8 +244,9 @@ object WeatherPreferencesManager {
         val clamped = volume.coerceIn(0f, 1f)
         markDirtyIfUninitialized(KEY_AUDIO_VOLUME)
         _audioVolumeFlow.value = clamped
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         ioScope.launch {
+            init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putFloat(KEY_AUDIO_VOLUME, clamped)
             }
@@ -253,8 +256,9 @@ object WeatherPreferencesManager {
     fun setTemperatureUnit(context: Context, unit: TemperatureUnit) {
         markDirtyIfUninitialized(KEY_TEMP_UNIT)
         _unitsFlow.update { it.copy(temperature = unit) }
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         ioScope.launch {
+            init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putString(KEY_TEMP_UNIT, unit.name)
             }
@@ -265,8 +269,9 @@ object WeatherPreferencesManager {
     fun setWindSpeedUnit(context: Context, unit: WindSpeedUnit) {
         markDirtyIfUninitialized(KEY_WIND_UNIT)
         _unitsFlow.update { it.copy(windSpeed = unit) }
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         ioScope.launch {
+            init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putString(KEY_WIND_UNIT, unit.name)
             }
@@ -277,8 +282,9 @@ object WeatherPreferencesManager {
     fun setPressureUnit(context: Context, unit: PressureUnit) {
         markDirtyIfUninitialized(KEY_PRESSURE_UNIT)
         _unitsFlow.update { it.copy(pressure = unit) }
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         ioScope.launch {
+            init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putString(KEY_PRESSURE_UNIT, unit.name)
             }
@@ -288,8 +294,9 @@ object WeatherPreferencesManager {
     fun setThemeMode(context: Context, mode: AppThemeMode) {
         markDirtyIfUninitialized(KEY_THEME_MODE)
         _themeModeFlow.value = mode
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         ioScope.launch {
+            init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putString(KEY_THEME_MODE, mode.name)
             }
@@ -307,17 +314,23 @@ object WeatherPreferencesManager {
             transform(cur).also { updated = it }
         }
         val snapshot = updated
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         ioScope.launch {
+            init(appContext)
+            // Re-apply transform against initialized SharedPreferences state if caller raced before init()
+            val finalSnapshot = synchronized(initLock) {
+                val base = _dashboardModulesFlow.value
+                if (base == snapshot) snapshot else transform(base).also { _dashboardModulesFlow.value = it }
+            }
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putBoolean(KEY_MOD_RAIN_1H, snapshot.showRainNextHour)
-                putBoolean(KEY_MOD_RADAR, snapshot.showRadar)
-                putBoolean(KEY_MOD_ARCHIVE, snapshot.showClimateArchive)
-                putBoolean(KEY_MOD_ACTIVITY_PLANNER, snapshot.showActivityPlanner)
-                putBoolean(KEY_MOD_INVERSION, snapshot.showThermalInversion)
-                putBoolean(KEY_MOD_HOME_FOREST, snapshot.showHomeAndForest)
-                putBoolean(KEY_MOD_ASTRO, snapshot.showAstroSpace)
-                putBoolean(KEY_MOD_POLLEN, snapshot.showPollen)
+                putBoolean(KEY_MOD_RAIN_1H, finalSnapshot.showRainNextHour)
+                putBoolean(KEY_MOD_RADAR, finalSnapshot.showRadar)
+                putBoolean(KEY_MOD_ARCHIVE, finalSnapshot.showClimateArchive)
+                putBoolean(KEY_MOD_ACTIVITY_PLANNER, finalSnapshot.showActivityPlanner)
+                putBoolean(KEY_MOD_INVERSION, finalSnapshot.showThermalInversion)
+                putBoolean(KEY_MOD_HOME_FOREST, finalSnapshot.showHomeAndForest)
+                putBoolean(KEY_MOD_ASTRO, finalSnapshot.showAstroSpace)
+                putBoolean(KEY_MOD_POLLEN, finalSnapshot.showPollen)
             }
         }
     }
@@ -331,8 +344,9 @@ object WeatherPreferencesManager {
         val normalized = cityId?.takeIf { it.isNotBlank() }
         markDirtyIfUninitialized(KEY_WIDGET_ALERT_CITY_ID)
         _widgetAlertCityIdFlow.value = normalized
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         ioScope.launch {
+            init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 if (normalized == null) remove(KEY_WIDGET_ALERT_CITY_ID)
                 else putString(KEY_WIDGET_ALERT_CITY_ID, normalized)

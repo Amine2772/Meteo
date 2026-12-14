@@ -57,7 +57,7 @@ Comme pour toute connexion Internet, ces serveurs tiers reçoivent techniquement
 | `INTERNET` | Automatique | Télécharger les bulletins météo, vigilances, tuiles radar et recherches de communes |
 | `ACCESS_NETWORK_STATE` | Automatique | Détecter le passage hors-ligne et basculer automatiquement sur le cache local |
 | `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | Facultative | Obtenir les prévisions pour votre position actuelle dans l'onglet GPS (premier plan uniquement) |
-| `POST_NOTIFICATIONS` | Facultative | Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique) |
+| `POST_NOTIFICATIONS` | Facultative | Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique, soirée Astro & aurores boréales) |
 
 ---
 
@@ -66,7 +66,7 @@ Comme pour toute connexion Internet, ces serveurs tiers reçoivent techniquement
 Toutes les données de personnalisation et de confort sont stockées **exclusivement sur votre appareil** :
 
 - **Base locale Room SQLite & caches locaux :** conservent temporairement les derniers bulletins météo et tuiles de pollution lumineuse des villes enregistrées (jamais les coordonnées GPS) pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis **Paramètres → Vider le cache**.
-- **Préférences locales (`SharedPreferences`) & Sauvegarde Android (Auto Backup) :** mémorise vos villes favorites non-GPS, unités (°C/°F, km/h/m/s/mph, hPa/mmHg), thème (Clair/Sombre/Système), cartes affichées dans le tableau de bord, choix de modèle, préférences d'alertes, icône dynamique et réglages audio. Seuls ces réglages non sensibles et favoris manuels peuvent être inclus dans Android Auto Backup (Google Drive chiffré par votre compte Android) ; la base Room, les coordonnées GPS, l'état des widgets/notifications, de l'icône dynamique et du cache atlas VIIRS en sont strictement exclus (`backup_rules.xml` & `data_extraction_rules.xml`).
+- **Préférences locales (`SharedPreferences`) & Sauvegarde Android (Auto Backup) :** mémorise vos villes favorites non-GPS, unités (°C/°F, km/h/m/s/mph, hPa/mmHg), thème (Clair/Sombre/Système), cartes affichées dans le tableau de bord, choix de modèle, préférences d'alertes, icône dynamique et réglages audio. Seuls ces réglages non sensibles et favoris manuels peuvent être inclus dans Android Auto Backup (Google Drive chiffré par votre compte Android) ; la base Room, les coordonnées GPS, l'état WorkManager/widgets/notifications, l'icône dynamique et le cache atlas VIIRS en sont strictement exclus (`backup_rules.xml` & `data_extraction_rules.xml`).
 - **Ambiance sonore météo (DSP 4 couches)** : les sons d'ambiance (pluie, vent, neige, tonnerre, oiseaux) sont **synthétisés procéduralement à 100 % sur l'appareil**. L'application n'accède jamais au microphone et ne télécharge aucun fichier audio tiers.
 - **Widget écran d'accueil (Jetpack Glance) & Alertes locales (WorkManager)** : le widget et les vérifications périodiques d'alertes s'exécutent localement pour la ville configurée et n'utilisent pas votre GPS en arrière-plan.
 - **Partage de bulletin météo** : la génération d'une carte météo PNG temporaire via `FileProvider` n'est déclenchée que lorsque vous appuyez explicitement sur le bouton **Partager**.

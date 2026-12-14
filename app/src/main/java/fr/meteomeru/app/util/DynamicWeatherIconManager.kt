@@ -115,6 +115,20 @@ object DynamicWeatherIconManager {
     @Volatile
     private var pendingDefaultRevert = false
 
+    @Volatile
+    private var isInitialized = false
+
+    private val dirtyKeysBeforeInit = HashSet<String>()
+
+    private fun markDirtyBeforeInit(vararg keys: String) {
+        if (isInitialized) return
+        synchronized(iconSwitchLock) {
+            if (!isInitialized) {
+                keys.forEach { dirtyKeysBeforeInit.add(it) }
+            }
+        }
+    }
+
     private val _currentIconFlow = MutableStateFlow(WeatherIconType.DEFAULT)
     val currentIconFlow: StateFlow<WeatherIconType> = _currentIconFlow.asStateFlow()
 
@@ -125,25 +139,53 @@ object DynamicWeatherIconManager {
     val isAutoSyncFlow: StateFlow<Boolean> = _isAutoSyncFlow.asStateFlow()
 
     fun init(context: Context) {
-        try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedAutoSync = prefs.getBoolean(KEY_AUTO_SYNC, false)
-            val savedManual = prefs.getBoolean(KEY_MANUAL_OVERRIDE, false)
-            hasManualOverride = savedManual
-            _isAutoSyncFlow.value = savedAutoSync
-            _currentIconFlow.value = if (savedAutoSync || savedManual) {
-                getActiveIcon(context)
-            } else {
-                WeatherIconType.DEFAULT
+        val appContext = context.applicationContext ?: context
+        synchronized(iconSwitchLock) {
+            if (isInitialized) return
+            try {
+                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val savedAutoSync = prefs.getBoolean(KEY_AUTO_SYNC, false)
+                val savedManual = prefs.getBoolean(KEY_MANUAL_OVERRIDE, false)
+                val savedInstalledName = prefs.getString(KEY_INSTALLED_ICON, WeatherIconType.DEFAULT.name)
+
+                if (KEY_AUTO_SYNC !in dirtyKeysBeforeInit) {
+                    _isAutoSyncFlow.value = savedAutoSync
+                }
+                if (KEY_MANUAL_OVERRIDE !in dirtyKeysBeforeInit) {
+                    hasManualOverride = savedManual
+                }
+                val effectiveAutoSync = _isAutoSyncFlow.value
+                val effectiveManual = hasManualOverride
+                if (KEY_ACTIVE_ICON !in dirtyKeysBeforeInit) {
+                    _currentIconFlow.value = if (effectiveAutoSync || effectiveManual) {
+                        getActiveIcon(appContext)
+                    } else {
+                        WeatherIconType.DEFAULT
+                    }
+                }
+                if (!effectiveAutoSync && !effectiveManual && savedInstalledName != WeatherIconType.DEFAULT.name) {
+                    pendingDefaultRevert = true
+                }
+                dirtyKeysBeforeInit.clear()
+                isInitialized = true
+            } catch (_: Throwable) {
+                if (KEY_ACTIVE_ICON !in dirtyKeysBeforeInit) {
+                    _currentIconFlow.value = WeatherIconType.DEFAULT
+                }
+                if (KEY_AUTO_SYNC !in dirtyKeysBeforeInit) {
+                    _isAutoSyncFlow.value = false
+                }
+                if (KEY_MANUAL_OVERRIDE !in dirtyKeysBeforeInit) {
+                    hasManualOverride = false
+                }
+                dirtyKeysBeforeInit.clear()
+                isInitialized = true
             }
-        } catch (_: Throwable) {
-            _currentIconFlow.value = WeatherIconType.DEFAULT
-            _isAutoSyncFlow.value = false
-            hasManualOverride = false
         }
     }
 
     fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
+        markDirtyBeforeInit(KEY_AUTO_SYNC, KEY_MANUAL_OVERRIDE, KEY_ACTIVE_ICON)
         _isAutoSyncFlow.value = enabled
         var revertToDefault = false
         if (enabled) {
@@ -171,6 +213,7 @@ object DynamicWeatherIconManager {
     }
 
     fun selectManualIcon(context: Context, target: WeatherIconType) {
+        markDirtyBeforeInit(KEY_AUTO_SYNC, KEY_MANUAL_OVERRIDE, KEY_ACTIVE_ICON)
         val isManual = target != WeatherIconType.DEFAULT
         hasManualOverride = isManual
         pendingDefaultRevert = !isManual
