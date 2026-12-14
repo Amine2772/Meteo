@@ -192,9 +192,10 @@ data class SoundscapeMixProfile(
             cloudCover: Int? = null,
             acousticsMode: AudioAcousticsMode = AudioAcousticsMode.EXTERIOR
         ): SoundscapeMixProfile {
-            val safeWind = windSpeedKmh.coerceAtLeast(0.0)
-            val safeGusts = maxOf(safeWind, windGustsKmh.coerceAtLeast(0.0))
-            val safePrecip = precipitationMm.coerceAtLeast(0.0)
+            val safeTemp = if (temperatureC.isFinite()) temperatureC else 14.0
+            val safeWind = (if (windSpeedKmh.isFinite()) windSpeedKmh else 0.0).coerceAtLeast(0.0)
+            val safeGusts = maxOf(safeWind, (if (windGustsKmh.isFinite()) windGustsKmh else 0.0).coerceAtLeast(0.0))
+            val safePrecip = (if (precipitationMm.isFinite()) precipitationMm else 0.0).coerceAtLeast(0.0)
             val safeHumidity = humidity.coerceIn(0, 100)
             val effectiveCloudCover = (cloudCover ?: estimateCloudCoverFromWmo(weatherCode)).coerceIn(0, 100)
 
@@ -265,13 +266,13 @@ data class SoundscapeMixProfile(
                     cricketGain = 0f
                 }
                 !isDay -> {
-                    if (temperatureC >= 14.0 && isDry && !isStorm && safeWind < 24.0) {
+                    if (safeTemp >= 14.0 && isDry && !isStorm && safeWind < 24.0) {
                         bedType = AtmosphericBedType.MILD_NIGHT_CRICKETS
                         bedGain = 0.16f
-                        cricketGain = (((temperatureC - 13.0) / 10.0).coerceIn(0.08, 0.24)).toFloat()
+                        cricketGain = (((safeTemp - 13.0) / 10.0).coerceIn(0.08, 0.24)).toFloat()
                     } else {
                         bedType = AtmosphericBedType.COOL_NIGHT_AIR
-                        bedGain = if (temperatureC < 12.0) 0.14f else 0.16f
+                        bedGain = if (safeTemp < 12.0) 0.14f else 0.16f
                         cricketGain = 0f
                     }
                 }
@@ -279,7 +280,7 @@ data class SoundscapeMixProfile(
                     bedType = AtmosphericBedType.DRY_MILD_DAY
                     val humiditySoftening = if (safeHumidity > 85) 0.02f else 0f
                     val overcastBoost = if (effectiveCloudCover > 75) 0.02f else 0f
-                    bedGain = (if (temperatureC > 5.0 && isDry) 0.17f else 0.14f) + humiditySoftening + overcastBoost
+                    bedGain = (if (safeTemp > 5.0 && isDry) 0.17f else 0.14f) + humiditySoftening + overcastBoost
                     cricketGain = 0f
                 }
             }
@@ -329,7 +330,7 @@ data class SoundscapeMixProfile(
                 !isStorm &&
                 !isSnow &&
                 safeWind < 20.0 &&
-                temperatureC > 5.0
+                safeTemp > 5.0
             val sparseDropsEnabled = precipType == PrecipitationAudioType.DRIZZLE || isFog
 
             return SoundscapeMixProfile(
@@ -351,7 +352,7 @@ data class SoundscapeMixProfile(
                 thunderMaxIntervalSec = 35f,
                 birdsEnabled = birdsEnabled,
                 sparseDropsEnabled = sparseDropsEnabled,
-                temperatureC = temperatureC,
+                temperatureC = safeTemp,
                 windSpeedKmh = safeWind,
                 windGustsKmh = safeGusts,
                 precipitationMm = safePrecip,
@@ -527,14 +528,17 @@ object AudioWeatherManager {
     @Volatile
     private var isInitialized = false
 
+    @Volatile
+    private var isInitCompleted = false
+
     private val dirtyKeysBeforeInit = HashSet<String>()
     private val KEY_RUNTIME_VOLUME = "runtime_volume"
     private val KEY_RUNTIME_ACOUSTICS = "runtime_acoustics"
 
     private fun markDirtyBeforeInit(vararg keys: String) {
-        if (isInitialized) return
+        if (isInitCompleted) return
         synchronized(engineLock) {
-            if (!isInitialized) {
+            if (!isInitCompleted) {
                 keys.forEach { dirtyKeysBeforeInit.add(it) }
             }
         }
@@ -684,6 +688,7 @@ object AudioWeatherManager {
                 if (KEY_MANUAL_AMBIANCE !in dirty) _activeAmbianceFlow.value = savedAmbiance
                 if (KEY_SOUND_ENABLED !in dirty) _isSoundEnabledFlow.value = savedEnabled
                 dirtyKeysBeforeInit.clear()
+                isInitCompleted = true
                 resolvedEnabled = _isSoundEnabledFlow.value
                 resolvedAutoSync = _isAutoSyncFlow.value
                 resolvedAmbiance = _activeAmbianceFlow.value
@@ -1058,8 +1063,11 @@ object AudioWeatherManager {
                     .setWillPauseWhenDucked(false)
                     .setOnAudioFocusChangeListener(audioFocusChangeListener)
                     .build()
-                audioFocusRequest = req
-                am.requestAudioFocus(req)
+                val res = am.requestAudioFocus(req)
+                if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    audioFocusRequest = req
+                }
+                res
             } else {
                 am.requestAudioFocus(
                     audioFocusChangeListener,
@@ -1357,7 +1365,8 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
         val startShelterRes = curShelterResonance
         val endShelterRes = lerp(curShelterResonance, target.shelterResonance, weatherAlpha)
         val startMasterGain = curMasterGain
-        val endMasterGain = lerp(curMasterGain, targetMasterGain.coerceIn(0f, 1f), masterAlpha)
+        val safeTargetMaster = if (targetMasterGain.isFinite()) targetMasterGain.coerceIn(0f, 1f) else 0f
+        val endMasterGain = lerp(curMasterGain, safeTargetMaster, masterAlpha)
 
         // Update block-level stochastic event timers
         updateStochasticSchedulers(blockDurationSec, target)
@@ -1583,8 +1592,14 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
             }
 
             // Soft analog saturation (branchless Padé tanh) + master gain -> 16-bit stereo PCM
-            val outL = fastTanh(finalL * masterG * 1.35f)
-            val outR = fastTanh(finalR * masterG * 1.35f)
+            if (!masterLpL.isFinite() || !masterLpR.isFinite()) {
+                masterLpL = 0f; masterLpR = 0f
+                windLpL = 0f; windBpL = 0f; windLpR = 0f; windBpR = 0f
+            }
+            val rawOutL = fastTanh(finalL * masterG * 1.35f)
+            val rawOutR = fastTanh(finalR * masterG * 1.35f)
+            val outL = if (rawOutL.isFinite()) rawOutL else 0f
+            val outR = if (rawOutR.isFinite()) rawOutR else 0f
             val idx = i * 2
             outStereoPcm[idx] = (outL * 32760f).toInt().coerceIn(-32767, 32767).toShort()
             outStereoPcm[idx + 1] = (outR * 32760f).toInt().coerceIn(-32767, 32767).toShort()

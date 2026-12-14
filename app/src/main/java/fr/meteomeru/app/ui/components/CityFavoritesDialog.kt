@@ -763,11 +763,17 @@ fun CityFavoritesDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         Text(
                                             text = suggestion.name,
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         if (suggestion.id.startsWith("egg_")) {
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -781,7 +787,9 @@ fun CityFavoritesDialog(
                                                     text = "✨ Cité Secrète",
                                                     color = accentAmber,
                                                     fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         } else if (isAlreadyAdded) {
@@ -796,7 +804,9 @@ fun CityFavoritesDialog(
                                                     text = "Déjà favori • Ouvrir",
                                                     color = accentCyan,
                                                     fontSize = 9.5.sp,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
@@ -804,7 +814,9 @@ fun CityFavoritesDialog(
                                     Text(
                                         text = "${suggestion.department} • ${suggestion.postalCode}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
@@ -892,7 +904,7 @@ fun CityFavoritesDialog(
 
                         items(
                             items = cities.mapIndexed { idx, item -> Pair(idx, item) },
-                            key = { (idx, city) -> "fav_${city.id}_$idx" }
+                            key = { (_, city) -> "fav_${city.id}" }
                         ) { (idx, city) ->
                             val isSelected = idx == selectedCityIndex
                             val liveReport = cityReports[city.id]
@@ -1161,11 +1173,17 @@ fun CityFavoritesDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
                                             Text(
                                                 text = suggestion.name,
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                color = MaterialTheme.colorScheme.onSurface
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
                                             )
                                             if (suggestion.id.startsWith("egg_")) {
                                                 Spacer(modifier = Modifier.width(6.dp))
@@ -1179,7 +1197,9 @@ fun CityFavoritesDialog(
                                                         text = "✨ Cité Secrète",
                                                         color = accentAmber,
                                                         fontSize = 9.sp,
-                                                        fontWeight = FontWeight.Bold
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        softWrap = false
                                                     )
                                                 }
                                             }
@@ -1187,7 +1207,9 @@ fun CityFavoritesDialog(
                                         Text(
                                             text = "${suggestion.department} • ${suggestion.postalCode}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 

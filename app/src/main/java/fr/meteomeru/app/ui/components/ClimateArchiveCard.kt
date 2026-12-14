@@ -68,13 +68,20 @@ fun ClimateArchiveCard(
     val totalDays = archive.daysInMonth.coerceAtLeast(28)
     val hasProratedWindow = observedDays > 0
     val prorateRatio = if (hasProratedWindow) (observedDays.toDouble() / totalDays.toDouble()).coerceIn(1.0 / 31.0, 1.0) else 1.0
-    val expectedRainToDate = if (archive.monthRainNormalMm > 0.0) archive.monthRainNormalMm * prorateRatio else 0.0
-    val expectedSunToDate = if (archive.monthSunshineNormalHours > 0.0) archive.monthSunshineNormalHours * prorateRatio else 0.0
+    val safeRainAcc = if (archive.monthRainAccumulatedMm.isFinite()) archive.monthRainAccumulatedMm.coerceAtLeast(0.0) else 0.0
+    val safeRainNorm = if (archive.monthRainNormalMm.isFinite()) archive.monthRainNormalMm.coerceAtLeast(0.0) else 0.0
+    val safeSunAcc = if (archive.monthSunshineAccumulatedHours.isFinite()) archive.monthSunshineAccumulatedHours.coerceAtLeast(0.0) else 0.0
+    val safeSunNorm = if (archive.monthSunshineNormalHours.isFinite()) archive.monthSunshineNormalHours.coerceAtLeast(0.0) else 0.0
+
+    val expectedRainToDate = if (safeRainNorm > 0.0) safeRainNorm * prorateRatio else 0.0
+    val expectedSunToDate = if (safeSunNorm > 0.0) safeSunNorm * prorateRatio else 0.0
     val canJudgeMonthlyAnomaly = !hasProratedWindow || observedDays >= 5
 
-    val rainDeltaPct = remember(archive.monthRainAccumulatedMm, expectedRainToDate) {
+    val rainDeltaPct = remember(safeRainAcc, expectedRainToDate) {
         if (expectedRainToDate > 0.5) {
-            (((archive.monthRainAccumulatedMm - expectedRainToDate) / expectedRainToDate) * 100.0).roundToInt()
+            (((safeRainAcc - expectedRainToDate) / expectedRainToDate) * 100.0).let {
+                if (it.isFinite()) it.roundToInt() else 0
+            }
         } else 0
     }
     val rainQualif = when {
@@ -83,13 +90,15 @@ fun ClimateArchiveCard(
         else -> "Proche normale"
     }
     val rainSign = if (rainDeltaPct > 0) "+" else ""
-    val rainFraction = (archive.monthRainAccumulatedMm / (archive.monthRainNormalMm * 1.4).coerceAtLeast(1.0))
+    val rainFraction = (safeRainAcc / (safeRainNorm * 1.4).coerceAtLeast(1.0))
         .toFloat()
-        .coerceIn(0.06f, 1f)
+        .let { if (it.isFinite()) it.coerceIn(0.06f, 1f) else 0.06f }
 
-    val sunDeltaPct = remember(archive.monthSunshineAccumulatedHours, expectedSunToDate) {
+    val sunDeltaPct = remember(safeSunAcc, expectedSunToDate) {
         if (expectedSunToDate > 1.0) {
-            (((archive.monthSunshineAccumulatedHours - expectedSunToDate) / expectedSunToDate) * 100.0).roundToInt()
+            (((safeSunAcc - expectedSunToDate) / expectedSunToDate) * 100.0).let {
+                if (it.isFinite()) it.roundToInt() else 0
+            }
         } else 0
     }
     val sunQualif = when {
@@ -98,9 +107,9 @@ fun ClimateArchiveCard(
         else -> "Proche normale"
     }
     val sunSign = if (sunDeltaPct > 0) "+" else ""
-    val sunFraction = (archive.monthSunshineAccumulatedHours / (archive.monthSunshineNormalHours * 1.25).coerceAtLeast(1.0))
+    val sunFraction = (safeSunAcc / (safeSunNorm * 1.25).coerceAtLeast(1.0))
         .toFloat()
-        .coerceIn(0.06f, 1f)
+        .let { if (it.isFinite()) it.coerceIn(0.06f, 1f) else 0.06f }
 
     val cardBg = ext.cardBackground
     val cardBorder = ext.cardBorder
@@ -286,10 +295,10 @@ fun ClimateArchiveCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
-                            val rainSummary = if (archive.hasLocalNormals && archive.monthRainNormalMm > 0.0) {
-                                "Cumul ${archive.monthName} : ${archive.monthRainAccumulatedMm.roundToInt()} mm / ${archive.monthRainNormalMm.roundToInt()} mm normaux"
+                            val rainSummary = if (archive.hasLocalNormals && safeRainNorm > 0.0) {
+                                "Cumul ${archive.monthName} : ${safeRainAcc.roundToInt()} mm / ${safeRainNorm.roundToInt()} mm normaux"
                             } else {
-                                "Cumul ${archive.monthName} (ERA5) : ${archive.monthRainAccumulatedMm.roundToInt()} mm"
+                                "Cumul ${archive.monthName} (ERA5) : ${safeRainAcc.roundToInt()} mm"
                             }
                             AutoResizedText(
                                 text = rainSummary,
@@ -303,7 +312,7 @@ fun ClimateArchiveCard(
                                 softWrap = false
                             )
                         }
-                        if (archive.hasLocalNormals && archive.monthRainNormalMm > 0.0) {
+                        if (archive.hasLocalNormals && safeRainNorm > 0.0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (canJudgeMonthlyAnomaly) "${rainSign}${rainDeltaPct}% • $rainQualif" else "Début de mois (${observedDays}j)",
@@ -311,12 +320,15 @@ fun ClimateArchiveCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = (if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (rainDeltaPct >= 15) ext.accentCyan else if (rainDeltaPct <= -15) ext.accentAmber else Color(0xFF10B981)).readableOnSurface(ext.isDark)
+                                color = (if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (rainDeltaPct >= 15) ext.accentCyan else if (rainDeltaPct <= -15) ext.accentAmber else Color(0xFF10B981)).readableOnSurface(ext.isDark),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    if (archive.hasLocalNormals && archive.monthRainNormalMm > 0.0) {
+                    if (archive.hasLocalNormals && safeRainNorm > 0.0) {
                         Spacer(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -359,10 +371,10 @@ fun ClimateArchiveCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
-                            val sunSummary = if (archive.hasLocalNormals && archive.monthSunshineNormalHours > 0.0) {
-                                "Ensoleillement ${archive.monthName} : ${archive.monthSunshineAccumulatedHours.roundToInt()} h / ${archive.monthSunshineNormalHours.roundToInt()} h normales"
+                            val sunSummary = if (archive.hasLocalNormals && safeSunNorm > 0.0) {
+                                "Ensoleillement ${archive.monthName} : ${safeSunAcc.roundToInt()} h / ${safeSunNorm.roundToInt()} h normales"
                             } else {
-                                "Ensoleillement ${archive.monthName} (ERA5) : ${archive.monthSunshineAccumulatedHours.roundToInt()} h"
+                                "Ensoleillement ${archive.monthName} (ERA5) : ${safeSunAcc.roundToInt()} h"
                             }
                             AutoResizedText(
                                 text = sunSummary,
@@ -376,7 +388,7 @@ fun ClimateArchiveCard(
                                 softWrap = false
                             )
                         }
-                        if (archive.hasLocalNormals && archive.monthSunshineNormalHours > 0.0) {
+                        if (archive.hasLocalNormals && safeSunNorm > 0.0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (canJudgeMonthlyAnomaly) "${sunSign}${sunDeltaPct}% • $sunQualif" else "Début de mois (${observedDays}j)",
@@ -384,12 +396,15 @@ fun ClimateArchiveCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = (if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (sunDeltaPct >= 12) ext.accentAmber else if (sunDeltaPct <= -12) ext.textSecondary else Color(0xFF10B981)).readableOnSurface(ext.isDark)
+                                color = (if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (sunDeltaPct >= 12) ext.accentAmber else if (sunDeltaPct <= -12) ext.textSecondary else Color(0xFF10B981)).readableOnSurface(ext.isDark),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    if (archive.hasLocalNormals && archive.monthSunshineNormalHours > 0.0) {
+                    if (archive.hasLocalNormals && safeSunNorm > 0.0) {
                         Spacer(
                             modifier = Modifier
                                 .fillMaxWidth()

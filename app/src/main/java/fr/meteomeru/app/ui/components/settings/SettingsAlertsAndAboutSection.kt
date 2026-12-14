@@ -61,6 +61,7 @@ import fr.meteomeru.app.data.model.AppVersionInfo
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.VersionRelease
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.WeatherPreferencesManager
@@ -572,7 +573,7 @@ private fun ChangelogItem(
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 9.sp,
-                                        color = badgeColor
+                                        color = badgeColor.readableOnSurface(ext.isDark)
                                     )
                                 )
                             }

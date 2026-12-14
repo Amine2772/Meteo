@@ -127,9 +127,16 @@ class WeatherRepository @JvmOverloads constructor(
                 size > MAX_MEMORY_CACHE_ENTRIES
         }
 
+        private data class CycleCacheEntry(
+            val cachedAtMs: Long,
+            val report: MeruWeatherReport,
+            val auxiliaryAttempted: Boolean,
+            val aqiAndPlateauIncluded: Boolean = true
+        )
+
         // In-memory LRU cache aligned with Météo-France AROME 3-hour run cycles (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
-        private val aromeCycleCache = object : LinkedHashMap<String, Pair<Long, MeruWeatherReport>>(24, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, MeruWeatherReport>>?): Boolean =
+        private val aromeCycleCache = object : LinkedHashMap<String, CycleCacheEntry>(24, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CycleCacheEntry>?): Boolean =
                 size > MAX_MEMORY_CACHE_ENTRIES
         }
 
@@ -348,11 +355,23 @@ class WeatherRepository @JvmOverloads constructor(
         includeAuxiliaryTelemetry = true
     )
 
+    override suspend fun getForecastComparisonReport(
+        location: fr.meteomeru.app.data.model.CityLocation,
+        source: WeatherSource
+    ): MeruWeatherReport = getWeatherForLocation(
+        location = location,
+        source = source,
+        forceRefresh = false,
+        includeAuxiliaryTelemetry = false,
+        includeAqiAndPlateau = false
+    )
+
     suspend fun getWeatherForLocation(
         location: fr.meteomeru.app.data.model.CityLocation,
         source: WeatherSource,
         forceRefresh: Boolean,
-        includeAuxiliaryTelemetry: Boolean
+        includeAuxiliaryTelemetry: Boolean,
+        includeAqiAndPlateau: Boolean = true
     ): MeruWeatherReport = coroutineScope {
         // Optimize coordinates to 4 decimal places (~11m accuracy) for data compression & cache efficiency
         val lat = round(location.latitude * 10000.0) / 10000.0
@@ -366,11 +385,14 @@ class WeatherRepository @JvmOverloads constructor(
         } else {
             // Check AROME 3-hour cycle cache (00h, 03h, 06h, 09h, 12h, 15h, 18h, 21h UTC)
             // Also auto-invalidate if live sunrise/sunset crossed or GPS coordinates moved > ~2 km
-            getBounded(aromeCycleCache, cacheKey)?.let { (cachedAtMs, cachedReport) ->
+            getBounded(aromeCycleCache, cacheKey)?.let { entry ->
+                val cachedAtMs = entry.cachedAtMs
+                val cachedReport = entry.report
                 val gpsCoordsMatch = !location.isGps ||
                     (kotlin.math.abs(cachedReport.latitude - lat) < 0.02 && kotlin.math.abs(cachedReport.longitude - lon) < 0.02)
                 if (gpsCoordsMatch &&
-                    (!includeAuxiliaryTelemetry || cachedReport.climateArchive != null) &&
+                    (!includeAuxiliaryTelemetry || entry.auxiliaryAttempted || cachedReport.climateArchive != null) &&
+                    (!includeAqiAndPlateau || entry.aqiAndPlateauIncluded) &&
                     getAromeRunCycleId(nowMs) == getAromeRunCycleId(cachedAtMs) &&
                     (nowMs - cachedAtMs) in 0..AROME_CACHE_MAX_TTL_MS
                 ) {
@@ -385,7 +407,7 @@ class WeatherRepository @JvmOverloads constructor(
                         cityTz = tz
                     )
                     if (expectedIsDay == cachedReport.current.isDay) {
-                        if (!cachedReport.spaceWeather.isLiveData) {
+                        if (includeAuxiliaryTelemetry && !cachedReport.spaceWeather.isLiveData) {
                             val liveSpace = try {
                                 fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
                             } catch (ce: CancellationException) {
@@ -395,7 +417,7 @@ class WeatherRepository @JvmOverloads constructor(
                             }
                             if (liveSpace != null && liveSpace.isLiveData) {
                                 val patched = cachedReport.copy(spaceWeather = liveSpace)
-                                putBounded(aromeCycleCache, cacheKey, cachedAtMs to patched)
+                                putBounded(aromeCycleCache, cacheKey, entry.copy(report = patched))
                                 return@coroutineScope patched
                             }
                         }
@@ -418,6 +440,7 @@ class WeatherRepository @JvmOverloads constructor(
             append(cacheKey)
             if (location.isGps) append("_${lat}_${lon}")
             if (includeAuxiliaryTelemetry) append("_aux")
+            if (!includeAqiAndPlateau) append("_cmp")
         }
         return@coroutineScope inFlightDeduplicator.execute(
             key = dedupKey,
@@ -433,7 +456,8 @@ class WeatherRepository @JvmOverloads constructor(
                 targetTimezone = targetTimezone,
                 isOiseOrMeru = isOiseOrMeru,
                 forceRefresh = forceRefresh,
-                includeAuxiliaryTelemetry = includeAuxiliaryTelemetry
+                includeAuxiliaryTelemetry = includeAuxiliaryTelemetry,
+                includeAqiAndPlateau = includeAqiAndPlateau
             )
         }
     }
@@ -448,7 +472,8 @@ class WeatherRepository @JvmOverloads constructor(
         targetTimezone: String,
         isOiseOrMeru: Boolean,
         forceRefresh: Boolean = false,
-        includeAuxiliaryTelemetry: Boolean = true
+        includeAuxiliaryTelemetry: Boolean = true,
+        includeAqiAndPlateau: Boolean = true
     ): MeruWeatherReport = coroutineScope {
         // Ensure Retrofit interfaces & Moshi adapters are warmed up sequentially on IO before parallel async calls
         NetworkClient.warmUp()
@@ -456,6 +481,7 @@ class WeatherRepository @JvmOverloads constructor(
         try {
             // Async fetch air quality (bounded timeout so auxiliary latency never delays primary weather)
             val aqiDeferred = async {
+                if (!includeAqiAndPlateau) return@async null
                 kotlinx.coroutines.withTimeoutOrNull(4500L) {
                     try {
                         airQualityApi.getAirQuality(latitude = lat, longitude = lon, timezone = targetTimezone)
@@ -532,7 +558,7 @@ class WeatherRepository @JvmOverloads constructor(
             // Async fetch Plateau Probe (+3 km North, elevation=200m on Pays de Thelle plateau)
             // ONLY for Méru / Oise where the Esches valley — Pays de Thelle topography applies
             val plateauDeferred = async {
-                if (isOiseOrMeru) {
+                if (includeAqiAndPlateau && isOiseOrMeru) {
                     kotlinx.coroutines.withTimeoutOrNull(4000L) {
                         try {
                             val plateauLat = round((lat + 0.027) * 10000.0) / 10000.0
@@ -675,20 +701,33 @@ class WeatherRepository @JvmOverloads constructor(
 
             val existingCycle = getBounded(aromeCycleCache, cacheKey)
             val reportToCacheInCycle = if (!includeAuxiliaryTelemetry && existingCycle != null &&
-                existingCycle.second.climateArchive != null &&
-                getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.first)
+                existingCycle.report.climateArchive != null &&
+                getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.cachedAtMs)
             ) {
-                report.copy(climateArchive = existingCycle.second.climateArchive)
+                report.copy(climateArchive = existingCycle.report.climateArchive)
             } else {
                 report
             }
-            putBounded(aromeCycleCache, cacheKey, now to reportToCacheInCycle)
+            if (includeAqiAndPlateau || existingCycle == null || !existingCycle.aqiAndPlateauIncluded) {
+                putBounded(
+                    aromeCycleCache,
+                    cacheKey,
+                    CycleCacheEntry(
+                        cachedAtMs = now,
+                        report = reportToCacheInCycle,
+                        auxiliaryAttempted = includeAuxiliaryTelemetry ||
+                            (existingCycle?.auxiliaryAttempted == true && getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.cachedAtMs)),
+                        aqiAndPlateauIncluded = includeAqiAndPlateau ||
+                            (existingCycle?.aqiAndPlateauIncluded == true && getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.cachedAtMs))
+                    )
+                )
+            }
 
             // Mark online status confirmed since live data was successfully received
             fr.meteomeru.app.util.NetworkConnectivityHelper.markOnline()
 
             // Persist to local Room SQLite Database ONLY for fixed/saved cities (privacy: never persist live GPS coordinates to disk)
-            if (!location.isGps) {
+            if (!location.isGps && includeAqiAndPlateau) {
                 cacheDao?.let { dao ->
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         try {

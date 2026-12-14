@@ -142,7 +142,7 @@ fun CityTabBar(
             ) {
                 itemsIndexed(
                     items = cities,
-                    key = { idx, city -> "${city.id}_$idx" }
+                    key = { _, city -> city.id }
                 ) { index, city ->
                     val isSelected = index == selectedCityIndex
                     val bgColor = if (isSelected) selectedTabBg else idleTabBg

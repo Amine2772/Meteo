@@ -352,7 +352,7 @@ class WeatherViewModel @JvmOverloads constructor(
                         WeatherSource.entries.map { src ->
                             async {
                                 val rep = try {
-                                    repository.getWeatherForLocation(city, src)
+                                    repository.getForecastComparisonReport(city, src)
                                 } catch (ce: kotlinx.coroutines.CancellationException) {
                                     throw ce
                                 } catch (_: Exception) {

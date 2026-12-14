@@ -191,14 +191,21 @@ fun RainRadarCard(
         }
         val keepBasemap = tileRequests.mapTo(HashSet<String>(tileRequests.size)) { it.first }
         try {
-            coroutineScope {
+            val loaded = coroutineScope {
+                val sem = Semaphore(6)
                 tileRequests.map { (url, isOpaque) ->
                     async {
-                        val bmp = RainViewerService.getCachedTile(url)
-                            ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
-                        if (bmp != null && loadedTiles[url] !== bmp) loadedTiles[url] = bmp
+                        sem.withPermit {
+                            val bmp = RainViewerService.getCachedTile(url)
+                                ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
+                            if (bmp != null) url to bmp else null
+                        }
                     }
-                }.awaitAll()
+                }.awaitAll().filterNotNull()
+            }
+            val updates = loaded.filter { (url, bmp) -> loadedTiles[url] !== bmp }
+            if (updates.isNotEmpty()) {
+                loadedTiles.putAll(updates.toMap())
             }
         } finally {
             // Always prune stale basemap/label tiles even when cancelled mid-pan/zoom
@@ -241,7 +248,8 @@ fun RainRadarCard(
             }
         }
         try {
-            coroutineScope {
+            val loaded = coroutineScope {
+                val sem = Semaphore(6)
                 framesToLoad.flatMap { frame ->
                     buildList {
                         for (dy in -1..1) {
@@ -255,10 +263,16 @@ fun RainRadarCard(
                     }
                 }.distinct().map { url ->
                     async {
-                        val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
-                        if (bmp != null && loadedTiles[url] !== bmp) loadedTiles[url] = bmp
+                        sem.withPermit {
+                            val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
+                            if (bmp != null) url to bmp else null
+                        }
                     }
-                }.awaitAll()
+                }.awaitAll().filterNotNull()
+            }
+            val updates = loaded.filter { (url, bmp) -> loadedTiles[url] !== bmp }
+            if (updates.isNotEmpty()) {
+                loadedTiles.putAll(updates.toMap())
             }
         } finally {
             // Always prune distant radar frames even if playback/zoom cancels mid-load
@@ -445,7 +459,7 @@ fun RainRadarCard(
                                 var totalPanY = 0f
                                 var cumulativeZoom = 1f
                                 val touchSlop = viewConfiguration.touchSlop
-                                val maxPan = 220f
+                                val maxPan = 220.dp.toPx()
 
                                 while (true) {
                                     val event = awaitPointerEvent()
@@ -1117,7 +1131,8 @@ private fun FullscreenRainRadarDialog(
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val viewportWidthPx = with(density) { maxWidth.toPx() }
-                val tilePx = (viewportWidthPx / 2.25f).coerceAtLeast(256f)
+                val viewportHeightPx = with(density) { maxHeight.toPx() }
+                val tilePx = maxOf(viewportWidthPx / 2.25f, viewportHeightPx / 4.2f, 256f)
                 val isPanned = tileShiftX != 0 || tileShiftY != 0 || abs(fsPanX) > 4f || abs(fsPanY) > 4f
                 val latestFsZoom by rememberUpdatedState(fsZoom)
                 val latestCityTileY by rememberUpdatedState(cityTileY)
@@ -1138,7 +1153,7 @@ private fun FullscreenRainRadarDialog(
                     val newGlobalY = oldGlobalY * scale
                     val (newCtx, newCty, newFrac) = RainViewerService.tileCenterAndFraction(city.latitude, city.longitude, clampedNew)
                     val deltaX = newGlobalX - (newCtx + newFrac.first)
-                    val deltaY = newGlobalY - (newCtx.let { newCty + newFrac.second })
+                    val deltaY = newGlobalY - (newCty + newFrac.second)
                     var nextShiftX = round(deltaX).toInt()
                     var nextShiftY = round(deltaY).toInt()
                     var nextPanX = ((nextShiftX - deltaX) * tilePx).toFloat()
@@ -1163,19 +1178,20 @@ private fun FullscreenRainRadarDialog(
                     var nextPanY = fsPanY + dy
                     var nextShiftX = tileShiftX
                     var nextShiftY = tileShiftY
-                    while (nextPanX > tilePx) {
+                    val shiftThreshold = tilePx * 0.5f
+                    while (nextPanX > shiftThreshold) {
                         nextPanX -= tilePx
                         nextShiftX -= 1
                     }
-                    while (nextPanX < -tilePx) {
+                    while (nextPanX < -shiftThreshold) {
                         nextPanX += tilePx
                         nextShiftX += 1
                     }
-                    while (nextPanY > tilePx && RainViewerService.isValidTileY(baseTileY + nextShiftY - 1, activeZoom)) {
+                    while (nextPanY > shiftThreshold && RainViewerService.isValidTileY(baseTileY + nextShiftY - 1, activeZoom)) {
                         nextPanY -= tilePx
                         nextShiftY -= 1
                     }
-                    while (nextPanY < -tilePx && RainViewerService.isValidTileY(baseTileY + nextShiftY + 1, activeZoom)) {
+                    while (nextPanY < -shiftThreshold && RainViewerService.isValidTileY(baseTileY + nextShiftY + 1, activeZoom)) {
                         nextPanY += tilePx
                         nextShiftY += 1
                     }

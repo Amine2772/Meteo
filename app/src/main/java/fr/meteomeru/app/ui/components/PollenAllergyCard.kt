@@ -57,8 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.ui.theme.readableOnSurface
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.CurrentConditions
@@ -368,7 +366,8 @@ object PollenHealthAnalyzer {
     }
 
     private fun roundCams(camsValue: Double?): Double {
-        val v = (camsValue ?: 0.0).coerceAtLeast(0.0)
+        val raw = camsValue ?: 0.0
+        val v = if (raw.isFinite()) raw.coerceAtLeast(0.0) else 0.0
         return (v * 10.0).roundToInt() / 10.0
     }
 
@@ -404,10 +403,12 @@ object PollenHealthAnalyzer {
     }
 
     fun formatGrains(grains: Double): String {
-        return if (grains >= 10.0 || grains == grains.roundToInt().toDouble()) {
-            grains.roundToInt().toString()
+        if (!grains.isFinite()) return "--"
+        val safe = grains.coerceAtLeast(0.0)
+        return if (safe >= 10.0 || safe == safe.roundToInt().toDouble()) {
+            safe.roundToInt().toString()
         } else {
-            String.format(Locale.FRANCE, "%.1f", grains)
+            String.format(Locale.FRANCE, "%.1f", safe)
         }
     }
 }
@@ -571,10 +572,11 @@ fun PollenAllergyCard(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
                             modifier = Modifier
+                                .weight(1f, fill = false)
                                 .drawWithCache {
                                     val cr = CornerRadius(8.dp.toPx())
                                     val bg = assessment.overallColor.copy(alpha = 0.24f)
@@ -590,7 +592,9 @@ fun PollenAllergyCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 ),
-                                color = assessment.overallColor.readableOnSurface(ext.isDark)
+                                color = assessment.overallColor.readableOnSurface(ext.isDark),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -600,7 +604,10 @@ fun PollenAllergyCard(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.5.sp
                             ),
-                            color = ext.textPrimary
+                            color = ext.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
 

@@ -34,6 +34,15 @@ interface IWeatherRepository {
     ): MeruWeatherReport = getWeatherForLocation(location, source)
 
     /**
+     * Fetches a lightweight forecast report for side-by-side model comparison,
+     * allowing implementations to skip auxiliary telemetry (AQI, plateau, NOAA/ERA5).
+     */
+    suspend fun getForecastComparisonReport(
+        location: CityLocation,
+        source: WeatherSource
+    ): MeruWeatherReport = getWeatherForLocation(location, source)
+
+    /**
      * Retrieves the cached report from local Room storage for an explicit location and source.
      */
     suspend fun getCachedReportForLocation(location: CityLocation, source: WeatherSource): MeruWeatherReport?

@@ -632,7 +632,7 @@ fun ThermalInversionCard(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
                             ),
-                            color = thermalInversion.badgeColor.readableOnSurface(ext.isDark),
+                            color = thermalInversion.badgeColor.readableOnSurface(ext.isDark).readableOnSurface(ext.isDark),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -667,7 +667,7 @@ fun ThermalInversionCard(
                             fontSize = 12.5.sp,
                             lineHeight = 16.5.sp
                         ),
-                        color = thermalInversion.badgeColor
+                        color = thermalInversion.badgeColor.readableOnSurface(ext.isDark)
                     )
                     Text(
                         text = thermalInversion.detailExplanation,
@@ -771,7 +771,7 @@ fun ThermalInversionCard(
                                 fontSize = 12.5.sp
                             ),
                             minFontSize = 10.sp,
-                            color = if (thermalInversion.isInversionActive) WeatherAmber else Color(0xFF10B981),
+                            color = (if (thermalInversion.isInversionActive) WeatherAmber else Color(0xFF10B981)).readableOnSurface(ext.isDark),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -977,7 +977,7 @@ fun HomeComfortCard(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                             contentDescription = null,
-                            tint = homeComfort.roofWindowColor,
+                            tint = homeComfort.roofWindowColor.readableOnSurface(ext.isDark),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -996,7 +996,7 @@ fun HomeComfortCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp
                         ),
-                        color = homeComfort.roofWindowColor
+                        color = homeComfort.roofWindowColor.readableOnSurface(ext.isDark)
                     )
                     Text(
                         text = homeComfort.roofWindowDetail,
@@ -1033,7 +1033,7 @@ fun HomeComfortCard(
                         Icon(
                             imageVector = Icons.Rounded.Thermostat,
                             contentDescription = null,
-                            tint = homeComfort.thermalLossColor,
+                            tint = homeComfort.thermalLossColor.readableOnSurface(ext.isDark),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1043,7 +1043,7 @@ fun HomeComfortCard(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp
                             ),
-                            color = homeComfort.thermalLossColor
+                            color = homeComfort.thermalLossColor.readableOnSurface(ext.isDark)
                         )
                     }
                     Text(

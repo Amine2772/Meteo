@@ -56,6 +56,7 @@ import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherCyanLight
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
@@ -552,7 +553,7 @@ private fun ModelComparisonDrawer(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
                         ),
-                        color = scoreColor,
+                        color = scoreColor.readableOnSurface(ext.isDark),
                         maxLines = 1,
                         softWrap = false
                     )

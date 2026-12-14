@@ -109,7 +109,6 @@ fun WeatherScreen(
     viewModel: WeatherViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val selectedSource by viewModel.selectedSource.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val effects3DEnabled by viewModel.effects3DEnabled.collectAsStateWithLifecycle()
@@ -588,6 +587,7 @@ fun WeatherScreen(
                     activePageSectionIndexProvider = { activePageSectionIndex },
                     activeIsNightLayout = activeIsNightLayout,
                     showAstroSection = dashboardModules.showAstroSpace,
+                    effects3DEnabled = effects3DEnabled,
                     onLogoTap = onLogoTapCallback,
                     onScrollToTop = onScrollToTopCallback,
                     onOpenCityManager = onOpenCityManagerCallback,
@@ -674,7 +674,6 @@ fun WeatherScreen(
                             val pageCity = cities.getOrNull(pageIndex) ?: CityLocation.MERU
                             val pageReport = cityReports[pageCity.id]
                             val pageError = cityErrors[pageCity.id]
-                                ?: (uiState as? WeatherUiState.Error)?.message?.takeIf { pageIndex == selectedCityIndex && pageReport == null }
                             val isNetworkFallback = pageCity.id in cityNetworkFallbackIds
 
                             // Single persistent LazyColumn directly inside each HorizontalPager page

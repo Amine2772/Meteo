@@ -43,6 +43,9 @@ object WeatherShareHelper {
                 val bitmap = renderWeatherCardBitmap(city, report, units)
                 try {
                     val dir = File(context.cacheDir, "shared_weather").apply { mkdirs() }
+                    dir.listFiles()?.forEach { stale ->
+                        if (stale.isFile) runCatching { stale.delete() }
+                    }
                     val outFile = File(dir, "meteo_${city.id.replace(SAFE_FILENAME_REGEX, "_")}.png")
                     FileOutputStream(outFile).use { fos ->
                         bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
@@ -237,7 +240,7 @@ object WeatherShareHelper {
         canvas.drawText(tempLabel, 114f, 560f, tempPaint)
 
         val condLabel = WeatherFormatters.getWeatherDescription(current.weatherCode, current.isDay)
-        canvas.drawText(condLabel, 120f, 636f, condPaint)
+        drawEllipsizedText(canvas, condLabel, 120f, 636f, width - 240f, condPaint)
 
         val feelsStr = WeatherFormatters.formatTemperature(current.apparentTemperature, units.temperature)
         val minMaxLine = if (today != null) {
@@ -245,7 +248,7 @@ object WeatherShareHelper {
         } else {
             "Ressenti $feelsStr"
         }
-        canvas.drawText(minMaxLine, 120f, 692f, subtitlePaint)
+        drawEllipsizedText(canvas, minMaxLine, 120f, 692f, width - 240f, subtitlePaint)
 
         // 6. Optional Vigilance Badge
         var gridTop = 748f
@@ -320,8 +323,8 @@ object WeatherShareHelper {
             canvas.drawRoundRect(rect, 28f, 28f, tileFill)
             canvas.drawRoundRect(rect, 28f, 28f, tileStroke)
             canvas.drawText(label, left + 26f, top + 40f, tileLabelPaint)
-            canvas.drawText(value, left + 26f, top + 90f, tileValPaint)
-            canvas.drawText(sub, left + 26f, top + 124f, tileSubPaint)
+            drawEllipsizedText(canvas, value, left + 26f, top + 90f, tileW - 52f, tileValPaint)
+            drawEllipsizedText(canvas, sub, left + 26f, top + 124f, tileW - 52f, tileSubPaint)
         }
 
         // 7b. 6-Hour Mini Forecast Strip (Studio-Grade Visual Preview)
@@ -391,7 +394,7 @@ object WeatherShareHelper {
         } else {
             "${report.activeSource.shortName} / Open-Meteo"
         }
-        canvas.drawText("Partagé depuis Météo Méru • $footerSource", 120f, height - 96f, footerPaint)
+        drawEllipsizedText(canvas, "Partagé depuis Météo Méru • $footerSource", 120f, height - 96f, width - 240f, footerPaint)
 
         return bitmap
     }
@@ -404,6 +407,7 @@ object WeatherShareHelper {
         maxWidth: Float,
         paint: Paint
     ) {
+        if (maxWidth <= 0f) return
         if (paint.measureText(text) <= maxWidth) {
             canvas.drawText(text, x, y, paint)
             return

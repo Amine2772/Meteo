@@ -304,33 +304,36 @@ object WeatherPreferencesManager {
         }
     }
 
+    private fun persistDashboardModules(appContext: Context, snapshot: DashboardModulesConfig) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putBoolean(KEY_MOD_RAIN_1H, snapshot.showRainNextHour)
+            putBoolean(KEY_MOD_RADAR, snapshot.showRadar)
+            putBoolean(KEY_MOD_ARCHIVE, snapshot.showClimateArchive)
+            putBoolean(KEY_MOD_ACTIVITY_PLANNER, snapshot.showActivityPlanner)
+            putBoolean(KEY_MOD_INVERSION, snapshot.showThermalInversion)
+            putBoolean(KEY_MOD_HOME_FOREST, snapshot.showHomeAndForest)
+            putBoolean(KEY_MOD_ASTRO, snapshot.showAstroSpace)
+            putBoolean(KEY_MOD_POLLEN, snapshot.showPollen)
+        }
+    }
+
     fun updateDashboardModules(
         context: Context,
         transform: (DashboardModulesConfig) -> DashboardModulesConfig
     ) {
-        markDirtyIfUninitialized(KEY_MOD_RAIN_1H)
-        var updated = _dashboardModulesFlow.value
-        _dashboardModulesFlow.update { cur ->
-            transform(cur).also { updated = it }
-        }
-        val snapshot = updated
         val appContext = context.applicationContext ?: context
-        ioScope.launch {
-            init(appContext)
-            // Re-apply transform against initialized SharedPreferences state if caller raced before init()
-            val finalSnapshot = synchronized(initLock) {
-                val base = _dashboardModulesFlow.value
-                if (base == snapshot) snapshot else transform(base).also { _dashboardModulesFlow.value = it }
+        if (isInitialized) {
+            var snapshot = _dashboardModulesFlow.value
+            _dashboardModulesFlow.update { cur -> transform(cur).also { snapshot = it } }
+            ioScope.launch {
+                persistDashboardModules(appContext, snapshot)
             }
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putBoolean(KEY_MOD_RAIN_1H, finalSnapshot.showRainNextHour)
-                putBoolean(KEY_MOD_RADAR, finalSnapshot.showRadar)
-                putBoolean(KEY_MOD_ARCHIVE, finalSnapshot.showClimateArchive)
-                putBoolean(KEY_MOD_ACTIVITY_PLANNER, finalSnapshot.showActivityPlanner)
-                putBoolean(KEY_MOD_INVERSION, finalSnapshot.showThermalInversion)
-                putBoolean(KEY_MOD_HOME_FOREST, finalSnapshot.showHomeAndForest)
-                putBoolean(KEY_MOD_ASTRO, finalSnapshot.showAstroSpace)
-                putBoolean(KEY_MOD_POLLEN, finalSnapshot.showPollen)
+        } else {
+            ioScope.launch {
+                init(appContext)
+                var snapshot = _dashboardModulesFlow.value
+                _dashboardModulesFlow.update { cur -> transform(cur).also { snapshot = it } }
+                persistDashboardModules(appContext, snapshot)
             }
         }
     }

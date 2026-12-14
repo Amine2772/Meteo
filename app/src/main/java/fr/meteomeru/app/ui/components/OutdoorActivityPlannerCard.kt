@@ -362,22 +362,26 @@ object OutdoorActivityPlanner {
             45, 48 -> score -= 22.0
             else -> score -= 28.0
         }
-        score -= h.precipitationProbability * 0.80 + h.precipitationAmount * 24.0
-        if (h.windGusts > 35.0) score -= (h.windGusts - 35.0) * 0.85
-        if (h.temperature < 4.0) score -= (4.0 - h.temperature) * 2.2
-        if (h.temperature > 30.0) score -= (h.temperature - 30.0) * 2.4
+        val precipProb = h.precipitationProbability.coerceIn(0, 100)
+        val precipAmt = if (h.precipitationAmount.isFinite()) h.precipitationAmount.coerceAtLeast(0.0) else 0.0
+        val windGusts = if (h.windGusts.isFinite()) h.windGusts.coerceAtLeast(0.0) else 0.0
+        val tempC = if (h.temperature.isFinite()) h.temperature else 15.0
+        score -= precipProb * 0.80 + precipAmt * 24.0
+        if (windGusts > 35.0) score -= (windGusts - 35.0) * 0.85
+        if (tempC < 4.0) score -= (4.0 - tempC) * 2.2
+        if (tempC > 30.0) score -= (tempC - 30.0) * 2.4
 
         val slotHour = parseHourLabel(h.hourLabel)
         val isGoldenHour = slotHour != null && (
             (sunriseHour != null && abs(slotHour - sunriseHour) <= 1) ||
                 (sunsetHour != null && abs(slotHour - sunsetHour) <= 1)
             )
-        if (isGoldenHour && h.weatherCode in 0..2 && h.precipitationProbability < 25) {
+        if (isGoldenHour && h.weatherCode in 0..2 && precipProb < 25) {
             score += 10.0
         } else if (!h.isDay) {
             score -= 14.0
         }
-        return score.roundToInt().coerceIn(5, 100)
+        return if (score.isFinite()) score.roundToInt().coerceIn(5, 100) else 50
     }
 
     private fun hasRainShortlyAfter(allHours: List<HourlyForecast>, endIndex: Int): Boolean {

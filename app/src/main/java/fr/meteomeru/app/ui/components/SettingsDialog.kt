@@ -74,6 +74,7 @@ import fr.meteomeru.app.data.model.AppVersionInfo
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.DashboardModulesConfig
@@ -722,7 +723,7 @@ private fun StationAndCacheCard(
                 Icon(
                     imageVector = Icons.Rounded.CleaningServices,
                     contentDescription = null,
-                    tint = if (showCacheConfirmation) Color(0xFF10B981) else ext.accentCyan,
+                    tint = if (showCacheConfirmation) Color(0xFF10B981).readableOnSurface(ext.isDark) else ext.accentCyan,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -735,7 +736,7 @@ private fun StationAndCacheCard(
                     Text(
                         text = if (showCacheConfirmation) "Cache nettoyé avec succès !" else "Forcer une réactualisation immédiate",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = if (showCacheConfirmation) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (showCacheConfirmation) Color(0xFF10B981).readableOnSurface(ext.isDark) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

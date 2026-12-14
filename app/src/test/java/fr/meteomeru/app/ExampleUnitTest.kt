@@ -2926,8 +2926,8 @@ class ExampleUnitTest {
   @Test
   fun astroAuroraNotifications_triggerAccuratelyForAnyCityLatitude() {
     val base = createTestSampleReport()
-    val clearHours = base.hourly.map { it.copy(weatherCode = 0, cloudCoverPercent = 5, precipitationProbability = 0) }
-    val cloudyHours = base.hourly.map { it.copy(weatherCode = 3, cloudCoverPercent = 85, precipitationProbability = 20) }
+    val clearHours = base.hourly.map { it.copy(weatherCode = 0, cloudCoverPercent = 5, precipitationProbability = 0, isDay = false) }
+    val cloudyHours = base.hourly.map { it.copy(weatherCode = 3, cloudCoverPercent = 85, precipitationProbability = 20, isDay = false) }
     val clearReport = base.copy(cityName = "Tromsø", hourly = clearHours)
     val cloudyReport = base.copy(cityName = "Tromsø", hourly = cloudyHours)
     val newMoonUtcMs = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
@@ -3014,6 +3014,79 @@ class ExampleUnitTest {
       nowMillis = newMoonUtcMs
     )
     assertFalse("Must not fire Aurora near equator", singaporeAurora.any { it.type == fr.meteomeru.app.worker.AlertTriggerType.AURORA_ALERT })
+  }
+
+  @Test
+  fun auditV3_foreignBorderCityCountryCode_notMappedToOise() {
+    val frankfurt = fr.meteomeru.app.data.model.CityLocation(
+      id = "de_frankfurt",
+      name = "Frankfurt am Main",
+      postalCode = "60311",
+      department = "Hessen",
+      region = "Deutschland",
+      latitude = 50.1109,
+      longitude = 8.6821,
+      countryCode = "DE"
+    )
+    assertNull(
+      "Foreign city starting with 60 must not resolve to Oise department 60",
+      fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(frankfurt)
+    )
+
+    val meru = fr.meteomeru.app.data.model.CityLocation.MERU
+    assertEquals("60", fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(meru))
+  }
+
+  @Test
+  fun auditV3_polarTonightSpanAndMidnightCrossing_staysMonotonic() {
+    val mayUtcMs = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+      set(2026, java.util.Calendar.MAY, 25, 22, 30, 0)
+    }.timeInMillis
+    val (nightStartMs, nightEndMs) = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.resolveTonightSpanUtcMs(
+      latitude = 69.6492,
+      longitude = 18.9553,
+      timezoneId = "Europe/Oslo",
+      nowMillis = mayUtcMs
+    )
+    assertTrue("High-latitude tonight span must never invert or collapse", nightEndMs >= nightStartMs + 3L * 3600_000L)
+  }
+
+  @Test
+  fun auditV3_weatherFormatters_handlesNonFiniteInputsSafely() {
+    assertEquals("--", fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(Double.NaN))
+    assertEquals("--", fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(Double.POSITIVE_INFINITY))
+    assertEquals("--", fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(Double.NaN))
+    assertEquals("--", fr.meteomeru.app.ui.util.WeatherFormatters.formatPressure(Double.NEGATIVE_INFINITY))
+    val (beaufortLabel, _) = fr.meteomeru.app.ui.util.WeatherFormatters.getBeaufortScale(Double.NaN)
+    assertEquals("Calme", beaufortLabel)
+  }
+
+  @Test
+  fun auditV3_viirsHeatmapAndSampleBounds_areSafe() {
+    val lp = fr.meteomeru.app.data.api.LightPollutionAtlasService
+    val fallbackArgb = lp.lpiToHeatmapArgb(Float.NaN)
+    assertEquals(0xFF, (fallbackArgb ushr 24) and 0xFF)
+
+    val emptyBytes = ByteArray(600 * 600 + 1)
+    assertNull(lp.decodeLightPollutionIndex(emptyBytes, ix = 0, iy = 1))
+    assertNull(lp.decodeLightPollutionIndex(emptyBytes, ix = 601, iy = 1))
+
+    val n = 9
+    val lpiGrid = FloatArray(n * n) { 0.5f }
+    val sqmGrid = FloatArray(n * n) { 21.3f }
+    val sampleMap = lp.LocalLightPollutionMap(
+      centerLat = 49.2358,
+      centerLon = 2.1350,
+      radiusKm = 30.0,
+      atlasYear = 2025,
+      gridSize = n,
+      lpiGrid = lpiGrid,
+      sqmGrid = sqmGrid,
+      centerSample = lp.SkyBrightnessSample(lightPollutionIndex = 0.5, atlasYear = 2025),
+      bestSpot = null
+    )
+    assertEquals(n * n, sampleMap.heatmapPixels.size)
+    assertNull(lp.sampleGridPoint(sampleMap, normX = Float.NaN, normY = 0.5f))
   }
 }
 

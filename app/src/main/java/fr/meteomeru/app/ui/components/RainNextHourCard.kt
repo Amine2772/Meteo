@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.MinutelyRainSlot
@@ -237,12 +238,14 @@ fun RainNextHourCard(
             }
         }
         val barMeta = remember(summary.slots, maxMm, accentBlue) {
+            val safeMax = if (maxMm.isFinite() && maxMm > 0.0) maxMm else 1.0
             summary.slots.map { slot ->
-                val ratio = (slot.precipitationMm / maxMm).toFloat().coerceIn(0f, 1f)
+                val precip = if (slot.precipitationMm.isFinite()) slot.precipitationMm.coerceAtLeast(0.0) else 0.0
+                val ratio = (precip / safeMax).toFloat().let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
                 val color = when {
-                    slot.precipitationMm >= 2.0 -> Color(0xFFEF4444)
-                    slot.precipitationMm >= 0.8 -> Color(0xFFF59E0B)
-                    slot.precipitationMm >= 0.08 -> accentBlue
+                    precip >= 2.0 -> Color(0xFFEF4444)
+                    precip >= 0.8 -> Color(0xFFF59E0B)
+                    precip >= 0.08 -> accentBlue
                     else -> Color.Transparent
                 }
                 ratio to color
@@ -296,6 +299,7 @@ fun RainNextHourCard(
                         color = if (idx == 0) accentBlue else ext.textTertiary,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Visible,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f)
                     )

@@ -123,8 +123,8 @@ object NetworkConnectivityHelper {
                                     delay(1500)
                                     val stillOnline = checkIsOnline(appContext)
                                     if (!stillOnline) {
+                                        val curJob = this.coroutineContext[Job]
                                         synchronized(monitorLock) {
-                                            val curJob = kotlin.coroutines.coroutineContext[Job]
                                             if (isMonitoringStarted && activeCallback === cb && pendingLostJob === curJob) {
                                                 Log.d(TAG, "Network onLost confirmed after debounce -> OFFLINE")
                                                 _isOnline.value = false
@@ -155,8 +155,8 @@ object NetworkConnectivityHelper {
                                     pendingLostJob = scope.launch {
                                         delay(1500)
                                         if (!checkIsOnline(appContext)) {
+                                            val curJob = this.coroutineContext[Job]
                                             synchronized(monitorLock) {
-                                                val curJob = kotlin.coroutines.coroutineContext[Job]
                                                 if (isMonitoringStarted && activeCallback === cb && pendingLostJob === curJob) {
                                                     Log.d(TAG, "Network capabilities lost internet after debounce -> OFFLINE")
                                                     _isOnline.value = false

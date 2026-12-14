@@ -70,7 +70,6 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import java.util.Locale
-import kotlin.math.ln
 import kotlin.math.roundToInt
 
 private val RADIUS_OPTIONS_KM = intArrayOf(15, 30, 50)
@@ -688,51 +687,13 @@ private fun SpotLegendChip(color: Color, label: String) {
 
 private fun buildViirsHeatmapBitmap(map: LightPollutionAtlasService.LocalLightPollutionMap): Bitmap {
     val n = map.gridSize
-    val pixels = IntArray(n * n)
-    for (i in pixels.indices) {
-        pixels[i] = lpiToHeatmapArgb(map.lpiGrid[i])
+    val expected = n * n
+    val pixels = if (map.heatmapPixels.size == expected) {
+        map.heatmapPixels
+    } else {
+        IntArray(expected) { i -> LightPollutionAtlasService.lpiToHeatmapArgb(map.lpiGrid[i]) }
     }
     return Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888).apply {
         setPixels(pixels, 0, n, 0, 0, n, n)
     }
-}
-
-// Perceptual World Atlas palette in log(1 + LPI) space
-private val HEATMAP_STOPS = floatArrayOf(0.0f, 0.17f, 0.36f, 0.72f, 1.38f, 2.25f, 3.20f, 4.30f)
-private val HEATMAP_RGB = arrayOf(
-    intArrayOf(5, 9, 22),      // Bortle 1: Near-black sky
-    intArrayOf(21, 56, 138),   // Bortle 2–3: Deep blue rural
-    intArrayOf(8, 128, 102),   // Bortle 4a: Dark teal transition
-    intArrayOf(22, 163, 74),   // Bortle 4b: Emerald rural
-    intArrayOf(212, 180, 20),  // Bortle 5: Peri-urban yellow
-    intArrayOf(234, 88, 12),   // Bortle 6: Suburban orange
-    intArrayOf(220, 38, 38),   // Bortle 7: Urban red
-    intArrayOf(253, 218, 224)  // Bortle 8–9: Saturated white-pink core
-)
-
-private fun lpiToHeatmapArgb(lpi: Float): Int {
-    if (!lpi.isFinite()) return android.graphics.Color.rgb(15, 23, 42)
-    val x = ln(1.0 + lpi.coerceAtLeast(0f).toDouble()).toFloat()
-    if (x <= HEATMAP_STOPS.first()) {
-        val c = HEATMAP_RGB.first()
-        return android.graphics.Color.rgb(c[0], c[1], c[2])
-    }
-    if (x >= HEATMAP_STOPS.last()) {
-        val c = HEATMAP_RGB.last()
-        return android.graphics.Color.rgb(c[0], c[1], c[2])
-    }
-    for (i in 0 until HEATMAP_STOPS.lastIndex) {
-        val s0 = HEATMAP_STOPS[i]
-        val s1 = HEATMAP_STOPS[i + 1]
-        if (x in s0..s1) {
-            val t = ((x - s0) / (s1 - s0)).coerceIn(0f, 1f)
-            val c0 = HEATMAP_RGB[i]
-            val c1 = HEATMAP_RGB[i + 1]
-            val r = (c0[0] + (c1[0] - c0[0]) * t).roundToInt().coerceIn(0, 255)
-            val g = (c0[1] + (c1[1] - c0[1]) * t).roundToInt().coerceIn(0, 255)
-            val b = (c0[2] + (c1[2] - c0[2]) * t).roundToInt().coerceIn(0, 255)
-            return android.graphics.Color.rgb(r, g, b)
-        }
-    }
-    return android.graphics.Color.rgb(15, 23, 42)
 }

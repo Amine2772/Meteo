@@ -1343,7 +1343,7 @@ fun AstroNightSkyCard(
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
                                     contentDescription = null,
-                                    tint = nightReport.milkyWay.color,
+                                    tint = nightReport.milkyWay.color.readableOnSurface(ext.isDark),
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))

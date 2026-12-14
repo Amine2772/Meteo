@@ -200,6 +200,7 @@ object WeatherFormatters {
     }
 
     fun getBeaufortScale(windKmh: Double): Pair<String, String> {
+        if (!windKmh.isFinite()) return "Calme" to "Donnée indisponible"
         return when {
             windKmh < 1.0 -> "Calme" to "Fumée monte droit"
             windKmh < 6.0 -> "Très légère brise" to "Sensible au visage"

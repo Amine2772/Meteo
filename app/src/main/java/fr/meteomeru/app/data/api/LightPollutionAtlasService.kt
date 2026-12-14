@@ -1,6 +1,7 @@
 package fr.meteomeru.app.data.api
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -83,6 +84,7 @@ object LightPollutionAtlasService {
         else -> 9
     }
 
+    @Immutable
     data class SkyBrightnessSample(
         /** Ratio artificial / natural zenith brightness (Light Pollution Index). 0 = pristine sky. */
         val lightPollutionIndex: Double,
@@ -101,6 +103,7 @@ object LightPollutionAtlasService {
             get() = bortleClassFromZone(zone)
     }
 
+    @Immutable
     data class DarkSkySpot(
         val latitude: Double,
         val longitude: Double,
@@ -115,6 +118,7 @@ object LightPollutionAtlasService {
         val normY: Float
     )
 
+    @Immutable
     class LocalLightPollutionMap(
         val centerLat: Double,
         val centerLon: Double,
@@ -124,8 +128,49 @@ object LightPollutionAtlasService {
         val lpiGrid: FloatArray,
         val sqmGrid: FloatArray,
         val centerSample: SkyBrightnessSample,
-        val bestSpot: DarkSkySpot?
+        val bestSpot: DarkSkySpot?,
+        val heatmapPixels: IntArray = IntArray(lpiGrid.size) { i -> lpiToHeatmapArgb(lpiGrid[i]) }
     )
+
+    // Perceptual World Atlas palette in log(1 + LPI) space
+    private val HEATMAP_STOPS = floatArrayOf(0.0f, 0.17f, 0.36f, 0.72f, 1.38f, 2.25f, 3.20f, 4.30f)
+    private val HEATMAP_RGB = arrayOf(
+        intArrayOf(5, 9, 22),      // Bortle 1: Near-black sky
+        intArrayOf(21, 56, 138),   // Bortle 2–3: Deep blue rural
+        intArrayOf(8, 128, 102),   // Bortle 4a: Dark teal transition
+        intArrayOf(22, 163, 74),   // Bortle 4b: Emerald rural
+        intArrayOf(212, 180, 20),  // Bortle 5: Peri-urban yellow
+        intArrayOf(234, 88, 12),   // Bortle 6: Suburban orange
+        intArrayOf(220, 38, 38),   // Bortle 7: Urban red
+        intArrayOf(253, 218, 224)  // Bortle 8–9: Saturated white-pink core
+    )
+
+    internal fun lpiToHeatmapArgb(lpi: Float): Int {
+        if (!lpi.isFinite()) return (0xFF shl 24) or (15 shl 16) or (23 shl 8) or 42
+        val x = ln(1.0 + lpi.coerceAtLeast(0f).toDouble()).toFloat()
+        if (x <= HEATMAP_STOPS.first()) {
+            val c = HEATMAP_RGB.first()
+            return (0xFF shl 24) or (c[0] shl 16) or (c[1] shl 8) or c[2]
+        }
+        if (x >= HEATMAP_STOPS.last()) {
+            val c = HEATMAP_RGB.last()
+            return (0xFF shl 24) or (c[0] shl 16) or (c[1] shl 8) or c[2]
+        }
+        for (i in 0 until HEATMAP_STOPS.lastIndex) {
+            val s0 = HEATMAP_STOPS[i]
+            val s1 = HEATMAP_STOPS[i + 1]
+            if (x in s0..s1) {
+                val t = ((x - s0) / (s1 - s0)).coerceIn(0f, 1f)
+                val c0 = HEATMAP_RGB[i]
+                val c1 = HEATMAP_RGB[i + 1]
+                val r = (c0[0] + (c1[0] - c0[0]) * t).roundToInt().coerceIn(0, 255)
+                val g = (c0[1] + (c1[1] - c0[1]) * t).roundToInt().coerceIn(0, 255)
+                val b = (c0[2] + (c1[2] - c0[2]) * t).roundToInt().coerceIn(0, 255)
+                return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return (0xFF shl 24) or (15 shl 16) or (23 shl 8) or 42
+    }
 
     private data class AtlasCell(val tileX: Int, val tileY: Int, val ix: Int, val iy: Int) {
         val key: String get() = "${tileX}_${tileY}_${ix}_${iy}"
@@ -433,6 +478,8 @@ object LightPollutionAtlasService {
             null
         }
 
+        val heatmapPixels = IntArray(lpiGrid.size) { i -> lpiToHeatmapArgb(lpiGrid[i]) }
+
         LocalLightPollutionMap(
             centerLat = latitude,
             centerLon = longitude,
@@ -442,7 +489,8 @@ object LightPollutionAtlasService {
             lpiGrid = lpiGrid,
             sqmGrid = sqmGrid,
             centerSample = centerSample,
-            bestSpot = bestSpot
+            bestSpot = bestSpot,
+            heatmapPixels = heatmapPixels
         )
     }
 

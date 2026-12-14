@@ -97,6 +97,7 @@ internal fun WeatherTopAppBar(
     activePageSectionIndexProvider: () -> Int,
     activeIsNightLayout: Boolean,
     showAstroSection: Boolean = true,
+    effects3DEnabled: Boolean = true,
     onLogoTap: () -> Unit,
     onScrollToTop: () -> Unit = {},
     onOpenCityManager: () -> Unit,
@@ -179,7 +180,12 @@ internal fun WeatherTopAppBar(
                         }
                         Spacer(modifier = Modifier.height(1.dp))
                         val compactDept = if (activeCity.isGps) {
-                            "GPS • ${activeCity.department.substringBefore("(").trim()}"
+                            val cleanDept = activeCity.department.substringBefore("(").trim()
+                            if (cleanDept.isBlank() || cleanDept.equals("Position GPS", ignoreCase = true) || cleanDept.equals("GPS", ignoreCase = true)) {
+                                "GPS"
+                            } else {
+                                "GPS • $cleanDept"
+                            }
                         } else {
                             activeCity.department
                         }
@@ -238,8 +244,8 @@ internal fun WeatherTopAppBar(
                         onClick = onOpenCityManager,
                         colors = pillButtonColors,
                         modifier = Modifier
-                            .width(38.dp)
-                            .height(46.dp)
+                            .width(40.dp)
+                            .height(48.dp)
                             .clip(CircleShape)
                             .testTag("manage_cities_top_button")
                     ) {
@@ -299,7 +305,7 @@ internal fun WeatherTopAppBar(
                                 modifier = Modifier.size(18.dp)
                             )
                             if (isSoundEnabled) {
-                                val soundAnimAllowed = rememberAreAnimationsAllowed()
+                                val soundAnimAllowed = rememberAreAnimationsAllowed() && effects3DEnabled
                                 val pulseState = remember { mutableFloatStateOf(1f) }
                                 LaunchedEffect(isSoundEnabled, soundAnimAllowed) {
                                     if (!soundAnimAllowed) {
@@ -540,7 +546,8 @@ internal fun QuickJumpAnchorBar(
                         )
                     }
 
-                    val activeX = animatedSectionPos.value * (pillW + gapPx)
+                    val maxActiveX = ((count - 1) * (pillW + gapPx)).coerceAtLeast(0f)
+                    val activeX = (animatedSectionPos.value * (pillW + gapPx)).coerceIn(0f, maxActiveX)
                     drawRoundRect(
                         color = activeBgColor,
                         topLeft = Offset(activeX, 0f),

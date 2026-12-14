@@ -127,7 +127,8 @@ fun FullScreenWeatherAtmosphereView(
                 currentTimeFormatted = currentTimeFormatted,
                 visibilityMeters = visibilityMeters,
                 skyTopColor = moonSkyColor,
-                preResolvedScene = scene
+                preResolvedScene = scene,
+                isMotionAllowed = isMotionAllowed
             )
         }
     }
@@ -209,7 +210,8 @@ fun WeatherAtmosphere3DView(
     currentTimeFormatted: String? = null,
     visibilityMeters: Double = 10000.0,
     skyTopColor: Color = if (isLightTheme) Color(0xFFD5E1F2) else Color(0xFF050D1F),
-    preResolvedScene: WeatherAtmosphereScene? = null
+    preResolvedScene: WeatherAtmosphereScene? = null,
+    isMotionAllowed: Boolean = rememberAreAnimationsAllowed()
 ) {
     val scene = preResolvedScene ?: remember(
         weatherCode, isDay, precipitationMm, currentTimeFormatted, sunrise, sunset, visibilityMeters
@@ -254,7 +256,6 @@ fun WeatherAtmosphere3DView(
     val lightningPath = remember { Path() }
 
     // Smooth GPU-only scene fade-in when switching between distinct weather scenarios (e.g. Sun -> Rain)
-    val isMotionAllowed = rememberAreAnimationsAllowed()
     val previousSceneState = remember { mutableStateOf(scene) }
     val sceneFadeAlpha = remember { Animatable(1f) }
     LaunchedEffect(scene, isMotionAllowed) {
