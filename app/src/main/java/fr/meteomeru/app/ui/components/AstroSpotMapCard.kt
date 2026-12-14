@@ -1,5 +1,6 @@
 package fr.meteomeru.app.ui.components
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -11,14 +12,18 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -118,7 +123,8 @@ internal fun AstroSpotMapCard(
             context = appContext,
             latitude = city.latitude,
             longitude = city.longitude,
-            radiusKm = radiusKm.toDouble()
+            radiusKm = radiusKm.toDouble(),
+            forceRetry = retryCounter > 0
         )
         if (resolved != null) {
             localMap = resolved
@@ -299,76 +305,81 @@ internal fun AstroSpotMapCard(
                 val activeSpot = tappedSpot ?: map.bestSpot
                 val heatmapImage = remember(map) { buildViirsHeatmapBitmap(map).asImageBitmap() }
 
-                // Interactive Heatmap Canvas
+                // Isotropic 1:1 square Heatmap Canvas so circular distance rings & bearings match true km
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
-                        .testTag("astro_spot_map_canvas")
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Canvas(
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(map) {
-                                detectTapGestures { offset ->
-                                    if (size.width <= 0 || size.height <= 0) return@detectTapGestures
-                                    val nx = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                    val ny = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
-                                    val probed = LightPollutionAtlasService.sampleGridPoint(map, nx, ny)
-                                    if (probed != null) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        tappedSpot = probed
+                            .widthIn(max = 276.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
+                            .testTag("astro_spot_map_canvas")
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(map) {
+                                    detectTapGestures { offset ->
+                                        if (size.width <= 0 || size.height <= 0) return@detectTapGestures
+                                        val nx = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        val ny = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
+                                        val probed = LightPollutionAtlasService.sampleGridPoint(map, nx, ny)
+                                        if (probed != null) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            tappedSpot = probed
+                                        }
                                     }
                                 }
-                            }
-                    ) {
-                        if (size.width < 1f || size.height < 1f) return@Canvas
-                        val dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-                        drawImage(
-                            image = heatmapImage,
-                            dstOffset = IntOffset.Zero,
-                            dstSize = dstSize,
-                            filterQuality = FilterQuality.Medium
-                        )
+                        ) {
+                            if (size.width < 1f || size.height < 1f) return@Canvas
+                            val dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                            drawImage(
+                                image = heatmapImage,
+                                dstOffset = IntOffset.Zero,
+                                dstSize = dstSize,
+                                filterQuality = FilterQuality.Medium
+                            )
 
-                        // Subtle dark contrast scrim for crisp overlays
-                        drawRect(color = Color(0x26040914))
+                            // Subtle dark contrast scrim for crisp overlays
+                            drawRect(color = Color(0x26040914))
 
-                        val cx = size.width * 0.5f
-                        val cy = size.height * 0.5f
-                        val minHalf = minOf(cx, cy)
+                            val cx = size.width * 0.5f
+                            val cy = size.height * 0.5f
+                            val side = minOf(size.width, size.height)
 
-                        // Crosshair N-S / E-W axes
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.16f),
-                            start = Offset(cx, 0f),
-                            end = Offset(cx, size.height),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.16f),
-                            start = Offset(0f, cy),
-                            end = Offset(size.width, cy),
-                            strokeWidth = 1.dp.toPx()
-                        )
+                            // Crosshair N-S / E-W axes
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.16f),
+                                start = Offset(cx, 0f),
+                                end = Offset(cx, size.height),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.16f),
+                                start = Offset(0f, cy),
+                                end = Offset(size.width, cy),
+                                strokeWidth = 1.dp.toPx()
+                            )
 
-                        // Concentric range rings at R/2 and R
-                        val halfRing = minHalf * 0.50f
-                        val outerRing = minHalf * 0.94f
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.28f),
-                            radius = halfRing,
-                            center = Offset(cx, cy),
-                            style = Stroke(width = 1.dp.toPx(), pathEffect = RING_DASH_EFFECT)
-                        )
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.28f),
-                            radius = outerRing,
-                            center = Offset(cx, cy),
-                            style = Stroke(width = 1.dp.toPx(), pathEffect = RING_DASH_EFFECT)
-                        )
+                            // Concentric range rings at exact R/2 and R bounds
+                            val halfRing = side * 0.25f
+                            val outerRing = side * 0.495f
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.28f),
+                                radius = halfRing,
+                                center = Offset(cx, cy),
+                                style = Stroke(width = 1.dp.toPx(), pathEffect = RING_DASH_EFFECT)
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.28f),
+                                radius = outerRing,
+                                center = Offset(cx, cy),
+                                style = Stroke(width = 1.dp.toPx(), pathEffect = RING_DASH_EFFECT)
+                            )
 
                         // Active trajectory + spot marker
                         if (activeSpot != null) {
@@ -469,6 +480,7 @@ internal fun AstroSpotMapCard(
                         )
                     }
                 }
+                }
 
                 // Actionable Recommendation / Probed Spot Banner
                 val centerBortle = map.centerSample.bortleClass
@@ -544,16 +556,22 @@ internal fun AstroSpotMapCard(
                                 .background(spotAccent.copy(alpha = 0.22f))
                                 .border(1.dp, spotAccent.copy(alpha = 0.50f), RoundedCornerShape(9.dp))
                                 .clickable {
+                                    if (!activeSpot.latitude.isFinite() || !activeSpot.longitude.isFinite()) return@clickable
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val latFmt = String.format(Locale.US, "%.5f", activeSpot.latitude)
                                     val lonFmt = String.format(Locale.US, "%.5f", activeSpot.longitude)
                                     val geoUri = Uri.parse("geo:$latFmt,$lonFmt?q=$latFmt,$lonFmt(Spot+Astro)")
+                                    val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                                        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
                                     runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, geoUri).apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                        )
+                                        context.startActivity(geoIntent)
+                                    }.onFailure {
+                                        val osmUri = Uri.parse("https://www.openstreetmap.org/?mlat=$latFmt&mlon=$lonFmt#map=13/$latFmt/$lonFmt")
+                                        val webIntent = Intent(Intent.ACTION_VIEW, osmUri).apply {
+                                            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        runCatching { context.startActivity(webIntent) }
                                     }
                                 }
                                 .padding(horizontal = 9.dp, vertical = 6.dp)
@@ -609,11 +627,12 @@ internal fun AstroSpotMapCard(
                     }
                 }
 
-                // Compact Bortle Scale Color Key
-                Row(
+                // Compact Bortle Scale Color Key (wraps cleanly on 360dp / large font scaling)
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     SpotLegendChip(color = Color(0xFF1D4ED8), label = "B1–3 Noir")
                     SpotLegendChip(color = Color(0xFF10B981), label = "B4 Rural")

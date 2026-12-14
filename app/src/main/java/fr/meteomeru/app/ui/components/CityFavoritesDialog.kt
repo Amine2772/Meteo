@@ -382,7 +382,8 @@ object CitySearchEngine {
                                         department = dept,
                                         region = reg,
                                         latitude = lat,
-                                        longitude = lon
+                                        longitude = lon,
+                                        countryCode = "FR"
                                     )
                                 )
                             }
@@ -419,7 +420,8 @@ object CitySearchEngine {
                     department = dept,
                     region = reg,
                     latitude = lat,
-                    longitude = lon
+                    longitude = lon,
+                    countryCode = dto.countryCode?.uppercase(Locale.ROOT).orEmpty()
                 )
             }
         } catch (ce: kotlinx.coroutines.CancellationException) {

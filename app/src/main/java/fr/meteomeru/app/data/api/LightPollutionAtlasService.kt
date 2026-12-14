@@ -43,7 +43,7 @@ object LightPollutionAtlasService {
     private const val FAILURE_BACKOFF_MS = 2L * 60_000L
     private const val MAX_MEMORY_ENTRIES = 128
     private const val MAX_PERSISTED_ENTRIES = 64
-    private const val MAX_DECODED_TILES = 4
+    private const val MAX_DECODED_TILES = 6
     const val DEFAULT_MAP_GRID_SIZE = 65
     private val ATLAS_YEARS = intArrayOf(2025, 2024)
 
@@ -251,7 +251,8 @@ object LightPollutionAtlasService {
         latitude: Double,
         longitude: Double,
         radiusKm: Double = 30.0,
-        gridSize: Int = DEFAULT_MAP_GRID_SIZE
+        gridSize: Int = DEFAULT_MAP_GRID_SIZE,
+        forceRetry: Boolean = false
     ): LocalLightPollutionMap? = withContext(Dispatchers.IO) {
         if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -65.0..75.0) {
             return@withContext null
@@ -260,8 +261,13 @@ object LightPollutionAtlasService {
         val safeRadiusKm = radiusKm.coerceIn(5.0, 100.0)
         val centerCell = cellFor(latitude, longitude) ?: return@withContext null
 
-        val failedUntil = tileFailureUntil[centerCell.tileKey] ?: 0L
-        if (System.currentTimeMillis() < failedUntil) return@withContext null
+        val nowMs = System.currentTimeMillis()
+        if (forceRetry) {
+            tileFailureUntil.remove(centerCell.tileKey)
+        } else {
+            val failedUntil = tileFailureUntil[centerCell.tileKey] ?: 0L
+            if (nowMs < failedUntil) return@withContext null
+        }
 
         val degPerKmLat = 1.0 / 111.32
         val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.15)
@@ -319,23 +325,29 @@ object LightPollutionAtlasService {
             if (centerCell.iy > cb.maxIy) cb.maxIy = centerCell.iy
         }
 
-        // Fetch up to 4 neighboring tiles concurrently (usually only 1 tile!)
+        // Fetch up to 4 neighboring tiles concurrently (usually only 1 tile!), respecting per-tile backoff unless forceRetry
         val fetchedTiles = coroutineScope {
             tileBoundsMap.entries.map { (tileKey, bounds) ->
                 async {
+                    if (forceRetry) {
+                        tileFailureUntil.remove(tileKey)
+                    } else if (tileKey != centerCell.tileKey && nowMs < (tileFailureUntil[tileKey] ?: 0L)) {
+                        return@async tileKey to null
+                    }
                     val tile = tileDeduplicator.execute(tileKey) {
                         obtainTile(bounds.tileX, bounds.tileY)
+                    }
+                    if (tile != null) {
+                        tileFailureUntil.remove(tileKey)
+                    } else {
+                        tileFailureUntil[tileKey] = System.currentTimeMillis() + FAILURE_BACKOFF_MS
                     }
                     tileKey to tile
                 }
             }.awaitAll().toMap()
         }
 
-        val centerTile = fetchedTiles[centerCell.tileKey] ?: run {
-            tileFailureUntil[centerCell.tileKey] = System.currentTimeMillis() + FAILURE_BACKOFF_MS
-            return@withContext null
-        }
-        tileFailureUntil.remove(centerCell.tileKey)
+        val centerTile = fetchedTiles[centerCell.tileKey] ?: return@withContext null
 
         // Decode only the needed rectangular band of each fetched tile
         val decodedBands = HashMap<String, Pair<TileBounds, IntArray>>(tileBoundsMap.size)
@@ -403,7 +415,7 @@ object LightPollutionAtlasService {
             val spotLat = cellLats[bestIdx]
             val spotLon = cellLons[bestIdx]
             val bearing = computeBearingDeg(latitude, longitude, spotLat, spotLon)
-            val hDistKm = haversineKm(latitude, longitude, spotLat, spotLon).coerceAtLeast(bestDistKm)
+            val hDistKm = haversineKm(latitude, longitude, spotLat, spotLon)
             DarkSkySpot(
                 latitude = spotLat,
                 longitude = spotLon,
@@ -436,7 +448,9 @@ object LightPollutionAtlasService {
 
     /** Pure O(1) lookup for interactive map tap at normalized canvas coordinates (0..1). */
     fun sampleGridPoint(map: LocalLightPollutionMap, normX: Float, normY: Float): DarkSkySpot? {
-        if (map.gridSize < 2 || map.lpiGrid.size < map.gridSize * map.gridSize) return null
+        if (!normX.isFinite() || !normY.isFinite()) return null
+        val requiredCells = map.gridSize * map.gridSize
+        if (map.gridSize < 2 || map.lpiGrid.size < requiredCells || map.sqmGrid.size < requiredCells) return null
         val clampedX = normX.coerceIn(0f, 1f)
         val clampedY = normY.coerceIn(0f, 1f)
         val maxIdx = map.gridSize - 1
@@ -633,7 +647,7 @@ object LightPollutionAtlasService {
      * then signed 1-byte deltas along the first column (latitude) and along the target row (longitude).
      */
     internal fun decodeLightPollutionIndex(data: ByteArray, ix: Int, iy: Int): Double? {
-        if (data.size < TILE_BYTES) return null
+        if (data.size < TILE_BYTES || ix !in 1..TILE_SIDE || iy !in 1..TILE_SIDE) return null
         var compressed = 128 * data[0].toInt() + data[1].toInt()
         for (i in 1 until iy) {
             compressed += data[TILE_SIDE * i + 1].toInt()

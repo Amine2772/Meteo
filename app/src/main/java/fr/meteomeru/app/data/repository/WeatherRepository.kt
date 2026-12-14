@@ -285,6 +285,8 @@ class WeatherRepository @JvmOverloads constructor(
 
         internal fun isMetropolitanFrance(location: CityLocation): Boolean {
             if (location.isDefault) return true
+            val cc = location.countryCode.trim().uppercase(Locale.ROOT)
+            if (cc.isNotEmpty() && cc !in setOf("FR", "MC", "AD")) return false
             if (location.id.startsWith("int_") || location.region == "Outre-Mer") return false
             val deptLower = "${location.department} ${location.region}".lowercase(Locale.FRANCE)
             val nonFrenchMarkers = listOf(
@@ -685,28 +687,30 @@ class WeatherRepository @JvmOverloads constructor(
             // Mark online status confirmed since live data was successfully received
             fr.meteomeru.app.util.NetworkConnectivityHelper.markOnline()
 
-            // Persist to local Room SQLite Database on IO thread for offline resilience (trains, tunnels, white zones)
-            cacheDao?.let { dao ->
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    try {
-                        val fJson = forecastAdapter.toJson(forecastDto)
-                        val pJson = probDto?.let { forecastAdapter.toJson(it) }
-                        val aJson = aqiDto?.let { aqiAdapter.toJson(it) }
-                        dao.insertOrUpdate(
-                            fr.meteomeru.app.data.local.WeatherCacheEntity(
-                                cacheKey = "${location.id}_${source.id}",
-                                cityId = location.id,
-                                sourceId = source.id,
-                                cityName = location.name,
-                                forecastJson = fJson,
-                                probJson = pJson,
-                                aqiJson = aJson,
-                                fetchedAtTimestamp = now
+            // Persist to local Room SQLite Database ONLY for fixed/saved cities (privacy: never persist live GPS coordinates to disk)
+            if (!location.isGps) {
+                cacheDao?.let { dao ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val fJson = forecastAdapter.toJson(forecastDto)
+                            val pJson = probDto?.let { forecastAdapter.toJson(it) }
+                            val aJson = aqiDto?.let { aqiAdapter.toJson(it) }
+                            dao.insertOrUpdate(
+                                fr.meteomeru.app.data.local.WeatherCacheEntity(
+                                    cacheKey = "${location.id}_${source.id}",
+                                    cityId = location.id,
+                                    sourceId = source.id,
+                                    cityName = location.name,
+                                    forecastJson = fJson,
+                                    probJson = pJson,
+                                    aqiJson = aJson,
+                                    fetchedAtTimestamp = now
+                                )
                             )
-                        )
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (_: Exception) {}
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {}
+                    }
                 }
             }
 
@@ -732,9 +736,13 @@ class WeatherRepository @JvmOverloads constructor(
         val lon = round(location.longitude * 10000.0) / 10000.0
         val key = "${location.id}_${source.id}"
         // Strict city.id matching ONLY — never leak another city's cached report via getAnyLatest()
-        val entity = runCatching {
+        val entity = try {
             cacheDao?.getCacheByKey(key) ?: cacheDao?.getLatestForCity(location.id)
-        }.getOrNull()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
 
         val nowMs = System.currentTimeMillis()
         val maxCacheAgeMs = 48L * 3600_000L
@@ -743,12 +751,13 @@ class WeatherRepository @JvmOverloads constructor(
                 val forecastDto = forecastAdapter.fromJson(entity.forecastJson)
                 val cachedLat = forecastDto?.latitude
                 val cachedLon = forecastDto?.longitude
+                val actualCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
+                val gridTol = if (actualCachedSource == WeatherSource.AROME_HD) 0.06 else 0.20
                 val gpsCoordsMatch = !location.isGps || cachedLat == null || cachedLon == null ||
-                    (kotlin.math.abs(cachedLat - lat) < 0.02 && kotlin.math.abs(cachedLon - lon) < 0.02)
+                    (kotlin.math.abs(cachedLat - lat) < gridTol && kotlin.math.abs(cachedLon - lon) < gridTol)
                 if (forecastDto != null && gpsCoordsMatch) {
                     val probDto = entity.probJson?.let { forecastAdapter.fromJson(it) }
                     val aqiDto = entity.aqiJson?.let { aqiAdapter.fromJson(it) }
-                    val actualCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
                     val knownSpaceWeather = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.getLastKnownSpaceWeather()
                         ?: fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
                     return@withContext buildReportFromDtos(

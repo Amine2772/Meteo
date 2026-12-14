@@ -213,7 +213,8 @@ object LocationServiceHelper {
                 latitude = latitude,
                 longitude = longitude,
                 isGps = true,
-                isDefault = false
+                isDefault = false,
+                countryCode = androidAddress.countryCode?.uppercase(Locale.ROOT).orEmpty()
             )
         }
 
@@ -282,7 +283,8 @@ object LocationServiceHelper {
                     latitude = latitude,
                     longitude = longitude,
                     isGps = true,
-                    isDefault = false
+                    isDefault = false,
+                    countryCode = "FR"
                 )
             }
         } catch (ce: CancellationException) {

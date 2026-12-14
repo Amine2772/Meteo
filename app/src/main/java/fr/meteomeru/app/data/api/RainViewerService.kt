@@ -266,14 +266,20 @@ object RainViewerService {
         }
     }
 
+    private val SAFE_RADAR_PATH_REGEX = Regex("^/[A-Za-z0-9/_-]+$")
+
     private fun sanitizeRainViewerHost(rawHost: String?): String {
         val defaultHost = "https://tilecache.rainviewer.com"
         val candidate = rawHost?.trim()?.trimEnd('/') ?: return defaultHost
         val parsed = candidate.toHttpUrlOrNull() ?: return defaultHost
-        if (!parsed.isHttps) return defaultHost
+        if (!parsed.isHttps || parsed.port != 443 || parsed.username.isNotEmpty() ||
+            parsed.password.isNotEmpty() || parsed.query != null || parsed.fragment != null
+        ) {
+            return defaultHost
+        }
         val hostLower = parsed.host.lowercase(java.util.Locale.ROOT)
         return if (hostLower == "rainviewer.com" || hostLower.endsWith(".rainviewer.com")) {
-            candidate
+            "https://${parsed.host}"
         } else {
             defaultHost
         }
@@ -288,9 +294,8 @@ object RainViewerService {
             val pastFrames = radar.past.orEmpty().mapNotNull { item ->
                 val time = item.time ?: 0L
                 val path = item.path?.trim() ?: ""
-                val isSafePath = path.startsWith("/") && !path.startsWith("//") &&
-                    !path.contains("@") && !path.contains("..") &&
-                    !path.contains("?") && !path.contains("#")
+                val isSafePath = !path.startsWith("//") && !path.contains("..") &&
+                    SAFE_RADAR_PATH_REGEX.matches(path)
                 if (time > 0L && isSafePath) RainRadarFrame(time, path, isNowcast = false) else null
             }
 

@@ -223,7 +223,13 @@ object MeteoFranceVigilanceService {
      * from any CityLocation (via department string, 5-digit French postal code, or name).
      * Never misclassifies foreign 5-digit postal codes (e.g. Chicago 60601, Dallas 75201) as French departments.
      */
+    private val FRENCH_VIGILANCE_COUNTRIES = setOf("FR", "MC", "AD", "RE", "MQ", "GP", "GF", "YT", "PM", "BL", "MF")
+
     fun resolveDepartmentCode(location: CityLocation): String? {
+        val cc = location.countryCode.trim().uppercase(Locale.ROOT)
+        if (cc.isNotEmpty() && cc !in FRENCH_VIGILANCE_COUNTRIES) {
+            return null
+        }
         if (!location.isDefault && !isFrenchGeoRegion(location.latitude, location.longitude)) {
             return null
         }
@@ -234,9 +240,24 @@ object MeteoFranceVigilanceService {
             return parensMatch.groupValues[1].uppercase(Locale.FRANCE)
         }
 
-        // 2. Check 5-digit French postal code (e.g. "60110" -> "60", "95600" -> "95", "97400" -> "974", "98000" -> "99")
+        // 2. Match normalized department name before trusting raw 5-digit postcodes near European borders
+        val normDept = normalizeText(location.department.substringBefore("•").substringBefore("("))
+        if (normDept.isNotBlank()) {
+            FRENCH_DEPT_NAME_TO_CODE[normDept]?.let { return it }
+            val padded = " $normDept "
+            FRENCH_DEPT_NAME_ENTRIES_BY_LENGTH.firstOrNull { (k, _) -> padded.contains(" $k ") }?.let { return it.value }
+        }
+
+        // 3. Check 5-digit French postal code only when location has verified French provenance
+        // (prevents border cities like Frankfurt 60311 / Milan 20121 / Barcelona 08001 from mapping to French depts)
+        val hasVerifiedFrenchOrigin = cc in FRENCH_VIGILANCE_COUNTRIES ||
+            location.isDefault ||
+            location.id.startsWith("city_") ||
+            location.id.startsWith("pop_") ||
+            location.id.startsWith("fr_") ||
+            location.isGps
         val postal = location.postalCode.trim()
-        if (postal.length == 5 && postal.all { it.isDigit() }) {
+        if (hasVerifiedFrenchOrigin && postal.length == 5 && postal.all { it.isDigit() }) {
             return when {
                 postal.startsWith("980") -> "99" // Monaco
                 postal.startsWith("97") || postal.startsWith("98") -> postal.substring(0, 3)
@@ -244,14 +265,6 @@ object MeteoFranceVigilanceService {
                 postal.startsWith("202") || postal.startsWith("206") -> "2B"
                 else -> postal.substring(0, 2)
             }
-        }
-
-        // 3. Match normalized department name (longest-first with word boundaries so "ain" never matches "seine saint denis" and "oise" never matches "val d oise")
-        val normDept = normalizeText(location.department.substringBefore("•").substringBefore("("))
-        if (normDept.isNotBlank()) {
-            FRENCH_DEPT_NAME_TO_CODE[normDept]?.let { return it }
-            val padded = " $normDept "
-            FRENCH_DEPT_NAME_ENTRIES_BY_LENGTH.firstOrNull { (k, _) -> padded.contains(" $k ") }?.let { return it.value }
         }
 
         // 4. Narrow coordinate fallback strictly for unnamed GPS fixes inside the Méru / South-Oise basin

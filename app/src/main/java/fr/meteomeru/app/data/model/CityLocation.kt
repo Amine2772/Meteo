@@ -15,7 +15,8 @@ data class CityLocation(
     val latitude: Double,
     val longitude: Double,
     val isGps: Boolean = false,
-    val isDefault: Boolean = false
+    val isDefault: Boolean = false,
+    val countryCode: String = ""
 ) {
     companion object {
         val MERU = CityLocation(
@@ -27,7 +28,8 @@ data class CityLocation(
             latitude = 49.2372,
             longitude = 2.1350,
             isGps = false,
-            isDefault = true
+            isDefault = true,
+            countryCode = "FR"
         )
 
         val GPS_LOCATION = CityLocation(
@@ -39,7 +41,8 @@ data class CityLocation(
             latitude = 49.2372,
             longitude = 2.1350,
             isGps = true,
-            isDefault = false
+            isDefault = false,
+            countryCode = ""
         )
 
         val DEFAULT_PRESETS = listOf(
@@ -52,7 +55,8 @@ data class CityLocation(
                 department = "Oise (60)",
                 region = "Hauts-de-France",
                 latitude = 49.4333,
-                longitude = 2.0833
+                longitude = 2.0833,
+                countryCode = "FR"
             ),
             CityLocation(
                 id = "city_chantilly",
@@ -61,7 +65,8 @@ data class CityLocation(
                 department = "Oise (60)",
                 region = "Hauts-de-France",
                 latitude = 49.1944,
-                longitude = 2.4706
+                longitude = 2.4706,
+                countryCode = "FR"
             ),
             CityLocation(
                 id = "city_compiegne",
@@ -70,7 +75,8 @@ data class CityLocation(
                 department = "Oise (60)",
                 region = "Hauts-de-France",
                 latitude = 49.4179,
-                longitude = 2.8261
+                longitude = 2.8261,
+                countryCode = "FR"
             ),
             CityLocation(
                 id = "city_paris",
@@ -79,7 +85,8 @@ data class CityLocation(
                 department = "Paris (75)",
                 region = "Île-de-France",
                 latitude = 48.8566,
-                longitude = 2.3522
+                longitude = 2.3522,
+                countryCode = "FR"
             )
         )
 

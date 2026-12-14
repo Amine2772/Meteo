@@ -587,8 +587,12 @@ class WeatherViewModel @JvmOverloads constructor(
                 } else {
                     fallbackCity
                 }
-                delegatedToLoad = true
-                loadWeatherForCity(targetCity, forceRefresh = true)
+                val startedNew = launchWeatherForCity(targetCity, forceRefresh = true)
+                if (startedNew) {
+                    delegatedToLoad = true
+                } else {
+                    activeFetchJobs["${targetCity.id}|${_selectedSource.value.id}"]?.join()
+                }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } finally {
@@ -746,6 +750,14 @@ class WeatherViewModel @JvmOverloads constructor(
         forceRefresh: Boolean = false,
         bypassCacheTtl: Boolean = false
     ) {
+        launchWeatherForCity(city, forceRefresh, bypassCacheTtl)
+    }
+
+    private fun launchWeatherForCity(
+        city: CityLocation,
+        forceRefresh: Boolean = false,
+        bypassCacheTtl: Boolean = false
+    ): Boolean {
         val targetSource = _selectedSource.value
         val cacheKey = fetchKey(city.id, targetSource.id)
         val now = System.currentTimeMillis()
@@ -766,17 +778,20 @@ class WeatherViewModel @JvmOverloads constructor(
                 if (!existingReport.spaceWeather.isLiveData) {
                     refreshLiveSpaceWeatherSilently()
                 }
-                return
+                return false
             }
         }
 
         // In-flight deduplication by cityId | source:
-        // - Silent duplicates coalesce onto any active fetch;
-        // - Rapid double-taps on manual refresh ALSO coalesce onto an already-running forced fetch;
-        // - Only a manual refresh preempts an older background/silent prefetch.
+        // - Silent/background fetches coalesce onto any active fetch;
+        // - Rapid double-taps on manual refresh ALSO coalesce onto an already-running manual fetch;
+        // - A manual refresh preempts silent/bypassCacheTtl background fetches cleanly.
         val runningSameKey = activeFetchJobs[cacheKey]
-        if (runningSameKey?.isActive == true && (!shouldBypassTtl || cacheKey in activeForcedFetchKeys)) {
-            return
+        if (runningSameKey?.isActive == true) {
+            val hasActiveManual = cacheKey in activeForcedFetchKeys
+            if (!shouldBypassTtl || hasActiveManual) {
+                return false
+            }
         }
 
         // If switching weather model on the same city, cancel any older source fetch for this city
@@ -908,13 +923,14 @@ class WeatherViewModel @JvmOverloads constructor(
         }
         // Register new job BEFORE cancelling the previous one so no race exists in activeFetchJobs or _isRefreshing
         activeFetchJobs[cacheKey] = job
-        if (shouldBypassTtl) {
+        if (forceRefresh) {
             activeForcedFetchKeys.add(cacheKey)
         } else {
             activeForcedFetchKeys.remove(cacheKey)
         }
         runningSameKey?.cancel()
         job.start()
+        return true
     }
 
     internal fun registerCitiesForTest(extraCities: List<CityLocation>) {

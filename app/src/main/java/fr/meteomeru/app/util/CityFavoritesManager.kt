@@ -50,7 +50,8 @@ object CityFavoritesManager {
                             latitude = obj.getDouble("latitude"),
                             longitude = obj.getDouble("longitude"),
                             isGps = obj.optBoolean("isGps", false),
-                            isDefault = obj.optBoolean("isDefault", false)
+                            isDefault = obj.optBoolean("isDefault", false),
+                            countryCode = obj.optString("countryCode", "")
                         )
                     )
                 }
@@ -82,6 +83,7 @@ object CityFavoritesManager {
                     put("longitude", persistedCity.longitude)
                     put("isGps", persistedCity.isGps)
                     put("isDefault", persistedCity.isDefault)
+                    put("countryCode", persistedCity.countryCode)
                 }
                 jsonArray.put(obj)
             }
