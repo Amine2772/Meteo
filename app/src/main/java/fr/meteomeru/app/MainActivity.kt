@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
     // Defer disk/IPC-backed managers until after the initial surface frame is committed
     val appContext = applicationContext
     window.decorView.post {
+      fr.meteomeru.app.data.api.NetworkClient.prewarmDnsAsync()
       lifecycleScope.launch(Dispatchers.IO) {
         WeatherPreferencesManager.init(appContext)
         DynamicWeatherIconManager.init(appContext)

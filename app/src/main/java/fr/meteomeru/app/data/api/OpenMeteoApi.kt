@@ -12,9 +12,12 @@ import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -229,6 +232,8 @@ object NetworkClient {
             .writeTimeout(10, TimeUnit.SECONDS)
             .callTimeout(22, TimeUnit.SECONDS)
             .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectionSpecs(listOf(okhttp3.ConnectionSpec.MODERN_TLS, okhttp3.ConnectionSpec.COMPATIBLE_TLS))
+            .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
             .retryOnConnectionFailure(true)
             .apply {
                 httpCacheDir?.let { dir ->
@@ -259,7 +264,7 @@ object NetworkClient {
             .baseUrl("https://api.open-meteo.com/")
             .client(okHttpClient)
             .addConverterFactory(moshiConverterFactory)
-            .validateEagerly(true)
+            .validateEagerly(fr.meteomeru.app.BuildConfig.DEBUG)
             .build()
             .create(OpenMeteoApi::class.java)
     }
@@ -269,7 +274,7 @@ object NetworkClient {
             .baseUrl("https://archive-api.open-meteo.com/")
             .client(okHttpClient)
             .addConverterFactory(moshiConverterFactory)
-            .validateEagerly(true)
+            .validateEagerly(fr.meteomeru.app.BuildConfig.DEBUG)
             .build()
             .create(OpenMeteoArchiveApi::class.java)
     }
@@ -279,7 +284,7 @@ object NetworkClient {
             .baseUrl("https://air-quality-api.open-meteo.com/")
             .client(okHttpClient)
             .addConverterFactory(moshiConverterFactory)
-            .validateEagerly(true)
+            .validateEagerly(fr.meteomeru.app.BuildConfig.DEBUG)
             .build()
             .create(OpenMeteoAirQualityApi::class.java)
     }
@@ -295,6 +300,20 @@ object NetworkClient {
 
     @Volatile
     private var warmedUp = false
+
+    private val dnsPrewarmed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Resolves primary weather API hostnames asynchronously off the UI thread so the first TLS
+     * handshake hits the OS DNS cache directly.
+     */
+    fun prewarmDnsAsync() {
+        if (!dnsPrewarmed.compareAndSet(false, true)) return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { java.net.InetAddress.getAllByName("api.open-meteo.com") }
+            runCatching { java.net.InetAddress.getAllByName("air-quality-api.open-meteo.com") }
+        }
+    }
 
     /**
      * Pre-initializes OkHttp, Moshi adapters, and Retrofit ServiceMethod caches sequentially

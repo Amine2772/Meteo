@@ -29,7 +29,18 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "meteomeru_database.db"
                 )
+                    .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                     .addMigrations(MIGRATION_1_2)
+                    .addCallback(object : RoomDatabase.Callback() {
+                        override fun onOpen(db: SupportSQLiteDatabase) {
+                            super.onOpen(db)
+                            runCatching {
+                                db.query("PRAGMA synchronous = NORMAL").close()
+                                db.query("PRAGMA temp_store = MEMORY").close()
+                                db.query("PRAGMA cache_size = -2000").close()
+                            }
+                        }
+                    })
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }

@@ -3088,6 +3088,97 @@ class ExampleUnitTest {
     assertEquals(n * n, sampleMap.heatmapPixels.size)
     assertNull(lp.sampleGridPoint(sampleMap, normX = Float.NaN, normY = 0.5f))
   }
+
+  @Test
+  fun proUpgrade_barometerMedian_filtersOutliersAndNonFinite() {
+    val baro = fr.meteomeru.app.util.LocalBarometerSensorHelper
+    assertNull(baro.computeMedianValidPressure(emptyList()))
+    assertNull(baro.computeMedianValidPressure(listOf(Float.NaN, 120.0f, 1500.0f, Float.POSITIVE_INFINITY)))
+    // Median of valid [1012.2, 1013.4, 1013.8, 1014.0, 1016.0] ignoring outliers -> 1013.8
+    val median = baro.computeMedianValidPressure(listOf(Float.NaN, 1016.0f, 1013.8f, 1012.2f, 2000f, 1014.0f, 1013.4f))
+    assertNotNull(median)
+    assertEquals(1013.8, median!!, 0.05)
+  }
+
+  @Test
+  fun proUpgrade_quickSettingsTilePresentation_formatsNormalAndAlertStates() {
+    val units = fr.meteomeru.app.util.WeatherUnits()
+    val emptyPres = fr.meteomeru.app.widget.MeteoQuickSettingsTileService.formatTilePresentation(null, units)
+    assertEquals("Météo Méru", emptyPres.label)
+    assertFalse(emptyPres.isAlertOrRainActive)
+
+    val calmSnap = fr.meteomeru.app.widget.WeatherWidgetSnapshot(
+      cityId = "city_meru",
+      cityName = "Méru",
+      department = "Oise (60)",
+      temperatureC = 14.0,
+      minTempC = 8.0,
+      maxTempC = 16.0,
+      windSpeedKmh = 12.0,
+      weatherCode = 1,
+      isDay = true,
+      conditionLabel = "Ciel dégagé",
+      vigilanceLevelName = "VERT",
+      vigilanceLabel = "",
+      isInversionActive = false,
+      inversionHint = "",
+      lastUpdated = "12h00"
+    )
+    val calmPres = fr.meteomeru.app.widget.MeteoQuickSettingsTileService.formatTilePresentation(calmSnap, units)
+    assertTrue(calmPres.label.contains("14") && calmPres.label.contains("Méru"))
+    assertFalse(calmPres.isAlertOrRainActive)
+
+    val orangeSnap = calmSnap.copy(vigilanceLevelName = "ORANGE", vigilanceLabel = "Orages", weatherCode = 95)
+    val orangePres = fr.meteomeru.app.widget.MeteoQuickSettingsTileService.formatTilePresentation(orangeSnap, units)
+    assertTrue(orangePres.isAlertOrRainActive)
+    assertTrue(orangePres.subtitle.contains("Orages"))
+  }
+
+  @Test
+  fun proUpgrade_dynamicShortcuts_includesRadarAstroAndTopNonGpsFavorites() {
+    val report = createTestSampleReport()
+    val gps = fr.meteomeru.app.data.model.CityLocation.GPS_LOCATION
+    val meru = fr.meteomeru.app.data.model.CityLocation.MERU
+    val beauvais = fr.meteomeru.app.data.model.CityLocation(
+      id = "city_beauvais",
+      name = "Beauvais",
+      postalCode = "60000",
+      department = "Oise",
+      region = "Hauts-de-France",
+      latitude = 49.4295,
+      longitude = 2.0807
+    )
+    val specs = fr.meteomeru.app.util.AppShortcutsHelper.buildShortcutSpecs(
+      cities = listOf(gps, meru, beauvais),
+      reports = mapOf(meru.id to report),
+      units = fr.meteomeru.app.util.WeatherUnits()
+    )
+    assertEquals(4, specs.size)
+    assertEquals(fr.meteomeru.app.util.AppNavigationBus.SECTION_RADAR, specs[0].sectionKey)
+    assertEquals(fr.meteomeru.app.util.AppNavigationBus.SECTION_ASTRO, specs[1].sectionKey)
+    assertEquals(meru.id, specs[2].cityId)
+    assertTrue("Favorite shortcut with cached report includes live temp", specs[2].shortLabel.contains("°"))
+    assertEquals(beauvais.id, specs[3].cityId)
+  }
+
+  @Test
+  fun proUpgrade_navigationBus_dispatchesAndConsumesBySequence() {
+    val bus = fr.meteomeru.app.util.AppNavigationBus
+    bus.dispatch(cityId = "city_meru", sectionKey = bus.SECTION_ASTRO)
+    val first = bus.pendingRequest.value
+    assertNotNull(first)
+    assertEquals("city_meru", first!!.cityId)
+    assertEquals(bus.SECTION_ASTRO, first.sectionKey)
+
+    // Stale sequence consume must NOT wipe a newer request
+    bus.dispatch(cityId = "city_beauvais", sectionKey = bus.SECTION_RADAR)
+    val second = bus.pendingRequest.value!!
+    bus.consume(first.seq)
+    assertEquals(second.seq, bus.pendingRequest.value?.seq)
+
+    bus.consume(second.seq)
+    assertNull(bus.pendingRequest.value)
+  }
 }
 
 
