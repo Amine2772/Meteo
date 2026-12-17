@@ -460,7 +460,7 @@ class WeatherRepository @JvmOverloads constructor(
                 cacheKey = cacheKey,
                 isFrenchCity = isFrenchCity,
                 targetTimezone = targetTimezone,
-                isOiseOrMeru = isOiseOrMeru,
+                isMeruOrEschesValley = isMeruOrEschesValley,
                 forceRefresh = forceRefresh,
                 includeAuxiliaryTelemetry = includeAuxiliaryTelemetry,
                 includeAqiAndPlateau = includeAqiAndPlateau
@@ -476,7 +476,7 @@ class WeatherRepository @JvmOverloads constructor(
         cacheKey: String,
         isFrenchCity: Boolean,
         targetTimezone: String,
-        isOiseOrMeru: Boolean,
+        isMeruOrEschesValley: Boolean,
         forceRefresh: Boolean = false,
         includeAuxiliaryTelemetry: Boolean = true,
         includeAqiAndPlateau: Boolean = true
