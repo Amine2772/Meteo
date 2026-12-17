@@ -307,12 +307,12 @@ fun RainRadarCard(
             "Chargement..."
         } else {
             val hhmm = frameTimeFormatter.format(Date(activeFrame.timestampSec * 1000L))
-            val nowTs = currentTimeline.frames.getOrNull(currentTimeline.nowIndex)?.timestampSec ?: activeFrame.timestampSec
-            val diffMin = ((activeFrame.timestampSec - nowTs) / 60L).toInt()
+            val nowEpochSec = System.currentTimeMillis() / 1000L
+            val diffFromWallClockMin = ((activeFrame.timestampSec - nowEpochSec) / 60L).toInt()
             when {
-                diffMin == 0 -> "$hhmm • Direct"
-                diffMin > 0 -> "$hhmm • +${diffMin} min"
-                else -> "$hhmm • ${diffMin} min"
+                kotlin.math.abs(diffFromWallClockMin) <= 7 -> "$hhmm • Direct"
+                diffFromWallClockMin > 0 -> "$hhmm • +${diffFromWallClockMin} min"
+                else -> "$hhmm • ${diffFromWallClockMin} min"
             }
         }
     }
@@ -945,14 +945,15 @@ fun RainRadarCard(
                                     Color(0xFF0EA5E9), // Pluie faible
                                     Color(0xFF2563EB), // Modérée
                                     Color(0xFFFACC15), // Forte
-                                    Color(0xFFEF4444)  // Orage / Grêle
+                                    Color(0xFFEF4444), // Orage / Grêle
+                                    Color(0xFFC026D3)  // Grêle sévère / Neige (snow=1)
                                 )
                             )
                         )
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Faible → Orage",
+                    text = "Faible → Orage / Neige",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = ext.textSecondary
                 )
@@ -1595,14 +1596,15 @@ private fun FullscreenRainRadarDialog(
                                             Color(0xFF0EA5E9),
                                             Color(0xFF2563EB),
                                             Color(0xFFFACC15),
-                                            Color(0xFFEF4444)
+                                            Color(0xFFEF4444),
+                                            Color(0xFFC026D3)
                                         )
                                     )
                                 )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Faible → Orage",
+                            text = "Faible → Orage / Neige",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = Color(0xFFCBD5E1)
                         )

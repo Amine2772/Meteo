@@ -207,13 +207,16 @@ internal fun LazyListScope.weatherDashboardItems(
         }
         val isFrenchCity = isFrenchCityPrecomputed
             ?: (fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(city) != null)
+        val isOfficialMfCovered = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.isOfficialMfVigilanceCovered(city)
         item(key = "${city.id}_alerts", contentType = "alerts") {
             AlertBannerCard(
                 generalVigilance = report.generalVigilance,
                 alerts = report.alerts,
                 department = report.department,
                 cityName = report.cityName,
-                isFrenchLocation = isFrenchCity
+                isFrenchLocation = isFrenchCity,
+                officialVigilance = report.officialVigilance,
+                isOfficialMfCovered = isOfficialMfCovered
             )
         }
         item(key = "${city.id}_model_selector", contentType = "model_selector") {
@@ -248,13 +251,16 @@ internal fun LazyListScope.weatherDashboardItems(
         }
         val isFrenchCity = isFrenchCityPrecomputed
             ?: (fr.meteomeru.app.data.api.MeteoFranceVigilanceService.resolveDepartmentCode(city) != null)
+        val isOfficialMfCovered = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.isOfficialMfVigilanceCovered(city)
         item(key = "${city.id}_alerts", contentType = "alerts") {
             AlertBannerCard(
                 generalVigilance = report.generalVigilance,
                 alerts = report.alerts,
                 department = report.department,
                 cityName = report.cityName,
-                isFrenchLocation = isFrenchCity
+                isFrenchLocation = isFrenchCity,
+                officialVigilance = report.officialVigilance,
+                isOfficialMfCovered = isOfficialMfCovered
             )
         }
         item(key = "${city.id}_briefing", contentType = "briefing") {

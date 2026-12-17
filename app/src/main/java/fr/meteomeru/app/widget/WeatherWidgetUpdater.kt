@@ -44,7 +44,8 @@ data class WeatherWidgetSnapshot(
     val isInversionActive: Boolean,
     val inversionHint: String,
     val lastUpdated: String,
-    val nextHours: List<WidgetHourlyMiniSlot> = emptyList()
+    val nextHours: List<WidgetHourlyMiniSlot> = emptyList(),
+    val savedAtMs: Long = 0L
 )
 
 /**
@@ -83,6 +84,9 @@ object WeatherWidgetUpdater {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Exception) {}
+            try {
+                MeteoQuickSettingsTileService.requestTileUpdate(appContext)
+            } catch (_: Exception) {}
         }
     }
 
@@ -100,6 +104,7 @@ object WeatherWidgetUpdater {
             val snapshot = buildSnapshot(city, report)
             persistSnapshot(appContext, snapshot)
             MeteoMeruGlanceWidget().updateAll(appContext)
+            MeteoQuickSettingsTileService.requestTileUpdate(appContext)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (_: Exception) {
@@ -160,7 +165,8 @@ object WeatherWidgetUpdater {
             isInversionActive = inversionActive,
             inversionHint = inversionHint,
             lastUpdated = report.lastUpdated,
-            nextHours = upcomingHours
+            nextHours = upcomingHours,
+            savedAtMs = report.cacheTimestamp ?: System.currentTimeMillis()
         )
     }
 
@@ -194,6 +200,7 @@ object WeatherWidgetUpdater {
             put("isInversionActive", snapshot.isInversionActive)
             put("inversionHint", snapshot.inversionHint)
             put("lastUpdated", snapshot.lastUpdated)
+            put("savedAtMs", snapshot.savedAtMs)
             put("nextHours", hoursArray)
         }
         // Use commit() on background IO thread so WorkManager / ActionCallback never loses writes on process stop
@@ -243,7 +250,8 @@ object WeatherWidgetUpdater {
                 isInversionActive = obj.optBoolean("isInversionActive", false),
                 inversionHint = obj.optString("inversionHint", "Inversion vallée de l'Esches"),
                 lastUpdated = obj.optString("lastUpdated", ""),
-                nextHours = parsedHours
+                nextHours = parsedHours,
+                savedAtMs = obj.optLong("savedAtMs", 0L)
             )
         } catch (_: Exception) {
             null

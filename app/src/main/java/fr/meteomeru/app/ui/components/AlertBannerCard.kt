@@ -59,6 +59,8 @@ fun AlertBannerCard(
     department: String = "Oise (60)",
     cityName: String = "Méru",
     isFrenchLocation: Boolean = true,
+    officialVigilance: VigilanceLevel = generalVigilance,
+    isOfficialMfCovered: Boolean = isFrenchLocation,
     modifier: Modifier = Modifier
 ) {
     val alertsKey = remember(cityName, generalVigilance, alerts) {
@@ -166,7 +168,7 @@ fun AlertBannerCard(
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             AutoResizedText(
-                                text = if (isFrenchLocation) {
+                                text = if (isOfficialMfCovered) {
                                     "Vigilance $deptBadge • Niveau Vert"
                                 } else {
                                     "Suivi météo $deptBadge • Calme"
@@ -270,14 +272,15 @@ fun AlertBannerCard(
                                             .border(1.dp, bannerColor.copy(alpha = 0.38f), RoundedCornerShape(8.dp))
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
-                                        val hasOfficialMfAlert = remember(alerts) {
-                                            alerts.any { it.sourceLabel.contains("Météo-France", ignoreCase = true) }
+                                        val hasOfficialMfAlert = remember(alerts, officialVigilance) {
+                                            officialVigilance != VigilanceLevel.VERT ||
+                                                alerts.any { it.sourceLabel.contains("Météo-France", ignoreCase = true) }
                                         }
                                         AutoResizedText(
                                             text = when {
                                                 hasOfficialMfAlert -> "Vigilance Météo-France • $deptBadge"
                                                 hasAlerts -> "Suivi prévisionnel • $deptBadge"
-                                                isFrenchLocation -> "Vigilance Météo-France • $deptBadge"
+                                                isOfficialMfCovered -> "Vigilance Météo-France • $deptBadge"
                                                 else -> "Seuils météo • $deptBadge"
                                             },
                                             style = MaterialTheme.typography.labelSmall.copy(
@@ -394,12 +397,14 @@ fun AlertBannerCard(
                             ) {
                                 Text(
                                     text = when {
-                                        generalVigilance != VigilanceLevel.VERT && isFrenchLocation ->
-                                            "Vigilance ${generalVigilance.label} en cours sur le département $deptBadge à $cityName • Détail bulletin temporairement indisponible."
+                                        officialVigilance != VigilanceLevel.VERT && isOfficialMfCovered ->
+                                            "Vigilance ${officialVigilance.label} en cours sur le département $deptBadge à $cityName • Détail bulletin temporairement indisponible."
                                         generalVigilance != VigilanceLevel.VERT ->
-                                            "Vigilance ${generalVigilance.label} détectée pour $cityName d'après les seuils prévisionnels • Détail bulletin indisponible."
-                                        isFrenchLocation ->
+                                            "Seuils prévisionnels ${generalVigilance.label} détectés pour $cityName • Consultez le suivi horaire."
+                                        isOfficialMfCovered ->
                                             "Aucune vigilance météorologique particulière en vigueur sur le département $deptBadge. Conditions atmosphériques calmes pour les prochaines 24 heures à $cityName."
+                                        isFrenchLocation ->
+                                            "Aucun phénomène météo intense détecté sur les prochaines 24 heures à $cityName d'après les seuils prévisionnels Open-Meteo. (La vigilance départementale OpenData couvre la France métropolitaine.)"
                                         else ->
                                             "Aucun phénomène météo intense détecté sur les prochaines 24 heures à $cityName d'après les seuils prévisionnels Open-Meteo. (La vigilance officielle Météo-France couvre uniquement la France.)"
                                     },
@@ -411,7 +416,7 @@ fun AlertBannerCard(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = if (isFrenchLocation) {
+                                    text = if (isOfficialMfCovered) {
                                         "Sources : Vigilance Officielle Météo-France ($deptBadge) & suivi modèle prévisionnel"
                                     } else {
                                         "Source : Analyse locale des seuils prévisionnels Open-Meteo"

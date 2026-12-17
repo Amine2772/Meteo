@@ -24,6 +24,7 @@ class MeteoQuickSettingsTileService : TileService() {
         super.onStartListening()
         val tile = qsTile ?: return
         val appCtx = applicationContext ?: this
+        WeatherPreferencesManager.init(appCtx)
         val snapshot = WeatherWidgetUpdater.loadSnapshot(appCtx)
         val units = WeatherPreferencesManager.unitsFlow.value
         val presentation = formatTilePresentation(snapshot, units)
@@ -72,9 +73,12 @@ class MeteoQuickSettingsTileService : TileService() {
             val isAlertOrRainActive: Boolean
         )
 
+        private const val STALE_SNAPSHOT_THRESHOLD_MS = 6L * 3600_000L
+
         internal fun formatTilePresentation(
             snapshot: WeatherWidgetSnapshot?,
-            units: WeatherUnits
+            units: WeatherUnits,
+            nowMs: Long = System.currentTimeMillis()
         ): TilePresentation {
             if (snapshot == null) {
                 return TilePresentation(
@@ -83,8 +87,16 @@ class MeteoQuickSettingsTileService : TileService() {
                     isAlertOrRainActive = false
                 )
             }
+            val isStale = snapshot.savedAtMs > 0L && (nowMs - snapshot.savedAtMs) > STALE_SNAPSHOT_THRESHOLD_MS
             val tempStr = WeatherFormatters.formatTemperature(snapshot.temperatureC, units.temperature)
             val label = "$tempStr • ${snapshot.cityName}"
+            if (isStale) {
+                return TilePresentation(
+                    label = label,
+                    subtitle = "Màj ${snapshot.lastUpdated} (ancien) • Actualiser",
+                    isAlertOrRainActive = false
+                )
+            }
             val isVigAlert = snapshot.vigilanceLevelName == "ORANGE" || snapshot.vigilanceLevelName == "ROUGE"
             val subtitle = if (isVigAlert) {
                 val vigText = snapshot.vigilanceLabel.ifBlank { "Vigilance ${snapshot.vigilanceLevelName}" }

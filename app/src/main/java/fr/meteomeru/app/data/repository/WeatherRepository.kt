@@ -584,9 +584,9 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
-            // Fetch official Météo-France departmental vigilance bulletins in parallel (France only)
+            // Fetch official Météo-France departmental vigilance bulletins in parallel (Metropolitan France only)
             val mfVigilanceDeferred = async {
-                if (isFrenchCity) {
+                if (fr.meteomeru.app.data.api.MeteoFranceVigilanceService.isOfficialMfVigilanceCovered(location)) {
                     kotlinx.coroutines.withTimeoutOrNull(4500L) {
                         try {
                             fr.meteomeru.app.data.api.MeteoFranceVigilanceService.fetchRemoteDepartmentAlerts(
@@ -1502,6 +1502,7 @@ class WeatherRepository @JvmOverloads constructor(
             daily = dailyList,
             remoteOfficialAlerts = remoteOfficialAlerts
         )
+        val officialVigilance = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.computeOfficialVigilanceLevel(alerts)
         val generalVigilance = when {
             alerts.any { it.level == VigilanceLevel.ROUGE } -> VigilanceLevel.ROUGE
             alerts.any { it.level == VigilanceLevel.ORANGE } -> VigilanceLevel.ORANGE
@@ -1532,6 +1533,7 @@ class WeatherRepository @JvmOverloads constructor(
             airQuality = airQuality,
             alerts = alerts,
             generalVigilance = generalVigilance,
+            officialVigilance = officialVigilance,
             isFromCache = isFromCache,
             cacheTimestamp = cacheTimestamp,
             spaceWeather = spaceWeather,

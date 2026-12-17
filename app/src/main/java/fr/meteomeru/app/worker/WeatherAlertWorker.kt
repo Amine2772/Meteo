@@ -92,8 +92,12 @@ class WeatherAlertWorker(
                 includeAuxiliaryTelemetry = false
             )
 
-            // Always keep home screen widget fresh and await completion before WorkManager finishes
-            WeatherWidgetUpdater.saveAndRefreshWidgetNow(ctx, anchorCity, report)
+            // Keep home screen widget fresh only from live data (skip alerts & timestamp bump on stale offline cache fallback)
+            if (!report.isFromCache) {
+                WeatherWidgetUpdater.saveAndRefreshWidgetNow(ctx, anchorCity, report)
+            } else {
+                return Result.success()
+            }
 
             if (!WeatherNotificationPrefs.alertsEnabledFlow.value) {
                 return Result.success()
@@ -208,10 +212,16 @@ class WeatherAlertWorker(
         ): List<WeatherAlertTrigger> {
             val triggers = mutableListOf<WeatherAlertTrigger>()
 
-            // 1. Météo-France Orange or Red Vigilance
-            if (enableVigilance && (report.generalVigilance == VigilanceLevel.ORANGE || report.generalVigilance == VigilanceLevel.ROUGE)) {
+            // 1. Météo-France Orange/Red Vigilance OR severe forecast threshold
+            val isOfficialVig = report.officialVigilance == VigilanceLevel.ORANGE || report.officialVigilance == VigilanceLevel.ROUGE
+            val isAnySevere = isOfficialVig || report.generalVigilance == VigilanceLevel.ORANGE || report.generalVigilance == VigilanceLevel.ROUGE
+            if (enableVigilance && isAnySevere) {
                 val topAlert = report.alerts.firstOrNull()
-                val title = "Vigilance ${report.generalVigilance.label} • ${report.department}"
+                val title = if (isOfficialVig) {
+                    "Vigilance ${report.officialVigilance.label} • ${report.department}"
+                } else {
+                    "Seuils météo élevés (${report.generalVigilance.label}) • ${report.cityName}"
+                }
                 val msg = topAlert?.let { "${it.phenomenon} — ${it.description}" }
                     ?: "Phénomène météorologique dangereux en cours sur ${report.cityName}."
                 triggers.add(WeatherAlertTrigger(AlertTriggerType.VIGILANCE, title, msg))
@@ -219,8 +229,19 @@ class WeatherAlertWorker(
 
             // 2. Rain expected within the next hour while currently dry
             if (enableRain && report.current.precipitation < 0.2) {
+                val wet15 = report.minutely15Rain.take(4).firstOrNull { it.precipitationMm >= 0.15 }
                 val nextHour = report.hourly.getOrNull(1) ?: report.hourly.firstOrNull()
-                if (nextHour != null && (nextHour.precipitationProbability >= 55 || nextHour.precipitationAmount >= 0.4)) {
+                if (wet15 != null) {
+                    val mmStr = String.format(Locale.FRANCE, "%.1f", wet15.precipitationMm)
+                    val timeHint = if (wet15.minutesFromNow <= 0) "imminente" else "dans ~${wet15.minutesFromNow} min"
+                    triggers.add(
+                        WeatherAlertTrigger(
+                            type = AlertTriggerType.RAIN_NEXT_HOUR,
+                            title = "Pluie $timeHint à ${report.cityName}",
+                            message = "Précipitations détectées (${mmStr} mm / 15 min) sur le créneau ${wet15.label}. Pensez au parapluie !"
+                        )
+                    )
+                } else if (nextHour != null && ((nextHour.precipitationAmount >= 0.25 && nextHour.precipitationProbability >= 35) || nextHour.precipitationProbability >= 65)) {
                     val mmStr = String.format(Locale.FRANCE, "%.1f", nextHour.precipitationAmount)
                     val rainMsg = if (nextHour.precipitationProbability > 0) {
                         "Probabilité ${nextHour.precipitationProbability}% (${mmStr} mm attendus). Pensez au parapluie !"
@@ -242,8 +263,11 @@ class WeatherAlertWorker(
                 val current = report.current
                 val dewSpread = current.temperature - current.dewPoint
                 val hasFog = current.weatherCode == 45 || current.weatherCode == 48
+                val hasPlateauInversion = current.hasLivePlateauProbe &&
+                    (current.plateauTemperature - current.temperature) >= 1.5 &&
+                    current.humidity >= 80
                 val isFoggyOrInversion = hasFog ||
-                    (current.windSpeed <= 12.0 && current.humidity >= 85 && dewSpread <= 2.5)
+                    (current.windSpeed <= 12.0 && (hasPlateauInversion || (current.humidity >= 90 && dewSpread <= 2.0 && current.visibilityMeters <= 3000.0)))
                 if (isFoggyOrInversion) {
                     triggers.add(
                         WeatherAlertTrigger(

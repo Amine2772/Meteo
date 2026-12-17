@@ -246,21 +246,21 @@ object RainViewerService {
                     NetworkClient.okHttpClient.newCall(req).let { call ->
                         with(NetworkClient) { call.awaitResponse() }
                     }.use { resp ->
-                        if (!resp.isSuccessful) return@withContext cachedTimeline
-                        val respBody = resp.body ?: return@withContext cachedTimeline
-                        if (respBody.contentLength() > MAX_TIMELINE_JSON_BYTES) return@withContext cachedTimeline
+                        if (!resp.isSuccessful) return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
+                        val respBody = resp.body ?: return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
+                        if (respBody.contentLength() > MAX_TIMELINE_JSON_BYTES) return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
                         val src = respBody.source()
                         src.request(MAX_TIMELINE_JSON_BYTES + 1)
-                        if (src.buffer.size > MAX_TIMELINE_JSON_BYTES) return@withContext cachedTimeline
+                        if (src.buffer.size > MAX_TIMELINE_JSON_BYTES) return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
                         val body = respBody.string()
-                        val parsed = parseWeatherMapsJson(body) ?: return@withContext cachedTimeline
+                        val parsed = parseWeatherMapsJson(body) ?: return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
                         cachedTimeline = parsed
                         parsed
                     }
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce
                 } catch (_: Exception) {
-                    cachedTimeline
+                    cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
                 }
             }
         }
@@ -299,8 +299,10 @@ object RainViewerService {
                 if (time > 0L && isSafePath) RainRadarFrame(time, path, isNowcast = false) else null
             }
 
-            // RainViewer 2026 free public API provides radar.past only (ignore nowcast)
-            val trimmedPast = if (pastFrames.size > 12) pastFrames.takeLast(12) else pastFrames
+            // RainViewer 2026 free public API provides radar.past only (ignore nowcast); cap window to 90 minutes (max 10 frames)
+            val latestTimeSec = pastFrames.maxOfOrNull { it.timestampSec } ?: return null
+            val windowPast = pastFrames.filter { it.timestampSec >= latestTimeSec - 90L * 60L }
+            val trimmedPast = if (windowPast.size > 10) windowPast.takeLast(10) else windowPast
             if (trimmedPast.isEmpty()) return null
             val nowIndex = (trimmedPast.size - 1).coerceAtLeast(0)
 

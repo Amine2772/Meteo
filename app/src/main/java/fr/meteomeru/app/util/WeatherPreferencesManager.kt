@@ -288,6 +288,7 @@ object WeatherPreferencesManager {
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putString(KEY_PRESSURE_UNIT, unit.name)
             }
+            fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
         }
     }
 
