@@ -25,7 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +52,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.LocalBarometerSensorHelper
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -117,6 +120,7 @@ fun MetricsPrecipHumidityRow(
 ) {
     val units = LocalWeatherUnits.current
     val ext = LocalExtendedColors.current
+    val localBaro by LocalBarometerSensorHelper.readingFlow.collectAsStateWithLifecycle()
 
     val hourlyMetrics24h = remember(hourly) {
         val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
@@ -383,8 +387,16 @@ fun MetricsPrecipHumidityRow(
                         )
                     }
 
+                    val pressureText = buildString {
+                        append("Pression : ")
+                        append(WeatherFormatters.formatPressure(current.surfacePressure, units.pressure))
+                        localBaro?.let { sensor ->
+                            append(" • Capteur ")
+                            append(WeatherFormatters.formatPressure(sensor.pressureHpa, units.pressure))
+                        }
+                    }
                     AutoResizedText(
-                        text = "Pression : ${WeatherFormatters.formatPressure(current.surfacePressure, units.pressure)}",
+                        text = pressureText,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                         minFontSize = 8.5.sp,
                         maxLines = 1,

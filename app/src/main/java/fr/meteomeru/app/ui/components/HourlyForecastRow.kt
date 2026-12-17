@@ -42,8 +42,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,6 +54,7 @@ import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import java.util.Locale
@@ -82,7 +82,7 @@ fun HourlyForecastRow(
     hourly: List<HourlyForecast>,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val rowListState = rememberLazyListState()
 
     val hourlyItems = remember(hourly) {
@@ -168,7 +168,7 @@ fun HourlyForecastRow(
                     isMidnightMarker = index == midnightRolloverIdx,
                     cardWidth = cardWidth,
                     onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        PremiumHaptics.tick(view)
                         selectedSlotKey = if (isSelected) null else slotKey
                     },
                     modifier = Modifier.testTag("hourly_card_${item.hourLabel}")
@@ -190,7 +190,7 @@ fun HourlyForecastRow(
                     isCurrent = detailIndex == 0,
                     isTomorrow = isTomorrow,
                     onClose = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        PremiumHaptics.tick(view)
                         selectedSlotKey = null
                     },
                     modifier = Modifier

@@ -57,9 +57,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,6 +70,7 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import kotlin.math.roundToInt
@@ -117,7 +117,7 @@ fun WeatherCurvesCard(
 ) {
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val latestOnInteractionChange by rememberUpdatedState(onInteractionActiveChange)
     // Take 25 points (H to H+24 inclusive) so the 7 X-axis ticks (0, 4, 8, 12, 16, 20, 24) have 100% regular 4-hour intervals
     val data24h = remember(hourly) {
@@ -302,7 +302,7 @@ fun WeatherCurvesCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            PremiumHaptics.tick(view)
                             selectedMode = if (selectedMode == CurveMode.TEMPERATURE) CurveMode.COMBINED else CurveMode.TEMPERATURE
                         }
                         .padding(horizontal = 4.dp, vertical = 2.dp),
@@ -333,7 +333,7 @@ fun WeatherCurvesCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            PremiumHaptics.tick(view)
                             selectedMode = if (selectedMode == CurveMode.HUMIDITY) CurveMode.COMBINED else CurveMode.HUMIDITY
                         }
                         .padding(horizontal = 4.dp, vertical = 2.dp),
@@ -364,7 +364,7 @@ fun WeatherCurvesCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            PremiumHaptics.tick(view)
                             selectedMode = if (selectedMode == CurveMode.PRECIPITATION) CurveMode.COMBINED else CurveMode.PRECIPITATION
                         }
                         .padding(horizontal = 4.dp, vertical = 2.dp),
@@ -688,7 +688,7 @@ fun WeatherCurvesCard(
                                 val step = innerW / (points.size - 1).coerceAtLeast(1)
                                 val idx = ((offset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
                                 selectedIndex = if (selectedIndex == idx) null else idx
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                PremiumHaptics.tick(view)
                             }
                         }
                     }
@@ -707,7 +707,7 @@ fun WeatherCurvesCard(
                                         val idx = ((startOffset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
                                         if (selectedIndex != idx) {
                                             selectedIndex = idx
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            PremiumHaptics.tick(view)
                                         }
                                     }
                                 },
@@ -725,7 +725,7 @@ fun WeatherCurvesCard(
                                         val idx = ((change.position.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
                                         if (selectedIndex != idx) {
                                             selectedIndex = idx
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            PremiumHaptics.tick(view)
                                         }
                                     }
                                 }

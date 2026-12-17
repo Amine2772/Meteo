@@ -59,8 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -77,6 +76,7 @@ import fr.meteomeru.app.ui.components.AutoResizedText
 import fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
@@ -492,7 +492,7 @@ internal fun QuickJumpAnchorBar(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val sections = remember(isNightLayout, showAstroSection) {
         if (!showAstroSection) {
             listOf("Synthèse", "Graphiques", "Mobilité", "Air")
@@ -581,7 +581,7 @@ internal fun QuickJumpAnchorBar(
                     .heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(50))
                     .bounceClick(pressedScale = 0.94f) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        PremiumHaptics.snap(view)
                         onSelectSection(idx)
                     }
                     .padding(horizontal = 6.dp, vertical = 8.dp)

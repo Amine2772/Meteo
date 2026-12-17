@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -87,7 +88,10 @@ import fr.meteomeru.app.ui.components.SettingsDialog
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.util.AppNavigationBus
+import fr.meteomeru.app.util.AppShortcutsHelper
 import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.LocationServiceHelper
 import fr.meteomeru.app.util.WeatherPreferencesManager
@@ -129,6 +133,7 @@ fun WeatherScreen(
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
     val context = LocalContext.current
+    val view = LocalView.current
     val coroutineScope = rememberCoroutineScope()
 
     var showAirQualityDetails by rememberSaveable { mutableStateOf(false) }
@@ -457,6 +462,62 @@ fun WeatherScreen(
             windGustsKmh = current.windGusts,
             humidity = current.humidity
         )
+    }
+
+    var hasReportedFullyDrawn by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isCitiesInitialized, currentReport != null, cityErrors[activeCity.id] != null) {
+        if (!hasReportedFullyDrawn && isCitiesInitialized && (currentReport != null || cityErrors[activeCity.id] != null)) {
+            hasReportedFullyDrawn = true
+            runCatching { (context as? android.app.Activity)?.reportFullyDrawn() }
+        }
+    }
+
+    var wasRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(isRefreshing) {
+        if (wasRefreshing && !isRefreshing && isFirstFrameSettled) {
+            PremiumHaptics.confirm(view)
+        }
+        wasRefreshing = isRefreshing
+    }
+
+    LaunchedEffect(isFirstFrameSettled, cities, activeCity.id, currentReport?.current?.temperature, units.temperature) {
+        if (!isFirstFrameSettled || cities.isEmpty()) return@LaunchedEffect
+        delay(800)
+        AppShortcutsHelper.syncShortcutsAsync(context, cities, cityReports, units)
+    }
+
+    val pendingNavRequest by AppNavigationBus.pendingRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(
+        pendingNavRequest,
+        isCitiesInitialized,
+        hasAppliedInitialRestore,
+        visualTabIndex,
+        currentReport != null,
+        activeIsNightLayout,
+        dashboardModules.showAstroSpace
+    ) {
+        val req = pendingNavRequest ?: return@LaunchedEffect
+        if (!isCitiesInitialized || !hasAppliedInitialRestore) return@LaunchedEffect
+        if (req.cityId != null) {
+            val idx = cities.indexOfFirst { it.id == req.cityId }
+            if (idx >= 0 && idx != visualTabIndex) {
+                onSelectCityAction(idx)
+                if (req.sectionKey != null) return@LaunchedEffect
+            }
+        }
+        if (req.sectionKey != null) {
+            if (currentReport == null) return@LaunchedEffect
+            val targetSec = when (req.sectionKey) {
+                AppNavigationBus.SECTION_SYNTHESE -> 0
+                AppNavigationBus.SECTION_RADAR -> 1
+                AppNavigationBus.SECTION_ASTRO -> if (dashboardModules.showAstroSpace) (if (activeIsNightLayout) 3 else 4) else null
+                else -> null
+            }
+            if (targetSec != null && targetSec != activePageSectionIndex) {
+                activePageSelectSectionRef[0](targetSec)
+            }
+        }
+        AppNavigationBus.consume(req.seq)
     }
 
     Box(modifier = modifier.fillMaxSize()) {

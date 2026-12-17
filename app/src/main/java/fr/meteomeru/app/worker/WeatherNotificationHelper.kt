@@ -72,7 +72,9 @@ object WeatherNotificationHelper {
         notificationId: Int,
         title: String,
         message: String,
-        highPriority: Boolean = false
+        highPriority: Boolean = false,
+        cityId: String? = null,
+        sectionKey: String? = null
     ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -89,6 +91,12 @@ object WeatherNotificationHelper {
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            cityId?.takeIf { it.isNotBlank() }?.let {
+                putExtra(fr.meteomeru.app.util.AppNavigationBus.EXTRA_OPEN_CITY_ID, it)
+            }
+            sectionKey?.takeIf { it.isNotBlank() }?.let {
+                putExtra(fr.meteomeru.app.util.AppNavigationBus.EXTRA_OPEN_SECTION, it)
+            }
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

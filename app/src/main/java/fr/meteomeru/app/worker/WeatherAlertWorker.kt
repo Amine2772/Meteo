@@ -151,13 +151,23 @@ class WeatherAlertWorker(
                     )
                 }
                 if (canFire) {
+                    val sectionKey = when (trigger.type) {
+                        AlertTriggerType.ASTRO_NIGHT, AlertTriggerType.AURORA_ALERT ->
+                            fr.meteomeru.app.util.AppNavigationBus.SECTION_ASTRO
+                        AlertTriggerType.RAIN_NEXT_HOUR ->
+                            fr.meteomeru.app.util.AppNavigationBus.SECTION_RADAR
+                        AlertTriggerType.VIGILANCE, AlertTriggerType.INVERSION ->
+                            fr.meteomeru.app.util.AppNavigationBus.SECTION_SYNTHESE
+                    }
                     val shown = WeatherNotificationHelper.showAlertNotification(
                         context = ctx,
                         channelId = trigger.type.channelId,
                         notificationId = trigger.type.notificationId,
                         title = trigger.title,
                         message = trigger.message,
-                        highPriority = trigger.type.highPriority
+                        highPriority = trigger.type.highPriority,
+                        cityId = anchorCity.id,
+                        sectionKey = sectionKey
                     )
                     if (shown) {
                         if (trigger.type == AlertTriggerType.VIGILANCE) {

@@ -202,6 +202,7 @@ object WeatherWidgetUpdater {
             .putString(KEY_SNAPSHOT_JSON, json.toString())
             .commit()
         _snapshotFlow.value = snapshot
+        MeteoQuickSettingsTileService.requestTileUpdate(context.applicationContext ?: context)
     }
 
     fun loadSnapshot(context: Context): WeatherWidgetSnapshot? {

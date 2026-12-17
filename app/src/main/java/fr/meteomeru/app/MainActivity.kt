@@ -1,6 +1,7 @@
 package fr.meteomeru.app
 
 import android.content.ComponentCallbacks2
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,8 +18,10 @@ import androidx.lifecycle.lifecycleScope
 import fr.meteomeru.app.ui.screens.WeatherScreen
 import fr.meteomeru.app.ui.theme.MyApplicationTheme
 import fr.meteomeru.app.ui.util.MotionPolicyMonitor
+import fr.meteomeru.app.util.AppNavigationBus
 import fr.meteomeru.app.util.AppThemeMode
 import fr.meteomeru.app.util.DynamicWeatherIconManager
+import fr.meteomeru.app.util.LocalBarometerSensorHelper
 import fr.meteomeru.app.util.NetworkConnectivityHelper
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherSoundscapeManager
@@ -29,6 +32,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    AppNavigationBus.dispatchFromIntent(intent)
     // Register HTTP disk cache directory eagerly before any ViewModel or Worker touches NetworkClient.okHttpClient
     fr.meteomeru.app.data.api.NetworkClient.initHttpCache(applicationContext)
     enableEdgeToEdge(
@@ -80,10 +84,17 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    AppNavigationBus.dispatchFromIntent(intent)
+  }
+
   override fun onStart() {
     super.onStart()
     WeatherSoundscapeManager.onAppForegrounded(applicationContext)
     NetworkConnectivityHelper.startMonitoring(applicationContext)
+    LocalBarometerSensorHelper.sampleOnceAsync(applicationContext)
   }
 
   override fun onResume() {
@@ -102,6 +113,7 @@ class MainActivity : ComponentActivity() {
       WeatherSoundscapeManager.onAppBackgrounded()
       DynamicWeatherIconManager.onAppBackgrounded(applicationContext)
       NetworkConnectivityHelper.stopMonitoring(applicationContext)
+      LocalBarometerSensorHelper.cancelPendingSample()
     }
   }
 
