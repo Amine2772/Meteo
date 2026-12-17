@@ -440,8 +440,13 @@ internal fun AstroSpotMapCard(
                             .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(7.dp))
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
+                        val halfRadiusStr = if (radiusKm % 2 == 0) {
+                            "${radiusKm / 2}"
+                        } else {
+                            String.format(Locale.FRANCE, "%.1f", radiusKm / 2.0)
+                        }
                         Text(
-                            text = "${radiusKm / 2} / $radiusKm km",
+                            text = "$halfRadiusStr / $radiusKm km",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -496,6 +501,11 @@ internal fun AstroSpotMapCard(
                     val deltaSqm = activeSpot.sqm - map.centerSample.sqm
                     val deltaSign = if (deltaSqm >= 0.0) "+" else ""
                     val deltaStr = "$deltaSign${String.format(Locale.FRANCE, "%.2f", deltaSqm)} mag"
+                    val cautionNote = when {
+                        activeSpot.bortleClass >= 8 -> " • Ciel très urbain (Lune/planètes)"
+                        activeSpot.bortleClass <= 4 -> " • Vérifier accès sol/littoral"
+                        else -> ""
+                    }
 
                     Row(
                         modifier = Modifier
@@ -537,7 +547,7 @@ internal fun AstroSpotMapCard(
                                     "~${activeSpot.estimatedDriveMin} min • "
                                 } else ""
                                 Text(
-                                    text = "${drivePart}Bortle $centerBortle → Bortle ${activeSpot.bortleClass} (SQM $sqmStr, $deltaStr)",
+                                    text = "${drivePart}Bortle $centerBortle → Bortle ${activeSpot.bortleClass} (SQM $sqmStr, $deltaStr)$cautionNote",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 10.5.sp,
                                         lineHeight = 14.sp

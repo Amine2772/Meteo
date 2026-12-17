@@ -132,8 +132,9 @@ object LightPollutionAtlasService {
         val heatmapPixels: IntArray = IntArray(lpiGrid.size) { i -> lpiToHeatmapArgb(lpiGrid[i]) }
     )
 
-    // Perceptual World Atlas palette in log(1 + LPI) space
-    private val HEATMAP_STOPS = floatArrayOf(0.0f, 0.17f, 0.36f, 0.72f, 1.38f, 2.25f, 3.20f, 4.30f)
+    // Use natural-log World Atlas boundaries matching zoneFromLpi(lpi):
+    // 0/1a (0..0.06), 2a/2b (0.19..0.33 -> ln 0.29), 3b (1.0 -> ln 0.69), 4b (3.0 -> ln 1.39), 5b (9.0 -> ln 2.30), 6b (27.0 -> ln 3.33), 7b (47 -> ln 3.87)
+    private val HEATMAP_STOPS = floatArrayOf(0.0f, 0.11f, 0.29f, 0.69f, 1.39f, 2.30f, 3.33f, 3.87f)
     private val HEATMAP_RGB = arrayOf(
         intArrayOf(5, 9, 22),      // Bortle 1: Near-black sky
         intArrayOf(21, 56, 138),   // Bortle 2–3: Deep blue rural
@@ -515,7 +516,7 @@ object LightPollutionAtlasService {
         val degPerKmLat = 1.0 / 111.32
         val cosLat = cos(Math.toRadians(map.centerLat)).coerceAtLeast(0.15)
         val degPerKmLon = 1.0 / (111.32 * cosLat)
-        val spotLat = (map.centerLat + yNorm * map.radiusKm * degPerKmLat).coerceIn(-65.0, 75.0)
+        val spotLat = (map.centerLat + yNorm * map.radiusKm * degPerKmLat).coerceIn(-65.0, 74.999)
         val rawLon = map.centerLon + xNorm * map.radiusKm * degPerKmLon
         val spotLon = ((rawLon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
         val distKm = haversineKm(map.centerLat, map.centerLon, spotLat, spotLon)

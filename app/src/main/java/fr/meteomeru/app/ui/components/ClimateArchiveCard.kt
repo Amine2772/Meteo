@@ -651,12 +651,16 @@ fun DeepSkyAndSpaceWeatherPanel(
         // =====================================================================
         // 2. INDICE GÉOMAGNÉTIQUE (Kp) & VENT SOLAIRE (NOAA SWPC — SEUIL PAR LATITUDE)
         // =====================================================================
-        val photoThreshold = NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(city.latitude)
-        val probableThreshold = NoaaSpaceWeatherService.requiredKpForProbableAurora(city.latitude)
+        val photoThreshold = NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(city.latitude, city.longitude)
+        val probableThreshold = NoaaSpaceWeatherService.requiredKpForProbableAurora(city.latitude, city.longitude)
         val isAuroraProbableHere = spaceWeather.isLiveData && probableThreshold != null &&
-            (spaceWeather.kpIndex >= probableThreshold || spaceWeather.kpMax24h >= probableThreshold)
+            !nightReport.timeline.sunsetLabel.equals("—") &&
+            nightReport.clouds.effectiveOpacityPct <= 65 &&
+            spaceWeather.kpIndex >= probableThreshold
         val isAuroraPhotoHere = spaceWeather.isLiveData && photoThreshold != null &&
-            (spaceWeather.kpIndex >= photoThreshold || spaceWeather.kpMax24h >= photoThreshold)
+            !nightReport.timeline.sunsetLabel.equals("—") &&
+            nightReport.clouds.effectiveOpacityPct <= 65 &&
+            spaceWeather.kpIndex >= photoThreshold
         val horizonDir = if (city.latitude >= 0.0) "Nord" else "Sud"
         val latDisplay = "${kotlin.math.abs(city.latitude).roundToInt()}°${if (city.latitude >= 0.0) "N" else "S"}"
 
@@ -773,8 +777,13 @@ fun DeepSkyAndSpaceWeatherPanel(
                     "Activité élevée (${spaceWeather.geomagStatus}) : faible aurore potentiellement visible en photo pose longue vers le $horizonDir ($latDisplay)."
                 }
                 else -> {
-                    val pStr = String.format(Locale.FRANCE, "%.0f", probableThreshold)
-                    val phStr = String.format(Locale.FRANCE, "%.0f", photoThreshold ?: probableThreshold)
+                    fun fmtKp(v: Double): String = if (v % 1.0 == 0.0) {
+                        String.format(Locale.FRANCE, "%.0f", v)
+                    } else {
+                        String.format(Locale.FRANCE, "%.1f", v)
+                    }
+                    val pStr = fmtKp(probableThreshold)
+                    val phStr = fmtKp(photoThreshold ?: probableThreshold)
                     val thresholdDetail = if (photoThreshold != null && photoThreshold < probableThreshold) {
                         "À $latDisplay, il faut Kp ≥ $pStr à l'œil nu (ou Kp ≥ $phStr en photo au $horizonDir)."
                     } else {
@@ -912,35 +921,53 @@ private fun TimelineLegendDot(
 internal fun computeActiveMeteorShower(
     timezoneId: String = "Europe/Paris",
     monthOverride: Int? = null,
-    dayOverride: Int? = null
+    dayOverride: Int? = null,
+    latitude: Double = 49.2372
 ): String {
     val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
     val cal = Calendar.getInstance(tz)
     val month = monthOverride ?: (cal.get(Calendar.MONTH) + 1) // 1..12
     val day = dayOverride ?: cal.get(Calendar.DAY_OF_MONTH)
 
+    data class ShowerSpec(val label: String, val radiantDecDeg: Double, val peakScore: Int)
+    val active = mutableListOf<ShowerSpec>()
+    fun isRadiantReachable(decDeg: Double): Boolean = (90.0 - kotlin.math.abs(latitude - decDeg)) >= 12.0
+
+    if ((month == 12 && day >= 28) || (month == 1 && day <= 12)) {
+        active += ShowerSpec("Quadrantides (actif 28 déc.–12 janv. • pic 3–4 janv., ZHR ~80–120/h)", 49.0, if (month == 1 && day in 2..5) 10 else 6)
+    }
+    if (month == 4 && day in 16..25) {
+        active += ShowerSpec("Lyrides (actif 16–25 avr. • pic 22 avr., ZHR ~18/h)", 34.0, if (day in 21..23) 9 else 5)
+    }
+    if ((month == 4 && day >= 19) || (month == 5 && day <= 28)) {
+        active += ShowerSpec("Êta Aquarides (actif 19 avr.–28 mai • pic 5–6 mai, ZHR ~40–50/h à l'aube)", -1.0, if (month == 5 && day in 4..8) 9 else 5)
+    }
+    if ((month == 7 && day >= 17) || (month == 8 && day <= 24)) {
+        active += ShowerSpec("Perséides (actif 17 juil.–24 août • pic 12–13 août, ZHR ~100/h)", 58.0, if (month == 8 && day in 10..15) 10 else 6)
+    }
+    if ((month == 7 && day >= 12) || (month == 8 && day <= 23)) {
+        active += ShowerSpec("Delta Aquarides Sud (actif 12 juil.–23 août • pic 29–30 juil., ZHR ~25/h)", -16.0, if (month == 7 && day in 28..31) 11 else 4)
+    }
+    if (month == 10 && day in 6..10) {
+        active += ShowerSpec("Draconides (actif 6–10 oct. • pic 8–9 oct., ZHR ~10/h)", 54.0, 7)
+    }
+    if ((month == 10 && day >= 2) || (month == 11 && day <= 7)) {
+        active += ShowerSpec("Orionides (actif 2 oct.–7 nov. • pic 21–22 oct., ZHR ~20/h)", 16.0, if (month == 10 && day in 20..23) 9 else 5)
+    }
+    if (month == 11 && day in 6..30) {
+        active += ShowerSpec("Léonides (actif 6–30 nov. • pic 17–18 nov., ZHR ~15/h)", 22.0, if (day in 16..19) 9 else 5)
+    }
+    if (month == 12 && day in 4..17) {
+        active += ShowerSpec("Géminides (actif 4–17 déc. • pic 13–14 déc., ZHR ~120–150/h)", 33.0, if (day in 12..15) 10 else 6)
+    }
+    if (month == 12 && day in 17..26) {
+        active += ShowerSpec("Ursides (actif 17–26 déc. • pic 22–23 déc., ZHR ~10/h)", 76.0, if (day in 21..23) 8 else 4)
+    }
+
+    val reachable = active.filter { isRadiantReachable(it.radiantDecDeg) }.sortedByDescending { it.peakScore }
     return when {
-        (month == 12 && day >= 28) || (month == 1 && day <= 12) ->
-            "Quadrantides (actif 28 déc.–12 janv. • pic 3–4 janv., ZHR ~80–120/h)"
-        month == 4 && day in 16..25 ->
-            "Lyrides (actif 16–25 avr. • pic 22 avr., ZHR ~18/h)"
-        (month == 4 && day >= 19) || (month == 5 && day <= 28) ->
-            "Êta Aquarides (actif 19 avr.–28 mai • pic 5–6 mai, ZHR ~40–50/h à l'aube)"
-        (month == 7 && day >= 17) || (month == 8 && day <= 24) ->
-            "Perséides (actif 17 juil.–24 août • pic 12–13 août, ZHR ~100/h)"
-        month == 7 && day in 12..16 ->
-            "Delta Aquarides Sud (actif 12 juil.–23 août • pic 30 juil., ZHR ~25/h)"
-        month == 10 && day in 6..10 ->
-            "Draconides (actif 6–10 oct. • pic 8–9 oct., ZHR ~10/h) & Orionides"
-        (month == 10 && day >= 2) || (month == 11 && day <= 7) ->
-            "Orionides (actif 2 oct.–7 nov. • pic 21–22 oct., ZHR ~20/h)"
-        month == 11 && day in 6..30 ->
-            "Léonides (actif 6–30 nov. • pic 17–18 nov., ZHR ~15/h)"
-        month == 12 && day in 4..17 ->
-            "Géminides (actif 4–17 déc. • pic 13–14 déc., ZHR ~120–150/h)"
-        month == 12 && day in 18..26 ->
-            "Ursides (actif 17–26 déc. • pic 22–23 déc., ZHR ~10/h)"
-        else ->
-            "Aucun essaim majeur actif • Météores sporadiques (~5 à 10/h sous ciel noir)"
+        reachable.isEmpty() -> "Aucun essaim majeur actif • Météores sporadiques (~5 à 10/h sous ciel noir)"
+        reachable.size == 1 -> reachable.first().label
+        else -> "${reachable[0].label} + ${reachable[1].label.substringBefore("(").trim()}"
     }
 }

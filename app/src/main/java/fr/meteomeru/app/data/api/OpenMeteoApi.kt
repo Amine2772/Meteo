@@ -414,18 +414,35 @@ object NoaaSpaceWeatherService {
     }
 
     /**
-     * Returns the realistic NOAA SWPC Kp threshold for probable horizon aurora visibility at a given geographic latitude.
-     * Returns null when latitude is too low (< 35° absolute) for aurora outside exceptional Carrington-class events.
+     * Computes geomagnetic latitude (°) using the centered IGRF Earth magnetic dipole pole (~80.85°N, -72.76°E).
+     * North America sits closer to the magnetic pole than Western Europe at the same geographic latitude,
+     * while East Asia sits farther from it.
      */
-    fun requiredKpForProbableAurora(latitude: Double): Double? {
-        val absLat = kotlin.math.abs(latitude)
+    fun computeGeomagneticLatitude(latitude: Double, longitude: Double): Double {
+        val latRad = Math.toRadians(latitude.coerceIn(-90.0, 90.0))
+        val lonRad = Math.toRadians(longitude)
+        val poleLatRad = Math.toRadians(80.85)
+        val poleLonRad = Math.toRadians(-72.76)
+        val sinMag = (kotlin.math.sin(latRad) * kotlin.math.sin(poleLatRad) +
+            kotlin.math.cos(latRad) * kotlin.math.cos(poleLatRad) * kotlin.math.cos(lonRad - poleLonRad))
+            .coerceIn(-1.0, 1.0)
+        return Math.toDegrees(kotlin.math.asin(sinMag))
+    }
+
+    /**
+     * Returns the realistic NOAA SWPC Kp threshold for probable horizon aurora visibility
+     * at a given geographic coordinate using geomagnetic dipole latitude.
+     * Returns null when geomagnetic latitude is too low (< 36° absolute) outside historic events.
+     */
+    fun requiredKpForProbableAurora(latitude: Double, longitude: Double = 2.135): Double? {
+        val absMagLat = kotlin.math.abs(computeGeomagneticLatitude(latitude, longitude))
         return when {
-            absLat >= 64.0 -> 2.5
-            absLat >= 58.0 -> 4.0
-            absLat >= 53.0 -> 5.0 // G1
-            absLat >= 48.0 -> 7.0 // G3 (Northern France / Paris / Méru ~49°N; photographic horizon possible from Kp 6 / G2)
-            absLat >= 43.0 -> 8.0 // G4 (Southern France / Northern Italy)
-            absLat >= 35.0 -> 9.0 // G5 (Extreme historic storms only)
+            absMagLat >= 64.0 -> 2.5
+            absMagLat >= 59.0 -> 4.0
+            absMagLat >= 54.0 -> 5.0 // G1
+            absMagLat >= 49.0 -> 7.0 // G3 (Northern France / Paris / Méru ~51.3° mag; Ottawa ~55.6° mag -> 5.0)
+            absMagLat >= 44.0 -> 8.0 // G4 (Southern France / Northern Italy)
+            absMagLat >= 36.0 -> 9.0 // G5 (Extreme historic storms only)
             else -> null
         }
     }
@@ -433,15 +450,15 @@ object NoaaSpaceWeatherService {
     /**
      * Returns the Kp threshold for faint long-exposure photographic aurora on the poleward horizon.
      */
-    fun requiredKpForPhotoHorizonAurora(latitude: Double): Double? {
-        val absLat = kotlin.math.abs(latitude)
+    fun requiredKpForPhotoHorizonAurora(latitude: Double, longitude: Double = 2.135): Double? {
+        val absMagLat = kotlin.math.abs(computeGeomagneticLatitude(latitude, longitude))
         return when {
-            absLat >= 64.0 -> 2.0
-            absLat >= 58.0 -> 3.5
-            absLat >= 53.0 -> 4.5
-            absLat >= 48.0 -> 6.0 // G2 under dark rural sky facing North
-            absLat >= 43.0 -> 7.0 // G3 under dark sky
-            absLat >= 35.0 -> 8.5 // G4/G5
+            absMagLat >= 64.0 -> 2.0
+            absMagLat >= 59.0 -> 3.5
+            absMagLat >= 54.0 -> 4.5
+            absMagLat >= 49.0 -> 6.0 // G2 under dark rural sky facing North
+            absMagLat >= 44.0 -> 7.0 // G3 under dark sky
+            absMagLat >= 36.0 -> 8.5 // G4/G5
             else -> null
         }
     }
@@ -522,7 +539,7 @@ object NoaaSpaceWeatherService {
                     kpMax24h = kotlin.math.round(max24hKp * 10.0) / 10.0,
                     solarWindSpeedKms = solarWindSpeed ?: 0,
                     geomagStatus = status,
-                    auroraBortle4Alert = latestKp >= 6.0 || max24hKp >= 6.0,
+                    auroraBortle4Alert = latestKp >= 6.0,
                     sourceLabel = "NOAA SWPC (Direct)",
                     isLiveData = true,
                     observedTimeUtc = observedUtc

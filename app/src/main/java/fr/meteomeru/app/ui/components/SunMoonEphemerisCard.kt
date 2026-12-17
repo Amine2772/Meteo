@@ -283,8 +283,39 @@ data class SunTimeCalculation(
 fun calculateSunTime(
     sunriseRaw: String,
     sunsetRaw: String,
-    currentLocalTimeRaw: String? = null
+    currentLocalTimeRaw: String? = null,
+    fallbackTimeZoneId: String = "Europe/Paris",
+    isMidnightSun: Boolean = false,
+    isPolarNight: Boolean = false
 ): SunTimeCalculation {
+    if (isMidnightSun) {
+        return SunTimeCalculation(
+            sunriseFormatted = "Jour 24h",
+            sunsetFormatted = "Minuit",
+            totalDaylightMinutes = 1440,
+            totalDaylightLabel = "24h 00min",
+            remainingDaylightMinutes = 1440,
+            remainingDaylightLabel = "Soleil de minuit • Jour polaire continu",
+            sunProgressFraction = 0.5f,
+            isDaytime = true,
+            statusBadge = "Jour polaire",
+            nightProgressFraction = 0.0f
+        )
+    }
+    if (isPolarNight || sunriseRaw == "—" || sunsetRaw == "—") {
+        return SunTimeCalculation(
+            sunriseFormatted = "—",
+            sunsetFormatted = "—",
+            totalDaylightMinutes = 0,
+            totalDaylightLabel = "0h 00min",
+            remainingDaylightMinutes = 0,
+            remainingDaylightLabel = "Nuit polaire • Soleil sous l'horizon",
+            sunProgressFraction = 0.0f,
+            isDaytime = false,
+            statusBadge = "Nuit polaire",
+            nightProgressFraction = 0.5f
+        )
+    }
     // Parse sunrise "07h45" or "07:45" or ISO "2026-10-10T07:45"
     fun parseMinutes(str: String, defaultHour: Int, defaultMin: Int): Int {
         val timePart = str.substringAfter("T", str).replace("h", ":").trim()
@@ -311,7 +342,8 @@ fun calculateSunTime(
         } else null
     }
     val currentMins = parsedLocalMins ?: run {
-        val cal = Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Paris"))
+        val tz = try { java.util.TimeZone.getTimeZone(fallbackTimeZoneId) } catch (_: Exception) { java.util.TimeZone.getTimeZone("Europe/Paris") }
+        val cal = Calendar.getInstance(tz)
         cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     }
 
@@ -332,7 +364,9 @@ fun calculateSunTime(
             val tillSunrise = sunriseMins - currentMins
             val h = tillSunrise / 60
             val m = tillSunrise % 60
-            Triple(totalDayMins, "Aube • Lever dans ${if (h > 0) "${h}h " else ""}${m}min", "Aube")
+            val isDawnWindow = tillSunrise <= 90
+            val labelPrefix = if (isDawnWindow) "Aube" else "Nuit"
+            Triple(totalDayMins, "$labelPrefix • Lever dans ${if (h > 0) "${h}h " else ""}${m}min", labelPrefix)
         }
         isDaytime -> {
             val left = effectiveSunsetMins - effectiveCurrentMins
@@ -394,13 +428,28 @@ fun SunCyclesAndMoonCard(
     todayForecast: DailyForecast?,
     current: CurrentConditions,
     city: fr.meteomeru.app.data.model.CityLocation = fr.meteomeru.app.data.model.CityLocation.MERU,
+    timezoneId: String = "Europe/Paris",
     modifier: Modifier = Modifier
 ) {
-    val sunriseRaw = todayForecast?.sunrise ?: "07h30"
-    val sunsetRaw = todayForecast?.sunset ?: "19h30"
+    val computedTwilights = remember(city.latitude, city.longitude, timezoneId, todayForecast?.dateLabel) {
+        SolarTwilightCalculator.computeTwilights(city.latitude, city.longitude, timezoneId)
+    }
+    val sunriseRaw = todayForecast?.sunrise?.takeIf { it.isNotBlank() && it != "—" }
+        ?: computedTwilights.sunriseMins?.let { SolarTwilightCalculator.formatMinutes(it) }
+        ?: "—"
+    val sunsetRaw = todayForecast?.sunset?.takeIf { it.isNotBlank() && it != "—" }
+        ?: computedTwilights.sunsetMins?.let { SolarTwilightCalculator.formatMinutes(it) }
+        ?: "—"
 
-    val sunCalc = remember(sunriseRaw, sunsetRaw, current.timeFormatted) {
-        calculateSunTime(sunriseRaw, sunsetRaw, current.timeFormatted)
+    val sunCalc = remember(sunriseRaw, sunsetRaw, current.timeFormatted, timezoneId, computedTwilights.isMidnightSun, computedTwilights.isPolarNight) {
+        calculateSunTime(
+            sunriseRaw = sunriseRaw,
+            sunsetRaw = sunsetRaw,
+            currentLocalTimeRaw = current.timeFormatted,
+            fallbackTimeZoneId = timezoneId,
+            isMidnightSun = computedTwilights.isMidnightSun,
+            isPolarNight = computedTwilights.isPolarNight
+        )
     }
 
     val moonInfo = remember(todayForecast?.dateLabel) {

@@ -489,12 +489,17 @@ object NightSkyAstronomyEngine {
         val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
         val twToday = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, nowMillis)
         val nowLocalMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        val sunriseMinsToday = twToday.sunriseMins ?: (7 * 60 + 30)
+        val sunriseMinsToday = twToday.sunriseMins
 
-        // If we are currently before sunrise, "tonight" started yesterday evening
+        // Only step back to yesterday evening when strictly before today's astronomical sunrise (or noon in polar night)
+        val isBeforeMorningReset = when {
+            sunriseMinsToday != null -> nowLocalMins < sunriseMinsToday
+            twToday.isPolarNight -> nowLocalMins < 12 * 60
+            else -> false
+        }
         val anchorDayCal = Calendar.getInstance(tz).apply {
             timeInMillis = nowMillis
-            if (nowLocalMins < sunriseMinsToday) {
+            if (isBeforeMorningReset) {
                 add(Calendar.DAY_OF_YEAR, -1)
             }
             set(Calendar.HOUR_OF_DAY, 0)
@@ -502,31 +507,42 @@ object NightSkyAstronomyEngine {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        val eveningMidnightMs = anchorDayCal.timeInMillis
-        val twEvening = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, eveningMidnightMs + 12L * 3600_000L)
-        val twMorning = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, eveningMidnightMs + 36L * 3600_000L)
+        val eveningNoonMs = (anchorDayCal.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 12)
+        }.timeInMillis
+        val morningNoonMs = (anchorDayCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 12)
+        }.timeInMillis
+        val twEvening = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, eveningNoonMs)
+        val twMorning = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, morningNoonMs)
+
+        // Polar Midnight Sun: no night exists around this meridian date (return 0-minute span at solar midnight)
+        if (twEvening.isMidnightSun && twMorning.isMidnightSun) {
+            val midnightCal = (anchorDayCal.clone() as Calendar).apply {
+                add(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+            }.timeInMillis
+            return midnightCal to midnightCal
+        }
+
+        // Polar Night: continuous twilight/darkness from 12h00 today to 12h00 tomorrow (DST-safe Calendar step)
+        if (twEvening.isPolarNight && twMorning.isPolarNight) {
+            return eveningNoonMs to morningNoonMs
+        }
 
         val sunsetMin = twEvening.sunsetMins ?: (19 * 60)
         val sunriseMin = twMorning.sunriseMins ?: (7 * 60)
 
-        // Use Calendar minute offsets from 00:00 so sunset >= 1440 (past midnight) or sunrise < 0 roll across days cleanly
-        val nightStartMs = Calendar.getInstance(tz).apply {
-            timeInMillis = eveningMidnightMs
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+        // DST-safe: add DAY_OF_YEAR before MINUTE offset from 00:00
+        val nightStartMs = (anchorDayCal.clone() as Calendar).apply {
             add(Calendar.MINUTE, sunsetMin)
         }.timeInMillis
-        val nightEndMs = Calendar.getInstance(tz).apply {
-            timeInMillis = eveningMidnightMs
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+        val nightEndMs = (anchorDayCal.clone() as Calendar).apply {
             add(Calendar.DAY_OF_YEAR, 1)
             add(Calendar.MINUTE, sunriseMin)
-        }.timeInMillis.coerceAtLeast(nightStartMs + 3L * 3600_000L)
+        }.timeInMillis.coerceAtLeast(nightStartMs + 60L * 60_000L)
         return nightStartMs to nightEndMs
     }
 
@@ -596,12 +612,14 @@ object NightSkyAstronomyEngine {
         val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
         val bortle = resolveBortleProfile(city, atlasSample, atlasPending)
         val (nightStartMs, nightEndMs) = resolveTonightSpanUtcMs(city.latitude, city.longitude, timezoneId, nowMillis)
-        val nightSpanMs = (nightEndMs - nightStartMs).coerceAtLeast(3L * 3600_000L)
+        val rawSpanMs = (nightEndMs - nightStartMs).coerceAtLeast(0L)
+        val twilights = SolarTwilightCalculator.computeTwilights(city.latitude, city.longitude, timezoneId, nightStartMs)
+        val isMidnightSunTonight = rawSpanMs == 0L || twilights.isMidnightSun
+        val nightSpanMs = rawSpanMs.coerceAtLeast(1L)
         val midNightMs = (nightStartMs + nightEndMs) / 2L
 
         // Evaluate Moon phase at tonight's mid-night (exact Jean Meeus Ch. 47–48)
         val moonInfo = MoonCalculator.calculateCurrentMoon(midNightMs)
-        val twilights = SolarTwilightCalculator.computeTwilights(city.latitude, city.longitude, timezoneId, nightStartMs)
 
         // 1. Collect upcoming contiguous night hourly slots (!isDay), capped at 24h for polar winters
         val upcomingNightHours = run {
@@ -628,7 +646,7 @@ object NightSkyAstronomyEngine {
 
         // 2. Scan tonight every 10 minutes with REAL Sun altitude, REAL Moon altitude, REAL Galactic Core altitude & REAL hourly clouds!
         val stepMs = 10L * 60_000L
-        val totalSteps = (nightSpanMs / stepMs).toInt().coerceIn(18, 120)
+        val totalSteps = if (isMidnightSunTonight) 0 else (nightSpanMs / stepMs).toInt().coerceIn(18, 120)
 
         var firstAstroDarkMs: Long? = null
         var lastAstroDarkMs: Long? = null
@@ -895,6 +913,7 @@ object NightSkyAstronomyEngine {
 
         // 4. Best Clear Observation Window Label
         val bestClearWindowLabel = when {
+            isMidnightSunTonight -> "Soleil de minuit (pas de nuit)"
             bestClearDarkStartMs != null && bestClearDarkEndMs != null && (bestClearDarkEndMs - bestClearDarkStartMs) >= 30L * 60_000L -> {
                 val startStr = formatUtcMsInTz(bestClearDarkStartMs, tz)
                 val endStr = formatUtcMsInTz(bestClearDarkEndMs, tz)
@@ -945,6 +964,7 @@ object NightSkyAstronomyEngine {
             avgOpacity = effectiveOpacity,
             bortle = bortle,
             hasAstroNight = hasAstroNight,
+            isMidnightSun = isMidnightSunTonight,
             darkMoonlessMinutes = darkMoonlessMinutes,
             moonIllum = moonInfo.illuminationPercent,
             isCoreSeasonTonight = isCoreSeasonTonight,
@@ -952,6 +972,7 @@ object NightSkyAstronomyEngine {
             coreWindowLabel = coreWindowLabel,
             coreDirection = coreDir,
             archMaxAltDeg = archMaxAltDeg.roundToInt(),
+            latitude = city.latitude,
             cityName = city.name
         )
 
@@ -1035,16 +1056,18 @@ object NightSkyAstronomyEngine {
         val meteorSummary = computeActiveMeteorShower(
             timezoneId = timezoneId,
             monthOverride = sampleCal.get(Calendar.MONTH) + 1,
-            dayOverride = sampleCal.get(Calendar.DAY_OF_MONTH)
+            dayOverride = sampleCal.get(Calendar.DAY_OF_MONTH),
+            latitude = city.latitude
         )
         val hasActiveMeteorShower = !meteorSummary.startsWith("Aucun essaim")
         val auroraHorizonDir = if (city.latitude >= 0.0) "Nord" else "Sud"
-        val probAuroraKp = NoaaSpaceWeatherService.requiredKpForProbableAurora(city.latitude)
-        val photoAuroraKp = NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(city.latitude)
+        val probAuroraKp = NoaaSpaceWeatherService.requiredKpForProbableAurora(city.latitude, city.longitude)
+        val photoAuroraKp = NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(city.latitude, city.longitude)
+        val auroraSkyUsable = !isMidnightSunTonight && minSlotOpacity <= 65
         val isAuroraProbable = spaceWeather.isLiveData && probAuroraKp != null &&
-            (spaceWeather.kpIndex >= probAuroraKp || spaceWeather.kpMax24h >= probAuroraKp)
+            auroraSkyUsable && spaceWeather.kpIndex >= probAuroraKp
         val isAuroraPhoto = spaceWeather.isLiveData && photoAuroraKp != null &&
-            (spaceWeather.kpIndex >= photoAuroraKp || spaceWeather.kpMax24h >= photoAuroraKp)
+            auroraSkyUsable && spaceWeather.kpIndex >= photoAuroraKp
 
         val eventsVerdict = when {
             isAuroraProbable -> NightTargetVerdict(
@@ -1090,6 +1113,11 @@ object NightSkyAstronomyEngine {
 
         // 9. Overall Plain-French Verdict Headline
         val (verdictTitle, verdictSubtitle, verdictColor) = when {
+            isMidnightSunTonight -> Triple(
+                "Soleil de minuit (jour polaire)",
+                "Le Soleil ne se couche pas à ${city.name} à cette date : l'observation des étoiles ou des aurores est impossible.",
+                WeatherAmber
+            )
             minSlotOpacity > 65 -> Triple(
                 "Ciel bouché cette nuit",
                 "Les nuages empêchent l'observation des étoiles et de la Voie lactée.",
@@ -1157,8 +1185,8 @@ object NightSkyAstronomyEngine {
         }
 
         val timeline = RealNightTimeline(
-            sunsetLabel = formatUtcMsInTz(nightStartMs, tz),
-            sunriseLabel = formatUtcMsInTz(nightEndMs, tz),
+            sunsetLabel = if (isMidnightSunTonight) "—" else formatUtcMsInTz(nightStartMs, tz),
+            sunriseLabel = if (isMidnightSunTonight) "—" else formatUtcMsInTz(nightEndMs, tz),
             astroDuskLabel = firstAstroDarkMs?.let { formatUtcMsInTz(it, tz) } ?: "—",
             astroDawnLabel = lastAstroDarkMs?.let { formatUtcMsInTz(it, tz) } ?: "—",
             hasAstronomicalNight = hasAstroNight,
@@ -1222,6 +1250,7 @@ object NightSkyAstronomyEngine {
         avgOpacity: Int,
         bortle: BortleProfile,
         hasAstroNight: Boolean,
+        isMidnightSun: Boolean = false,
         darkMoonlessMinutes: Int,
         moonIllum: Int,
         isCoreSeasonTonight: Boolean,
@@ -1229,12 +1258,29 @@ object NightSkyAstronomyEngine {
         coreWindowLabel: String?,
         coreDirection: String?,
         archMaxAltDeg: Int,
+        latitude: Double = 49.2372,
         cityName: String
     ): MilkyWayForecast {
         val red = Color(0xFFEF4444)
         val amber = WeatherAmber
         val cyan = Color(0xFF06B6D4)
         val green = Color(0xFF10B981)
+        val defaultCoreDir = if (latitude >= 0.0) "Sud" else "Nord"
+        val offCoreBandDesc = if (latitude >= 0.0) "Cassiopée → Orion" else "Carène → Croix du Sud → Grand Chien"
+
+        if (isMidnightSun) {
+            return MilkyWayForecast(
+                status = ObservationStatus.UNAVAILABLE,
+                badge = "Jour polaire",
+                headline = "Soleil de minuit continu",
+                detail = "Le Soleil reste au-dessus de l'horizon toute la nuit à cette latitude.",
+                isCoreSeasonTonight = isCoreSeasonTonight,
+                coreMaxAltitudeDeg = coreMaxAltDeg,
+                coreWindowLabel = coreWindowLabel,
+                coreDirection = coreDirection,
+                color = amber
+            )
+        }
 
         // Gate 1: Clouds
         if (minOpacity > 45 || avgOpacity > 65) {
@@ -1280,7 +1326,7 @@ object NightSkyAstronomyEngine {
                 color = amber
             )
         }
-        if (darkMoonlessMinutes < 30 && moonIllum >= 45) {
+        if ((darkMoonlessMinutes < 30 && moonIllum >= 45) || (darkMoonlessMinutes < 60 && moonIllum >= 70)) {
             return MilkyWayForecast(
                 status = ObservationStatus.UNAVAILABLE,
                 badge = "Non (Lune)",
@@ -1301,9 +1347,9 @@ object NightSkyAstronomyEngine {
                 badge = "Très faible",
                 headline = "Quasi invisible à l'œil nu (Bortle 6)",
                 detail = if (isCoreSeasonTonight && coreWindowLabel != null) {
-                    "Le cœur galactique passe au ${coreDirection ?: "Sud"} ($coreWindowLabel), accessible surtout en photo pose longue hors lampadaires."
+                    "Le cœur galactique passe au ${coreDirection ?: defaultCoreDir} ($coreWindowLabel), accessible surtout en photo pose longue hors lampadaires."
                 } else {
-                    "En hiver le cœur galactique est caché ; sous Bortle 6 seule l'astrophoto pose longue révèle la bande d'hiver."
+                    "En cette saison le cœur galactique est caché ; sous Bortle 6 seule l'astrophoto pose longue révèle l'arche ($offCoreBandDesc)."
                 },
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
@@ -1324,9 +1370,9 @@ object NightSkyAstronomyEngine {
                     "Voie lactée incertaine (carte lumineuse indisponible)"
                 },
                 detail = if (isCoreSeasonTonight && coreWindowLabel != null) {
-                    "Le cœur galactique culmine vers le ${coreDirection ?: "Sud"} ($coreWindowLabel, max ${coreMaxAltDeg}°), mais visibilité non vérifiable sans données satellite locales."
+                    "Le cœur galactique culmine vers le ${coreDirection ?: defaultCoreDir} ($coreWindowLabel, max ${coreMaxAltDeg}°), mais visibilité non vérifiable sans données satellite locales."
                 } else {
-                    "La bande d'hiver culmine vers ${archMaxAltDeg}° cette nuit, mais la pollution lumineuse locale n'est pas encore mesurée."
+                    "La bande galactique ($offCoreBandDesc) culmine vers ${archMaxAltDeg}° cette nuit, mais la pollution lumineuse locale n'est pas encore mesurée."
                 },
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
@@ -1342,7 +1388,7 @@ object NightSkyAstronomyEngine {
                     badge = "Faible au zénith",
                     headline = "Visible faiblement au zénith (Bortle 5)",
                     detail = buildString {
-                        append("Cœur galactique au ${coreDirection ?: "Sud"} ")
+                        append("Cœur galactique au ${coreDirection ?: defaultCoreDir} ")
                         if (coreWindowLabel != null) append("($coreWindowLabel, max ${coreMaxAltDeg}°) ")
                         append("mais atténué par le halo urbain : bien plus net en campagne à 15 min.")
                     },
@@ -1358,7 +1404,7 @@ object NightSkyAstronomyEngine {
                     badge = "Visible !",
                     headline = "Voie lactée & Cœur galactique visibles",
                     detail = buildString {
-                        append("Regardez vers le ${coreDirection ?: "Sud"}")
+                        append("Regardez vers le ${coreDirection ?: defaultCoreDir}")
                         if (coreWindowLabel != null) append(" entre $coreWindowLabel")
                         append(" (hauteur max ${coreMaxAltDeg}°, ciel noir sans Lune).")
                     },
@@ -1375,8 +1421,8 @@ object NightSkyAstronomyEngine {
                 MilkyWayForecast(
                     status = ObservationStatus.FAINT_OR_PARTIAL,
                     badge = "Très discrète",
-                    headline = "Bande d'hiver très pâle (cœur caché)",
-                    detail = "En cette saison le cœur lumineux (Sagittaire) est sous l'horizon (retour mars–octobre). Sous Bortle 5, la bande d'hiver (Cassiopée/Orion) est à peine perceptible à l'œil nu.",
+                    headline = "Arche galactique très pâle (cœur caché)",
+                    detail = "À cette période le cœur (Sagittaire) reste bas ou sous l'horizon ; sous Bortle 5 l'arche ($offCoreBandDesc) reste à peine perceptible à l'œil nu.",
                     isCoreSeasonTonight = false,
                     coreMaxAltitudeDeg = coreMaxAltDeg,
                     coreWindowLabel = null,
@@ -1386,9 +1432,9 @@ object NightSkyAstronomyEngine {
             } else {
                 MilkyWayForecast(
                     status = ObservationStatus.GOOD,
-                    badge = "Bande d'hiver",
-                    headline = "Voie lactée d'hiver visible au zénith",
-                    detail = "Le cœur brillant (Sagittaire) est sous l'horizon cette saison (retour mars–octobre), mais l'arche d'hiver (Cassiopée → Orion, max ${archMaxAltDeg}°) traverse le ciel noir sans Lune.",
+                    badge = "Arche visible",
+                    headline = "Arche de la Voie lactée visible au zénith",
+                    detail = "Le cœur du Sagittaire reste hors de vue cette saison, mais l'arche ($offCoreBandDesc, max ${archMaxAltDeg}°) traverse le ciel noir sans Lune.",
                     isCoreSeasonTonight = false,
                     coreMaxAltitudeDeg = coreMaxAltDeg,
                     coreWindowLabel = null,

@@ -417,7 +417,7 @@ internal fun LazyListScope.weatherDashboardItems(
                         verticalAlignment = Alignment.Top
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
-                            SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city)
+                            SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city, timezoneId = report.timezoneId)
                         }
                         Box(modifier = Modifier.weight(1f)) {
                             AstroNightSkyCard(
@@ -434,7 +434,7 @@ internal fun LazyListScope.weatherDashboardItems(
                 }
             } else {
                 item(key = "${city.id}_ephemeris", contentType = "ephemeris") {
-                    SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city)
+                    SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city, timezoneId = report.timezoneId)
                 }
                 item(key = "${city.id}_astro_night_sky", contentType = "astro_night_sky") {
                     AstroNightSkyCard(
@@ -527,7 +527,7 @@ internal fun LazyListScope.weatherDashboardItems(
                         verticalAlignment = Alignment.Top
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
-                            SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city)
+                            SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city, timezoneId = report.timezoneId)
                         }
                         Box(modifier = Modifier.weight(1f)) {
                             AstroNightSkyCard(
@@ -544,7 +544,7 @@ internal fun LazyListScope.weatherDashboardItems(
                 }
             } else {
                 item(key = "${city.id}_ephemeris", contentType = "ephemeris") {
-                    SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city)
+                    SunCyclesAndMoonCard(todayForecast = todayForecast, current = report.current, city = city, timezoneId = report.timezoneId)
                 }
                 item(key = "${city.id}_astro_night_sky", contentType = "astro_night_sky") {
                     AstroNightSkyCard(

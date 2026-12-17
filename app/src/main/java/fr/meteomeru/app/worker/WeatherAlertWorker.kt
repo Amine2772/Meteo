@@ -130,6 +130,7 @@ class WeatherAlertWorker(
                 enableInversion = WeatherNotificationPrefs.morningInversionAlertsFlow.value,
                 enableAstroAurora = enableAstroAurora,
                 cityLatitude = anchorCity.latitude,
+                cityLongitude = anchorCity.longitude,
                 spaceWeather = spaceWeather
             )
 
@@ -207,6 +208,7 @@ class WeatherAlertWorker(
             enableInversion: Boolean,
             enableAstroAurora: Boolean = false,
             cityLatitude: Double = 49.2358,
+            cityLongitude: Double = 2.1350,
             spaceWeather: fr.meteomeru.app.data.model.SpaceWeatherInfo? = null,
             nowMillis: Long = System.currentTimeMillis()
         ): List<WeatherAlertTrigger> {
@@ -297,8 +299,8 @@ class WeatherAlertWorker(
             if (enableAstroAurora && (localHourOfDay in 17..23 || localHourOfDay in 0..4) &&
                 darkSlots.isNotEmpty() && spaceWeather?.isLiveData == true
             ) {
-                val probableKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(cityLatitude)
-                val photoKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(cityLatitude)
+                val probableKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(cityLatitude, cityLongitude)
+                val photoKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(cityLatitude, cityLongitude)
                 if (photoKp != null && spaceWeather.kpIndex >= photoKp) {
                     val evalSlots = darkSlots.take(6)
                     val avgClouds = evalSlots.map(::estimateSlotCloudCover).average().toInt()
