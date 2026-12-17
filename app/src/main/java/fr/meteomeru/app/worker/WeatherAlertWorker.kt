@@ -156,7 +156,7 @@ class WeatherAlertWorker(
                             fr.meteomeru.app.util.AppNavigationBus.SECTION_ASTRO
                         AlertTriggerType.RAIN_NEXT_HOUR ->
                             fr.meteomeru.app.util.AppNavigationBus.SECTION_RADAR
-                        AlertTriggerType.VIGILANCE, AlertTriggerType.INVERSION ->
+                        AlertTriggerType.VIGILANCE, AlertTriggerType.MORNING_INVERSION ->
                             fr.meteomeru.app.util.AppNavigationBus.SECTION_SYNTHESE
                     }
                     val shown = WeatherNotificationHelper.showAlertNotification(

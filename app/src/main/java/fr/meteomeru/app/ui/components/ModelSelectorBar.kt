@@ -535,7 +535,7 @@ private fun ModelComparisonDrawer(
                         decimals = 1
                     ).removePrefix("+")
                     Text(
-                        text = "Écart max : ±$tempSpreadLabel • Pluie ±${String.format(Locale.FRANCE, "%.1f", comparison.rainSpreadMm)} mm",
+                        text = "Écart : $tempSpreadLabel • Pluie ${String.format(Locale.FRANCE, "%.1f", comparison.rainSpreadMm)} mm",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = ext.textSecondary
                     )

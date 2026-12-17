@@ -65,7 +65,15 @@ data class UvCategory(
 )
 
 object UvIndexHelper {
-    fun getCategory(uvValue: Double, isDay: Boolean = true): UvCategory {
+    fun getCategory(uvValue: Double, isDay: Boolean = true, isAvailable: Boolean = true): UvCategory {
+        if (isDay && !isAvailable) {
+            return UvCategory(
+                levelName = "Indisponible",
+                color = Color(0xFF94A3B8),
+                advice = "Indice UV momentanément non publié pour cette source.",
+                protectionItems = emptyList()
+            )
+        }
         if (!isDay) {
             return UvCategory(
                 levelName = "Nul (Nuit)",
@@ -150,9 +158,11 @@ fun UvIndexCard(
     val ext = LocalExtendedColors.current
     val cardBg = ext.cardBackground
     val cardBorder = ext.cardBorder
+    val uvAvailable = !isDay || airQuality.isUvAvailable
     val uvValue = if (!isDay) 0.0 else airQuality.uvIndex
-    val maxUv = todayForecast?.uvIndexMax ?: uvValue
-    val category = remember(uvValue, isDay) { UvIndexHelper.getCategory(uvValue, isDay) }
+    val maxUvAvailable = todayForecast?.isUvMaxAvailable ?: false
+    val maxUv = todayForecast?.uvIndexMax ?: 0.0
+    val category = remember(uvValue, isDay, uvAvailable) { UvIndexHelper.getCategory(uvValue, isDay, uvAvailable) }
     var expandedAtNight by androidx.compose.runtime.saveable.rememberSaveable(isDay) { mutableStateOf(false) }
     val showCompactNight = !isDay && !expandedAtNight
 
@@ -227,7 +237,7 @@ fun UvIndexCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (maxUv > 0.0) {
+                    if (maxUvAvailable && maxUv > 0.0) {
                         Text(
                             text = "Pic jour : ${String.format(Locale.FRANCE, "%.1f", maxUv)}",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -313,7 +323,7 @@ fun UvIndexCard(
                     )
                 }
 
-                if (maxUv > 0.0) {
+                if (maxUvAvailable && maxUv > 0.0) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
@@ -354,7 +364,7 @@ fun UvIndexCard(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "UV ${String.format(Locale.FRANCE, "%.1f", uvValue)}",
+                        text = if (uvAvailable) "UV ${String.format(Locale.FRANCE, "%.1f", uvValue)}" else "UV N/D",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 24.sp
@@ -382,7 +392,7 @@ fun UvIndexCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             val animatedUvRatio = animateFloatAsState(
-                targetValue = (uvValue.toFloat() / 12f).coerceIn(0f, 1f),
+                targetValue = if (uvAvailable) (uvValue.toFloat() / 12f).coerceIn(0f, 1f) else 0f,
                 animationSpec = IosMotion.FluidFloatSpring,
                 label = "uv_spectrum_pin"
             )

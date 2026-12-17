@@ -26,7 +26,7 @@ import kotlin.math.round
  */
 object LocalBarometerSensorHelper {
 
-    private const val MIN_VALID_HPA = 850f
+    private const val MIN_VALID_HPA = 650f
     private const val MAX_VALID_HPA = 1100f
     private const val BURST_SAMPLE_COUNT = 5
     private const val BURST_TIMEOUT_MS = 2500L

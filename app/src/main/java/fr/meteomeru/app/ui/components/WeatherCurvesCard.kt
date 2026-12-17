@@ -150,6 +150,11 @@ fun WeatherCurvesCard(
     }
     val minTemp = stats.minTemp
     val maxTemp = stats.maxTemp
+    val rawTempSpan = maxTemp - minTemp
+    val axisCenterTemp = (maxTemp + minTemp) / 2.0
+    val axisMinTemp = if (rawTempSpan >= 2.0) minTemp else axisCenterTemp - 1.0
+    val axisMaxTemp = if (rawTempSpan >= 2.0) maxTemp else axisCenterTemp + 1.0
+    val axisTempRange = (axisMaxTemp - axisMinTemp).coerceAtLeast(2.0)
     val minHumidity = stats.minHumidity
     val maxHumidity = stats.maxHumidity
     val maxPrecipProb = stats.maxPrecipProb
@@ -759,13 +764,8 @@ fun WeatherCurvesCard(
                             val stepX = if (count >= 2) innerW / (count - 1) else innerW
                             fun getX(i: Int): Float = padLeft + i * stepX
 
-                            val baseTempRange = (maxTemp - minTemp).coerceAtLeast(3.0)
-                            val paddedMinTemp = minTemp - baseTempRange * 0.15
-                            val paddedMaxTemp = maxTemp + baseTempRange * 0.15
-                            val paddedTempRange = paddedMaxTemp - paddedMinTemp
-
                             fun getTempY(temp: Double): Float {
-                                val normalized = ((temp - paddedMinTemp) / paddedTempRange).toFloat().coerceIn(0f, 1f)
+                                val normalized = ((temp - axisMinTemp) / axisTempRange).toFloat().coerceIn(0f, 1f)
                                 return padTop + innerH * (1f - normalized)
                             }
 
@@ -1062,7 +1062,7 @@ fun WeatherCurvesCard(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = WeatherFormatters.formatTemperature(maxTemp, units.temperature),
+                        text = WeatherFormatters.formatTemperature(axisMaxTemp, units.temperature),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.5.sp
@@ -1070,7 +1070,7 @@ fun WeatherCurvesCard(
                         color = ext.accentAmber
                     )
                     Text(
-                        text = WeatherFormatters.formatTemperature((maxTemp + minTemp) / 2.0, units.temperature),
+                        text = WeatherFormatters.formatTemperature(axisCenterTemp, units.temperature),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Normal,
                             fontSize = 8.5.sp
@@ -1078,7 +1078,7 @@ fun WeatherCurvesCard(
                         color = ext.accentAmber.copy(alpha = 0.85f)
                     )
                     Text(
-                        text = WeatherFormatters.formatTemperature(minTemp, units.temperature),
+                        text = WeatherFormatters.formatTemperature(axisMinTemp, units.temperature),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.5.sp

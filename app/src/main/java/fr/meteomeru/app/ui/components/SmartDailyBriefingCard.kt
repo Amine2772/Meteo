@@ -471,10 +471,9 @@ internal fun computeSmartWeatherAdvice(
     } ?: upcoming6h.firstOrNull {
         it.precipitationProbability >= 30 && current.precipitation < 0.1
     }
-    val max24hRainProb = maxOf(
-        hourly.take(24).maxOfOrNull { it.precipitationProbability } ?: 0,
-        today?.precipitationProbability ?: 0
-    )
+    val max24hRainProb = hourly.take(24).maxOfOrNull { it.precipitationProbability }
+        ?: today?.precipitationProbability
+        ?: 0
     val peak12hWindGustInt = maxOf(
         current.windGusts.roundToInt(),
         hourly.take(12).maxOfOrNull { it.windGusts.roundToInt() } ?: 0
@@ -494,7 +493,7 @@ internal fun computeSmartWeatherAdvice(
             "Averse à ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%)"
         }
         !current.isDay -> {
-            "Pluie soirée : ${next6hMaxProb}%"
+            "Pluie 6h (nuit) : ${next6hMaxProb}%"
         }
         max24hRainProb < 30 -> {
             "Risque pluie (6h) : ${next6hMaxProb}%"
@@ -564,7 +563,8 @@ internal fun computeSmartWeatherAdvice(
                 else -> "Nuit couverte et calme."
             }
             45, 48 -> "Visibilité réduite avec ${desc.lowercase(Locale.FRANCE)}."
-            51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> "Temps humide avec ${desc.lowercase(Locale.FRANCE)}."
+            56, 57, 66, 67 -> "Vigilance verglas avec ${desc.lowercase(Locale.FRANCE)}."
+            51, 53, 55, 61, 63, 65, 80, 81, 82 -> "Temps humide avec ${desc.lowercase(Locale.FRANCE)}."
             71, 73, 75, 77, 85, 86 -> "Conditions hivernales avec ${desc.lowercase(Locale.FRANCE)}."
             95, 96, 99 -> "Temps instable et électrique avec ${desc.lowercase(Locale.FRANCE)}."
             else -> "Conditions actuelles : ${desc.lowercase(Locale.FRANCE)}."

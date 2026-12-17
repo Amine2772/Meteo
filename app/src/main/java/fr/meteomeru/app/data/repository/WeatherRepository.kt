@@ -193,17 +193,20 @@ class WeatherRepository @JvmOverloads constructor(
         fun resolveDailyModelName(
             source: WeatherSource,
             dayIndex: Int,
-            isMetropolitanFrance: Boolean
+            isMetropolitanFrance: Boolean,
+            usedProbFallback: Boolean = false
         ): String = when (source) {
             WeatherSource.AROME_HD -> {
                 if (isMetropolitanFrance) {
-                    if (dayIndex <= 1) "AROME HD 1.3 km" else "ARPEGE 10 km"
+                    if (usedProbFallback || dayIndex >= 4) "Multi-Sources"
+                    else if (dayIndex <= 1) "AROME HD 1.3 km"
+                    else "ARPEGE 10 km"
                 } else {
                     "Multi-Sources Global"
                 }
             }
             WeatherSource.BEST_MATCH -> "Multi-Sources"
-            WeatherSource.ECMWF -> "ECMWF IFS 25 km"
+            WeatherSource.ECMWF -> if (usedProbFallback) "Multi-Sources" else "ECMWF IFS 25 km"
         }
 
         /**
@@ -397,6 +400,8 @@ class WeatherRepository @JvmOverloads constructor(
                     (nowMs - cachedAtMs) in 0..AROME_CACHE_MAX_TTL_MS
                 ) {
                     val tz = resolveCityTimeZone(location, cachedReport.timezoneId)
+                    val cachedIsoHour = SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = tz }.format(Date(cachedAtMs))
+                    val liveIsoHour = SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = tz }.format(Date(nowMs))
                     val liveHhMm = SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = tz }.format(Date(nowMs))
                     val today = cachedReport.daily.firstOrNull()
                     val expectedIsDay = resolveAstronomicalIsDay(
@@ -406,7 +411,7 @@ class WeatherRepository @JvmOverloads constructor(
                         apiIsDay = if (cachedReport.current.isDay) 1 else 0,
                         cityTz = tz
                     )
-                    if (expectedIsDay == cachedReport.current.isDay) {
+                    if (cachedIsoHour == liveIsoHour && expectedIsDay == cachedReport.current.isDay) {
                         if (includeAuxiliaryTelemetry && !cachedReport.spaceWeather.isLiveData) {
                             val liveSpace = try {
                                 fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
@@ -500,19 +505,19 @@ class WeatherRepository @JvmOverloads constructor(
                         WeatherSource.AROME_HD -> {
                             if (isFrenchCity) {
                                 try {
-                                    weatherApi.getMeteoFranceForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                                    weatherApi.getMeteoFranceForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.AROME_HD
                                 } catch (ce: kotlinx.coroutines.CancellationException) {
                                     throw ce
                                 } catch (_: Exception) {
-                                    weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                                    weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
                                 }
                             } else {
                                 // Outside Météo-France domain, query global Best-Match directly without wasting an HTTP failure
-                                weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                                weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
                             }
                         }
                         WeatherSource.BEST_MATCH -> {
-                            weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                            weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
                         }
                         WeatherSource.ECMWF -> {
                             try {
@@ -523,11 +528,11 @@ class WeatherRepository @JvmOverloads constructor(
                                     models = "ecmwf_ifs025",
                                     minutely15 = null,
                                     forecastMinutely15 = null
-                                )
+                                ) to WeatherSource.ECMWF
                             } catch (ce: kotlinx.coroutines.CancellationException) {
                                 throw ce
                             } catch (_: Exception) {
-                                weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                                weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
                             }
                         }
                     }
@@ -536,7 +541,7 @@ class WeatherRepository @JvmOverloads constructor(
                 } catch (_: Exception) {
                     // Resilient auto-retry on temporary network glitch
                     kotlinx.coroutines.delay(400)
-                    weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                    weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
                 }
             }
 
@@ -651,7 +656,7 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
-            val forecastDto = forecastDeferred.await()
+            val (forecastDto, effectiveSource) = forecastDeferred.await()
             val probDto = probDeferred.await()
             val plateauDto = plateauDeferred.await()
             val aqiDto = aqiDeferred.await()
@@ -684,7 +689,7 @@ class WeatherRepository @JvmOverloads constructor(
             val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 buildReportFromDtos(
                     location = location,
-                    source = source,
+                    source = effectiveSource,
                     lat = lat,
                     lon = lon,
                     forecastDto = forecastDto,
@@ -790,7 +795,12 @@ class WeatherRepository @JvmOverloads constructor(
                 val forecastDto = forecastAdapter.fromJson(entity.forecastJson)
                 val cachedLat = forecastDto?.latitude
                 val cachedLon = forecastDto?.longitude
-                val actualCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
+                val rawCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
+                val actualCachedSource = if (rawCachedSource == WeatherSource.AROME_HD && !isMetropolitanFrance(location)) {
+                    WeatherSource.BEST_MATCH
+                } else {
+                    rawCachedSource
+                }
                 val gridTol = if (actualCachedSource == WeatherSource.AROME_HD) 0.06 else 0.20
                 val gpsCoordsMatch = !location.isGps || cachedLat == null || cachedLon == null ||
                     (kotlin.math.abs(cachedLat - lat) < gridTol && kotlin.math.abs(cachedLon - lon) < gridTol)
@@ -868,6 +878,15 @@ class WeatherRepository @JvmOverloads constructor(
 
         val liveCityIsoHour = isoHourFmt.format(liveDate)
         val dtoIsoHour = currentDto?.time?.substringBefore(":") ?: ""
+        // Timestamp-indexed lookup for probDto hourly slots so fallback reads align identically even with past_hours offsets
+        val probHourlyIdxByTime = HashMap<String, Int>(probDto?.hourly?.time?.size ?: 0)
+        val pHourlyTimesInit = probDto?.hourly?.time
+        if (pHourlyTimesInit != null) {
+            for (pIdx in pHourlyTimesInit.indices) {
+                val pt = pHourlyTimesInit.getOrNull(pIdx) ?: continue
+                probHourlyIdxByTime.putIfAbsent(pt, pIdx)
+            }
+        }
         val hourlyTimesList = hourlyDto?.time ?: emptyList()
         val liveIdx = hourlyTimesList.indexOfFirst { it?.startsWith(liveCityIsoHour) == true }
 
@@ -880,6 +899,8 @@ class WeatherRepository @JvmOverloads constructor(
         } else {
             0
         }
+        val startHourIso = hourlyTimesList.getOrNull(startHourIndex)
+        val startProbIdx = startHourIso?.let { probHourlyIdxByTime[it] } ?: startHourIndex
 
         // When serving an offline cache older than 45 min, read current conditions from the hourly forecast slot
         // matching the current clock hour instead of an hours-old `currentDto` snapshot.
@@ -890,19 +911,24 @@ class WeatherRepository @JvmOverloads constructor(
             ?: currentDto?.temperature ?: probDto?.current?.temperature ?: 15.0
         val humVal = (if (useHourlyForStaleCache) hourlyDto?.relativeHumidity?.getOrNull(startHourIndex) else null)
             ?: currentDto?.relativeHumidity ?: probDto?.current?.relativeHumidity ?: 65
-        val rawDewPoint = (if (useHourlyForStaleCache) hourlyDto?.dewPoint?.getOrNull(startHourIndex) else null)
+        val rawDewPoint = (if (useHourlyForStaleCache) hourlyDto?.dewPoint?.getOrNull(startHourIndex) ?: probDto?.hourly?.dewPoint?.getOrNull(startProbIdx) else null)
             ?: currentDto?.dewPoint
             ?: probDto?.current?.dewPoint
             ?: computeMagnusDewPoint(tempVal, humVal)
         val calculatedDewPoint = rawDewPoint.coerceAtMost(tempVal)
-        val visibilityVal = (if (useHourlyForStaleCache) hourlyDto?.visibility?.getOrNull(startHourIndex) else null)
-            ?: currentDto?.visibility ?: probDto?.current?.visibility ?: 10000.0
+        val rawVisibility = (if (useHourlyForStaleCache) hourlyDto?.visibility?.getOrNull(startHourIndex) ?: probDto?.hourly?.visibility?.getOrNull(startProbIdx) else null)
+            ?: currentDto?.visibility
+            ?: probDto?.current?.visibility
+            ?: hourlyDto?.visibility?.getOrNull(startHourIndex)
+            ?: probDto?.hourly?.visibility?.getOrNull(startProbIdx)
+        val isVisibilityAvailable = rawVisibility != null && rawVisibility > 0.0
+        val visibilityVal = rawVisibility?.takeIf { it > 0.0 } ?: 10000.0
         val windSpeedVal = (if (useHourlyForStaleCache) hourlyDto?.windSpeed?.getOrNull(startHourIndex) else null)
-            ?: currentDto?.windSpeed ?: probDto?.current?.windSpeed ?: 14.0
+            ?: currentDto?.windSpeed ?: probDto?.current?.windSpeed ?: 0.0
         val windGustsVal = maxOf(
             windSpeedVal,
             (if (useHourlyForStaleCache) hourlyDto?.windGusts?.getOrNull(startHourIndex) else null)
-                ?: currentDto?.windGusts ?: probDto?.current?.windGusts ?: (windSpeedVal * 1.4)
+                ?: currentDto?.windGusts ?: probDto?.current?.windGusts ?: windSpeedVal
         )
         val resolvedApparentTemp = if (useHourlyForStaleCache) {
             val vaporPressure = (humVal / 100.0) * 6.105 * kotlin.math.exp(17.27 * tempVal / (237.7 + tempVal))
@@ -910,8 +936,15 @@ class WeatherRepository @JvmOverloads constructor(
         } else {
             currentDto?.apparentTemperature ?: probDto?.current?.apparentTemperature ?: tempVal
         }
-        val resolvedSurfacePressure = (if (useHourlyForStaleCache) hourlyDto?.surfacePressure?.getOrNull(startHourIndex) else null)
-            ?: currentDto?.surfacePressure ?: probDto?.current?.surfacePressure ?: 1015.0
+        val resolvedStationSurfacePressure = (if (useHourlyForStaleCache) hourlyDto?.surfacePressure?.getOrNull(startHourIndex) ?: probDto?.hourly?.surfacePressure?.getOrNull(startProbIdx) else null)
+            ?: currentDto?.surfacePressure
+            ?: probDto?.current?.surfacePressure
+        val resolvedSeaLevelPressure = (if (useHourlyForStaleCache) hourlyDto?.pressureMsl?.getOrNull(startHourIndex) ?: probDto?.hourly?.pressureMsl?.getOrNull(startProbIdx) else null)
+            ?: currentDto?.pressureMsl
+            ?: probDto?.current?.pressureMsl
+            ?: resolvedStationSurfacePressure
+            ?: 1015.0
+        val resolvedSurfacePressure = resolvedSeaLevelPressure
 
         val todayDailyIndex = run {
             val times = dailyDto?.time ?: probDto?.daily?.time ?: emptyList()
@@ -929,7 +962,7 @@ class WeatherRepository @JvmOverloads constructor(
 
         val resolvedIsDay = run {
             val hourlyIsDayAtStart = hourlyDto?.isDay?.getOrNull(startHourIndex)
-                ?: probDto?.hourly?.isDay?.getOrNull(startHourIndex)
+                ?: probDto?.hourly?.isDay?.getOrNull(startProbIdx)
             val apiCurrentIsDay = if (isFromCache && hourlyIsDayAtStart != null) {
                 hourlyIsDayAtStart
             } else {
@@ -945,18 +978,16 @@ class WeatherRepository @JvmOverloads constructor(
         }
 
         val hourlyStartPrecip = hourlyDto?.precipitation?.getOrNull(startHourIndex)
-            ?: probDto?.hourly?.precipitation?.getOrNull(startHourIndex)
+            ?: probDto?.hourly?.precipitation?.getOrNull(startProbIdx)
             ?: 0.0
+        // Keep 15-min instantaneous currentDto.precipitation separate from 60-min hourly accumulation when current is dry
         val rawCurrentPrecip = if (useHourlyForStaleCache) {
             hourlyStartPrecip
         } else {
-            maxOf(
-                currentDto?.precipitation ?: probDto?.current?.precipitation ?: 0.0,
-                if (hourlyStartPrecip >= 0.15) hourlyStartPrecip else 0.0
-            )
+            currentDto?.precipitation ?: probDto?.current?.precipitation ?: hourlyStartPrecip
         }
         val hourlyStartCode = hourlyDto?.weatherCode?.getOrNull(startHourIndex)
-            ?: probDto?.hourly?.weatherCode?.getOrNull(startHourIndex)
+            ?: probDto?.hourly?.weatherCode?.getOrNull(startProbIdx)
         val rawCurrentCode = if (useHourlyForStaleCache && hourlyStartCode != null) {
             hourlyStartCode
         } else {
@@ -967,7 +998,7 @@ class WeatherRepository @JvmOverloads constructor(
                 cCode
             }
         }
-        val currentStartProb = probDto?.hourly?.precipitationProbability?.getOrNull(startHourIndex)
+        val currentStartProb = probDto?.hourly?.precipitationProbability?.getOrNull(startProbIdx)
             ?: hourlyDto?.precipitationProbability?.getOrNull(startHourIndex)
             ?: 0
         val coherentCurrentCode = harmonizeWeatherCodeWithRain(
@@ -978,7 +1009,7 @@ class WeatherRepository @JvmOverloads constructor(
 
         val rawSoilTemp = currentDto?.soilTemperature0to7cm
             ?: probDto?.current?.soilTemperature0to7cm
-            ?: probDto?.hourly?.soilTemperature0to7cm?.getOrNull(startHourIndex)
+            ?: probDto?.hourly?.soilTemperature0to7cm?.getOrNull(startProbIdx)
             ?: hourlyDto?.soilTemperature0to7cm?.getOrNull(startHourIndex)
         val soilTempVal = rawSoilTemp ?: round((tempVal - 1.1) * 10.0) / 10.0
 
@@ -990,7 +1021,7 @@ class WeatherRepository @JvmOverloads constructor(
 
         val rawSoilMoisture = currentDto?.soilMoisture0to7cm
             ?: probDto?.current?.soilMoisture0to7cm
-            ?: probDto?.hourly?.soilMoisture0to7cm?.getOrNull(startHourIndex)
+            ?: probDto?.hourly?.soilMoisture0to7cm?.getOrNull(startProbIdx)
             ?: hourlyDto?.soilMoisture0to7cm?.getOrNull(startHourIndex)
         val isSoilTelemetryEstimated = rawSoilTemp == null || rawSoilMoisture == null
         val soilMoistureVal = rawSoilMoisture ?: when {
@@ -1002,17 +1033,15 @@ class WeatherRepository @JvmOverloads constructor(
 
         val past12hStart = (startHourIndex - 12).coerceAtLeast(0)
         val recentHourlyMaxGust = ((past12hStart..startHourIndex).mapNotNull { idx ->
+            val hIso = hourlyTimesList.getOrNull(idx)
+            val pIdx = hIso?.let { probHourlyIdxByTime[it] } ?: idx
             maxOf(
                 hourlyDto?.windGusts?.getOrNull(idx) ?: 0.0,
-                probDto?.hourly?.windGusts?.getOrNull(idx) ?: 0.0
+                probDto?.hourly?.windGusts?.getOrNull(pIdx) ?: 0.0
             )
         }.maxOrNull() ?: 0.0)
-        val todayDailyMaxGust = dailyDto?.windGustsMax?.getOrNull(todayDailyIndex)
-            ?: probDto?.daily?.windGustsMax?.getOrNull(todayDailyIndex)
-            ?: dailyDto?.windGustsMax?.firstOrNull()
-            ?: probDto?.daily?.windGustsMax?.firstOrNull()
-            ?: 0.0
-        val past12hMaxGustsVal = maxOf(windGustsVal, recentHourlyMaxGust, todayDailyMaxGust)
+        // Strictly historical max gusts over the last 12h (never mix future daily gusts here)
+        val past12hMaxGustsVal = maxOf(windGustsVal, recentHourlyMaxGust)
 
         // Real elevation & optional live plateau probe (strictly when Open-Meteo actually returned plateau telemetry; never fabricate a +2°C katabatic boost!)
         val valleyElev = (forecastDto.elevation?.toInt() ?: if (location.isDefault) 100 else 0).coerceAtLeast(0)
@@ -1056,12 +1085,18 @@ class WeatherRepository @JvmOverloads constructor(
             plateauTemperature = resolvedPlateauTemp,
             plateauVisibilityMeters = resolvedPlateauVisibility,
             hasLivePlateauProbe = hasLivePlateauProbe,
-            isSoilTelemetryEstimated = isSoilTelemetryEstimated
+            isSoilTelemetryEstimated = isSoilTelemetryEstimated,
+            isVisibilityAvailable = isVisibilityAvailable,
+            stationElevationM = valleyElev,
+            stationSurfacePressureHpa = resolvedStationSurfacePressure ?: resolvedSurfacePressure
         )
 
         // Parse Air Quality & CAMS European Pollen Concentrations (force UV to 0.0 after sunset / before sunrise; never fabricate AQI when unreachable)
+        val dailyTodayUv = dailyDto?.uvIndexMax?.getOrNull(todayDailyIndex)
+            ?: probDto?.daily?.uvIndexMax?.getOrNull(todayDailyIndex)
         val airQuality = if (aqiDto?.current != null && aqiDto.current.europeanAqi != null) {
             val curAqi = aqiDto.current
+            val isUvAvailable = !resolvedIsDay || curAqi.uvIndex != null
             val effectiveUv = if (resolvedIsDay) (curAqi.uvIndex ?: 0.0) else 0.0
             AirQuality.fromEaqi(
                 eaqi = curAqi.europeanAqi,
@@ -1077,13 +1112,17 @@ class WeatherRepository @JvmOverloads constructor(
                 mugwortPollen = curAqi.mugwortPollen,
                 olivePollen = curAqi.olivePollen,
                 ragweedPollen = curAqi.ragweedPollen,
-                isAvailable = true
+                isAvailable = true,
+                isUvAvailable = isUvAvailable
             )
         } else {
             val curAqi = aqiDto?.current
-            val fallbackUv = if (resolvedIsDay) (curAqi?.uvIndex ?: dailyDto?.uvIndexMax?.firstOrNull() ?: 0.0) else 0.0
+            val rawUv = if (!resolvedIsDay) 0.0 else (curAqi?.uvIndex ?: dailyTodayUv)
+            val isUvAvailable = !resolvedIsDay || rawUv != null
+            val fallbackUv = rawUv ?: 0.0
             AirQuality.unavailable().copy(
                 uvIndex = fallbackUv,
+                isUvAvailable = isUvAvailable,
                 alderPollen = curAqi?.alderPollen,
                 birchPollen = curAqi?.birchPollen,
                 grassPollen = curAqi?.grassPollen,
@@ -1108,6 +1147,7 @@ class WeatherRepository @JvmOverloads constructor(
         val probCloudHighByTime = HashMap<String, Int>(hourlyTimes.size)
         val probDewPointByTime = HashMap<String, Double>(hourlyTimes.size)
         val probVisibilityByTime = HashMap<String, Double>(hourlyTimes.size)
+        val probPressureMslByTime = HashMap<String, Double>(hourlyTimes.size)
         val probTimes = probDto?.hourly?.time
         val probValues = probDto?.hourly?.precipitationProbability
         val probIsDayValues = probDto?.hourly?.isDay
@@ -1117,6 +1157,7 @@ class WeatherRepository @JvmOverloads constructor(
         val probCloudHighValues = probDto?.hourly?.cloudCoverHigh
         val probDewPointValues = probDto?.hourly?.dewPoint
         val probVisibilityValues = probDto?.hourly?.visibility
+        val probPressureMslValues = probDto?.hourly?.pressureMsl
         if (probTimes != null) {
             for (idx in probTimes.indices) {
                 val t = probTimes.getOrNull(idx) ?: continue
@@ -1128,6 +1169,7 @@ class WeatherRepository @JvmOverloads constructor(
                 probCloudHighValues?.getOrNull(idx)?.let { probCloudHighByTime[t] = it }
                 probDewPointValues?.getOrNull(idx)?.let { probDewPointByTime[t] = it }
                 probVisibilityValues?.getOrNull(idx)?.let { probVisibilityByTime[t] = it }
+                probPressureMslValues?.getOrNull(idx)?.let { probPressureMslByTime[t] = it }
             }
         }
 
@@ -1194,8 +1236,10 @@ class WeatherRepository @JvmOverloads constructor(
                 effectiveCode = code
             )
 
-            val surfPressure = hourlyDto?.surfacePressure?.getOrNull(i)
-                ?: probDto?.hourly?.surfacePressure?.getOrNull(i)
+            val surfPressure = hourlyDto?.pressureMsl?.getOrNull(i)
+                ?: probPressureMslByTime[isoTime]
+                ?: hourlyDto?.surfacePressure?.getOrNull(i)
+                ?: probHourlyIdxByTime[isoTime]?.let { probDto?.hourly?.surfacePressure?.getOrNull(it) }
                 ?: currentConditions.surfacePressure
 
             val cloudCoverVal = hourlyDto?.cloudCover?.getOrNull(i)
@@ -1242,17 +1286,12 @@ class WeatherRepository @JvmOverloads constructor(
         } else {
             probDto?.daily?.time ?: dailyDto?.time ?: emptyList()
         }
-        val probDailyList = probDto?.daily?.precipitationProbabilityMax ?: dailyDto?.precipitationProbabilityMax
-        val probDailyByDate = HashMap<String, Int>(dailyTimes.size)
+        val probDailyIdxByDate = HashMap<String, Int>(dailyTimes.size)
         val pDailyTimes = probDto?.daily?.time
-        val pDailyVals = probDto?.daily?.precipitationProbabilityMax
-        if (pDailyTimes != null && pDailyVals != null) {
+        if (pDailyTimes != null) {
             for (idx in pDailyTimes.indices) {
-                val d = pDailyTimes.getOrNull(idx)
-                val p = pDailyVals.getOrNull(idx)
-                if (d != null && p != null) {
-                    probDailyByDate[d] = p
-                }
+                val d = pDailyTimes.getOrNull(idx) ?: continue
+                probDailyIdxByDate.putIfAbsent(d, idx)
             }
         }
 
@@ -1272,23 +1311,62 @@ class WeatherRepository @JvmOverloads constructor(
             val dayOffset = i - dailyLoopStart
             val isoDate = dailyTimes.getOrNull(i) ?: continue
             val (dayOfWeek, dateLabel) = formatDailyDate(isoDate, cityTz)
-            val rawTMax = dailyDto?.temperatureMax?.getOrNull(i) ?: probDto?.daily?.temperatureMax?.getOrNull(i) ?: 18.0
-            val rawTMin = dailyDto?.temperatureMin?.getOrNull(i) ?: probDto?.daily?.temperatureMin?.getOrNull(i) ?: 10.0
+            val pIdx = probDailyIdxByDate[isoDate]
+            val dayHours = hourlyByDate[isoDate]
+            val rawDailyTMax = dailyDto?.temperatureMax?.getOrNull(i)
+            val rawTMax = rawDailyTMax
+                ?: pIdx?.let { probDto?.daily?.temperatureMax?.getOrNull(it) }
+                ?: dayHours?.maxOfOrNull { it.temperature }
+                ?: tempVal
+            val rawTMin = dailyDto?.temperatureMin?.getOrNull(i)
+                ?: pIdx?.let { probDto?.daily?.temperatureMin?.getOrNull(it) }
+                ?: dayHours?.minOfOrNull { it.temperature }
+                ?: tempVal
             val tMax = maxOf(rawTMax, rawTMin)
             val tMin = minOf(rawTMax, rawTMin)
-            val rawProbMax = probDailyByDate[isoDate] ?: probDailyList?.getOrNull(i) ?: 15
-            val precipSum = dailyDto?.precipitationSum?.getOrNull(i) ?: probDto?.daily?.precipitationSum?.getOrNull(i) ?: 0.0
-            val wMax = dailyDto?.windSpeedMax?.getOrNull(i) ?: probDto?.daily?.windSpeedMax?.getOrNull(i) ?: 20.0
-            val gMax = dailyDto?.windGustsMax?.getOrNull(i) ?: probDto?.daily?.windGustsMax?.getOrNull(i) ?: (wMax * 1.5)
-            val rawCode = dailyDto?.weatherCode?.getOrNull(i) ?: probDto?.daily?.weatherCode?.getOrNull(i) ?: 1
-            val sunrise = formatTimeFromIso(dailyDto?.sunrise?.getOrNull(i) ?: probDto?.daily?.sunrise?.getOrNull(i) ?: "", cityTz)
-            val sunset = formatTimeFromIso(dailyDto?.sunset?.getOrNull(i) ?: probDto?.daily?.sunset?.getOrNull(i) ?: "", cityTz)
-            val uv = dailyDto?.uvIndexMax?.getOrNull(i) ?: probDto?.daily?.uvIndexMax?.getOrNull(i) ?: 3.0
+            val rawProbMax = pIdx?.let { probDto?.daily?.precipitationProbabilityMax?.getOrNull(it) }
+                ?: dailyDto?.precipitationProbabilityMax?.getOrNull(i)
+                ?: dayHours?.maxOfOrNull { it.precipitationProbability }
+                ?: 0
+            val precipSum = dailyDto?.precipitationSum?.getOrNull(i)
+                ?: pIdx?.let { probDto?.daily?.precipitationSum?.getOrNull(it) }
+                ?: dayHours?.sumOf { it.precipitationAmount }
+                ?: 0.0
+            val wMax = dailyDto?.windSpeedMax?.getOrNull(i)
+                ?: pIdx?.let { probDto?.daily?.windSpeedMax?.getOrNull(it) }
+                ?: dayHours?.maxOfOrNull { it.windSpeed }
+                ?: windSpeedVal
+            val gMax = dailyDto?.windGustsMax?.getOrNull(i)
+                ?: pIdx?.let { probDto?.daily?.windGustsMax?.getOrNull(it) }
+                ?: dayHours?.maxOfOrNull { it.windGusts }
+                ?: (wMax * 1.4)
+            val rawCode = dailyDto?.weatherCode?.getOrNull(i)
+                ?: pIdx?.let { probDto?.daily?.weatherCode?.getOrNull(it) }
+                ?: dayHours?.maxByOrNull { it.precipitationAmount }?.weatherCode
+                ?: 3
+            val sunrise = formatTimeFromIso(
+                dailyDto?.sunrise?.getOrNull(i)?.takeIf { it.isNotBlank() }
+                    ?: pIdx?.let { probDto?.daily?.sunrise?.getOrNull(it) }
+                    ?: "",
+                cityTz
+            )
+            val sunset = formatTimeFromIso(
+                dailyDto?.sunset?.getOrNull(i)?.takeIf { it.isNotBlank() }
+                    ?: pIdx?.let { probDto?.daily?.sunset?.getOrNull(it) }
+                    ?: "",
+                cityTz
+            )
+            val rawUv = dailyDto?.uvIndexMax?.getOrNull(i)
+                ?: pIdx?.let { probDto?.daily?.uvIndexMax?.getOrNull(it) }
+            val isUvMaxAvailable = rawUv != null
+            val uv = rawUv ?: 0.0
 
+            val isSnowCode = rawCode in 71..77 || rawCode in 85..86
             val isRainCode = rawCode in 51..67 || rawCode in 80..82 || rawCode in 95..99
+            val isPrecipCode = isRainCode || isSnowCode
             val (effectiveCode, effectiveProbMax) = when {
-                isRainCode && rawProbMax < 25 && precipSum < 0.25 -> 3 to rawProbMax
-                isRainCode || precipSum >= 0.3 -> {
+                isPrecipCode && rawProbMax < 25 && precipSum < 0.25 -> 3 to rawProbMax
+                isPrecipCode || precipSum >= 0.3 -> {
                     val coherentProb = maxOf(
                         rawProbMax,
                         when {
@@ -1298,7 +1376,7 @@ class WeatherRepository @JvmOverloads constructor(
                             else -> 25
                         }
                     )
-                    (if (isRainCode) rawCode else 61) to coherentProb
+                    (if (isPrecipCode) rawCode else 61) to coherentProb
                 }
                 else -> rawCode to rawProbMax
             }
@@ -1308,13 +1386,36 @@ class WeatherRepository @JvmOverloads constructor(
             val aIdx = hourlyIdxByIsoPrefix["${isoDate}T14:00"] ?: -1
             val eIdx = hourlyIdxByIsoPrefix["${isoDate}T20:00"] ?: -1
 
-            val mTemp = if (mIdx >= 0) (hourlyDto?.temperature?.getOrNull(mIdx) ?: probDto?.hourly?.temperature?.getOrNull(mIdx)) else null
-            val aTemp = if (aIdx >= 0) (hourlyDto?.temperature?.getOrNull(aIdx) ?: probDto?.hourly?.temperature?.getOrNull(aIdx)) else null
-            val eTemp = if (eIdx >= 0) (hourlyDto?.temperature?.getOrNull(eIdx) ?: probDto?.hourly?.temperature?.getOrNull(eIdx)) else null
+            fun resolveSlotTemp(hIdx: Int): Double? {
+                if (hIdx < 0) return null
+                val iso = hTimesAll.getOrNull(hIdx)
+                return hourlyDto?.temperature?.getOrNull(hIdx)
+                    ?: iso?.let { probHourlyIdxByTime[it] }?.let { probDto?.hourly?.temperature?.getOrNull(it) }
+            }
+            fun resolveSlotHarmonizedCode(hIdx: Int): Int? {
+                if (hIdx < 0) return null
+                val iso = hTimesAll.getOrNull(hIdx)
+                val pHIdx = iso?.let { probHourlyIdxByTime[it] } ?: hIdx
+                val c = hourlyDto?.weatherCode?.getOrNull(hIdx)
+                    ?: probDto?.hourly?.weatherCode?.getOrNull(pHIdx)
+                    ?: return null
+                val pMm = hourlyDto?.precipitation?.getOrNull(hIdx)
+                    ?: probDto?.hourly?.precipitation?.getOrNull(pHIdx)
+                    ?: 0.0
+                val pPct = iso?.let { probHourlyByTime[it] }
+                    ?: probDto?.hourly?.precipitationProbability?.getOrNull(pHIdx)
+                    ?: hourlyDto?.precipitationProbability?.getOrNull(hIdx)
+                    ?: 0
+                return harmonizeWeatherCodeWithRain(c, pMm, pPct)
+            }
 
-            val mCode = if (mIdx >= 0) (hourlyDto?.weatherCode?.getOrNull(mIdx) ?: probDto?.hourly?.weatherCode?.getOrNull(mIdx)) else null
-            val aCode = if (aIdx >= 0) (hourlyDto?.weatherCode?.getOrNull(aIdx) ?: probDto?.hourly?.weatherCode?.getOrNull(aIdx)) else null
-            val eCode = if (eIdx >= 0) (hourlyDto?.weatherCode?.getOrNull(eIdx) ?: probDto?.hourly?.weatherCode?.getOrNull(eIdx)) else null
+            val mTemp = resolveSlotTemp(mIdx)
+            val aTemp = resolveSlotTemp(aIdx)
+            val eTemp = resolveSlotTemp(eIdx)
+
+            val mCode = resolveSlotHarmonizedCode(mIdx)
+            val aCode = resolveSlotHarmonizedCode(aIdx)
+            val eCode = resolveSlotHarmonizedCode(eIdx)
 
             val reliability = when (dayOffset) {
                 0 -> 96
@@ -1325,10 +1426,12 @@ class WeatherRepository @JvmOverloads constructor(
                 5 -> 71
                 else -> 66
             }
+            val usedDailyProbFallback = rawDailyTMax == null && pIdx != null
             val modelLabel = resolveDailyModelName(
                 source = source,
                 dayIndex = dayOffset,
-                isMetropolitanFrance = isFrenchCity
+                isMetropolitanFrance = isFrenchCity,
+                usedProbFallback = usedDailyProbFallback
             )
 
             dailyList.add(
@@ -1353,7 +1456,8 @@ class WeatherRepository @JvmOverloads constructor(
                     eveningTemp = eTemp ?: (tMin * 0.45 + tMax * 0.55),
                     reliabilityPercent = reliability,
                     modelName = modelLabel,
-                    hourlyBreakdown = hourlyByDate[isoDate]?.toList().orEmpty()
+                    hourlyBreakdown = dayHours?.toList().orEmpty(),
+                    isUvMaxAvailable = isUvMaxAvailable
                 )
             )
         }
@@ -1451,7 +1555,7 @@ class WeatherRepository @JvmOverloads constructor(
         for (i in times.indices) {
             val raw = times[i] ?: continue
             val parsedMs = try { isoFmt.parse(raw)?.time } catch (_: Exception) { null }
-            if (parsedMs != null && parsedMs >= nowMs - 14L * 60_000L) {
+            if (parsedMs != null && parsedMs >= nowMs - 2L * 60_000L) {
                 startIdx = i
                 break
             }
@@ -1571,7 +1675,7 @@ class WeatherRepository @JvmOverloads constructor(
             rawCode in 51..55 && (precipMm >= 0.25 || probPercent >= 55) -> 61
             rawCode == 55 && (precipMm >= 0.1 || probPercent >= 40) -> 61
             rawCode in 0..3 && precipMm >= 1.5 -> 63
-            rawCode in 0..3 && (precipMm >= 0.1 || probPercent >= 60) -> 61
+            rawCode in 0..3 && precipMm >= 0.15 -> 61
             else -> rawCode
         }
     }

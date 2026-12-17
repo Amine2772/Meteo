@@ -306,7 +306,10 @@ private fun DailyItemRow(
             }
 
             // Weather Icon & Rain Prob: Guarantee 100% coherence between rain icon and percentage badge
-            val isRainOrShowerIcon = forecast.weatherCode in 51..67 || forecast.weatherCode in 80..82 || forecast.weatherCode in 95..99
+            val isRainOrShowerIcon = forecast.weatherCode in 51..67 ||
+                forecast.weatherCode in 71..77 ||
+                forecast.weatherCode in 80..86 ||
+                forecast.weatherCode in 95..99
             val showRainProb = forecast.precipitationProbability >= 20 || (isRainOrShowerIcon && forecast.precipitationProbability > 0)
             val displayWeatherCode = if (isRainOrShowerIcon && !showRainProb) 3 else forecast.weatherCode
 
@@ -600,8 +603,12 @@ private fun DailyItemRow(
                                 softWrap = false
                             )
                         }
-                        val uvLabel = remember(forecast.uvIndexMax) {
-                            "UV max ${String.format(Locale.FRANCE, "%.1f", forecast.uvIndexMax)}"
+                        val uvLabel = remember(forecast.uvIndexMax, forecast.isUvMaxAvailable) {
+                            if (forecast.isUvMaxAvailable) {
+                                "UV max ${String.format(Locale.FRANCE, "%.1f", forecast.uvIndexMax)}"
+                            } else {
+                                "UV max N/D"
+                            }
                         }
                         Text(
                             text = uvLabel,
@@ -609,7 +616,7 @@ private fun DailyItemRow(
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = if (forecast.uvIndexMax >= 6.0) ext.accentAmber else ext.textSecondary,
+                            color = if (forecast.isUvMaxAvailable && forecast.uvIndexMax >= 6.0) ext.accentAmber else ext.textSecondary,
                             maxLines = 1,
                             softWrap = false
                         )

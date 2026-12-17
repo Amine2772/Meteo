@@ -212,7 +212,9 @@ object WeatherFormatters {
             windKmh < 62.0 -> "Grand frais" to "Marche contre le vent gênée"
             windKmh < 75.0 -> "Coup de vent" to "Branches brisées"
             windKmh < 89.0 -> "Fort coup de vent" to "Dégâts légers aux toitures"
-            else -> "Tempête" to "Dégâts importants"
+            windKmh < 103.0 -> "Tempête" to "Arbres déracinés, dégâts importants"
+            windKmh < 118.0 -> "Violente tempête" to "Dégâts généralisés aux structures"
+            else -> "Ouragan" to "Dégâts majeurs, danger extrême"
         }
     }
 }

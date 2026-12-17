@@ -14,7 +14,7 @@ enum class WeatherSource(
         id = "meteofrance",
         displayName = "AROME HD (Météo-France)",
         shortName = "AROME HD",
-        description = "Modèle à maille fine de Météo-France (0–48h) relayé par ARPEGE (J+2 à J+7) via Open-Meteo, référence pour la France métropolitaine",
+        description = "Modèle à maille fine de Météo-France (AROME 0–48h, ARPEGE J+2–J+3) relayé par Multi-Sources Open-Meteo au-delà de J+3, référence pour la France métropolitaine",
         resolution = "1.3 km"
     ),
     BEST_MATCH(
@@ -71,7 +71,8 @@ data class AirQuality(
     val mugwortPollen: Double? = null,
     val olivePollen: Double? = null,
     val ragweedPollen: Double? = null,
-    val isAvailable: Boolean = true
+    val isAvailable: Boolean = true,
+    val isUvAvailable: Boolean = true
 ) {
     /**
      * Returns a WCAG-readable badge tint tailored for Dark or Light surfaces
@@ -103,7 +104,8 @@ data class AirQuality(
             o3 = 0.0,
             so2 = 0.0,
             uvIndex = 0.0,
-            isAvailable = false
+            isAvailable = false,
+            isUvAvailable = false
         )
 
         /**
@@ -125,7 +127,8 @@ data class AirQuality(
             mugwortPollen: Double? = null,
             olivePollen: Double? = null,
             ragweedPollen: Double? = null,
-            isAvailable: Boolean = true
+            isAvailable: Boolean = true,
+            isUvAvailable: Boolean = true
         ): AirQuality {
             val safeEaqi = eaqi.coerceAtLeast(0)
             val (name, color, advice) = when {
@@ -177,7 +180,8 @@ data class AirQuality(
                 mugwortPollen = mugwortPollen,
                 olivePollen = olivePollen,
                 ragweedPollen = ragweedPollen,
-                isAvailable = isAvailable
+                isAvailable = isAvailable,
+                isUvAvailable = isUvAvailable
             )
         }
     }
@@ -206,7 +210,10 @@ data class CurrentConditions(
     val plateauTemperature: Double = temperature,
     val plateauVisibilityMeters: Double = 10000.0,
     val hasLivePlateauProbe: Boolean = false,
-    val isSoilTelemetryEstimated: Boolean = false
+    val isSoilTelemetryEstimated: Boolean = false,
+    val isVisibilityAvailable: Boolean = true,
+    val stationElevationM: Int = valleyElevationMeters,
+    val stationSurfacePressureHpa: Double = surfacePressure
 )
 
 @Immutable
@@ -313,11 +320,16 @@ data class ModelConsensusSummary(
          */
         fun compute(cityId: String, reports: Map<WeatherSource, MeruWeatherReport>): ModelConsensusSummary {
             val orderedSources = listOf(WeatherSource.AROME_HD, WeatherSource.BEST_MATCH, WeatherSource.ECMWF)
+            val byEffectiveSource = linkedMapOf<WeatherSource, MeruWeatherReport>()
+            for (src in orderedSources) {
+                val rep = reports[src] ?: continue
+                byEffectiveSource.putIfAbsent(rep.activeSource, rep)
+            }
             val entries = orderedSources.mapNotNull { src ->
-                val rep = reports[src] ?: return@mapNotNull null
+                val rep = byEffectiveSource[src] ?: return@mapNotNull null
                 val today = rep.daily.firstOrNull()
                 ModelComparisonEntry(
-                    source = src,
+                    source = rep.activeSource,
                     currentTemp = rep.current.temperature,
                     todayMinTemp = today?.tempMin ?: rep.current.temperature,
                     todayMaxTemp = today?.tempMax ?: rep.current.temperature,
@@ -387,7 +399,8 @@ data class DailyForecast(
     val eveningTemp: Double = (tempMin * 0.45 + tempMax * 0.55),
     val reliabilityPercent: Int = 92,
     val modelName: String = "AROME HD / ARPEGE",
-    val hourlyBreakdown: List<HourlyForecast> = emptyList()
+    val hourlyBreakdown: List<HourlyForecast> = emptyList(),
+    val isUvMaxAvailable: Boolean = true
 )
 
 @Immutable
@@ -412,5 +425,6 @@ data class MeruWeatherReport(
     val spaceWeather: SpaceWeatherInfo = SpaceWeatherInfo(),
     val climateArchive: ClimateArchiveSummary? = null,
     val timezoneId: String = "Europe/Paris",
-    val minutely15Rain: List<MinutelyRainSlot> = emptyList()
+    val minutely15Rain: List<MinutelyRainSlot> = emptyList(),
+    val officialVigilance: VigilanceLevel = generalVigilance
 )

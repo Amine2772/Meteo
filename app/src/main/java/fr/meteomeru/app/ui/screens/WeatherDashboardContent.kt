@@ -181,7 +181,7 @@ internal fun LazyListScope.weatherDashboardItems(
                     WeatherHeroCard(
                         current = report.current,
                         todayForecast = report.daily.firstOrNull(),
-                        activeSource = selectedSource,
+                        activeSource = report.activeSource,
                         lastUpdated = report.lastUpdated,
                         effects3DEnabled = effects3DEnabled,
                         freezeHeroMotion = freezeHeroMotionProvider(),
@@ -233,7 +233,7 @@ internal fun LazyListScope.weatherDashboardItems(
             WeatherHeroCard(
                 current = report.current,
                 todayForecast = report.daily.firstOrNull(),
-                activeSource = selectedSource,
+                activeSource = report.activeSource,
                 lastUpdated = report.lastUpdated,
                 effects3DEnabled = effects3DEnabled,
                 freezeHeroMotion = freezeHeroMotionProvider(),
@@ -287,7 +287,7 @@ internal fun LazyListScope.weatherDashboardItems(
     item(key = "${city.id}_curves", contentType = "curves") {
         WeatherCurvesCard(
             hourly = report.hourly,
-            activeSource = selectedSource,
+            activeSource = report.activeSource,
             onInteractionActiveChange = onNestedGestureActiveChange
         )
     }
@@ -324,14 +324,15 @@ internal fun LazyListScope.weatherDashboardItems(
         MetricsWindSection(
             current = report.current,
             hourly = report.hourly,
-            activeSource = selectedSource
+            activeSource = report.activeSource
         )
     }
 
     item(key = "${city.id}_metrics_precip_hum", contentType = "metrics_pair") {
         MetricsPrecipHumidityRow(
             current = report.current,
-            hourly = report.hourly
+            hourly = report.hourly,
+            isLocalGpsCity = city.isGps
         )
     }
 
@@ -420,7 +421,7 @@ internal fun LazyListScope.weatherDashboardItems(
                                 city = city,
                                 spaceWeather = report.spaceWeather,
                                 timezoneId = report.timezoneId,
-                                activeSource = selectedSource
+                                activeSource = report.activeSource
                             )
                         }
                     }
@@ -437,7 +438,7 @@ internal fun LazyListScope.weatherDashboardItems(
                         city = city,
                         spaceWeather = report.spaceWeather,
                         timezoneId = report.timezoneId,
-                        activeSource = selectedSource
+                        activeSource = report.activeSource
                     )
                 }
             }
@@ -530,7 +531,7 @@ internal fun LazyListScope.weatherDashboardItems(
                                 city = city,
                                 spaceWeather = report.spaceWeather,
                                 timezoneId = report.timezoneId,
-                                activeSource = selectedSource
+                                activeSource = report.activeSource
                             )
                         }
                     }
@@ -547,7 +548,7 @@ internal fun LazyListScope.weatherDashboardItems(
                         city = city,
                         spaceWeather = report.spaceWeather,
                         timezoneId = report.timezoneId,
-                        activeSource = selectedSource
+                        activeSource = report.activeSource
                     )
                 }
             }
@@ -557,7 +558,7 @@ internal fun LazyListScope.weatherDashboardItems(
     // Footer note (100% ad-free experience)
     item(key = "${city.id}_footer", contentType = "footer") {
         FooterInfoCard(
-            source = selectedSource,
+            source = report.activeSource,
             cityName = report.cityName,
             department = report.department,
             onOpenSettings = onOpenSettings
