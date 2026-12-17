@@ -608,13 +608,11 @@ fun WeatherHeroCard(
                             val isOiseClimateZone = remember(city.id, city.latitude, city.longitude, city.postalCode) {
                                 ClimateArchiveService.isOiseOrBassinParisien(city)
                             }
-                            val seasonalDeviation = remember(todayForecast.tempMax, todayForecast.tempMin, isOiseClimateZone) {
+                            val seasonalDeviation = remember(todayForecast.tempMax, todayForecast.tempMin, isOiseClimateZone, city.postalCode, city.latitude, city.longitude) {
                                 if (!isOiseClimateZone) return@remember null
-                                val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Paris"))
-                                val month = cal.get(java.util.Calendar.MONTH).coerceIn(0, 11)
-                                val monthlyNormalMean = ClimateArchiveService.MONTHLY_MEAN_TEMP_OISE[month]
+                                val normalMean = ClimateArchiveService.computeDailyNormalMeanTemp(city)
                                 val todayMean = (todayForecast.tempMax + todayForecast.tempMin) / 2.0
-                                todayMean - monthlyNormalMean
+                                todayMean - normalMean
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically) {

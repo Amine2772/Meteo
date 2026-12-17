@@ -68,14 +68,15 @@ interface OpenMeteoApi {
     ): ForecastResponseDto
 
     /**
-     * Ultra-lightweight plateau probe (~200 m elevation, 3 km north on Pays de Thelle plateau)
-     * used to detect thermal inversions and valley fog trapping in the Esches valley (Méru ~100 m).
+     * Plateau probe (~3 km north on Pays de Thelle crest, native DEM elevation)
+     * used strictly for Méru / Esches valley thermal inversion detection.
      */
     @GET("v1/forecast")
     suspend fun getPlateauProbe(
         @Query("latitude") latitude: Double = 49.2642,
         @Query("longitude") longitude: Double = 2.1350,
-        @Query("elevation") elevation: Double = 200.0,
+        @Query("elevation") elevation: Double? = null,
+        @Query("models") models: String? = null,
         @Query("current") current: String = "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,visibility",
         @Query("timezone") timezone: String = "Europe/Paris"
     ): ForecastResponseDto

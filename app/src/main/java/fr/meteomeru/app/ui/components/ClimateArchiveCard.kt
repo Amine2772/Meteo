@@ -296,8 +296,17 @@ fun ClimateArchiveCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
+                            val isSingleYearEra5Ref = archive.normalsSourceLabel.contains("Référence ERA5 locale", ignoreCase = true)
                             val rainSummary = if (archive.hasLocalNormals && safeRainNorm > 0.0) {
-                                "Cumul ${archive.monthName} : ${safeRainAcc.roundToInt()} mm / ${safeRainNorm.roundToInt()} mm normaux"
+                                if (hasProratedWindow && observedDays < totalDays) {
+                                    if (isSingleYearEra5Ref) {
+                                        "Cumul ${observedDays}j : ${safeRainAcc.roundToInt()} mm (att. ~${expectedRainToDate.roundToInt()} mm • réf. N-1)"
+                                    } else {
+                                        "Cumul ${observedDays}j : ${safeRainAcc.roundToInt()} mm (att. ~${expectedRainToDate.roundToInt()} / ${safeRainNorm.roundToInt()} mm)"
+                                    }
+                                } else {
+                                    "Cumul ${archive.monthName} : ${safeRainAcc.roundToInt()} mm / ${safeRainNorm.roundToInt()} mm normaux"
+                                }
                             } else {
                                 "Cumul ${archive.monthName} (ERA5) : ${safeRainAcc.roundToInt()} mm"
                             }
@@ -372,8 +381,17 @@ fun ClimateArchiveCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
+                            val isSingleYearEra5Ref = archive.normalsSourceLabel.contains("Référence ERA5 locale", ignoreCase = true)
                             val sunSummary = if (archive.hasLocalNormals && safeSunNorm > 0.0) {
-                                "Ensoleillement ${archive.monthName} : ${safeSunAcc.roundToInt()} h / ${safeSunNorm.roundToInt()} h normales"
+                                if (hasProratedWindow && observedDays < totalDays) {
+                                    if (isSingleYearEra5Ref) {
+                                        "Soleil ${observedDays}j : ${safeSunAcc.roundToInt()} h (att. ~${expectedSunToDate.roundToInt()} h • réf. N-1)"
+                                    } else {
+                                        "Soleil ${observedDays}j : ${safeSunAcc.roundToInt()} h (att. ~${expectedSunToDate.roundToInt()} / ${safeSunNorm.roundToInt()} h)"
+                                    }
+                                } else {
+                                    "Ensoleillement ${archive.monthName} : ${safeSunAcc.roundToInt()} h / ${safeSunNorm.roundToInt()} h normales"
+                                }
                             } else {
                                 "Ensoleillement ${archive.monthName} (ERA5) : ${safeSunAcc.roundToInt()} h"
                             }

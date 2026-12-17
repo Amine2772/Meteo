@@ -436,8 +436,9 @@ class WeatherRepository @JvmOverloads constructor(
 
         val isFrenchCity = isMetropolitanFrance(location)
         val targetTimezone = if (isFrenchCity) "Europe/Paris" else "auto"
-        val isOiseOrMeru = location.isDefault ||
-            (isFrenchCity && (location.postalCode.startsWith("60") || location.department.contains("60")))
+        val isMeruOrEschesValley = location.isDefault ||
+            location.postalCode == "60110" ||
+            (lat in 49.18..49.30 && lon in 2.04..2.22)
 
         // Deduplicate concurrent silent fetches by (city, source, rounded GPS coords, auxiliary telemetry),
         // while explicit manual forceRefresh ALWAYS starts fresh so it never attaches to a cancelled request.
@@ -560,17 +561,23 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
-            // Async fetch Plateau Probe (+3 km North, elevation=200m on Pays de Thelle plateau)
-            // ONLY for Méru / Oise where the Esches valley — Pays de Thelle topography applies
+            // Async fetch Plateau Probe (+3 km North on Pays de Thelle crest, native DEM & active model)
+            // Strictly scoped to Méru / Esches valley where the valley–plateau topography applies
             val plateauDeferred = async {
-                if (includeAqiAndPlateau && isOiseOrMeru) {
+                if (includeAqiAndPlateau && isMeruOrEschesValley) {
                     kotlinx.coroutines.withTimeoutOrNull(4000L) {
                         try {
                             val plateauLat = round((lat + 0.027) * 10000.0) / 10000.0
+                            val plateauModel = when (source) {
+                                WeatherSource.AROME_HD -> "meteofrance_seamless"
+                                WeatherSource.ECMWF -> "ecmwf_ifs025"
+                                WeatherSource.BEST_MATCH -> null
+                            }
                             weatherApi.getPlateauProbe(
                                 latitude = plateauLat,
                                 longitude = lon,
-                                elevation = 200.0,
+                                elevation = null,
+                                models = plateauModel,
                                 timezone = targetTimezone
                             )
                         } catch (ce: kotlinx.coroutines.CancellationException) {

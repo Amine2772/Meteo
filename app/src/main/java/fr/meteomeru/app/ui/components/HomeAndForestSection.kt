@@ -297,6 +297,11 @@ fun computeVentilationAndHomeComfort(
             "Humidité absolue ext. : $absFormatted g/m³ (${current.humidity}% à $tExtFmt) → Privilégiez l'aération matinale ou en soirée pour conserver la fraîcheur.",
             WeatherAmber
         )
+        projectedRh19C < 35 -> Triple(
+            "Aérer 5 min (air très sec ~${projectedRh19C}% une fois chauffé)",
+            "Humidité absolue ext. basse ($absFormatted g/m³ à $tExtFmt) → Renouvelez l'air brièvement mais évitez de trop assécher l'intérieur à $ref19Fmt (< 35%).",
+            WeatherCyan
+        )
         projectedRh19C <= 60 -> Triple(
             "Aérer 10 min fera passer l'air intérieur à ~${projectedRh19C}% d'humidité (Air sain)",
             "Humidité absolue ext. : $absFormatted g/m³ (${current.humidity}% à $tExtFmt) → Air sec et sain une fois chauffé à $ref19Fmt.",
@@ -329,6 +334,11 @@ fun computeVentilationAndHomeComfort(
             "Pluie oblique sous rafales ($maxGust8hFmt) : fort bruit de tambourinement & risque d'infiltration sur fenêtres de toit.",
             Color(0xFFEF4444)
         )
+        maxGustNext8h >= 55.0 || current.weatherCode in listOf(95, 96, 99) -> Triple(
+            "Fermeture préventive (fortes rafales / orage)",
+            "Bourrasques attendues ($maxGust8hFmt) : verrouillez les fenêtres de toit pour éviter tout arrachement ou entrée brutale d'air.",
+            Color(0xFFEF4444)
+        )
         current.precipitation >= 0.35 || maxRainNext8h >= 0.5 || (isRainingNowOrSoon && maxGustNext8h >= 32.0) -> Triple(
             "Bruit d'impact modéré sur vitrages",
             "Pluie modérée & rafales à $maxGust8hFmt : passez les fenêtres de toit en position ventilation sécurisée.",
@@ -347,9 +357,14 @@ fun computeVentilationAndHomeComfort(
         )
     }
 
-    // 3. Indice de Déperdition Thermique Éolienne
-    val isColdOrWet = current.temperature <= 13.5 || current.precipitation >= 0.1
+    // 3. Indice de Déperdition Thermique Éolienne (uniquement pertinent en contexte frais T <= 15°C)
+    val isColdOrWet = current.temperature <= 13.5 || (current.temperature <= 15.0 && current.precipitation >= 0.1)
     val (thermalBadge, thermalDetail, thermalColor) = when {
+        current.temperature > 15.0 -> Triple(
+            "Déperdition chauffage : Nulle ($tExtFmt extérieur)",
+            "Température extérieure douce ($tExtFmt) : aucune perte thermique hivernale significative des parois.",
+            Color(0xFF10B981)
+        )
         (current.windSpeed >= 25.0 || current.windGusts >= 45.0) && isColdOrWet -> Triple(
             "Déperdition thermique : Élevée (vent + pluie froide)",
             "Le vent ($curWindFmt, raf. $curGustFmt) accélère le refroidissement des combles et murs par infiltration d'air.",
@@ -421,12 +436,13 @@ fun computeForestAndSoilTelemetry(
         )
     }
 
-    // 2. Détecteur du créneau « Accalmie après la pluie » (Pluie 0% ET Vent < 15 km/h dans les 24h)
+    // 2. Détecteur du créneau « Accalmie après la pluie » (priorité heures de jour dans les 24h)
     val hadOrWillHaveRain = rain24hSum >= 0.2 || current.precipitation > 0.0 || slice24.any { it.precipitationProbability >= 35 }
+    val walkCandidateHours = slice24.filter { it.isDay }.ifEmpty { slice24 }
     var strictCalmRun = mutableListOf<HourlyForecast>()
     var bestStrictRun = emptyList<HourlyForecast>()
 
-    for (h in slice24) {
+    for (h in walkCandidateHours) {
         val isZeroRain = h.precipitationProbability == 0 || (h.precipitationAmount == 0.0 && h.precipitationProbability <= 10)
         val isLightWind = h.windSpeed < 15.0
         if (isZeroRain && isLightWind) {
@@ -448,27 +464,27 @@ fun computeForestAndSoilTelemetry(
         if (hadOrWillHaveRain) {
             Triple(
                 "Créneau « Accalmie après la pluie » : $startLbl – $endLbl (Pluie 0% • Vent ${WeatherFormatters.formatWindSpeed(minW, units.windSpeed)})",
-                "Fenêtre sèche et calme après l'humidité (vent < $windThresholdFmt) : conditions agréables en sous-bois.",
+                "Fenêtre diurne sèche et calme (vent < $windThresholdFmt) : conditions agréables en sous-bois.",
                 Color(0xFF10B981)
             )
         } else {
             Triple(
                 "Créneau balade le plus calme : $startLbl – $endLbl (Pluie 0% • Vent ${WeatherFormatters.formatWindSpeed(minW, units.windSpeed)})",
-                "Temps sec et vent faible (< $windThresholdFmt) : conditions paisibles pour marcher en sous-bois.",
+                "Temps sec de jour et vent faible (< $windThresholdFmt) : conditions paisibles pour marcher en sous-bois.",
                 Color(0xFF10B981)
             )
         }
     } else {
-        // Find the calmest relative hour in the next 24h
-        val bestFallback = slice24.minByOrNull { it.precipitationProbability * 1.5 + it.windSpeed }
+        // Find the calmest relative hour in the next 24h daytime slots
+        val bestFallback = walkCandidateHours.minByOrNull { it.precipitationProbability * 1.5 + it.windSpeed }
         if (bestFallback != null && bestFallback.precipitationAmount == 0.0 && bestFallback.windSpeed <= 20.0) {
             val hStart = bestFallback.hourLabel
             val hNum = hStart.removeSuffix("h").toIntOrNull() ?: 14
             val hEnd = String.format(Locale.FRANCE, "%02dh", (hNum + 2) % 24)
             Triple(
                 "Créneau d'accalmie relative : $hStart – $hEnd (Pluie ${bestFallback.precipitationProbability}% • Vent ${WeatherFormatters.formatWindSpeed(bestFallback.windSpeed, units.windSpeed)})",
-                if (hadOrWillHaveRain) "Fenêtre la plus calme après l'humidité : conditions plus favorables en sous-bois."
-                else "Fenêtre la plus paisible des prochaines 24h pour une sortie nature.",
+                if (hadOrWillHaveRain) "Fenêtre la plus calme de jour après l'humidité : conditions plus favorables en sous-bois."
+                else "Fenêtre diurne la plus paisible des prochaines 24h pour une sortie nature.",
                 WeatherCyan
             )
         } else {
@@ -480,21 +496,19 @@ fun computeForestAndSoilTelemetry(
         }
     }
 
-    // 3. Risque résiduel en sous-bois (maintenu 12h après des rafales fortes >= 55 km/h)
-    val next12hMaxGust = slice24.take(12).maxOfOrNull { it.windGusts } ?: 0.0
-    val peakGust12h = maxOf(
-        current.past12hMaxGusts,
-        current.windGusts,
-        todayForecast?.windGustsMax ?: 0.0,
-        next12hMaxGust
-    ).roundToInt()
+    // 3. Risque résiduel en sous-bois : séparer rafales passées (-12h) et rafales prévues (+12h)
+    val pastPeakGust = maxOf(current.past12hMaxGusts, current.windGusts).roundToInt()
+    val futurePeakGust = (slice24.take(12).maxOfOrNull { it.windGusts } ?: current.windGusts).roundToInt()
+    val peakGust12h = maxOf(pastPeakGust, futurePeakGust)
     val hasResidualRisk = peakGust12h >= 55
+    val pastGustFmt = WeatherFormatters.formatWindSpeed(pastPeakGust.toDouble(), units.windSpeed)
+    val futureGustFmt = WeatherFormatters.formatWindSpeed(futurePeakGust.toDouble(), units.windSpeed)
     val peakGust12hFmt = WeatherFormatters.formatWindSpeed(peakGust12h.toDouble(), units.windSpeed)
 
-    val residualBadge = if (hasResidualRisk) {
-        "Prudence sous-bois : branches fragilisées par les rafales récentes ($peakGust12hFmt)"
-    } else {
-        "Sous-bois sécurisés : aucune rafale violente sur 12h (max $peakGust12hFmt)"
+    val residualBadge = when {
+        pastPeakGust >= 55 -> "Prudence sous-bois : branches fragilisées par les rafales récentes ($pastGustFmt)"
+        futurePeakGust >= 55 -> "Rafales fortes prévues ($futureGustFmt) : évitez les secteurs boisés"
+        else -> "Sous-bois sécurisés : rafales modérées (max $peakGust12hFmt sur 24h)"
     }
 
     return ForestTrailTelemetryData(

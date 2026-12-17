@@ -34,6 +34,7 @@ object ClimateArchiveService {
     private val OISE_BASSIN_PARISIEN_PREFIXES = setOf(
         "60", "95", "75", "77", "78", "91", "92", "93", "94", "80", "02"
     )
+    private val PARIS_PETITE_COURONNE_PREFIXES = setOf("75", "92", "93", "94")
 
     // Verified Météo-France 1991-2020 Monthly Normals strictly for Oise / Bassin Parisien (Beauvais-Tillé / Méru):
     // Pair(Monthly normal rainfall in mm, Monthly normal sunshine in hours)
@@ -52,10 +53,67 @@ object ClimateArchiveService {
         67.0 to 56.0    // Décembre
     )
 
+    // Verified Météo-France 1991-2020 Monthly Normals for Paris-Montsouris & Petite Couronne:
+    private val MONTHLY_NORMALS_PARIS = arrayOf(
+        47.6 to 62.5,   // Janvier
+        41.8 to 79.2,   // Février
+        45.2 to 128.9,  // Mars
+        45.8 to 166.0,  // Avril
+        69.0 to 193.8,  // Mai
+        54.3 to 202.1,  // Juin
+        59.4 to 212.2,  // Juillet
+        58.0 to 212.1,  // Août
+        44.7 to 167.9,  // Septembre
+        55.2 to 117.8,  // Octobre
+        54.3 to 67.7,   // Novembre
+        62.6 to 51.4    // Décembre
+    )
+
     // Verified monthly mean temperatures (°C) 1991-2020 strictly for Oise / Nord-Bassin Parisien
     val MONTHLY_MEAN_TEMP_OISE = doubleArrayOf(
         4.1, 4.7, 7.6, 10.3, 13.8, 16.9, 19.0, 18.8, 15.6, 11.9, 7.4, 4.7
     )
+
+    // Verified monthly mean temperatures (°C) 1991-2020 for Paris-Montsouris / Petite Couronne (urban heat island)
+    val MONTHLY_MEAN_TEMP_PARIS = doubleArrayOf(
+        5.4, 6.0, 9.2, 12.2, 15.7, 18.8, 20.9, 20.8, 17.2, 13.3, 8.8, 5.9
+    )
+
+    fun isParisPetiteCouronne(location: CityLocation): Boolean {
+        if (location.id.startsWith("int_") || location.region == "Outre-Mer") return false
+        val inParisCore = location.latitude in 48.72..48.98 && location.longitude in 2.18..2.54
+        if (!inParisCore) return false
+        val cpPrefix = location.postalCode.take(2)
+        return cpPrefix in PARIS_PETITE_COURONNE_PREFIXES ||
+            location.department.contains("Paris", ignoreCase = true) ||
+            (location.latitude in 48.80..48.91 && location.longitude in 2.24..2.43)
+    }
+
+    /**
+     * Computes daily linearly-interpolated 1991-2020 normal mean temperature (°C) between mid-month nodes
+     * so seasonal deviation never jumps abruptly on the 1st of each month, and separates Paris vs Oise.
+     */
+    fun computeDailyNormalMeanTemp(
+        location: CityLocation,
+        monthZeroBased: Int? = null,
+        dayOfMonth: Int? = null
+    ): Double {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("Europe/Paris"))
+        val m = (monthZeroBased ?: cal.get(Calendar.MONTH)).coerceIn(0, 11)
+        val d = (dayOfMonth ?: cal.get(Calendar.DAY_OF_MONTH)).coerceIn(1, 31)
+        val table = if (isParisPetiteCouronne(location)) MONTHLY_MEAN_TEMP_PARIS else MONTHLY_MEAN_TEMP_OISE
+        return if (d == 15) {
+            table[m]
+        } else if (d < 15) {
+            val prevIdx = (m + 11) % 12
+            val t = (d + 15.0) / 30.0
+            round((table[prevIdx] + (table[m] - table[prevIdx]) * t) * 10.0) / 10.0
+        } else {
+            val nextIdx = (m + 1) % 12
+            val t = (d - 15.0) / 30.0
+            round((table[m] + (table[nextIdx] - table[m]) * t) * 10.0) / 10.0
+        }
+    }
 
     private val MONTH_NAMES_FR = arrayOf(
         "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
@@ -220,8 +278,10 @@ object ClimateArchiveService {
         val count = minOf(times.size, maxTemps.size, minTemps.size)
         for (i in 0 until count) {
             val iso = times[i] ?: continue
-            val dayPart = iso.substringAfterLast('-').toIntOrNull()
-            val dayLabel = if (dayPart != null) "le $dayPart ${SHORT_MONTH_FR[monthIdx]}" else iso
+            val isoParts = iso.split('-')
+            val isoMonthIdx = isoParts.getOrNull(1)?.toIntOrNull()?.minus(1)?.coerceIn(0, 11) ?: monthIdx
+            val dayPart = isoParts.getOrNull(2)?.take(2)?.toIntOrNull()
+            val dayLabel = if (dayPart != null) "le $dayPart ${SHORT_MONTH_FR[isoMonthIdx]}" else iso
             val tMax = maxTemps[i]
             val tMin = minTemps[i]
             if (tMax != null && tMax > bestHigh) {
@@ -272,7 +332,10 @@ object ClimateArchiveService {
         val pastSunList = archiveDto?.daily?.sunshineDuration?.filterNotNull().orEmpty()
         val pastRain = pastRainList.sum()
         val pastSunSec = pastSunList.sum()
-        val observedEra5Days = maxOf(pastRainList.size, pastSunList.size)
+        // Account for Open-Meteo ERA5 ~2–5 day publication lag cleanly using non-null observation counts
+        val observedEra5Days = if (pastRainList.isNotEmpty() || pastSunList.isNotEmpty()) {
+            pastRainList.size.takeIf { it > 0 } ?: pastSunList.size
+        } else 0
         val observedDaysCount = (observedEra5Days + 1).coerceIn(1, dayOfMonth)
         val accumulatedRainMm = round((pastRain + todayRainMm) * 10.0) / 10.0
         val accumulatedSunHours = round(((pastSunSec + todaySunSec) / 3600.0) * 10.0) / 10.0
@@ -304,7 +367,13 @@ object ClimateArchiveService {
         }
 
         // Oise / Bassin Parisien: real ERA5 month-to-date accumulation compared to verified Météo-France 1991-2020 normals
-        val (normalRainMm, normalSunHours) = MONTHLY_NORMALS_OISE[monthIdx]
+        val isParisStation = isParisPetiteCouronne(location)
+        val (normalRainMm, normalSunHours) = if (isParisStation) MONTHLY_NORMALS_PARIS[monthIdx] else MONTHLY_NORMALS_OISE[monthIdx]
+        val regionalLabel = if (isParisStation) {
+            "ERA5 & Normales Météo-France 1991-2020 (Paris)"
+        } else {
+            "ERA5 & Normales Météo-France 1991-2020 (Oise)"
+        }
 
         ClimateArchiveSummary(
             dayMonthLabel = "$dayOfMonth ${SHORT_MONTH_FR[monthIdx]}",
@@ -319,7 +388,7 @@ object ClimateArchiveService {
             monthSunshineNormalHours = normalSunHours,
             hasLocalNormals = true,
             hasHistoricalRecords = observedExtremes != null,
-            normalsSourceLabel = "ERA5 & Normales Météo-France 1991-2020 (Oise)",
+            normalsSourceLabel = regionalLabel,
             observedHighDateLabel = observedExtremes?.highDateLabel,
             observedLowDateLabel = observedExtremes?.lowDateLabel,
             observedDaysCount = observedDaysCount,

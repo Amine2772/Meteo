@@ -126,39 +126,41 @@ fun AirQualityDetailDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
+                    // Uniform WHO 2021 short-term guideline normalization:
+                    // ratio 0.50 = 100% of WHO limit; Amber > 0.40 (80% WHO); Red > 0.70 (140% WHO)
                     PollutantRow(
                         label = "Particules fines (PM2.5)",
                         value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.pm25),
                         reference = "Seuil OMS 2021 (24h) : < 15 µg/m³",
-                        ratio = (airQuality.pm25 / 35.0).toFloat().coerceIn(0f, 1f)
+                        ratio = (airQuality.pm25 / 30.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
                         label = "Particules (PM10)",
                         value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.pm10),
                         reference = "Seuil OMS 2021 (24h) : < 45 µg/m³",
-                        ratio = (airQuality.pm10 / 50.0).toFloat().coerceIn(0f, 1f)
+                        ratio = (airQuality.pm10 / 90.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
                         label = "Dioxyde d'azote (NO₂)",
                         value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.no2),
                         reference = "Seuil OMS 2021 (24h) : < 25 µg/m³ • Trafic & combustion",
-                        ratio = (airQuality.no2 / 100.0).toFloat().coerceIn(0f, 1f)
+                        ratio = (airQuality.no2 / 50.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
                         label = "Ozone (O₃)",
                         value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.o3),
                         reference = "Seuil OMS 2021 (8h) : < 100 µg/m³ • Formé sous ensoleillement",
-                        ratio = (airQuality.o3 / 120.0).toFloat().coerceIn(0f, 1f)
+                        ratio = (airQuality.o3 / 200.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
                         label = "Dioxyde de soufre (SO₂)",
                         value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.so2),
                         reference = "Seuil OMS 2021 (24h) : < 40 µg/m³ • Industrie & chauffage",
-                        ratio = (airQuality.so2 / 40.0).toFloat().coerceIn(0f, 1f)
+                        ratio = (airQuality.so2 / 80.0).toFloat().coerceIn(0f, 1f)
                     )
                 }
 

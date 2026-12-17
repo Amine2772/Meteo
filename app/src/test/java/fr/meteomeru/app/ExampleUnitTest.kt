@@ -3179,6 +3179,239 @@ class ExampleUnitTest {
     bus.consume(second.seq)
     assertNull(bus.pendingRequest.value)
   }
+
+  @Test
+  fun scientificFix_lot1_beaufortBarometerAndConsensusDedup() {
+    assertEquals("Violente tempête", fr.meteomeru.app.ui.util.WeatherFormatters.getBeaufortScale(105.0).first)
+    assertEquals("Ouragan", fr.meteomeru.app.ui.util.WeatherFormatters.getBeaufortScale(125.0).first)
+
+    val highAltitude = fr.meteomeru.app.util.LocalBarometerSensorHelper.computeMedianValidPressure(
+      listOf(700f, 701f, 699f)
+    )
+    assertNotNull("High-altitude barometer reading around 700 hPa must be accepted", highAltitude)
+    assertEquals(700.0, highAltitude!!, 0.01)
+
+    val base = createTestSampleReport(WeatherSource.BEST_MATCH)
+    val dupedBest = base.copy(activeSource = WeatherSource.BEST_MATCH)
+    val ecmwf = base.copy(activeSource = WeatherSource.ECMWF)
+    val consensus = fr.meteomeru.app.data.model.ModelConsensusSummary.compute(
+      cityId = "test_tokyo",
+      reports = mapOf(
+        WeatherSource.AROME_HD to dupedBest,
+        WeatherSource.BEST_MATCH to base,
+        WeatherSource.ECMWF to ecmwf
+      )
+    )
+    assertEquals("Duplicate resolved BEST_MATCH under AROME_HD key must be deduplicated", 2, consensus.entries.size)
+  }
+
+  @Test
+  fun scientificFix_lot2_vigilanceCoastalCapAndQsStaleness() {
+    val openDataJson = """
+      {
+        "total_count": 1,
+        "results": [
+          {
+            "domain_id": "6210",
+            "phenomenon_id": 9,
+            "color_id": 3,
+            "echeance": "J",
+            "begin_time": "2026-12-18T00:00:00+01:00",
+            "end_time": "2099-12-19T00:00:00+01:00"
+          }
+        ]
+      }
+    """.trimIndent()
+    val coastalAlerts = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.parseMeteoFranceOpenDataJson(
+      jsonStr = openDataJson,
+      deptCode = "62",
+      deptName = "Pas-de-Calais",
+      cityName = "Calais",
+      liveStormName = null,
+      nowMillis = 1_766_000_000_000L
+    )
+    assertEquals(1, coastalAlerts.size)
+    assertEquals("Vagues-Submersion", coastalAlerts.first().phenomenon)
+    assertTrue("00h–00h window should display toute la journée", coastalAlerts.first().metricBadge?.contains("toute la journée") == true)
+
+    val capXml = """
+      <feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+        <entry>
+          <id>cancel-1</id>
+          <cap:msgType>Cancel</cap:msgType>
+          <cap:status>Actual</cap:status>
+          <cap:areaDesc>Oise</cap:areaDesc>
+          <cap:expires>2099-01-01T00:00:00Z</cap:expires>
+          <cap:parameter><valueName>awareness_level</valueName><value>3; orange</value></cap:parameter>
+          <cap:parameter><valueName>awareness_type</valueName><value>12; flooding</value></cap:parameter>
+        </entry>
+        <entry>
+          <id>test-2</id>
+          <cap:msgType>Alert</cap:msgType>
+          <cap:status>Test</cap:status>
+          <cap:areaDesc>Oise</cap:areaDesc>
+          <cap:expires>2099-01-01T00:00:00Z</cap:expires>
+          <cap:parameter><valueName>awareness_level</valueName><value>3; orange</value></cap:parameter>
+          <cap:parameter><valueName>awareness_type</valueName><value>12; flooding</value></cap:parameter>
+        </entry>
+        <entry>
+          <id>real-3</id>
+          <cap:msgType>Alert</cap:msgType>
+          <cap:status>Actual</cap:status>
+          <cap:areaDesc>Oise</cap:areaDesc>
+          <cap:expires>2099-01-01T00:00:00Z</cap:expires>
+          <cap:parameter><valueName>awareness_level</valueName><value>2; yellow</value></cap:parameter>
+          <cap:parameter><valueName>awareness_type</valueName><value>12; flooding</value></cap:parameter>
+        </entry>
+      </feed>
+    """.trimIndent()
+    val capAlerts = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.parseMeteoAlarmFranceAtomXml(
+      xml = capXml,
+      deptCode = "60",
+      deptName = "Oise",
+      cityName = "Méru",
+      nowMillis = 1_766_000_000_000L
+    )
+    assertEquals(1, capAlerts.size)
+    assertTrue(capAlerts.first().phenomenon.contains("Crues"))
+
+    val staleSnap = fr.meteomeru.app.widget.WeatherWidgetSnapshot(
+      cityId = "city_meru",
+      cityName = "Méru",
+      department = "Oise (60)",
+      temperatureC = 14.0,
+      minTempC = 8.0,
+      maxTempC = 18.0,
+      windSpeedKmh = 20.0,
+      weatherCode = 61,
+      isDay = true,
+      conditionLabel = "Pluie",
+      vigilanceLevelName = "ORANGE",
+      vigilanceLabel = "Vent",
+      isInversionActive = false,
+      inversionHint = "",
+      lastUpdated = "10h00",
+      savedAtMs = 1_700_000_000_000L
+    )
+    val qsStale = fr.meteomeru.app.widget.MeteoQuickSettingsTileService.formatTilePresentation(
+      snapshot = staleSnap,
+      units = fr.meteomeru.app.util.WeatherUnits(),
+      nowMs = 1_700_000_000_000L + 8L * 3600_000L
+    )
+    assertFalse("Stale QS Tile must not keep active orange alert state", qsStale.isAlertOrRainActive)
+    assertTrue(qsStale.subtitle.contains("ancien"))
+  }
+
+  @Test
+  fun scientificFix_lot3_geomagneticLongitudePolarSunAndShowers() {
+    val ottawaKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(45.42, -75.70)
+    val tokyoKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(35.68, 139.77)
+    assertNotNull("Ottawa has high geomagnetic latitude ~55.6° and must have lower Kp threshold", ottawaKp)
+    assertNull("Tokyo has low geomagnetic latitude ~26.8° and cannot see routine aurora", tokyoKp)
+    assertTrue(ottawaKp!! <= 6.0)
+
+    val svalbardJuneUtc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+      set(2026, java.util.Calendar.JUNE, 21, 12, 0, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val (polarStart, polarEnd) = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.resolveTonightSpanUtcMs(
+      latitude = 78.22,
+      longitude = 15.65,
+      timezoneId = "Arctic/Longyearbyen",
+      nowMillis = svalbardJuneUtc
+    )
+    assertEquals("Midnight Sun in Svalbard must yield zero-duration night span", polarStart, polarEnd)
+
+    val july30North = fr.meteomeru.app.ui.components.computeActiveMeteorShower(monthOverride = 7, dayOverride = 30, latitude = 49.2)
+    assertTrue("July 30 should surface Delta Aquarides Sud alongside Perseids", july30North.contains("Delta Aquarides"))
+    val dec22Sydney = fr.meteomeru.app.ui.components.computeActiveMeteorShower(monthOverride = 12, dayOverride = 22, latitude = -33.87)
+    assertFalse("Northern circumpolar Ursides (+76°) must be filtered out in Sydney", dec22Sydney.contains("Ursides"))
+  }
+
+  @Test
+  fun scientificFix_lot4_regionalNormalsThermalLossAndCamsNulls() {
+    val paris = fr.meteomeru.app.data.model.CityLocation(
+      id = "city_paris",
+      name = "Paris",
+      latitude = 48.8566,
+      longitude = 2.3522,
+      department = "Paris (75)",
+      region = "Île-de-France",
+      postalCode = "75001"
+    )
+    val parisJuly = fr.meteomeru.app.data.api.ClimateArchiveService.computeDailyNormalMeanTemp(paris, monthZeroBased = 6, dayOfMonth = 15)
+    val oiseJuly = fr.meteomeru.app.data.api.ClimateArchiveService.computeDailyNormalMeanTemp(fr.meteomeru.app.data.model.CityLocation.MERU, monthZeroBased = 6, dayOfMonth = 15)
+    assertEquals(20.9, parisJuly, 0.1)
+    assertEquals(19.0, oiseJuly, 0.1)
+
+    val base = createTestSampleReport(WeatherSource.AROME_HD)
+    val warmGusty = fr.meteomeru.app.ui.components.computeVentilationAndHomeComfort(
+      current = base.current.copy(temperature = 22.0, windSpeed = 28.0, windGusts = 60.0, precipitation = 0.0),
+      hourly = base.hourly.take(8).map { it.copy(windGusts = 60.0, precipitationAmount = 0.0) }
+    )
+    assertTrue(warmGusty.thermalLossBadge.contains("Nulle"))
+    assertTrue("Strong dry gusts >=55 km/h should warn on roof windows", warmGusty.roofWindowLabel.contains("Fermeture"))
+
+    val partialCams = AirQuality.fromEaqi(25, o3 = 50.0, pm25 = 8.0, grassPollen = 24.0, birchPollen = null)
+    val pollenRes = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
+      airQuality = partialCams,
+      current = base.current,
+      hourly = base.hourly,
+      city = fr.meteomeru.app.data.model.CityLocation.MERU
+    )
+    val birchTaxon = pollenRes.taxa.first { it.id == "birch" }
+    val grassTaxon = pollenRes.taxa.first { it.id == "grass" }
+    assertFalse("Null birch value must report isMeasured=false", birchTaxon.isMeasured)
+    assertTrue(grassTaxon.isMeasured)
+  }
+
+  @Test
+  fun scientificFix_lot4_sunCycleDawnWindowAndActivityLookahead() {
+    val midnightSun = fr.meteomeru.app.ui.components.calculateSunTime(
+      sunriseRaw = "—",
+      sunsetRaw = "—",
+      isMidnightSun = true
+    )
+    assertEquals("Jour polaire", midnightSun.statusBadge)
+
+    val deepNight = fr.meteomeru.app.ui.components.calculateSunTime(
+      sunriseRaw = "07h30",
+      sunsetRaw = "18h30",
+      currentLocalTimeRaw = "01:00"
+    )
+    assertEquals("01:00 AM must show Nuit badge rather than Aube", "Nuit", deepNight.statusBadge)
+
+    val dawnWindow = fr.meteomeru.app.ui.components.calculateSunTime(
+      sunriseRaw = "07h30",
+      sunsetRaw = "18h30",
+      currentLocalTimeRaw = "06:45"
+    )
+    assertEquals("Aube", dawnWindow.statusBadge)
+  }
+
+  @Test
+  fun scientificFix_lot1_qnhStationPressureAndVisibilityFlag() {
+    val mountainCurrent = fr.meteomeru.app.data.model.CurrentConditions(
+      temperature = 10.0,
+      apparentTemperature = 8.0,
+      humidity = 60,
+      windSpeed = 12.0,
+      windGusts = 20.0,
+      windDirection = 180,
+      precipitation = 0.0,
+      weatherCode = 2,
+      surfacePressure = 1018.0,
+      isDay = true,
+      timeFormatted = "12:00",
+      isVisibilityAvailable = false,
+      stationElevationM = 1326,
+      stationSurfacePressureHpa = 866.4
+    )
+    assertEquals(1018.0, mountainCurrent.surfacePressure, 0.01)
+    assertEquals(866.4, mountainCurrent.stationSurfacePressureHpa, 0.01)
+    assertEquals(1326, mountainCurrent.stationElevationM)
+    assertFalse(mountainCurrent.isVisibilityAvailable)
+  }
 }
 
 

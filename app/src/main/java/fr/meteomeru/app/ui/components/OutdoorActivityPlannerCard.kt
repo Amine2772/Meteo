@@ -119,9 +119,10 @@ object OutdoorActivityPlanner {
         todayForecast: DailyForecast?,
         units: WeatherUnits = WeatherUnits()
     ): OutdoorActivityPlan {
-        // Match the 12-hour forecast bar chart so the highlighted best window is always visible on-chart
+        // Look across next 24h (falls back seamlessly to tomorrow daytime when invoked late at night)
+        val first12HaveDaylight = hourly.take(12).count { it.isDay } >= 2
         val windowSource = if (hourly.isNotEmpty()) {
-            hourly.take(12)
+            if (first12HaveDaylight) hourly.take(12) else hourly.take(24)
         } else {
             val fallbackHour = current.timeFormatted
                 .substringAfter("T")
@@ -169,17 +170,25 @@ object OutdoorActivityPlanner {
             var bestStart = 0
             var bestAvg = -1.0
             val maxStart = (windowSource.size - windowLength).coerceAtLeast(0)
+            val hasAnyDaySlot = windowSource.any { it.isDay }
             for (start in 0..maxStart) {
                 var sum = 0.0
+                var hasNightInWindow = false
                 for (k in 0 until windowLength) {
+                    val slot = windowSource[start + k]
                     sum += rawScores[start + k]
+                    if (!slot.isDay) hasNightInWindow = true
                 }
-                val avg = sum / windowLength
+                // Strong daytime bias when daylight slots exist so LAUNDRY/GARDENING/PHOTO prefer true daylight
+                val avg = (sum / windowLength) - if (hasAnyDaySlot && hasNightInWindow) 18.0 else 0.0
                 if (avg > bestAvg) {
                     bestAvg = avg
                     bestStart = start
                 }
             }
+            var trueBestSum = 0.0
+            for (k in 0 until windowLength) trueBestSum += rawScores[bestStart + k]
+            bestAvg = trueBestSum / windowLength
 
             val finalScore = bestAvg.roundToInt().coerceIn(0, 100)
             val bestRange = bestStart until (bestStart + windowLength).coerceAtMost(windowSource.size)
@@ -237,9 +246,11 @@ object OutdoorActivityPlanner {
                 OutdoorActivityType.PHOTO -> "$tempFmt • Vent $windFmt • Pluie $maxRainProb%"
             }
 
-            val timelineSlots = windowSource.take(12).mapIndexed { idx, slot ->
+            val chartStart = (bestStart - 2).coerceIn(0, (windowSource.size - 12).coerceAtLeast(0))
+            val chartEnd = (chartStart + 12).coerceAtMost(windowSource.size)
+            val timelineSlots = (chartStart until chartEnd).map { idx ->
                 ActivityHourSlot(
-                    hourLabel = slot.hourLabel,
+                    hourLabel = windowSource[idx].hourLabel,
                     score = rawScores[idx],
                     isBestWindow = idx in bestRange && finalScore >= 40
                 )
@@ -308,13 +319,17 @@ object OutdoorActivityPlanner {
 
         var score = 100.0
         score -= h.precipitationProbability * 1.35
-        if (h.humidity > 65) {
-            score -= (h.humidity - 65) * 1.75
-        } else if (h.humidity <= 52) {
-            score += 5.0
+        // Physical Vapor Pressure Deficit (VPD in hPa): drives evaporation rate accurately vs RH alone
+        val eSat = 6.112 * kotlin.math.exp((17.67 * h.temperature) / (h.temperature + 243.5))
+        val vpdHpa = (eSat * (1.0 - h.humidity.coerceIn(1, 100) / 100.0)).coerceAtLeast(0.0)
+        when {
+            vpdHpa >= 12.0 -> score += 4.0
+            vpdHpa >= 7.0 -> score -= 0.0
+            vpdHpa >= 3.5 -> score -= 12.0
+            else -> score -= 28.0
         }
-        if (h.temperature < 15.0) {
-            score -= (15.0 - h.temperature) * 2.4
+        if (h.temperature < 10.0) {
+            score -= (10.0 - h.temperature) * 1.8
         }
         // Gentle breeze accelerates drying; very strong gusts risk blowing laundry away
         when {
@@ -322,7 +337,7 @@ object OutdoorActivityPlanner {
             h.windSpeed in 8.0..26.0 -> score += 6.0
             h.windSpeed < 4.0 -> score -= 5.0
         }
-        if (!h.isDay) score -= 34.0
+        if (!h.isDay) score -= 38.0
         return score.roundToInt().coerceIn(5, 100)
     }
 
@@ -372,14 +387,18 @@ object OutdoorActivityPlanner {
         if (tempC > 30.0) score -= (tempC - 30.0) * 2.4
 
         val slotHour = parseHourLabel(h.hourLabel)
+        fun circHourDist(a: Int, b: Int): Int {
+            val d = abs(a - b) % 24
+            return minOf(d, 24 - d)
+        }
         val isGoldenHour = slotHour != null && (
-            (sunriseHour != null && abs(slotHour - sunriseHour) <= 1) ||
-                (sunsetHour != null && abs(slotHour - sunsetHour) <= 1)
+            (sunriseHour != null && circHourDist(slotHour, sunriseHour) <= 1) ||
+                (sunsetHour != null && circHourDist(slotHour, sunsetHour) <= 1)
             )
         if (isGoldenHour && h.weatherCode in 0..2 && precipProb < 25) {
             score += 10.0
         } else if (!h.isDay) {
-            score -= 14.0
+            score -= 22.0
         }
         return if (score.isFinite()) score.roundToInt().coerceIn(5, 100) else 50
     }

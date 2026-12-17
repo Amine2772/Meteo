@@ -82,7 +82,8 @@ data class PollenTaxonReading(
     val riskScore: Int, // 0 to 5
     val riskLabel: String,
     val color: Color,
-    val simpleExplanation: String
+    val simpleExplanation: String,
+    val isMeasured: Boolean = true
 )
 
 @Immutable
@@ -155,6 +156,7 @@ object PollenHealthAnalyzer {
                 nameFr = "Graminées",
                 simpleCategory = "Herbes & prés",
                 grains = grassGrains,
+                isMeasured = airQuality.grassPollen != null,
                 lowThreshold = 4.0,
                 modThreshold = 18.0,
                 highThreshold = 50.0,
@@ -166,6 +168,7 @@ object PollenHealthAnalyzer {
                 nameFr = "Bouleau",
                 simpleCategory = "Arbres & Parcs",
                 grains = birchGrains,
+                isMeasured = airQuality.birchPollen != null,
                 lowThreshold = 8.0,
                 modThreshold = 35.0,
                 highThreshold = 90.0,
@@ -177,6 +180,7 @@ object PollenHealthAnalyzer {
                 nameFr = "Ambroisie",
                 simpleCategory = "Plantes d'été",
                 grains = ragweedGrains,
+                isMeasured = airQuality.ragweedPollen != null,
                 lowThreshold = 1.5,
                 modThreshold = 5.0,
                 highThreshold = 15.0,
@@ -192,6 +196,7 @@ object PollenHealthAnalyzer {
                 nameFr = "Armoise",
                 simpleCategory = "Herbes d'été",
                 grains = mugwortGrains,
+                isMeasured = airQuality.mugwortPollen != null,
                 lowThreshold = 3.0,
                 modThreshold = 12.0,
                 highThreshold = 30.0,
@@ -207,6 +212,7 @@ object PollenHealthAnalyzer {
                 nameFr = "Aulne",
                 simpleCategory = "Arbres précoces",
                 grains = alderGrains,
+                isMeasured = airQuality.alderPollen != null,
                 lowThreshold = 10.0,
                 modThreshold = 40.0,
                 highThreshold = 100.0,
@@ -218,6 +224,7 @@ object PollenHealthAnalyzer {
                 nameFr = "Olivier",
                 simpleCategory = "Arbres méditerranéens",
                 grains = oliveAshGrains,
+                isMeasured = airQuality.olivePollen != null,
                 lowThreshold = 10.0,
                 modThreshold = 45.0,
                 highThreshold = 110.0,
@@ -316,9 +323,11 @@ object PollenHealthAnalyzer {
             else -> "Très élevé" to Color(0xFFEF4444)
         }
 
+        val isAmplifiedByPollution = hasPollutionAmplification && rawOverallRaep in 2..4
         val situationHeadline = when {
             isThunderstorm && maxTaxonRaep >= 2 -> "Temps orageux à ${city.name} : l'humidité fragmente le pollen en fines particules"
             isRainingNow && maxTaxonRaep >= 1 -> "Bonne nouvelle à ${city.name} : la pluie plaque les grains de pollen au sol"
+            isAmplifiedByPollution -> "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5) : gêne amplifiée à ${city.name}"
             overallRaep >= 4 -> "Forte concentration de pollen à ${city.name} (${dominantTaxon.nameFr})"
             overallRaep == 3 -> "Présence notable de pollen à ${city.name} : gêne possible si vous êtes sensible"
             overallRaep == 2 -> "Niveau de pollen modéré à ${city.name} : air plutôt calme sauf pour les personnes très allergiques"
@@ -376,13 +385,16 @@ object PollenHealthAnalyzer {
         nameFr: String,
         simpleCategory: String,
         grains: Double,
+        isMeasured: Boolean = true,
         lowThreshold: Double,
         modThreshold: Double,
         highThreshold: Double,
         veryHighThreshold: Double,
         simpleExplanation: String
     ): PollenTaxonReading {
-        val (score, label, color) = when {
+        val (score, label, color) = if (!isMeasured) {
+            Triple(0, "Non mesuré", Color(0xFF94A3B8))
+        } else when {
             grains < 0.3 -> Triple(0, "Aucun", Color(0xFF10B981))
             grains < lowThreshold -> Triple(1, "Faible", Color(0xFF10B981))
             grains < modThreshold -> Triple(2, "Modéré", Color(0xFF38BDF8))
@@ -398,7 +410,8 @@ object PollenHealthAnalyzer {
             riskScore = score,
             riskLabel = label,
             color = color,
-            simpleExplanation = simpleExplanation
+            simpleExplanation = simpleExplanation,
+            isMeasured = isMeasured
         )
     }
 
@@ -420,6 +433,7 @@ fun PollenAllergyCard(
     hourly: List<HourlyForecast>,
     city: CityLocation,
     hasActiveAlert: Boolean = false,
+    timezoneId: String = "Europe/Paris",
     modifier: Modifier = Modifier
 ) {
     val units = LocalWeatherUnits.current
@@ -428,14 +442,15 @@ fun PollenAllergyCard(
     val cardBorder = ext.cardBorder
     val summaryTailBg = if (ext.isDark) Color(0xFF0F1E36).copy(alpha = 0.72f) else ext.cardElevated
 
-    val assessment = remember(airQuality, current, hourly, city, hasActiveAlert, units) {
+    val assessment = remember(airQuality, current, hourly, city, hasActiveAlert, units, timezoneId) {
         PollenHealthAnalyzer.analyze(
             airQuality = airQuality,
             current = current,
             hourly = hourly,
             city = city,
             hasActiveAlert = hasActiveAlert,
-            units = units
+            units = units,
+            timezoneId = timezoneId
         )
     }
 
@@ -1178,7 +1193,7 @@ fun PollenDetailDialog(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (assessment.isLiveCamsData) {
+                                    text = if (assessment.isLiveCamsData && taxon.isMeasured) {
                                         "${taxon.riskLabel} • ${PollenHealthAnalyzer.formatGrains(taxon.grainsPerM3)} gr/m³"
                                     } else {
                                         "Non mesuré"

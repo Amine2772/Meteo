@@ -479,7 +479,8 @@ internal fun LazyListScope.weatherDashboardItems(
                     current = report.current,
                     hourly = report.hourly,
                     city = city,
-                    hasActiveAlert = report.alerts.isNotEmpty()
+                    hasActiveAlert = report.alerts.isNotEmpty(),
+                    timezoneId = report.timezoneId
                 )
             }
         }
@@ -514,7 +515,8 @@ internal fun LazyListScope.weatherDashboardItems(
                     current = report.current,
                     hourly = report.hourly,
                     city = city,
-                    hasActiveAlert = report.alerts.isNotEmpty()
+                    hasActiveAlert = report.alerts.isNotEmpty(),
+                    timezoneId = report.timezoneId
                 )
             }
         }
