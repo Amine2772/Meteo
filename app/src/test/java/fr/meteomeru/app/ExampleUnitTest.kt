@@ -3471,7 +3471,7 @@ class ExampleUnitTest {
       assertEquals("Nord-Est", WeatherFormatters.getWindDirectionFullName(45))
       assertEquals("O", WeatherFormatters.getWindDirectionCardinal(270))
       assertEquals("Excellente", AirQuality.fromEaqi(15).levelName)
-      assertEquals("Ma position", CityLocation.GPS_AUTO.localizedDisplayName())
+      assertEquals("Ma position", fr.meteomeru.app.data.model.CityLocation.GPS_AUTO.localizedDisplayName())
       assertEquals("14,5°", WeatherFormatters.formatTemperature(14.5, decimals = 1, showUnitSymbol = false))
 
       fr.meteomeru.app.util.AppStrings.currentLanguage = fr.meteomeru.app.util.AppLanguage.ENGLISH
@@ -3479,9 +3479,9 @@ class ExampleUnitTest {
       assertEquals("North-East", WeatherFormatters.getWindDirectionFullName(45))
       assertEquals("W", WeatherFormatters.getWindDirectionCardinal(270))
       assertEquals("Good", AirQuality.fromEaqi(15).levelName)
-      assertEquals("My location", CityLocation.GPS_AUTO.localizedDisplayName())
+      assertEquals("My location", fr.meteomeru.app.data.model.CityLocation.GPS_AUTO.localizedDisplayName())
       assertEquals("→ Steady", WeatherFormatters.formatPressureDelta3h(0.0))
-      assertEquals("Yellow", VigilanceLevel.JAUNE.localizedLabel())
+      assertEquals("Yellow", fr.meteomeru.app.data.model.VigilanceLevel.JAUNE.localizedLabel())
       assertEquals("14.5°", WeatherFormatters.formatTemperature(14.5, decimals = 1, showUnitSymbol = false))
     } finally {
       fr.meteomeru.app.util.AppStrings.currentLanguage = prevLang
@@ -3490,7 +3490,9 @@ class ExampleUnitTest {
 
   @Test
   fun phase1_canRemoveDefaultMeruWhenAnotherFixedCityExists() {
-    val london = CityLocation(
+    val meru = fr.meteomeru.app.data.model.CityLocation.MERU
+    val gps = fr.meteomeru.app.data.model.CityLocation.GPS_AUTO
+    val london = fr.meteomeru.app.data.model.CityLocation(
       id = "int_londres",
       name = "London",
       postalCode = "SW1A",
@@ -3500,12 +3502,12 @@ class ExampleUnitTest {
       longitude = -0.1278,
       countryCode = "GB"
     )
-    val citiesWithMeruAndLondon = listOf(CityLocation.GPS_AUTO, CityLocation.MERU, london)
-    val canDeleteMeru = !CityLocation.MERU.isGps && citiesWithMeruAndLondon.count { !it.isGps } > 1
+    val citiesWithMeruAndLondon = listOf(gps, meru, london)
+    val canDeleteMeru = !meru.isGps && citiesWithMeruAndLondon.count { !it.isGps } > 1
     assertTrue(canDeleteMeru)
 
-    val citiesOnlyMeruAndGps = listOf(CityLocation.GPS_AUTO, CityLocation.MERU)
-    val canDeleteLastFixed = !CityLocation.MERU.isGps && citiesOnlyMeruAndGps.count { !it.isGps } > 1
+    val citiesOnlyMeruAndGps = listOf(gps, meru)
+    val canDeleteLastFixed = !meru.isGps && citiesOnlyMeruAndGps.count { !it.isGps } > 1
     assertFalse(canDeleteLastFixed)
   }
 }
