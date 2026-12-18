@@ -11,6 +11,7 @@ import fr.meteomeru.app.data.model.ModelConsensusSummary
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.data.repository.IWeatherRepository
 import fr.meteomeru.app.data.repository.WeatherRepository
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.CityFavoritesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -680,11 +681,12 @@ class WeatherViewModel @JvmOverloads constructor(
      */
     fun removeFavoriteCity(cityId: String, context: Context) {
         val previousList = _cities.value
+        if (previousList.count { !it.isGps } <= 1) return
         val removedIdx = previousList.indexOfFirst { it.id == cityId }
         val oldSelectedIdx = _selectedCityIndex.value
 
-        val updated = previousList.filterNot { it.id == cityId && !it.isDefault && !it.isGps }
-        if (updated.size == previousList.size) return
+        val updated = previousList.filterNot { it.id == cityId && !it.isGps }
+        if (updated.size == previousList.size || updated.none { !it.isGps }) return
         _cities.value = updated
 
         val appCtx = context.applicationContext ?: context
@@ -912,7 +914,10 @@ class WeatherViewModel @JvmOverloads constructor(
                         _uiState.value = WeatherUiState.Success(cachedMarked)
                     }
                 } else {
-                    val errorMsg = "Impossible de charger les données météorologiques de ${city.name}. Vérifiez votre connexion Internet."
+                    val errorMsg = AppStrings.tr(
+                        "Impossible de charger les données météorologiques de ${city.name}. Vérifiez votre connexion Internet.",
+                        "Unable to load weather data for ${city.name}. Check your Internet connection."
+                    )
                     val updatedErrors = _cityErrors.value.toMutableMap()
                     updatedErrors[city.id] = errorMsg
                     _cityErrors.value = updatedErrors
@@ -964,6 +969,31 @@ class WeatherViewModel @JvmOverloads constructor(
     fun loadWeather(forceRefresh: Boolean = false) {
         val currentCity = _cities.value.getOrNull(_selectedCityIndex.value) ?: CityLocation.MERU
         loadWeatherForCity(currentCity, forceRefresh = forceRefresh)
+    }
+
+    fun completeOnboarding(
+        context: Context,
+        chosenCities: List<CityLocation>,
+        selectGps: Boolean
+    ) {
+        val appCtx = context.applicationContext ?: context
+        val fixed = chosenCities
+            .filter { !it.isGps }
+            .distinctBy { it.id }
+            .ifEmpty { listOf(CityLocation.MERU) }
+        val gpsEntry = _currentGpsLocation.value ?: CityLocation.GPS_LOCATION
+        val finalList = listOf(gpsEntry) + fixed
+        _cities.value = finalList
+        CityFavoritesManager.saveFavoriteCitiesAsync(appCtx, finalList)
+        fr.meteomeru.app.util.WeatherPreferencesManager.setOnboardingCompleted(appCtx, true)
+        val targetIdx = if (selectGps) 0 else 1
+        selectCityIndex(targetIdx, appCtx)
+    }
+
+    fun onLanguageChanged(context: Context) {
+        lastFetchTimes.clear()
+        val activeCity = _cities.value.getOrNull(_selectedCityIndex.value) ?: return
+        launchWeatherForCity(activeCity, forceRefresh = false, bypassCacheTtl = true)
     }
 
     fun selectSource(source: WeatherSource) {

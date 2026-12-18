@@ -1,0 +1,661 @@
+package fr.meteomeru.app.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.util.AppLanguage
+import fr.meteomeru.app.util.CityFavoritesManager
+import fr.meteomeru.app.util.TemperatureUnit
+import fr.meteomeru.app.util.WeatherUnits
+import fr.meteomeru.app.util.WindSpeedUnit
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
+import kotlinx.coroutines.delay
+
+private val ONBOARDING_EN_PRESETS = listOf(
+    CityLocation("int_londres", "London", "UK", "United Kingdom", "Europe", 51.5074, -0.1278, countryCode = "GB"),
+    CityLocation("int_new_york", "New York", "US", "United States", "North America", 40.7128, -74.0060, countryCode = "US"),
+    CityLocation("city_paris", "Paris", "75000", "Paris (75)", "Île-de-France", 48.8566, 2.3522, countryCode = "FR"),
+    CityLocation("int_tokyo", "Tokyo", "JP", "Japan", "Asia", 35.6762, 139.6503, countryCode = "JP"),
+    CityLocation("int_sydney", "Sydney", "AU", "Australia", "Oceania", -33.8688, 151.2093, countryCode = "AU"),
+    CityLocation("int_toronto", "Toronto", "CA", "Canada", "North America", 43.6532, -79.3832, countryCode = "CA"),
+    CityLocation.MERU
+)
+
+private val ONBOARDING_FR_PRESETS = listOf(
+    CityLocation.MERU,
+    CityLocation("city_paris", "Paris", "75000", "Paris (75)", "Île-de-France", 48.8566, 2.3522, countryCode = "FR"),
+    CityLocation("pop_lyon", "Lyon", "69000", "Rhône (69)", "Auvergne-Rhône-Alpes", 45.7640, 4.8357, countryCode = "FR"),
+    CityLocation("pop_marseille", "Marseille", "13000", "Bouches-du-Rhône (13)", "Provence-Alpes-Côte d'Azur", 43.2965, 5.3698, countryCode = "FR"),
+    CityLocation("city_beauvais", "Beauvais", "60000", "Oise (60)", "Hauts-de-France", 49.4333, 2.0833, countryCode = "FR"),
+    CityLocation("pop_lille", "Lille", "59000", "Nord (59)", "Hauts-de-France", 50.6292, 3.0573, countryCode = "FR"),
+    CityLocation("pop_bordeaux", "Bordeaux", "33000", "Gironde (33)", "Nouvelle-Aquitaine", 44.8378, -0.5792, countryCode = "FR")
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WelcomeOnboardingDialog(
+    initialLanguage: AppLanguage,
+    initialUnits: WeatherUnits,
+    isGpsPermissionGranted: Boolean,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onUnitsPresetChange: (TemperatureUnit, WindSpeedUnit) -> Unit,
+    onRequestGpsPermission: () -> Unit,
+    onComplete: (chosenCities: List<CityLocation>, selectGps: Boolean) -> Unit,
+    onSkip: () -> Unit
+) {
+    val ext = LocalExtendedColors.current
+    val focusManager = LocalFocusManager.current
+    val english = isEnglish()
+    val presets = if (english) ONBOARDING_EN_PRESETS else ONBOARDING_FR_PRESETS
+
+    var activeLanguage by remember(initialLanguage) { mutableStateOf(initialLanguage) }
+    var selectedCities by remember {
+        mutableStateOf(listOf(if (initialLanguage.resolveIsEnglish()) ONBOARDING_EN_PRESETS.first() else CityLocation.MERU))
+    }
+    var hasUserEditedSelection by remember { mutableStateOf(false) }
+    var useGpsAsStart by remember { mutableStateOf(isGpsPermissionGranted) }
+    var searchQuery by remember { mutableStateOf("") }
+    var remoteResults by remember { mutableStateOf<List<CityLocation>>(emptyList()) }
+    var isSearchingRemote by remember { mutableStateOf(false) }
+
+    val allLocalPool = remember {
+        CityLocation.DEFAULT_PRESETS + CityLocation.POPULAR_FRENCH_CITIES + ONBOARDING_EN_PRESETS + CityLocation.EASTER_EGG_CITIES
+    }
+
+    LaunchedEffect(searchQuery) {
+        val q = searchQuery.trim()
+        if (q.length < 2) {
+            remoteResults = emptyList()
+            isSearchingRemote = false
+            return@LaunchedEffect
+        }
+        isSearchingRemote = true
+        delay(250L)
+        remoteResults = try {
+            CitySearchEngine.searchRemoteCities(q)
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            isSearchingRemote = false
+        }
+    }
+
+    val searchSuggestions = remember(searchQuery, selectedCities, allLocalPool, remoteResults) {
+        if (searchQuery.isBlank()) emptyList()
+        else CitySearchEngine.searchMerged(
+            query = searchQuery,
+            savedCities = selectedCities,
+            localPool = allLocalPool,
+            remoteResults = remoteResults
+        )
+    }
+
+    val toggleCity: (CityLocation) -> Unit = { candidate ->
+        hasUserEditedSelection = true
+        val existingIdx = selectedCities.indexOfFirst { CityFavoritesManager.isSameCity(it, candidate) }
+        selectedCities = if (existingIdx >= 0) {
+            if (selectedCities.size > 1) {
+                selectedCities.toMutableList().apply { removeAt(existingIdx) }
+            } else {
+                selectedCities
+            }
+        } else {
+            selectedCities + candidate
+        }
+    }
+
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .systemBarsPadding()
+                .displayCutoutPadding()
+                .imePadding()
+                .padding(vertical = 12.dp)
+                .heightIn(min = 240.dp, max = 690.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .border(1.dp, ext.cardBorder, RoundedCornerShape(28.dp))
+                .testTag("welcome_onboarding_dialog"),
+            shape = RoundedCornerShape(28.dp),
+            color = ext.dialogBackground
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp)
+            ) {
+                // Language & Quick Units Bar at top
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ext.subtleSurface)
+                            .border(1.dp, ext.subtleBorder, RoundedCornerShape(12.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val isFrSelected = !activeLanguage.resolveIsEnglish()
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (isFrSelected) ext.accentCyan.copy(alpha = 0.22f) else Color.Transparent)
+                                .clickable {
+                                    activeLanguage = AppLanguage.FRENCH
+                                    onLanguageChange(AppLanguage.FRENCH)
+                                    if (!hasUserEditedSelection) {
+                                        selectedCities = listOf(CityLocation.MERU)
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("onboarding_lang_fr")
+                        ) {
+                            Text(
+                                text = "FR",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isFrSelected) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (!isFrSelected) ext.accentCyan.copy(alpha = 0.22f) else Color.Transparent)
+                                .clickable {
+                                    activeLanguage = AppLanguage.ENGLISH
+                                    onLanguageChange(AppLanguage.ENGLISH)
+                                    if (!hasUserEditedSelection) {
+                                        selectedCities = listOf(ONBOARDING_EN_PRESETS.first())
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("onboarding_lang_en")
+                        ) {
+                            Text(
+                                text = "EN",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (!isFrSelected) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Quick Units Preset (°C • km/h vs °F • mph)
+                    val isImperial = initialUnits.temperature == TemperatureUnit.FAHRENHEIT
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ext.subtleSurface)
+                            .border(1.dp, ext.subtleBorder, RoundedCornerShape(12.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (!isImperial) ext.accentCyan.copy(alpha = 0.20f) else Color.Transparent)
+                                .clickable { onUnitsPresetChange(TemperatureUnit.CELSIUS, WindSpeedUnit.KMH) }
+                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "°C • km/h",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (!isImperial) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (isImperial) ext.accentCyan.copy(alpha = 0.20f) else Color.Transparent)
+                                .clickable { onUnitsPresetChange(TemperatureUnit.FAHRENHEIT, WindSpeedUnit.MPH) }
+                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "°F • mph",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isImperial) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Scrollable middle body
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(ext.accentCyan.copy(alpha = 0.18f))
+                                .border(1.dp, ext.accentCyan.copy(alpha = 0.45f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WbSunny,
+                                contentDescription = null,
+                                tint = ext.accentAmber,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = tr("Bienvenue sur Météo Méru", "Welcome to Meteo Meru"),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = tr(
+                                    "Choisissez votre ville principale pour des prévisions locales, radar et ciel nocturne.",
+                                    "Pick your home city for hyper-local forecasts, rain radar & night sky."
+                                ),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // GPS Quick Toggle Card
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (useGpsAsStart) ext.accentAmber.copy(alpha = 0.14f) else ext.subtleSurface)
+                            .border(
+                                1.dp,
+                                if (useGpsAsStart) ext.accentAmber else ext.subtleBorder,
+                                RoundedCornerShape(14.dp)
+                            )
+                            .clickable {
+                                if (!isGpsPermissionGranted) {
+                                    onRequestGpsPermission()
+                                }
+                                useGpsAsStart = !useGpsAsStart
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Rounded.MyLocation,
+                                contentDescription = null,
+                                tint = ext.accentAmber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = tr("Utiliser ma position GPS au démarrage", "Use my GPS location on launch"),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, fontSize = 12.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = tr(
+                                        "Facultatif • premier plan uniquement, jamais enregistrée",
+                                        "Optional • foreground only, never stored on disk"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (useGpsAsStart) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = ext.accentAmber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    // Global city search field
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = tr(
+                                    "Rechercher une ville ou code postal (Paris, Lyon, Londres...)",
+                                    "Search any city worldwide (London, New York, Paris, Tokyo...)"
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                fontSize = 12.5.sp
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = ext.accentCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isSearchingRemote) {
+                                    CircularProgressIndicator(
+                                        color = ext.accentCyan,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = tr("Effacer", "Clear"),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ext.accentCyan,
+                            unfocusedBorderColor = ext.subtleBorder,
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            cursorColor = ext.accentCyan
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_search_input")
+                    )
+
+                    if (searchQuery.isNotBlank()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (searchSuggestions.isEmpty() && !isSearchingRemote) {
+                                Text(
+                                    text = tr("Aucune ville trouvée pour « $searchQuery ».", "No city found for \"$searchQuery\"."),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                searchSuggestions.take(6).forEach { suggestion ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(ext.subtleSurface)
+                                            .border(1.dp, ext.subtleBorder, RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                toggleCity(suggestion)
+                                                searchQuery = ""
+                                                focusManager.clearFocus()
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = suggestion.name,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = listOf(suggestion.department, suggestion.postalCode)
+                                                    .filter { it.isNotBlank() }
+                                                    .joinToString(" • "),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = tr("Ajouter", "Add"),
+                                            tint = ext.accentCyan,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Selected cities summary
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = tr("MES VILLES SÉLECTIONNÉES (${selectedCities.size})", "SELECTED CITIES (${selectedCities.size})"),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp,
+                                fontSize = 10.5.sp
+                            ),
+                            color = ext.accentCyan
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            selectedCities.forEachIndexed { idx, city ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = ext.accentCyan.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, ext.accentCyan.copy(alpha = 0.55f)),
+                                    modifier = Modifier.clickable {
+                                        if (selectedCities.size > 1) toggleCity(city)
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocationOn,
+                                            contentDescription = null,
+                                            tint = ext.accentCyan,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = if (idx == 0) {
+                                                "${city.name} • ${tr("Principale", "Primary")}"
+                                            } else {
+                                                city.name
+                                            },
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (selectedCities.size > 1) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = tr("Retirer", "Remove"),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Quick-pick curated chips
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = tr("SUGGESTIONS RAPIDES", "QUICK PICKS"),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.7.sp,
+                                fontSize = 10.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            presets.forEach { preset ->
+                                val alreadyAdded = selectedCities.any { CityFavoritesManager.isSameCity(it, preset) }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (alreadyAdded) ext.accentCyan.copy(alpha = 0.14f) else ext.subtleSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (alreadyAdded) ext.accentCyan.copy(alpha = 0.5f) else ext.subtleBorder
+                                    ),
+                                    modifier = Modifier.clickable { toggleCity(preset) }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (alreadyAdded) Icons.Rounded.Check else Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            tint = if (alreadyAdded) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = preset.name,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Bottom CTA Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onSkip,
+                        modifier = Modifier.testTag("onboarding_skip_button")
+                    ) {
+                        Text(
+                            text = tr("Passer", "Skip"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Button(
+                        onClick = { onComplete(selectedCities, useGpsAsStart) },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.accentCyan),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("onboarding_start_button")
+                    ) {
+                        Text(
+                            text = tr("Commencer", "Get Started"),
+                            color = if (ext.isDark) Color(0xFF0B192C) else Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -72,6 +72,7 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.CityFavoritesManager
+import fr.meteomeru.app.util.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -574,7 +575,7 @@ fun CityFavoritesDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Villes & Géolocalisation",
+                                text = tr("Villes & Géolocalisation", "Cities & Geolocation"),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp
@@ -582,7 +583,10 @@ fun CityFavoritesDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "35 000 communes de France, codes postaux & monde entier",
+                                text = tr(
+                                    "35 000 communes de France, codes postaux & monde entier",
+                                    "Global cities, French towns & postal codes"
+                                ),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -595,7 +599,7 @@ fun CityFavoritesDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Fermer",
+                            contentDescription = tr("Fermer", "Close"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -609,7 +613,10 @@ fun CityFavoritesDialog(
                     onValueChange = { searchQuery = it },
                     placeholder = {
                         Text(
-                            text = "Ville ou code postal (ex : Lyon, 60110, Alger...)",
+                            text = tr(
+                                "Ville ou code postal (ex : Lyon, 60110, Alger...)",
+                                "City or postal code (e.g. London, Paris, 10001...)"
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             fontSize = 13.sp
                         )
@@ -640,7 +647,7 @@ fun CityFavoritesDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Effacer",
+                                        contentDescription = tr("Effacer", "Clear"),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -686,7 +693,10 @@ fun CityFavoritesDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "RÉSULTATS DE RECHERCHE (${filteredSuggestions.size})",
+                                    text = tr(
+                                        "RÉSULTATS DE RECHERCHE (${filteredSuggestions.size})",
+                                        "SEARCH RESULTS (${filteredSuggestions.size})"
+                                    ),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.8.sp,
@@ -696,7 +706,7 @@ fun CityFavoritesDialog(
                                 )
                                 if (isSearchingRemote) {
                                     Text(
-                                        text = "Recherche en direct...",
+                                        text = tr("Recherche en direct...", "Searching live..."),
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                         color = accentCyan.copy(alpha = 0.8f)
                                     )
@@ -717,7 +727,10 @@ fun CityFavoritesDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Aucune ville trouvée pour « ${searchQuery.trim()} ». Essayez un nom de commune ou un code postal.",
+                                        text = tr(
+                                            "Aucune ville trouvée pour « ${searchQuery.trim()} ». Essayez un nom de commune ou un code postal.",
+                                            "No city found for \"${searchQuery.trim()}\". Try another city name or postal code."
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -786,7 +799,7 @@ fun CityFavoritesDialog(
                                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
-                                                    text = "✨ Cité Secrète",
+                                                    text = tr("✨ Cité Secrète", "✨ Secret City"),
                                                     color = accentAmber,
                                                     fontSize = 9.sp,
                                                     fontWeight = FontWeight.Bold,
@@ -803,7 +816,7 @@ fun CityFavoritesDialog(
                                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
-                                                    text = "Déjà favori • Ouvrir",
+                                                    text = tr("Déjà favori • Ouvrir", "Already saved • Open"),
                                                     color = accentCyan,
                                                     fontSize = 9.5.sp,
                                                     fontWeight = FontWeight.Bold,
@@ -834,7 +847,7 @@ fun CityFavoritesDialog(
                                 ) {
                                     Icon(
                                         imageVector = if (isAlreadyAdded) Icons.Rounded.Check else Icons.Rounded.Add,
-                                        contentDescription = if (isAlreadyAdded) "Ouvrir" else "Ajouter",
+                                        contentDescription = if (isAlreadyAdded) tr("Ouvrir", "Open") else tr("Ajouter", "Add"),
                                         tint = if (isAlreadyAdded) MaterialTheme.colorScheme.onPrimary else accentCyan,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -849,7 +862,7 @@ fun CityFavoritesDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "MES FAVORIS (${cities.size})",
+                                    text = tr("MES FAVORIS (${cities.size})", "MY FAVORITES (${cities.size})"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.8.sp,
@@ -882,14 +895,14 @@ fun CityFavoritesDialog(
                                         } else {
                                             Icon(
                                                 imageVector = Icons.Rounded.Refresh,
-                                                contentDescription = "Actualiser toutes mes villes",
+                                                contentDescription = tr("Actualiser toutes mes villes", "Refresh all my cities"),
                                                 tint = accentCyan,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = if (isRefreshingAll) "Actualisation…" else "Tout actualiser",
+                                            text = if (isRefreshingAll) tr("Actualisation…", "Refreshing…") else tr("Tout actualiser", "Refresh all"),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 10.sp
@@ -982,7 +995,7 @@ fun CityFavoritesDialog(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                text = city.name,
+                                                text = city.localizedDisplayName(),
                                                 style = MaterialTheme.typography.bodyMedium.copy(
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 14.sp
@@ -1022,13 +1035,14 @@ fun CityFavoritesDialog(
                                                         .padding(horizontal = 5.dp, vertical = 1.dp)
                                                 ) {
                                                     Text(
-                                                        text = "Par défaut",
+                                                        text = tr("Par défaut", "Primary"),
                                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
                                             }
                                         }
+                                        val locDept = city.localizedDepartment()
                                         val subtitleLine = buildString {
                                             if (liveLocalClock != null) {
                                                 append(liveLocalClock)
@@ -1037,7 +1051,7 @@ fun CityFavoritesDialog(
                                             if (liveRangeAndCond != null) {
                                                 append(liveRangeAndCond)
                                             } else {
-                                                append(city.department)
+                                                append(locDept)
                                                 if (city.postalCode.isNotBlank()) {
                                                     append(" • ")
                                                     append(city.postalCode)
@@ -1075,7 +1089,7 @@ fun CityFavoritesDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.KeyboardArrowUp,
-                                                contentDescription = "Monter ${city.name}",
+                                                contentDescription = tr("Monter ${city.name}", "Move ${city.name} up"),
                                                 tint = if (canMoveUp) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1095,7 +1109,7 @@ fun CityFavoritesDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                                                contentDescription = "Descendre ${city.name}",
+                                                contentDescription = tr("Descendre ${city.name}", "Move ${city.name} down"),
                                                 tint = if (canMoveDown) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1113,7 +1127,7 @@ fun CityFavoritesDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Actif",
+                                                contentDescription = tr("Actif", "Active"),
                                                 tint = MaterialTheme.colorScheme.onPrimary,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -1121,7 +1135,8 @@ fun CityFavoritesDialog(
                                         Spacer(modifier = Modifier.width(4.dp))
                                     }
 
-                                    if (!city.isDefault && !city.isGps) {
+                                    val canDeleteCity = !city.isGps && cities.count { !it.isGps } > 1
+                                    if (canDeleteCity) {
                                         IconButton(
                                             onClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1133,7 +1148,7 @@ fun CityFavoritesDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Supprimer",
+                                                contentDescription = tr("Supprimer", "Delete"),
                                                 tint = Color(0xFFEF4444).copy(alpha = 0.85f),
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1147,7 +1162,7 @@ fun CityFavoritesDialog(
                             item(key = "suggestions_header") {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "COMMUNES SUGGÉRÉES",
+                                    text = tr("COMMUNES SUGGÉRÉES", "SUGGESTED CITIES"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.8.sp,
@@ -1196,7 +1211,7 @@ fun CityFavoritesDialog(
                                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                                 ) {
                                                     Text(
-                                                        text = "✨ Cité Secrète",
+                                                        text = tr("✨ Cité Secrète", "✨ Secret City"),
                                                         color = accentAmber,
                                                         fontSize = 9.sp,
                                                         fontWeight = FontWeight.Bold,
@@ -1224,7 +1239,7 @@ fun CityFavoritesDialog(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Add,
-                                            contentDescription = "Ajouter",
+                                            contentDescription = tr("Ajouter", "Add"),
                                             tint = accentCyan,
                                             modifier = Modifier.size(18.dp)
                                         )

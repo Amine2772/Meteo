@@ -35,6 +35,11 @@ class ExampleRobolectricTest {
   @org.junit.Before
   fun resetFavoritesState() {
     val context = ApplicationProvider.getApplicationContext<Context>()
+    fr.meteomeru.app.util.WeatherPreferencesManager.setAppLanguage(
+      context,
+      fr.meteomeru.app.util.AppLanguage.FRENCH
+    )
+    fr.meteomeru.app.util.WeatherPreferencesManager.setOnboardingCompleted(context, true)
     fr.meteomeru.app.util.CityFavoritesManager.saveFavoriteCities(context, CityLocation.DEFAULT_PRESETS)
     fr.meteomeru.app.util.CityFavoritesManager.setLastSelectedCityIndex(context, 1)
   }

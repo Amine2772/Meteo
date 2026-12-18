@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.roundedCardSurface
+import fr.meteomeru.app.util.tr
 
 /**
  * Footer card providing transparency on scientific forecasting models,
@@ -96,8 +97,8 @@ fun FooterInfoCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         val modelHorizonLabel = when (source) {
-                            WeatherSource.AROME_HD -> "AROME HD / ARPEGE (France) • Open-Meteo"
-                            else -> "Modèle : ${source.shortName} (${source.resolution})"
+                            WeatherSource.AROME_HD -> tr("AROME HD / ARPEGE (France) • Open-Meteo", "AROME HD / ARPEGE (France) • Open-Meteo")
+                            else -> tr("Modèle : ${source.localizedShortName()} (${source.localizedResolution()})", "Model: ${source.localizedShortName()} (${source.localizedResolution()})")
                         }
                         AutoResizedText(
                             text = modelHorizonLabel,
@@ -126,13 +127,13 @@ fun FooterInfoCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Paramètres",
+                            contentDescription = tr("Paramètres", "Settings"),
                             tint = ext.textPrimary,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Options",
+                            text = tr("Options", "Options"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.sp
@@ -146,7 +147,10 @@ fun FooterInfoCard(
             }
 
             Text(
-                text = "Données météo Open-Meteo (Météo-France AROME/ARPEGE, ECMWF IFS 0,25°), vigilance Météo-France (OpenDataSoft / MeteoAlarm), radar RainViewer & cartes Esri ArcGIS, air & pollens Copernicus CAMS, espace NOAA SWPC, pollution lumineuse World Atlas VIIRS (D. Lorenz).",
+                text = tr(
+                    "Données météo Open-Meteo (Météo-France AROME/ARPEGE, ECMWF IFS 0,25°), vigilance Météo-France (OpenDataSoft / MeteoAlarm), radar RainViewer & cartes Esri ArcGIS, air & pollens Copernicus CAMS, espace NOAA SWPC, pollution lumineuse World Atlas VIIRS (D. Lorenz).",
+                    "Weather data by Open-Meteo (Météo-France AROME/ARPEGE, ECMWF IFS 0.25°), Météo-France / MeteoAlarm alerts, RainViewer radar & Esri ArcGIS maps, Copernicus CAMS air & pollen, NOAA SWPC space weather, World Atlas VIIRS light pollution (D. Lorenz)."
+                ),
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp
@@ -160,7 +164,10 @@ fun FooterInfoCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Météo $cityName • v${fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName}",
+                    text = tr(
+                        "Météo $cityName • v${fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName}",
+                        "$cityName Weather • v${fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName}"
+                    ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = ext.textTertiary,
                     maxLines = 1,
@@ -169,7 +176,7 @@ fun FooterInfoCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Sans pistage GPS distant",
+                    text = tr("Sans pistage GPS distant", "No remote GPS tracking"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = ext.textTertiary,
                     maxLines = 1,

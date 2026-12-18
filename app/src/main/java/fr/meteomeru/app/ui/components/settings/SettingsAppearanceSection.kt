@@ -32,12 +32,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppThemeMode
 import fr.meteomeru.app.util.PressureUnit
 import fr.meteomeru.app.util.TemperatureUnit
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.WindSpeedUnit
+import fr.meteomeru.app.util.tr
 
 @Composable
 internal fun SettingsCategoryHeader(
@@ -118,6 +120,84 @@ internal fun SettingsInfoRow(
 }
 
 @Composable
+internal fun SettingsLanguageCard(languageMode: AppLanguage) {
+    val context = LocalContext.current
+    val ext = LocalExtendedColors.current
+    val accentCyan = ext.accentCyan
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ext.subtleSurface)
+            .border(1.dp, ext.subtleBorder, RoundedCornerShape(16.dp))
+            .padding(14.dp)
+            .testTag("language_settings_card")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column {
+                Text(
+                    text = tr("Langue de l'application", "App Language"),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = tr(
+                        "Suivez la langue du système ou forcez le français / anglais",
+                        "Follow system language or force French / English"
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppLanguage.entries.forEach { lang ->
+                    val isSelected = languageMode == lang
+                    val label = when (lang) {
+                        AppLanguage.SYSTEM -> tr("Auto", "Auto")
+                        AppLanguage.FRENCH -> "Français"
+                        AppLanguage.ENGLISH -> "English"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isSelected) accentCyan.copy(alpha = 0.22f)
+                                else ext.subtleSurface
+                            )
+                            .border(
+                                1.dp,
+                                if (isSelected) accentCyan else ext.subtleBorder,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable { WeatherPreferencesManager.setAppLanguage(context, lang) }
+                            .padding(vertical = 8.dp)
+                            .testTag("language_mode_${lang.name}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp
+                            ),
+                            color = if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SettingsThemeCard(themeMode: AppThemeMode) {
     val context = LocalContext.current
     val ext = LocalExtendedColors.current
@@ -138,12 +218,15 @@ internal fun SettingsThemeCard(themeMode: AppThemeMode) {
         ) {
             Column {
                 Text(
-                    text = "Thème de l'interface",
+                    text = tr("Thème de l'interface", "Interface Theme"),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Sombre glassmorphique par défaut, Clair haute lisibilité ou Système",
+                    text = tr(
+                        "Sombre glassmorphique par défaut, Clair haute lisibilité ou Système",
+                        "Glassmorphic dark by default, high-contrast light or System"
+                    ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -173,7 +256,7 @@ internal fun SettingsThemeCard(themeMode: AppThemeMode) {
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = mode.label,
+                            text = mode.localizedLabel(),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp
@@ -207,19 +290,22 @@ internal fun SettingsUnitsCard(weatherUnits: WeatherUnits) {
         ) {
             Column {
                 Text(
-                    text = "Unités de mesure",
+                    text = tr("Unités de mesure", "Measurement Units"),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Appliquées instantanément sur toutes les cartes et graphiques",
+                    text = tr(
+                        "Appliquées instantanément sur toutes les cartes et graphiques",
+                        "Applied instantly across all cards and charts"
+                    ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             SettingsUnitRow(
-                label = "Température",
+                label = tr("Température", "Temperature"),
                 options = TemperatureUnit.entries.map { it.symbol to it.name },
                 selectedKey = weatherUnits.temperature.name,
                 testTagPrefix = "unit_temp",
@@ -229,7 +315,7 @@ internal fun SettingsUnitsCard(weatherUnits: WeatherUnits) {
             )
 
             SettingsUnitRow(
-                label = "Vent & rafales",
+                label = tr("Vent & rafales", "Wind & gusts"),
                 options = WindSpeedUnit.entries.map { it.symbol to it.name },
                 selectedKey = weatherUnits.windSpeed.name,
                 testTagPrefix = "unit_wind",
@@ -239,7 +325,7 @@ internal fun SettingsUnitsCard(weatherUnits: WeatherUnits) {
             )
 
             SettingsUnitRow(
-                label = "Pression",
+                label = tr("Pression", "Pressure"),
                 options = PressureUnit.entries.map { it.symbol to it.name },
                 selectedKey = weatherUnits.pressure.name,
                 testTagPrefix = "unit_pressure",
@@ -344,15 +430,18 @@ internal fun Settings3DEffectsCard(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "Effets météo 2.5D / 3D",
+                        text = tr("Effets météo 2.5D / 3D", "2.5D / 3D Weather Effects"),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = if (effects3DEnabled) {
-                            "Pluie, gouttes d'eau sur vitre, éclairs & rayons solaires actifs"
+                            tr(
+                                "Pluie, gouttes d'eau sur vitre, éclairs & rayons solaires actifs",
+                                "Rain, glass droplets, lightning & sunbeams active"
+                            )
                         } else {
-                            "Effets désactivés (mode statique)"
+                            tr("Effets désactivés (mode statique)", "Effects disabled (static mode)")
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = if (effects3DEnabled) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant

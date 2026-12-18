@@ -2,6 +2,7 @@ package fr.meteomeru.app.data.model
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import fr.meteomeru.app.util.AppStrings
 
 enum class WeatherSource(
     val id: String,
@@ -30,14 +31,45 @@ enum class WeatherSource(
         shortName = "ECMWF",
         description = "Modèle mondial de référence du Centre Européen (ECMWF IFS Open Data 0,25° ≈ 25 km via Open-Meteo) pour les tendances à 7 jours",
         resolution = "25 km"
-    )
+    );
+
+    fun localizedDisplayName(): String = when (this) {
+        AROME_HD -> "AROME HD (Météo-France)"
+        BEST_MATCH -> AppStrings.tr("Sélection Auto Multi-Sources (Open-Meteo)", "Best Match Multi-Source (Open-Meteo)")
+        ECMWF -> "IFS 0.25° (ECMWF)"
+    }
+
+    fun localizedShortName(): String = when (this) {
+        AROME_HD -> "AROME HD"
+        BEST_MATCH -> AppStrings.tr("Multi-Sources", "Best Match")
+        ECMWF -> "ECMWF"
+    }
+
+    fun localizedDescription(): String = when (this) {
+        AROME_HD -> AppStrings.tr(description, "High-resolution Météo-France model (AROME 0–48h, ARPEGE D+2–D+3) with Open-Meteo Best Match beyond Day 3, reference for metropolitan France")
+        BEST_MATCH -> AppStrings.tr(description, "Open-Meteo automatic blend selecting the highest-precision numerical weather model for each region and lead time")
+        ECMWF -> AppStrings.tr(description, "Global flagship model from ECMWF (IFS Open Data 0.25° ≈ 25 km via Open-Meteo) for 7-day trends")
+    }
+
+    fun localizedResolution(): String = when (this) {
+        AROME_HD -> "1.3 km"
+        BEST_MATCH -> AppStrings.tr("Multi-modèle", "Multi-model")
+        ECMWF -> "25 km"
+    }
 }
 
 enum class VigilanceLevel(val label: String, val color: Color, val hexCode: String) {
     VERT("Verte (Normale)", Color(0xFF22C55E), "#22C55E"),
     JAUNE("Jaune (Soyez attentif)", Color(0xFFEAB308), "#EAB308"),
     ORANGE("Orange (Soyez très vigilant)", Color(0xFFF97316), "#F97316"),
-    ROUGE("Rouge (Vigilance absolue)", Color(0xFFEF4444), "#EF4444")
+    ROUGE("Rouge (Vigilance absolue)", Color(0xFFEF4444), "#EF4444");
+
+    fun localizedLabel(): String = when (this) {
+        VERT -> AppStrings.tr("Verte (Normale)", "Green (Normal)")
+        JAUNE -> AppStrings.tr("Jaune (Soyez attentif)", "Yellow (Be aware)")
+        ORANGE -> AppStrings.tr("Orange (Soyez très vigilant)", "Orange (Be prepared)")
+        ROUGE -> AppStrings.tr("Rouge (Vigilance absolue)", "Red (Take action)")
+    }
 }
 
 @Immutable
@@ -95,9 +127,12 @@ data class AirQuality(
     companion object {
         fun unavailable(): AirQuality = AirQuality(
             eaqi = 0,
-            levelName = "Indisponible",
+            levelName = AppStrings.tr("Indisponible", "Unavailable"),
             badgeColor = Color(0xFF94A3B8),
-            advice = "Mesures qualité de l'air momentanément indisponibles (Copernicus CAMS via Open-Meteo).",
+            advice = AppStrings.tr(
+                "Mesures qualité de l'air momentanément indisponibles (Copernicus CAMS via Open-Meteo).",
+                "Air quality measurements temporarily unavailable (Copernicus CAMS via Open-Meteo)."
+            ),
             pm25 = 0.0,
             pm10 = 0.0,
             no2 = 0.0,
@@ -133,34 +168,52 @@ data class AirQuality(
             val safeEaqi = eaqi.coerceAtLeast(0)
             val (name, color, advice) = when {
                 safeEaqi <= 20 -> Triple(
-                    "Bonne",
+                    AppStrings.tr("Bonne", "Good"),
                     Color(0xFF10B981),
-                    "Qualité de l'air idéale pour toutes vos activités extérieures."
+                    AppStrings.tr(
+                        "Qualité de l'air idéale pour toutes vos activités extérieures.",
+                        "Ideal air quality for all outdoor activities."
+                    )
                 )
                 safeEaqi <= 40 -> Triple(
-                    "Moyenne",
+                    AppStrings.tr("Moyenne", "Fair"),
                     Color(0xFF3B82F6),
-                    "Air convenable. Aucune restriction particulière pour la population générale."
+                    AppStrings.tr(
+                        "Air convenable. Aucune restriction particulière pour la population générale.",
+                        "Acceptable air quality. No restrictions for the general public."
+                    )
                 )
                 safeEaqi <= 60 -> Triple(
-                    "Dégradée",
+                    AppStrings.tr("Dégradée", "Moderate"),
                     Color(0xFFEAB308),
-                    "Les personnes sensibles aux voies respiratoires peuvent ressentir une légère gêne."
+                    AppStrings.tr(
+                        "Les personnes sensibles aux voies respiratoires peuvent ressentir une légère gêne.",
+                        "Sensitive individuals may experience mild respiratory discomfort."
+                    )
                 )
                 safeEaqi <= 80 -> Triple(
-                    "Mauvaise",
+                    AppStrings.tr("Mauvaise", "Poor"),
                     Color(0xFFF97316),
-                    "Évitez les efforts physiques intenses prolongés en extérieur."
+                    AppStrings.tr(
+                        "Évitez les efforts physiques intenses prolongés en extérieur.",
+                        "Avoid prolonged intense outdoor physical exertion."
+                    )
                 )
                 safeEaqi <= 100 -> Triple(
-                    "Très mauvaise",
+                    AppStrings.tr("Très mauvaise", "Very poor"),
                     Color(0xFFEF4444),
-                    "Alerte pollution active. Privilégiez les activités calmes en intérieur."
+                    AppStrings.tr(
+                        "Alerte pollution active. Privilégiez les activités calmes en intérieur.",
+                        "Pollution alert active. Prefer calm indoor activities."
+                    )
                 )
                 else -> Triple(
-                    "Extrêmement mauvaise",
+                    AppStrings.tr("Extrêmement mauvaise", "Extremely poor"),
                     Color(0xFF991B1B),
-                    "Épisode de pollution sévère. Évitez tout effort physique en extérieur."
+                    AppStrings.tr(
+                        "Épisode de pollution sévère. Évitez tout effort physique en extérieur.",
+                        "Severe pollution episode. Avoid all outdoor physical exertion."
+                    )
                 )
             }
             return AirQuality(

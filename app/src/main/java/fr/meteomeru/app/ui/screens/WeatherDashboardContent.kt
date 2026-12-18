@@ -85,6 +85,7 @@ import fr.meteomeru.app.ui.components.WeatherCurvesCard
 import fr.meteomeru.app.ui.components.WeatherHeroCard
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.util.DashboardModulesConfig
+import fr.meteomeru.app.util.tr
 
 internal fun LazyListScope.weatherDashboardItems(
     city: CityLocation,
@@ -116,9 +117,9 @@ internal fun LazyListScope.weatherDashboardItems(
                 ((System.currentTimeMillis() - report.cacheTimestamp) / 60000).coerceAtLeast(1)
             } else 15L
             val ageStr = when {
-                ageMin < 60L -> "il y a $ageMin min"
-                ageMin < 24L * 60L -> "il y a ${ageMin / 60}h ${ageMin % 60} min"
-                else -> "il y a ${ageMin / (24L * 60L)}j ${(ageMin % (24L * 60L)) / 60L}h"
+                ageMin < 60L -> tr("il y a $ageMin min", "${ageMin}m ago")
+                ageMin < 24L * 60L -> tr("il y a ${ageMin / 60}h ${ageMin % 60} min", "${ageMin / 60}h ${ageMin % 60}m ago")
+                else -> tr("il y a ${ageMin / (24L * 60L)}j ${(ageMin % (24L * 60L)) / 60L}h", "${ageMin / (24L * 60L)}d ${(ageMin % (24L * 60L)) / 60L}h ago")
             }
             Surface(
                 modifier = Modifier
@@ -136,13 +137,13 @@ internal fun LazyListScope.weatherDashboardItems(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CloudOff,
-                        contentDescription = "Données en cache",
+                        contentDescription = tr("Données en cache", "Cached data"),
                         tint = ext.accentAmber,
                         modifier = Modifier.size(17.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Données en cache ($ageStr)",
+                        text = tr("Données en cache ($ageStr)", "Cached data ($ageStr)"),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp
@@ -157,7 +158,7 @@ internal fun LazyListScope.weatherDashboardItems(
                             .padding(horizontal = 7.dp, vertical = 2.5.dp)
                     ) {
                         Text(
-                            text = if (!isOnline) "Hors-ligne" else "Cache",
+                            text = if (!isOnline) tr("Hors-ligne", "Offline") else tr("Cache", "Cached"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.5.sp
@@ -628,7 +629,7 @@ internal fun LoadingCityCard(cityName: String) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(modifier = Modifier.size(18.dp).clip(CircleShape).background(pillBase))
                     Text(
-                        text = "Mise à jour météo pour $cityName...",
+                        text = tr("Mise à jour météo pour $cityName...", "Updating weather for $cityName..."),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = ext.textSecondary
                     )
@@ -829,13 +830,13 @@ internal fun ErrorCityCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.CloudOff,
-                    contentDescription = "Erreur réseau pour $cityName",
+                    contentDescription = tr("Erreur réseau pour $cityName", "Network error for $cityName"),
                     tint = ext.accentAmber,
                     modifier = Modifier.size(22.dp)
                 )
             }
             Text(
-                text = "Données indisponibles pour $cityName",
+                text = tr("Données indisponibles pour $cityName", "Data unavailable for $cityName"),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = ext.textPrimary
             )
@@ -860,7 +861,7 @@ internal fun ErrorCityCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Réessayer",
+                    text = tr("Réessayer", "Retry"),
                     color = if (ext.isDark) Color(0xFF0B192C) else Color.White,
                     fontWeight = FontWeight.Bold
                 )

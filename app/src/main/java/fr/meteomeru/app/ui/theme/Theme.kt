@@ -12,6 +12,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import fr.meteomeru.app.util.AppLanguage
+import fr.meteomeru.app.util.LocalAppLanguage
 import fr.meteomeru.app.util.WeatherUnits
 
 @Immutable
@@ -128,6 +130,7 @@ private val LightColorScheme = lightColorScheme(
 fun MyApplicationTheme(
     darkTheme: Boolean = true,
     units: WeatherUnits = WeatherUnits(),
+    language: AppLanguage = AppLanguage.FRENCH,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
@@ -147,7 +150,8 @@ fun MyApplicationTheme(
 
     CompositionLocalProvider(
         LocalExtendedColors provides extendedColors,
-        LocalWeatherUnits provides units
+        LocalWeatherUnits provides units,
+        LocalAppLanguage provides language
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

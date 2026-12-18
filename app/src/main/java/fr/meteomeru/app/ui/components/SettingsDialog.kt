@@ -79,12 +79,13 @@ import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.DashboardModulesConfig
 import fr.meteomeru.app.util.WeatherPreferencesManager
+import fr.meteomeru.app.util.tr
 import java.util.Locale
 
-private enum class SettingsTab(val label: String) {
-    DISPLAY("Affichage"),
-    ALERTS_AUDIO("Alertes & Audio"),
-    ABOUT("À propos")
+private enum class SettingsTab(val labelFr: String, val labelEn: String) {
+    DISPLAY("Affichage", "Display"),
+    ALERTS_AUDIO("Alertes & Audio", "Alerts & Audio"),
+    ABOUT("À propos", "About")
 }
 
 @Composable
@@ -98,11 +99,13 @@ fun SettingsDialog(
     activeCity: CityLocation = CityLocation.MERU,
     selectedSource: WeatherSource = WeatherSource.AROME_HD,
     cities: List<CityLocation> = CityLocation.DEFAULT_PRESETS,
-    onWidgetCitySelected: ((String?) -> Unit)? = null
+    onWidgetCitySelected: ((String?) -> Unit)? = null,
+    onReplayOnboarding: (() -> Unit)? = null
 ) {
     val ext = LocalExtendedColors.current
     val haptic = LocalHapticFeedback.current
     val accentCyan = ext.accentCyan
+    val languageMode by WeatherPreferencesManager.languageFlow.collectAsStateWithLifecycle()
     val themeMode by WeatherPreferencesManager.themeModeFlow.collectAsStateWithLifecycle()
     val weatherUnits by WeatherPreferencesManager.unitsFlow.collectAsStateWithLifecycle()
     val modulesConfig by WeatherPreferencesManager.dashboardModulesFlow.collectAsStateWithLifecycle()
@@ -164,7 +167,7 @@ fun SettingsDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Paramètres",
+                                text = tr("Paramètres", "Settings"),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp
@@ -172,7 +175,10 @@ fun SettingsDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Météo Méru • v${AppVersionInfo.currentVersionName}",
+                                text = tr(
+                                    "Météo Méru • v${AppVersionInfo.currentVersionName}",
+                                    "Meteo Meru • v${AppVersionInfo.currentVersionName}"
+                                ),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -185,7 +191,7 @@ fun SettingsDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Fermer",
+                            contentDescription = tr("Fermer", "Close"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -262,7 +268,7 @@ fun SettingsDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             AutoResizedText(
-                                text = tab.label,
+                                text = tr(tab.labelFr, tab.labelEn),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 11.5.sp
@@ -298,8 +304,9 @@ fun SettingsDialog(
                             SettingsTab.DISPLAY -> {
                                 SettingsCategoryHeader(
                                     icon = Icons.Rounded.AutoAwesome,
-                                    title = "Apparence & Unités"
+                                    title = tr("Langue, Apparence & Unités", "Language, Appearance & Units")
                                 )
+                                SettingsLanguageCard(languageMode = languageMode)
                                 SettingsThemeCard(themeMode = themeMode)
                                 SettingsUnitsCard(weatherUnits = weatherUnits)
                                 Settings3DEffectsCard(
@@ -314,7 +321,7 @@ fun SettingsDialog(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 SettingsCategoryHeader(
                                     icon = Icons.Rounded.Tune,
-                                    title = "Cartes du Tableau de Bord"
+                                    title = tr("Cartes du Tableau de Bord", "Dashboard Cards")
                                 )
                                 SettingsDashboardModulesCard(config = modulesConfig)
                             }
@@ -322,7 +329,7 @@ fun SettingsDialog(
                             SettingsTab.ALERTS_AUDIO -> {
                                 SettingsCategoryHeader(
                                     icon = Icons.Rounded.NotificationsActive,
-                                    title = "Alertes & Widget Écran d'Accueil"
+                                    title = tr("Alertes & Widget Écran d'Accueil", "Alerts & Home Screen Widget")
                                 )
                                 SettingsWidgetCityCard(
                                     cities = cities,
@@ -333,7 +340,7 @@ fun SettingsDialog(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 SettingsCategoryHeader(
                                     icon = Icons.Rounded.AutoAwesome,
-                                    title = "Ambiance Sonore DSP"
+                                    title = tr("Ambiance Sonore DSP", "DSP Ambient Soundscape")
                                 )
                                 SettingsSoundscapeCard()
                             }
@@ -361,7 +368,7 @@ fun SettingsDialog(
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
-                                            text = "Météo Méru",
+                                            text = tr("Météo Méru", "Meteo Meru"),
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 19.sp
@@ -393,7 +400,10 @@ fun SettingsDialog(
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
-                                                text = "100 % gratuit • Sans publicité • AROME HD",
+                                                text = tr(
+                                                    "100 % gratuit • Sans publicité • AROME HD",
+                                                    "100% Free • Ad-Free • AROME HD & ECMWF"
+                                                ),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -403,7 +413,7 @@ fun SettingsDialog(
 
                                 SettingsCategoryHeader(
                                     icon = Icons.Rounded.LocationCity,
-                                    title = "Station & Cache Local"
+                                    title = tr("Station & Cache Local", "Station & Local Cache")
                                 )
                                 StationAndCacheCard(
                                     activeCity = activeCity,
@@ -414,6 +424,50 @@ fun SettingsDialog(
                                         showCacheConfirmation = true
                                     }
                                 )
+
+                                if (onReplayOnboarding != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(ext.subtleSurface)
+                                            .border(1.dp, ext.subtleBorder, RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                onDismiss()
+                                                onReplayOnboarding()
+                                            }
+                                            .padding(12.dp)
+                                            .testTag("replay_onboarding_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = accentCyan,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column {
+                                                Text(
+                                                    text = tr("Revoir l'écran de bienvenue", "Replay Welcome Setup"),
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = tr(
+                                                        "Reconfigurer langue, unités et villes principales",
+                                                        "Reconfigure language, units and starter cities"
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
 
                                 // Privacy Policy
                                 Box(
@@ -439,12 +493,15 @@ fun SettingsDialog(
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
                                             Text(
-                                                text = "Politique de Confidentialité",
+                                                text = tr("Politique de Confidentialité", "Privacy Policy"),
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
-                                                text = "Zéro compte, zéro pub & conformité RGPD / Google Play",
+                                                text = tr(
+                                                    "Zéro compte, zéro pub & conformité RGPD / Google Play",
+                                                    "Zero account, zero ads & GDPR / Google Play compliant"
+                                                ),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -454,7 +511,7 @@ fun SettingsDialog(
 
                                 SettingsCategoryHeader(
                                     icon = Icons.Rounded.History,
-                                    title = "Versions Récentes",
+                                    title = tr("Versions Récentes", "Recent Releases"),
                                     onClick = {
                                         easterEggDevTaps++
                                         if (easterEggDevTaps >= 5) {
@@ -488,7 +545,7 @@ fun SettingsDialog(
                         .testTag("dismiss_settings_button")
                 ) {
                     Text(
-                        text = "Fermer",
+                        text = tr("Fermer", "Close"),
                         color = MaterialTheme.colorScheme.onPrimary,
                         fontWeight = FontWeight.Bold
                     )
@@ -525,15 +582,18 @@ private fun SettingsDashboardModulesCard(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
-            text = "Affichez uniquement les modules utiles au quotidien",
+            text = tr(
+                "Affichez uniquement les modules utiles au quotidien",
+                "Show only the modules useful for your daily routine"
+            ),
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp)
         )
 
         ModuleToggleRow(
-            title = "Pluie dans l'heure (15 min)",
-            subtitle = "Bandeau contextuel si averse sous 2h",
+            title = tr("Pluie dans l'heure (15 min)", "Rain in Next Hour (15m)"),
+            subtitle = tr("Bandeau contextuel si averse sous 2h", "Contextual banner if rain expected within 2h"),
             checked = config.showRainNextHour,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -541,8 +601,8 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = "Radar Pluie en Direct",
-            subtitle = "Carte RainViewer + ArcGIS interactive",
+            title = tr("Radar Pluie en Direct", "Live Rain Radar"),
+            subtitle = tr("Carte RainViewer + ArcGIS interactive", "Interactive RainViewer + ArcGIS map"),
             checked = config.showRadar,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -550,8 +610,8 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = "Archives Climatiques ERA5",
-            subtitle = "Normales 1991–2020 & records datés",
+            title = tr("Archives Climatiques ERA5", "ERA5 Climate Archive"),
+            subtitle = tr("Normales 1991–2020 & records datés", "1991–2020 normals & dated extremes"),
             checked = config.showClimateArchive,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -559,8 +619,8 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = "Créneaux & Activités (12h)",
-            subtitle = "Meilleur créneau course, vélo, linge, jardin & photo",
+            title = tr("Créneaux & Activités (12h)", "Time Slots & Activities (12h)"),
+            subtitle = tr("Meilleur créneau course, vélo, linge, jardin & photo", "Best windows for running, cycling, laundry, garden & photo"),
             checked = config.showActivityPlanner,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -568,8 +628,8 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = "Inversion Thermique",
-            subtitle = "Détection vallée / plateau & brouillard",
+            title = tr("Inversion Thermique", "Thermal Inversion"),
+            subtitle = tr("Détection vallée / plateau & brouillard", "Valley / plateau thermal fog detection"),
             checked = config.showThermalInversion,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -577,8 +637,8 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = "Maison (VMC) & Sentiers Forêt",
-            subtitle = "Aération, fenêtres de toit & état des sols",
+            title = tr("Maison (VMC) & Sentiers Forêt", "Home Ventilation & Forest Trails"),
+            subtitle = tr("Aération, fenêtres de toit & état des sols", "Air exchange, roof windows & ground/mud status"),
             checked = config.showHomeAndForest,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -586,8 +646,8 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = "Astronomie, Lune 3D & NOAA",
-            subtitle = "Éphéméride, nuit noire, Bortle & aurores",
+            title = tr("Astronomie, Lune 3D & NOAA", "Astronomy, 3D Moon & NOAA"),
+            subtitle = tr("Éphéméride, nuit noire, Bortle & aurores", "Ephemeris, dark sky, Bortle & aurora kp"),
             checked = config.showAstroSpace,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -595,8 +655,8 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = "Allergies & Pollens CAMS",
-            subtitle = "Indice RAEP et suivi des 6 taxons",
+            title = tr("Allergies & Pollens CAMS", "Allergies & CAMS Pollen"),
+            subtitle = tr("Indice RAEP et suivi des 6 taxons", "Allergy index & 6-taxon pollen tracking"),
             checked = config.showPollen,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -664,13 +724,17 @@ private fun StationAndCacheCard(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        val cityDisplayName = activeCity.localizedDisplayName()
         val stationTitle = if (activeCity.postalCode.isNotBlank()) {
-            "Station ${activeCity.name} (${activeCity.postalCode})"
+            tr(
+                "Station $cityDisplayName (${activeCity.postalCode})",
+                "Station $cityDisplayName (${activeCity.postalCode})"
+            )
         } else {
-            "Station ${activeCity.name}"
+            tr("Station $cityDisplayName", "Station $cityDisplayName")
         }
         val latDir = if (activeCity.latitude >= 0) "N" else "S"
-        val lonDir = if (activeCity.longitude >= 0) "E" else "O"
+        val lonDir = if (activeCity.longitude >= 0) "E" else tr("O", "W")
         val coordsLabel = String.format(
             Locale.US,
             "%.4f°%s, %.4f°%s",
@@ -679,7 +743,7 @@ private fun StationAndCacheCard(
             kotlin.math.abs(activeCity.longitude),
             lonDir
         )
-        val stationSubtitle = listOf(activeCity.department, activeCity.region, coordsLabel)
+        val stationSubtitle = listOf(activeCity.localizedDepartment(), activeCity.region, coordsLabel)
             .filter { it.isNotBlank() }
             .distinct()
             .joinToString(" • ")
@@ -697,8 +761,11 @@ private fun StationAndCacheCard(
         )
         SettingsInfoRow(
             icon = Icons.Rounded.Sensors,
-            title = "Modèle Actif",
-            subtitle = "${selectedSource.displayName} (Maille ${selectedSource.resolution})"
+            title = tr("Modèle Actif", "Active Model"),
+            subtitle = tr(
+                "${selectedSource.localizedDisplayName()} (Maille ${selectedSource.localizedResolution()})",
+                "${selectedSource.localizedDisplayName()} (Grid ${selectedSource.localizedResolution()})"
+            )
         )
         Box(
             modifier = Modifier
@@ -729,12 +796,12 @@ private fun StationAndCacheCard(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "Vider le cache des données",
+                        text = tr("Vider le cache des données", "Clear Data Cache"),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (showCacheConfirmation) "Cache nettoyé avec succès !" else "Forcer une réactualisation immédiate",
+                        text = if (showCacheConfirmation) tr("Cache nettoyé avec succès !", "Cache cleared successfully!") else tr("Forcer une réactualisation immédiate", "Force an immediate refresh"),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = if (showCacheConfirmation) Color(0xFF10B981).readableOnSurface(ext.isDark) else MaterialTheme.colorScheme.onSurfaceVariant
                     )

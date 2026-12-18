@@ -13,10 +13,10 @@ import androidx.compose.material.icons.rounded.WbCloudy
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.ui.graphics.vector.ImageVector
 
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.PressureUnit
 import fr.meteomeru.app.util.TemperatureUnit
 import fr.meteomeru.app.util.WindSpeedUnit
-import java.util.Locale
 import kotlin.math.roundToInt
 
 object WeatherFormatters {
@@ -49,7 +49,7 @@ object WeatherFormatters {
         return if (decimals <= 0) {
             "${converted.roundToInt()}$suffix"
         } else {
-            "${String.format(Locale.FRANCE, "%.${decimals}f", converted)}$suffix"
+            "${String.format(AppStrings.locale, "%.${decimals}f", converted)}$suffix"
         }
     }
 
@@ -67,7 +67,7 @@ object WeatherFormatters {
         val valueStr = if (decimals <= 0) {
             converted.roundToInt().toString()
         } else {
-            String.format(Locale.FRANCE, "%.${decimals}f", converted)
+            String.format(AppStrings.locale, "%.${decimals}f", converted)
         }
         return "$sign$valueStr${unit.symbol}"
     }
@@ -88,7 +88,7 @@ object WeatherFormatters {
         val zeroThreshold = if (unit == WindSpeedUnit.MS) 0.05 else 0.5
         val converted = if (convertedRaw < zeroThreshold) 0.0 else convertedRaw
         val numberStr = when (unit) {
-            WindSpeedUnit.MS -> String.format(Locale.FRANCE, "%.1f", converted)
+            WindSpeedUnit.MS -> String.format(AppStrings.locale, "%.1f", converted)
             WindSpeedUnit.KMH, WindSpeedUnit.MPH -> converted.roundToInt().toString()
         }
         return if (includeUnit) "$numberStr ${unit.symbol}" else numberStr
@@ -121,38 +121,38 @@ object WeatherFormatters {
             converted == -1 -> "↘ -1 ${unit.symbol}/3h"
             converted >= 2 -> "↗ +$converted ${unit.symbol}/3h"
             converted == 1 -> "↗ +1 ${unit.symbol}/3h"
-            else -> "→ Stable"
+            else -> AppStrings.tr("→ Stable", "→ Steady")
         }
     }
 
     fun getWeatherDescription(code: Int, isDay: Boolean = true): String {
         return when (code) {
-            0 -> if (isDay) "Plein soleil" else "Nuit claire"
-            1 -> if (isDay) "Beau temps peu nuageux" else "Nuit étoilée peu nuageuse"
-            2 -> if (isDay) "Belles éclaircies" else "Ciel nocturne nuageux"
-            3 -> if (isDay) "Ciel couvert" else "Nuit couverte"
-            45 -> "Brouillard"
-            48 -> "Brouillard givrant"
-            51 -> "Pluie très fine"
-            53 -> "Pluie fine"
-            55 -> "Pluie fine continue"
-            56, 57 -> "Pluie fine verglaçante"
-            61 -> "Pluie faible"
-            63 -> "Pluie modérée"
-            65 -> "Fortes pluies"
-            66, 67 -> "Pluie verglaçante"
-            71 -> "Chutes de neige faibles"
-            73 -> "Chutes de neige"
-            75 -> "Fortes chutes de neige"
-            77 -> "Neige en grains"
-            80 -> "Averses éparses"
-            81 -> "Averses soutenues"
-            82 -> "Fortes averses"
-            85 -> "Averses de neige"
-            86 -> "Fortes averses de neige"
-            95 -> "Orage"
-            96, 99 -> "Orage fort avec grêle"
-            else -> "Temps variable"
+            0 -> if (isDay) AppStrings.tr("Plein soleil", "Clear sky") else AppStrings.tr("Nuit claire", "Clear night")
+            1 -> if (isDay) AppStrings.tr("Beau temps peu nuageux", "Mainly clear") else AppStrings.tr("Nuit étoilée peu nuageuse", "Mainly clear night")
+            2 -> if (isDay) AppStrings.tr("Belles éclaircies", "Partly cloudy") else AppStrings.tr("Ciel nocturne nuageux", "Partly cloudy night")
+            3 -> if (isDay) AppStrings.tr("Ciel couvert", "Overcast") else AppStrings.tr("Nuit couverte", "Overcast night")
+            45 -> AppStrings.tr("Brouillard", "Fog")
+            48 -> AppStrings.tr("Brouillard givrant", "Depositing rime fog")
+            51 -> AppStrings.tr("Pluie très fine", "Light drizzle")
+            53 -> AppStrings.tr("Pluie fine", "Moderate drizzle")
+            55 -> AppStrings.tr("Pluie fine continue", "Dense drizzle")
+            56, 57 -> AppStrings.tr("Pluie fine verglaçante", "Freezing drizzle")
+            61 -> AppStrings.tr("Pluie faible", "Light rain")
+            63 -> AppStrings.tr("Pluie modérée", "Moderate rain")
+            65 -> AppStrings.tr("Fortes pluies", "Heavy rain")
+            66, 67 -> AppStrings.tr("Pluie verglaçante", "Freezing rain")
+            71 -> AppStrings.tr("Chutes de neige faibles", "Light snow")
+            73 -> AppStrings.tr("Chutes de neige", "Moderate snow")
+            75 -> AppStrings.tr("Fortes chutes de neige", "Heavy snow")
+            77 -> AppStrings.tr("Neige en grains", "Snow grains")
+            80 -> AppStrings.tr("Averses éparses", "Slight rain showers")
+            81 -> AppStrings.tr("Averses soutenues", "Moderate rain showers")
+            82 -> AppStrings.tr("Fortes averses", "Violent rain showers")
+            85 -> AppStrings.tr("Averses de neige", "Light snow showers")
+            86 -> AppStrings.tr("Fortes averses de neige", "Heavy snow showers")
+            95 -> AppStrings.tr("Orage", "Thunderstorm")
+            96, 99 -> AppStrings.tr("Orage fort avec grêle", "Thunderstorm with hail")
+            else -> AppStrings.tr("Temps variable", "Variable weather")
         }
     }
 
@@ -174,47 +174,47 @@ object WeatherFormatters {
     fun getWindDirectionCardinal(degrees: Int): String {
         val normalized = (degrees % 360 + 360) % 360
         return when {
-            normalized in 23..67 -> "Nord-Est (NE)"
-            normalized in 68..112 -> "Est (E)"
-            normalized in 113..157 -> "Sud-Est (SE)"
-            normalized in 158..202 -> "Sud (S)"
-            normalized in 203..247 -> "Sud-Ouest (SO)"
-            normalized in 248..292 -> "Ouest (O)"
-            normalized in 293..337 -> "Nord-Ouest (NO)"
-            else -> "Nord (N)"
+            normalized in 23..67 -> AppStrings.tr("Nord-Est (NE)", "Northeast (NE)")
+            normalized in 68..112 -> AppStrings.tr("Est (E)", "East (E)")
+            normalized in 113..157 -> AppStrings.tr("Sud-Est (SE)", "Southeast (SE)")
+            normalized in 158..202 -> AppStrings.tr("Sud (S)", "South (S)")
+            normalized in 203..247 -> AppStrings.tr("Sud-Ouest (SO)", "Southwest (SW)")
+            normalized in 248..292 -> AppStrings.tr("Ouest (O)", "West (W)")
+            normalized in 293..337 -> AppStrings.tr("Nord-Ouest (NO)", "Northwest (NW)")
+            else -> AppStrings.tr("Nord (N)", "North (N)")
         }
     }
 
     fun getWindDirectionFullName(degrees: Int): String {
         val normalized = (degrees % 360 + 360) % 360
         return when {
-            normalized in 23..67 -> "vent de nord-est"
-            normalized in 68..112 -> "vent d'est"
-            normalized in 113..157 -> "vent de sud-est"
-            normalized in 158..202 -> "vent de sud"
-            normalized in 203..247 -> "vent de sud-ouest"
-            normalized in 248..292 -> "vent d'ouest"
-            normalized in 293..337 -> "vent de nord-ouest"
-            else -> "vent de nord"
+            normalized in 23..67 -> AppStrings.tr("vent de nord-est", "northeast wind")
+            normalized in 68..112 -> AppStrings.tr("vent d'est", "east wind")
+            normalized in 113..157 -> AppStrings.tr("vent de sud-est", "southeast wind")
+            normalized in 158..202 -> AppStrings.tr("vent de sud", "south wind")
+            normalized in 203..247 -> AppStrings.tr("vent de sud-ouest", "southwest wind")
+            normalized in 248..292 -> AppStrings.tr("vent d'ouest", "west wind")
+            normalized in 293..337 -> AppStrings.tr("vent de nord-ouest", "northwest wind")
+            else -> AppStrings.tr("vent de nord", "north wind")
         }
     }
 
     fun getBeaufortScale(windKmh: Double): Pair<String, String> {
-        if (!windKmh.isFinite()) return "Calme" to "Donnée indisponible"
+        if (!windKmh.isFinite()) return AppStrings.tr("Calme", "Calm") to AppStrings.tr("Donnée indisponible", "Unavailable")
         return when {
-            windKmh < 1.0 -> "Calme" to "Fumée monte droit"
-            windKmh < 6.0 -> "Très légère brise" to "Sensible au visage"
-            windKmh < 12.0 -> "Légère brise" to "Feuilles remuent"
-            windKmh < 20.0 -> "Petite brise" to "Feuilles et brindilles agitées"
-            windKmh < 29.0 -> "Jolie brise" to "Poussière soulevée"
-            windKmh < 39.0 -> "Bonne brise" to "Arbustes balancés"
-            windKmh < 50.0 -> "Vent frais" to "Grosses branches agitées"
-            windKmh < 62.0 -> "Grand frais" to "Marche contre le vent gênée"
-            windKmh < 75.0 -> "Coup de vent" to "Branches brisées"
-            windKmh < 89.0 -> "Fort coup de vent" to "Dégâts légers aux toitures"
-            windKmh < 103.0 -> "Tempête" to "Arbres déracinés, dégâts importants"
-            windKmh < 118.0 -> "Violente tempête" to "Dégâts généralisés aux structures"
-            else -> "Ouragan" to "Dégâts majeurs, danger extrême"
+            windKmh < 1.0 -> AppStrings.tr("Calme", "Calm") to AppStrings.tr("Fumée monte droit", "Smoke rises vertically")
+            windKmh < 6.0 -> AppStrings.tr("Très légère brise", "Light air") to AppStrings.tr("Sensible au visage", "Direction shown by smoke")
+            windKmh < 12.0 -> AppStrings.tr("Légère brise", "Light breeze") to AppStrings.tr("Feuilles remuent", "Leaves rustle")
+            windKmh < 20.0 -> AppStrings.tr("Petite brise", "Gentle breeze") to AppStrings.tr("Feuilles et brindilles agitées", "Leaves & small twigs move")
+            windKmh < 29.0 -> AppStrings.tr("Jolie brise", "Moderate breeze") to AppStrings.tr("Poussière soulevée", "Dust and loose paper raised")
+            windKmh < 39.0 -> AppStrings.tr("Bonne brise", "Fresh breeze") to AppStrings.tr("Arbustes balancés", "Small trees sway")
+            windKmh < 50.0 -> AppStrings.tr("Vent frais", "Strong breeze") to AppStrings.tr("Grosses branches agitées", "Large branches in motion")
+            windKmh < 62.0 -> AppStrings.tr("Grand frais", "High wind") to AppStrings.tr("Marche contre le vent gênée", "Inconvenience walking against wind")
+            windKmh < 75.0 -> AppStrings.tr("Coup de vent", "Gale") to AppStrings.tr("Branches brisées", "Twigs break off trees")
+            windKmh < 89.0 -> AppStrings.tr("Fort coup de vent", "Strong gale") to AppStrings.tr("Dégâts légers aux toitures", "Slight structural damage")
+            windKmh < 103.0 -> AppStrings.tr("Tempête", "Storm") to AppStrings.tr("Arbres déracinés, dégâts importants", "Trees uprooted, widespread damage")
+            windKmh < 118.0 -> AppStrings.tr("Violente tempête", "Violent storm") to AppStrings.tr("Dégâts généralisés aux structures", "Extensive structural damage")
+            else -> AppStrings.tr("Ouragan", "Hurricane") to AppStrings.tr("Dégâts majeurs, danger extrême", "Extreme danger & major damage")
         }
     }
 }

@@ -46,6 +46,7 @@ import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.WeatherAmbianceType
 import fr.meteomeru.app.util.WeatherIconType
 import fr.meteomeru.app.util.WeatherSoundscapeManager
+import fr.meteomeru.app.util.tr
 import kotlin.math.roundToInt
 
 @Composable
@@ -103,14 +104,20 @@ internal fun SettingsDynamicIconCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Icône & Badge Météo Dynamique",
+                        text = tr("Icône & Badge Météo Dynamique", "Dynamic Weather Icon & Badge"),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = when {
-                            isAutoSync -> "$liveConditionName • Badge + icône d'accueil synchronisés"
-                            dynamicIcon == WeatherIconType.DEFAULT -> "$liveConditionName • Badge live (icône d'accueil stable)"
+                            isAutoSync -> tr(
+                                "$liveConditionName • Badge + icône d'accueil synchronisés",
+                                "$liveConditionName • Badge + home icon synced"
+                            )
+                            dynamicIcon == WeatherIconType.DEFAULT -> tr(
+                                "$liveConditionName • Badge live (icône d'accueil stable)",
+                                "$liveConditionName • Live badge (static home icon)"
+                            )
                             else -> "${dynamicIcon.displayName} • ${dynamicIcon.description}"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
@@ -128,12 +135,15 @@ internal fun SettingsDynamicIconCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Synchroniser l'icône d'accueil",
+                        text = tr("Synchroniser l'icône d'accueil", "Sync Home Screen Icon"),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Optionnel : modifie l'icône sur l'écran d'accueil en arrière-plan (le badge dans l'app reste toujours dynamique)",
+                        text = tr(
+                            "Optionnel : modifie l'icône sur l'écran d'accueil en arrière-plan (le badge dans l'app reste toujours dynamique)",
+                            "Optional: updates launcher icon in the background (in-app badge always stays live)"
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -160,7 +170,7 @@ internal fun SettingsDynamicIconCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Choisir manuellement :",
+                text = tr("Choisir manuellement :", "Select manually:"),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -284,7 +294,7 @@ internal fun SettingsSoundscapeCard() {
                             } else {
                                 Icons.AutoMirrored.Rounded.VolumeOff
                             },
-                            contentDescription = if (isSoundEnabled) "Son météo actif" else "Son météo désactivé",
+                            contentDescription = if (isSoundEnabled) tr("Son météo actif", "Weather sound active") else tr("Son météo désactivé", "Weather sound muted"),
                             tint = if (isSoundEnabled) accentAmber else accentCyan,
                             modifier = Modifier.size(20.dp)
                         )
@@ -292,7 +302,7 @@ internal fun SettingsSoundscapeCard() {
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Ambiance Météo Temps Réel",
+                            text = tr("Ambiance Météo Temps Réel", "Real-Time Weather Soundscape"),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -337,7 +347,7 @@ internal fun SettingsSoundscapeCard() {
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = if (isSoundEnabled) "Couches actives en direct" else "Profil prêt pour la météo actuelle",
+                        text = if (isSoundEnabled) tr("Couches actives en direct", "Active live sound layers") else tr("Profil prêt pour la météo actuelle", "Profile ready for current weather"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.SemiBold
@@ -357,7 +367,10 @@ internal fun SettingsSoundscapeCard() {
             }
 
             Text(
-                text = "Moteur 4 couches continu sans boucle répétitive • Fondu fluide & AudioFocus Android",
+                text = tr(
+                    "Moteur 4 couches continu sans boucle répétitive • Fondu fluide & AudioFocus Android",
+                    "Seamless 4-layer continuous synthesis • Smooth crossfade & Android AudioFocus"
+                ),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Medium
@@ -374,12 +387,12 @@ internal fun SettingsSoundscapeCard() {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Volume ambiance : ${(soundVolume * 100f).roundToInt()}%",
+                    text = tr("Volume ambiance : ${(soundVolume * 100f).roundToInt()}%", "Ambient volume: ${(soundVolume * 100f).roundToInt()}%"),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Réinitialiser (30%)",
+                    text = tr("Réinitialiser (30%)", "Reset (30%)"),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -425,12 +438,15 @@ internal fun SettingsSoundscapeCard() {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Synchronisation météo continue",
+                        text = tr("Synchronisation météo continue", "Continuous weather sync"),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Ajuste en continu pluie, vent, rafales, température et orage",
+                        text = tr(
+                            "Ajuste en continu pluie, vent, rafales, température et orage",
+                            "Continuously adapts rain, wind, gusts, temperature & thunder"
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -450,7 +466,7 @@ internal fun SettingsSoundscapeCard() {
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Acoustique & perspective d'écoute :",
+                text = tr("Acoustique & perspective d'écoute :", "Acoustics & listening perspective:"),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -486,7 +502,7 @@ internal fun SettingsSoundscapeCard() {
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = mode.label,
+                                text = mode.localizedLabel(),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 11.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
@@ -494,7 +510,7 @@ internal fun SettingsSoundscapeCard() {
                                 color = if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (mode == AudioAcousticsMode.EXTERIOR) "Air libre naturel" else "Vitre & toiture douce",
+                                text = mode.localizedSubtitle(),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 color = if (isSelected) accentCyan.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -506,7 +522,7 @@ internal fun SettingsSoundscapeCard() {
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Écouter / choisir un préréglage météo :",
+                text = tr("Écouter / choisir un préréglage météo :", "Preview / choose a weather preset:"),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

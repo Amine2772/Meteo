@@ -140,8 +140,10 @@ object CityFavoritesManager {
 
     fun removeFavoriteCity(context: Context, cityId: String): List<CityLocation> = synchronized(lock) {
         val current = getFavoriteCities(context).toMutableList()
-        // Do not allow deleting Méru or GPS if they are permanent anchors
-        val filtered = current.filterNot { it.id == cityId && !it.isDefault && !it.isGps }
+        if (current.count { !it.isGps } <= 1) return current
+        // Keep GPS fixed and prevent deleting the last remaining city
+        val filtered = current.filterNot { it.id == cityId && !it.isGps }
+        if (filtered.none { !it.isGps }) return current
         saveFavoriteCities(context, filtered)
         filtered
     }

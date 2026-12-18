@@ -1,6 +1,7 @@
 package fr.meteomeru.app.data.model
 
 import androidx.compose.runtime.Immutable
+import fr.meteomeru.app.util.AppStrings
 
 /**
  * Model representing a city or geolocation point in the weather app.
@@ -18,6 +19,19 @@ data class CityLocation(
     val isDefault: Boolean = false,
     val countryCode: String = ""
 ) {
+    fun localizedDisplayName(): String =
+        if (isGps && (name == "Ma position" || name == "My location")) {
+            AppStrings.tr("Ma position", "My location")
+        } else {
+            name
+        }
+
+    fun localizedDepartment(): String = when {
+        isGps && department == "Position actuelle" -> AppStrings.tr("Position actuelle", "Current location")
+        isGps && department == "Position GPS" -> AppStrings.tr("Position GPS", "GPS Location")
+        else -> department
+    }
+
     companion object {
         val MERU = CityLocation(
             id = "city_meru",

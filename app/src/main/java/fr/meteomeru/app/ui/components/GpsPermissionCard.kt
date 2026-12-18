@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.util.tr
 
 @Composable
 fun GpsPermissionCard(
@@ -93,7 +94,7 @@ fun GpsPermissionCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Activer la Géolocalisation",
+                text = tr("Activer la Géolocalisation", "Enable Location"),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
@@ -106,9 +107,15 @@ fun GpsPermissionCard(
             val settingsAction = if (isPermanentlyDenied) onOpenAppSettings else null
             Text(
                 text = if (settingsAction != null) {
-                    "La permission de localisation a été refusée dans Android. Ouvrez les paramètres de l'application pour l'activer."
+                    tr(
+                        "La permission de localisation a été refusée dans Android. Ouvrez les paramètres de l'application pour l'activer.",
+                        "Location permission was denied in Android. Open app settings to enable it."
+                    )
                 } else {
-                    "Autorisez l'accès à votre position pour afficher automatiquement les observations et prévisions météo ultra-locales où que vous soyez."
+                    tr(
+                        "Autorisez l'accès à votre position pour afficher automatiquement les observations et prévisions météo ultra-locales où que vous soyez.",
+                        "Allow location access to automatically show hyper-local weather observations and forecasts wherever you are."
+                    )
                 },
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 12.sp,
@@ -127,7 +134,7 @@ fun GpsPermissionCard(
                 modifier = Modifier.testTag("request_gps_button")
             ) {
                 Text(
-                    text = if (settingsAction != null) "Ouvrir les paramètres" else "Autoriser ma position",
+                    text = if (settingsAction != null) tr("Ouvrir les paramètres", "Open settings") else tr("Autoriser ma position", "Allow location"),
                     color = if (ext.isDark) Color(0xFF0F172A) else Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp

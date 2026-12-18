@@ -48,6 +48,7 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.util.tr
 import kotlin.math.abs
 
 /**
@@ -184,7 +185,7 @@ fun CityTabBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.NearMe,
-                                contentDescription = "Ma position actuelle (GPS)",
+                                contentDescription = tr("Ma position actuelle (GPS)", "My current location (GPS)"),
                                 tint = if (isSelected) ext.accentAmber else ext.onCardPrimary.copy(alpha = 0.85f),
                                 modifier = Modifier.size(13.dp)
                             )
@@ -248,7 +249,7 @@ fun CityTabBar(
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = city.name,
+                                text = city.localizedDisplayName(),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = if (isCompact) 11.sp else 11.5.sp
@@ -307,13 +308,13 @@ fun CityTabBar(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = "Ajouter une ville",
+                        contentDescription = tr("Ajouter une ville", "Add city"),
                         tint = ext.accentCyan,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(
-                        text = "Villes",
+                        text = tr("Villes", "Cities"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = if (isCompact) 11.sp else 11.5.sp

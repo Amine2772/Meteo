@@ -67,6 +67,8 @@ import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.WeatherPreferencesManager
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.tr
 import fr.meteomeru.app.worker.WeatherNotificationPrefs
 import fr.meteomeru.app.worker.WeatherNotificationScheduler
 
@@ -104,13 +106,17 @@ internal fun SettingsWidgetCityCard(
             Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Text(
-                    text = "Ville du Widget & des Alertes",
+                    text = tr("Ville du Widget & des Alertes", "Widget & Alerts City"),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                val deptSuffix = resolvedTarget.department.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                val targetDept = resolvedTarget.localizedDepartment()
+                val deptSuffix = targetDept.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
                 Text(
-                    text = "Suivie en arrière-plan : ${resolvedTarget.name}$deptSuffix",
+                    text = tr(
+                        "Suivie en arrière-plan : ${resolvedTarget.localizedDisplayName()}$deptSuffix",
+                        "Monitored in background: ${resolvedTarget.localizedDisplayName()}$deptSuffix"
+                    ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = accentCyan
                 )
@@ -149,7 +155,7 @@ internal fun SettingsWidgetCityCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (city.isDefault) "${city.name} (Défaut)" else city.name,
+                            text = if (city.isDefault) tr("${city.name} (Défaut)", "${city.name} (Primary)") else city.localizedDisplayName(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.sp
@@ -240,15 +246,18 @@ internal fun SettingsAlertsNotificationCard() {
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Alertes Météo Locales (Arrière-plan)",
+                            text = tr("Alertes Météo Locales (Arrière-plan)", "Local Weather Alerts (Background)"),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = if (alertsEnabled) {
-                                "Surveillance horaire active (WorkManager)"
+                                tr("Surveillance horaire active (WorkManager)", "Hourly monitoring active (WorkManager)")
                             } else {
-                                "Vigilance, pluie 1h, brouillard & soirée Astro/Aurores"
+                                tr(
+                                    "Vigilance, pluie 1h, brouillard & soirée Astro/Aurores",
+                                    "Warnings, 1h rain, fog & evening Astro/Aurora"
+                                )
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = if (alertsEnabled) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
@@ -287,7 +296,10 @@ internal fun SettingsAlertsNotificationCard() {
             if (permissionDeniedNote) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Autorisation de notifications refusée par Android. Activez-la dans les paramètres système de l'app.",
+                    text = tr(
+                        "Autorisation de notifications refusée par Android. Activez-la dans les paramètres système de l'app.",
+                        "Notification permission denied by Android. Enable it in system app settings."
+                    ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = accentAmber
                 )
@@ -305,8 +317,8 @@ internal fun SettingsAlertsNotificationCard() {
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     NotificationSubToggleRow(
-                        title = "Vigilance Météo-France Orange / Rouge",
-                        subtitle = "Alerte immédiate en cas de phénomène dangereux",
+                        title = tr("Vigilance Météo-France Orange / Rouge", "Official Orange / Red Weather Warnings"),
+                        subtitle = tr("Alerte immédiate en cas de phénomène dangereux", "Immediate alert for severe weather hazards"),
                         checked = vigilanceEnabled,
                         testTag = "toggle_alert_vigilance",
                         onCheckedChange = {
@@ -314,8 +326,8 @@ internal fun SettingsAlertsNotificationCard() {
                         }
                     )
                     NotificationSubToggleRow(
-                        title = "Pluie imminente dans l'heure",
-                        subtitle = "Prévient avant une averse ou pluie modérée (≥ 55%)",
+                        title = tr("Pluie imminente dans l'heure", "Imminent Rain Next Hour"),
+                        subtitle = tr("Prévient avant une averse ou pluie modérée (≥ 55%)", "Notifies before a shower or moderate rain (≥ 55%)"),
                         checked = rainEnabled,
                         testTag = "toggle_alert_rain",
                         onCheckedChange = {
@@ -323,8 +335,8 @@ internal fun SettingsAlertsNotificationCard() {
                         }
                     )
                     NotificationSubToggleRow(
-                        title = "Brouillard d'inversion matinal",
-                        subtitle = "Alerte matinale (05h–09h) si risque d'inversion thermique ou brouillard",
+                        title = tr("Brouillard d'inversion matinal", "Morning Inversion Fog"),
+                        subtitle = tr("Alerte matinale (05h–09h) si risque d'inversion thermique ou brouillard", "Morning alert (5–9 AM) for thermal inversion or fog risk"),
                         checked = inversionEnabled,
                         testTag = "toggle_alert_inversion",
                         onCheckedChange = {
@@ -332,8 +344,8 @@ internal fun SettingsAlertsNotificationCard() {
                         }
                     )
                     NotificationSubToggleRow(
-                        title = "Soirée Astro & Aurores boréales",
-                        subtitle = "Prévient en soirée si ciel dégagé sans Lune ou activité aurore (Kp) favorable",
+                        title = tr("Soirée Astro & Aurores boréales", "Night Sky & Aurora Borealis"),
+                        subtitle = tr("Prévient en soirée si ciel dégagé sans Lune ou activité aurore (Kp) favorable", "Evening alert on clear moonless skies or favorable aurora (Kp) activity"),
                         checked = astroAuroraEnabled,
                         testTag = "toggle_alert_astro",
                         onCheckedChange = {
@@ -443,9 +455,15 @@ internal fun SettingsChangelogSection(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (showAllReleases) {
-                        "Afficher uniquement les $recentCount dernières versions"
+                        tr(
+                            "Afficher uniquement les $recentCount dernières versions",
+                            "Show only the latest $recentCount releases"
+                        )
                     } else {
-                        "Voir les archives (${AppVersionInfo.releaseHistory.size - recentCount} versions antérieures)"
+                        tr(
+                            "Voir les archives (${AppVersionInfo.releaseHistory.size - recentCount} versions antérieures)",
+                            "View archive (${AppVersionInfo.releaseHistory.size - recentCount} earlier releases)"
+                        )
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
@@ -508,7 +526,7 @@ private fun ChangelogItem(
                         .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = if (isCurrent) "v${release.version} (Actuelle)" else "v${release.version}",
+                        text = if (isCurrent) tr("v${release.version} (Actuelle)", "v${release.version} (Current)") else "v${release.version}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -623,7 +641,7 @@ private fun ChangelogItem(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (showAllChanges) "Voir moins de détails" else "Voir plus (+${release.changes.size - maxInitialChanges} autres)",
+                                text = if (showAllChanges) tr("Voir moins de détails", "Show fewer details") else tr("Voir plus (+${release.changes.size - maxInitialChanges} autres)", "Show more (+${release.changes.size - maxInitialChanges} more)"),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
@@ -640,11 +658,11 @@ private fun ChangelogItem(
 
 private fun parseChangelogEntry(change: String): Triple<String?, Color?, String> {
     return when {
-        change.startsWith("🔴 [CRITIQUE]") -> Triple("CRITIQUE", Color(0xFFEF4444), change.removePrefix("🔴 [CRITIQUE]").trim().removePrefix(":").trim())
-        change.startsWith("🟠 [MAJEUR]") -> Triple("MAJEUR", Color(0xFFF59E0B), change.removePrefix("🟠 [MAJEUR]").trim().removePrefix(":").trim())
-        change.startsWith("🔵 [PRÉCISION]") -> Triple("PRÉCISION", Color(0xFF06B6D4), change.removePrefix("🔵 [PRÉCISION]").trim().removePrefix(":").trim())
-        change.startsWith("🟢 [CORRECTION]") -> Triple("CORRECTIF", Color(0xFF10B981), change.removePrefix("🟢 [CORRECTION]").trim().removePrefix(":").trim())
-        change.startsWith("🟢 [ERGONOMIE]") -> Triple("ERGONOMIE", Color(0xFF10B981), change.removePrefix("🟢 [ERGONOMIE]").trim().removePrefix(":").trim())
+        change.startsWith("🔴 [CRITIQUE]") -> Triple(AppStrings.tr("CRITIQUE", "CRITICAL"), Color(0xFFEF4444), change.removePrefix("🔴 [CRITIQUE]").trim().removePrefix(":").trim())
+        change.startsWith("🟠 [MAJEUR]") -> Triple(AppStrings.tr("MAJEUR", "MAJOR"), Color(0xFFF59E0B), change.removePrefix("🟠 [MAJEUR]").trim().removePrefix(":").trim())
+        change.startsWith("🔵 [PRÉCISION]") -> Triple(AppStrings.tr("PRÉCISION", "ACCURACY"), Color(0xFF06B6D4), change.removePrefix("🔵 [PRÉCISION]").trim().removePrefix(":").trim())
+        change.startsWith("🟢 [CORRECTION]") -> Triple(AppStrings.tr("CORRECTIF", "FIX"), Color(0xFF10B981), change.removePrefix("🟢 [CORRECTION]").trim().removePrefix(":").trim())
+        change.startsWith("🟢 [ERGONOMIE]") -> Triple(AppStrings.tr("ERGONOMIE", "UX"), Color(0xFF10B981), change.removePrefix("🟢 [ERGONOMIE]").trim().removePrefix(":").trim())
         change.contains("[") && change.contains("]") -> {
             val tag = change.substringAfter("[").substringBefore("]")
             val rest = change.substringAfter("]").trim().removePrefix(":").trim()
@@ -670,11 +688,14 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Politique de Confidentialité",
+                    text = tr("Politique de Confidentialité", "Privacy Policy"),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
-                    text = "Mise à jour : 14 décembre 2026 • v${AppVersionInfo.currentVersionName}",
+                    text = tr(
+                        "Mise à jour : 14 décembre 2026 • v${AppVersionInfo.currentVersionName}",
+                        "Updated: December 14, 2026 • v${AppVersionInfo.currentVersionName}"
+                    ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -688,23 +709,35 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 PrivacySectionBlock(
-                    title = "1. Zéro compte & localisation au premier plan",
-                    body = "• Aucun compte utilisateur, aucun serveur personnel et aucun suivi comportemental.\n• L'accès GPS (facultatif, via Play Services / Geocoder) n'est utilisé qu'au premier plan sur l'onglet GPS — jamais en arrière-plan.\n• Vos coordonnées ne sont ni stockées sur nos serveurs ni revendues.",
+                    title = tr("1. Zéro compte & localisation au premier plan", "1. Zero accounts & foreground-only location"),
+                    body = tr(
+                        "• Aucun compte utilisateur, aucun serveur personnel et aucun suivi comportemental.\n• L'accès GPS (facultatif, via Play Services / Geocoder) n'est utilisé qu'au premier plan sur l'onglet GPS — jamais en arrière-plan.\n• Vos coordonnées ne sont ni stockées sur nos serveurs ni revendues.",
+                        "• No user account, no personal tracking server and no behavioral analytics.\n• GPS location access (optional, via Play Services / Geocoder) is only used in the foreground on the GPS tab — never in the background.\n• Your coordinates are never stored on our servers or sold."
+                    ),
                     accentColor = ext.accentCyan
                 )
                 PrivacySectionBlock(
-                    title = "2. Services météo & cartes publics (HTTPS)",
-                    body = "• Open-Meteo : prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens CAMS, archives ERA5 et recherche mondiale.\n• Météo-France (public.opendatasoft.com & feeds.meteoalarm.org) : vigilances départementales officielles.\n• RainViewer & Esri ArcGIS Online : radar pluie et fonds de carte publics (sans clé API).\n• API Géo (geo.api.gouv.fr) : recherche et géocodage inverse arrondi (~110 m) des communes françaises.\n• NOAA SWPC : indice géomagnétique Kp & vent solaire.\n• World Atlas VIIRS (djlorenz.github.io) : tuiles statiques 5°×5° de pollution lumineuse (sans persistance des positions GPS).",
+                    title = tr("2. Services météo & cartes publics (HTTPS)", "2. Public weather & map services (HTTPS)"),
+                    body = tr(
+                        "• Open-Meteo : prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens CAMS, archives ERA5 et recherche mondiale.\n• Météo-France (public.opendatasoft.com & feeds.meteoalarm.org) : vigilances départementales officielles.\n• RainViewer & Esri ArcGIS Online : radar pluie et fonds de carte publics (sans clé API).\n• API Géo (geo.api.gouv.fr) : recherche et géocodage inverse arrondi (~110 m) des communes françaises.\n• NOAA SWPC : indice géomagnétique Kp & vent solaire.\n• World Atlas VIIRS (djlorenz.github.io) : tuiles statiques 5°×5° de pollution lumineuse (sans persistance des positions GPS).",
+                        "• Open-Meteo: AROME HD / ARPEGE (Météo-France), ECMWF IFS forecasts, CAMS air quality & pollen, ERA5 archive and global city search.\n• Météo-France (public.opendatasoft.com & feeds.meteoalarm.org): official weather warnings.\n• RainViewer & Esri ArcGIS Online: live rain radar and public map tiles (no API key).\n• API Géo (geo.api.gouv.fr): French municipality lookup and rounded (~110 m) reverse geocoding.\n• NOAA SWPC: geomagnetic Kp index & solar wind telemetry.\n• World Atlas VIIRS (djlorenz.github.io): static 5°×5° light pollution tiles (no GPS location persistence)."
+                    ),
                     accentColor = ext.accentCyan
                 )
                 PrivacySectionBlock(
-                    title = "3. Stockage local, Auto Backup, Audio DSP & Widget",
-                    body = "• Le cache hors-ligne (Room SQLite) et le cache pollution lumineuse restent exclusivement sur votre appareil et peuvent être effacés via « Vider le cache ».\n• Seules vos préférences non sensibles (favoris manuels non-GPS, unités, thème, modules) peuvent utiliser Android Auto Backup (désactivable dans Android) ; la base Room, les widgets, notifications et coordonnées GPS en sont exclus.\n• L'ambiance sonore météo est synthétisée à 100 % en local (aucun accès microphone).\n• Le widget Glance, les alertes locales WorkManager et le partage PNG (FileProvider) fonctionnent uniquement selon vos actions et réglages.",
+                    title = tr("3. Stockage local, Auto Backup, Audio DSP & Widget", "3. Local storage, Auto Backup, DSP Audio & Widget"),
+                    body = tr(
+                        "• Le cache hors-ligne (Room SQLite) et le cache pollution lumineuse restent exclusivement sur votre appareil et peuvent être effacés via « Vider le cache ».\n• Seules vos préférences non sensibles (favoris manuels non-GPS, unités, thème, modules) peuvent utiliser Android Auto Backup (désactivable dans Android) ; la base Room, les widgets, notifications et coordonnées GPS en sont exclus.\n• L'ambiance sonore météo est synthétisée à 100 % en local (aucun accès microphone).\n• Le widget Glance, les alertes locales WorkManager et le partage PNG (FileProvider) fonctionnent uniquement selon vos actions et réglages.",
+                        "• Offline weather cache (Room SQLite) and light pollution cache remain strictly on your device and can be cleared via 'Clear Data Cache'.\n• Only non-sensitive settings (manual cities, units, theme, language, modules) may use Android Auto Backup; the Room database, widgets, notifications and GPS coordinates are excluded.\n• Weather soundscapes are 100% locally synthesized in real time (zero microphone access).\n• The Glance home widget, WorkManager alerts and PNG forecast sharing (FileProvider) operate strictly according to your actions and settings."
+                    ),
                     accentColor = ext.accentCyan
                 )
                 PrivacySectionBlock(
-                    title = "4. 100 % Sans Publicité, RGPD & Contact",
-                    body = "• Météo Méru est 100 % gratuite, sans publicité, sans SDK publicitaire tiers et sans collecte d'identifiant publicitaire (AD_ID).\n• Contact développeur : amineaboudrar48@gmail.com",
+                    title = tr("4. 100 % Sans Publicité, RGPD & Contact", "4. 100% Ad-Free, GDPR & Contact"),
+                    body = tr(
+                        "• Météo Méru est 100 % gratuite, sans publicité, sans SDK publicitaire tiers et sans collecte d'identifiant publicitaire (AD_ID).\n• Contact développeur : amineaboudrar48@gmail.com",
+                        "• Meteo Meru is 100% free, ad-free, contains zero third-party ad SDKs and collects no advertising identifier (AD_ID).\n• Developer contact: amineaboudrar48@gmail.com"
+                    ),
                     accentColor = ext.accentCyan
                 )
             }
@@ -722,12 +755,12 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                     }
                 }
             ) {
-                Text("Version en ligne", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Version en ligne", "Online version"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Compris", color = ext.accentCyan, fontWeight = FontWeight.Bold)
+                Text(tr("Compris", "Got it"), color = ext.accentCyan, fontWeight = FontWeight.Bold)
             }
         },
         containerColor = ext.dialogBackground,
@@ -765,7 +798,7 @@ internal fun DevEasterEggAlertDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Mode Météorologue Secret 🚀",
+                text = tr("Mode Météorologue Secret 🚀", "Secret Meteorologist Mode 🚀"),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = ext.accentCyan
             )
@@ -773,12 +806,18 @@ internal fun DevEasterEggAlertDialog(onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Félicitations ! Vous avez percé le secret de Météo Méru 🌟",
+                    text = tr(
+                        "Félicitations ! Vous avez percé le secret de Météo Méru 🌟",
+                        "Congrats! You unlocked the secret of Meteo Meru 🌟"
+                    ),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "• Localisation : Méru (Oise 60110)\n• Surnom : Capitale de la Nacre 🐚\n• Nuages recensés aujourd'hui : 42 ☁️\n• Taux de bugs éliminés : 100% 🎯\n• Scrolling : 100% fluide et optimisé 🚀",
+                    text = tr(
+                        "• Localisation : Méru (Oise 60110)\n• Surnom : Capitale de la Nacre 🐚\n• Nuages recensés aujourd'hui : 42 ☁️\n• Taux de bugs éliminés : 100% 🎯\n• Scrolling : 100% fluide et optimisé 🚀",
+                        "• Origin: Méru, France (Oise 60110)\n• Nickname: Mother-of-Pearl Capital 🐚\n• Clouds counted today: 42 ☁️\n• Bugs squashed: 100% 🎯\n• Scrolling: 120Hz silky smooth 🚀"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -789,7 +828,7 @@ internal fun DevEasterEggAlertDialog(onDismiss: () -> Unit) {
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = ext.accentCyan)
             ) {
-                Text(text = "Super !", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                Text(text = tr("Super !", "Awesome!"), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
             }
         },
         containerColor = ext.dialogBackground,

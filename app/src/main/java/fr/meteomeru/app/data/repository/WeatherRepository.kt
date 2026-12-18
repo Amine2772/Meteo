@@ -11,6 +11,7 @@ import fr.meteomeru.app.data.model.MinutelyRainSlot
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.model.WeatherAlert
 import fr.meteomeru.app.data.model.WeatherSource
+import fr.meteomeru.app.util.AppStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -161,9 +162,16 @@ class WeatherRepository @JvmOverloads constructor(
         private val FRENCH_DAYS_OF_WEEK = arrayOf(
             "Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"
         )
+        private val ENGLISH_DAYS_OF_WEEK = arrayOf(
+            "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+        )
         private val FRENCH_MONTHS_SHORT = arrayOf(
             "janv.", "févr.", "mars", "avr.", "mai", "juin",
             "juil.", "août", "sept.", "oct.", "nov.", "déc."
+        )
+        private val ENGLISH_MONTHS_SHORT = arrayOf(
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
         )
 
         /**
@@ -1573,7 +1581,8 @@ class WeatherRepository @JvmOverloads constructor(
         // If all cached 15-minute slots are already in the past, do not display stale rain as "Maint."
         if (startIdx < 0) return emptyList()
 
-        val labels = arrayOf("Maint.", "+15m", "+30m", "+45m", "+1h", "+1h15", "+1h30", "+1h45")
+        val nowLabel = AppStrings.tr("Maint.", "Now")
+        val labels = arrayOf(nowLabel, "+15m", "+30m", "+45m", "+1h", "+1h15", "+1h30", "+1h45")
         val slots = ArrayList<MinutelyRainSlot>(8)
         for (offset in 0 until 8) {
             val idx = startIdx + offset
@@ -1614,17 +1623,20 @@ class WeatherRepository @JvmOverloads constructor(
     }
 
     private fun formatHourLabel(iso: String, cityTz: TimeZone = PARIS_TZ): String {
+        val isEn = AppStrings.isEn
         val tIdx = iso.indexOf('T')
         if (tIdx >= 0 && tIdx + 3 <= iso.length) {
             val colonIdx = iso.indexOf(':', tIdx + 1)
             val end = if (colonIdx > tIdx) colonIdx else (tIdx + 3)
-            return iso.substring(tIdx + 1, end) + "h"
+            val hourStr = iso.substring(tIdx + 1, end)
+            return if (isEn) "$hourStr:00" else "${hourStr}h"
         }
         val epochSec = iso.toLongOrNull()
         if (epochSec != null && epochSec > 100_000_000L) {
             val offsetMs = cityTz.getOffset(epochSec * 1000L)
             val localHour = (((epochSec + offsetMs / 1000L) / 3600L) % 24L + 24L) % 24L
-            return if (localHour < 10L) "0${localHour}h" else "${localHour}h"
+            val padded = if (localHour < 10L) "0$localHour" else "$localHour"
+            return if (isEn) "$padded:00" else "${padded}h"
         }
         return iso
     }
@@ -1647,22 +1659,28 @@ class WeatherRepository @JvmOverloads constructor(
             val dowIdx = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY).coerceIn(0, 6)
             val monthIdx = cal.get(Calendar.MONTH).coerceIn(0, 11)
             val dayNum = cal.get(Calendar.DAY_OF_MONTH)
-            FRENCH_DAYS_OF_WEEK[dowIdx] to "$dayNum ${FRENCH_MONTHS_SHORT[monthIdx]}"
+            if (AppStrings.isEn) {
+                ENGLISH_DAYS_OF_WEEK[dowIdx] to "${ENGLISH_MONTHS_SHORT[monthIdx]} $dayNum"
+            } else {
+                FRENCH_DAYS_OF_WEEK[dowIdx] to "$dayNum ${FRENCH_MONTHS_SHORT[monthIdx]}"
+            }
         } catch (_: Exception) {
             isoDate to isoDate
         }
     }
 
     private fun formatTimeFromIso(iso: String, cityTz: TimeZone = PARIS_TZ): String {
+        val isEn = AppStrings.isEn
         val tIdx = iso.indexOf('T')
         if (tIdx >= 0 && tIdx + 6 <= iso.length) {
             val h = iso.substring(tIdx + 1, tIdx + 3)
             val m = iso.substring(tIdx + 4, tIdx + 6)
-            return "${h}h${m}"
+            return if (isEn) "${h}:${m}" else "${h}h${m}"
         }
         val epochSec = iso.toLongOrNull()
         if (epochSec != null && epochSec > 100_000_000L) {
-            val fmt = SimpleDateFormat("HH'h'mm", Locale.FRANCE).apply { timeZone = cityTz }
+            val pattern = if (isEn) "HH:mm" else "HH'h'mm"
+            val fmt = SimpleDateFormat(pattern, Locale.US).apply { timeZone = cityTz }
             return fmt.format(Date(epochSec * 1000L))
         }
         return iso

@@ -93,6 +93,8 @@ import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.WeatherAmbianceType
 import fr.meteomeru.app.util.WeatherIconType
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,7 +160,10 @@ internal fun WeatherTopAppBar(
                         cornerRadius = 11.dp,
                         modifier = Modifier
                             .semantics {
-                                contentDescription = "Ouvrir les paramètres de Météo ${activeCity.name}"
+                                contentDescription = tr(
+                                    "Ouvrir les paramètres de Météo ${activeCity.localizedDisplayName()}",
+                                    "Open Meteo ${activeCity.localizedDisplayName()} settings"
+                                )
                             }
                             .clickable(onClick = onLogoTap)
                     )
@@ -167,19 +172,19 @@ internal fun WeatherTopAppBar(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClickLabel = "Remonter en haut de la page") {
+                            .clickable(onClickLabel = tr("Remonter en haut de la page", "Scroll to top")) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onScrollToTop()
                             }
                             .testTag("top_bar_title_scroll_top")
                     ) {
                         AnimatedContent(
-                            targetState = activeCity.name,
+                            targetState = activeCity.localizedDisplayName(),
                             transitionSpec = { IosMotion.HeaderTitleTransition },
                             label = "top_bar_city_title"
                         ) { cityTitle ->
                             Text(
-                                text = "Météo $cityTitle",
+                                text = tr("Météo $cityTitle", "$cityTitle Weather"),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.5.sp,
@@ -193,15 +198,16 @@ internal fun WeatherTopAppBar(
                             )
                         }
                         Spacer(modifier = Modifier.height(1.dp))
+                        val locDept = activeCity.localizedDepartment()
                         val compactDept = if (activeCity.isGps) {
-                            val cleanDept = activeCity.department.substringBefore("(").trim()
-                            if (cleanDept.isBlank() || cleanDept.equals("Position GPS", ignoreCase = true) || cleanDept.equals("GPS", ignoreCase = true)) {
+                            val cleanDept = locDept.substringBefore("(").trim()
+                            if (cleanDept.isBlank() || cleanDept.equals("Position GPS", ignoreCase = true) || cleanDept.equals("GPS location", ignoreCase = true) || cleanDept.equals("GPS", ignoreCase = true)) {
                                 "GPS"
                             } else {
                                 "GPS • $cleanDept"
                             }
                         } else {
-                            activeCity.department
+                            locDept
                         }
                         val conditionColor = if (ext.isDark && !activeIsDay && isLiveBadgeMode) {
                             Color(0xFFBAE6FD)
@@ -265,7 +271,7 @@ internal fun WeatherTopAppBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.LocationCity,
-                            contentDescription = "Gérer mes villes et communes favorites",
+                            contentDescription = tr("Gérer mes villes et communes favorites", "Manage favorite cities"),
                             tint = ext.accentCyan,
                             modifier = Modifier.size(18.dp)
                         )
@@ -283,7 +289,7 @@ internal fun WeatherTopAppBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
-                            contentDescription = "Partager le bulletin météo",
+                            contentDescription = tr("Partager le bulletin météo", "Share weather forecast"),
                             tint = if (displayReport != null) ext.accentCyan else ext.accentCyan.copy(alpha = 0.32f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -311,9 +317,15 @@ internal fun WeatherTopAppBar(
                                     Icons.AutoMirrored.Rounded.VolumeOff
                                 },
                                 contentDescription = if (isSoundEnabled) {
-                                    "Couper l'ambiance sonore météo (${activeSoundAmbiance.shortLabel})"
+                                    tr(
+                                        "Couper l'ambiance sonore météo (${activeSoundAmbiance.shortLabel})",
+                                        "Mute weather soundscape (${activeSoundAmbiance.shortLabel})"
+                                    )
                                 } else {
-                                    "Activer l'ambiance sonore météo (${activeSoundAmbiance.shortLabel})"
+                                    tr(
+                                        "Activer l'ambiance sonore météo (${activeSoundAmbiance.shortLabel})",
+                                        "Enable weather soundscape (${activeSoundAmbiance.shortLabel})"
+                                    )
                                 },
                                 tint = if (isSoundEnabled) ext.accentAmber else ext.accentCyan.copy(alpha = 0.78f),
                                 modifier = Modifier.size(18.dp)
@@ -361,7 +373,7 @@ internal fun WeatherTopAppBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Paramètres de l'application",
+                            contentDescription = tr("Paramètres de l'application", "App settings"),
                             tint = ext.accentCyan,
                             modifier = Modifier.size(18.dp)
                         )
@@ -514,13 +526,17 @@ internal fun QuickJumpAnchorBar(
 ) {
     val ext = LocalExtendedColors.current
     val view = LocalView.current
-    val sections = remember(isNightLayout, showAstroSection) {
+    val isEn = isEnglish()
+    val sections = remember(isNightLayout, showAstroSection, isEn) {
         if (!showAstroSection) {
-            listOf("Synthèse", "Graphiques", "Mobilité", "Air")
+            if (isEn) listOf("Overview", "Charts", "Mobility", "Air")
+            else listOf("Synthèse", "Graphiques", "Mobilité", "Air")
         } else if (isNightLayout) {
-            listOf("Synthèse", "Graphiques", "Mobilité", "Astro", "Air")
+            if (isEn) listOf("Overview", "Charts", "Mobility", "Astro", "Air")
+            else listOf("Synthèse", "Graphiques", "Mobilité", "Astro", "Air")
         } else {
-            listOf("Synthèse", "Graphiques", "Mobilité", "Air", "Astro")
+            if (isEn) listOf("Overview", "Charts", "Mobility", "Air", "Astro")
+            else listOf("Synthèse", "Graphiques", "Mobilité", "Air", "Astro")
         }
     }
     val activeSection = activeSectionProvider().coerceIn(0, (sections.size - 1).coerceAtLeast(0))
@@ -678,7 +694,7 @@ internal fun RotatingRefreshButton(
     ) {
         Icon(
             imageVector = Icons.Rounded.Refresh,
-            contentDescription = "Actualiser la météo",
+            contentDescription = tr("Actualiser la météo", "Refresh weather"),
             tint = ext.accentCyan,
             modifier = Modifier
                 .size(18.dp)

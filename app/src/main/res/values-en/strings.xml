@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Meteo Meru</string>
+    <string name="widget_description">Live weather, official alerts &amp; thermal inversion</string>
+    <string name="qs_tile_label">Meteo Meru</string>
+</resources>

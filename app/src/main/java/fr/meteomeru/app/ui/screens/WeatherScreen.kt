@@ -97,18 +97,22 @@ import fr.meteomeru.app.ui.components.CityTabBar
 import fr.meteomeru.app.ui.components.GpsPermissionCard
 import fr.meteomeru.app.ui.components.RainNextHourAnalyzer
 import fr.meteomeru.app.ui.components.SettingsDialog
+import fr.meteomeru.app.ui.components.WelcomeOnboardingDialog
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppNavigationBus
 import fr.meteomeru.app.util.AppShortcutsHelper
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.LocationServiceHelper
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherShareHelper
 import fr.meteomeru.app.util.WeatherSoundscapeManager
+import fr.meteomeru.app.util.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -141,6 +145,9 @@ fun WeatherScreen(
     val isLoadingComparison by viewModel.isLoadingComparison.collectAsStateWithLifecycle()
     val isRefreshingAllCities by viewModel.isRefreshingAllCities.collectAsStateWithLifecycle()
     val dashboardModules by WeatherPreferencesManager.dashboardModulesFlow.collectAsStateWithLifecycle()
+    val appLanguage by WeatherPreferencesManager.languageFlow.collectAsStateWithLifecycle()
+    val hasCompletedOnboarding by WeatherPreferencesManager.hasCompletedOnboardingFlow.collectAsStateWithLifecycle()
+    val isPrefsInitialized by WeatherPreferencesManager.isInitializedFlow.collectAsStateWithLifecycle()
 
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
@@ -151,8 +158,23 @@ fun WeatherScreen(
     var showAirQualityDetails by rememberSaveable { mutableStateOf(false) }
     var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
     var showCityFavoritesDialog by rememberSaveable { mutableStateOf(false) }
+    var forceShowOnboarding by rememberSaveable { mutableStateOf(false) }
+    val showOnboarding = (isPrefsInitialized && !hasCompletedOnboarding) || forceShowOnboarding
     var easterEggToast by remember { mutableStateOf<String?>(null) }
     var topIconTapCount by remember { mutableIntStateOf(0) }
+
+    var lastDispatchedLanguage by remember { mutableStateOf<AppLanguage?>(null) }
+    LaunchedEffect(appLanguage, isPrefsInitialized) {
+        if (!isPrefsInitialized) return@LaunchedEffect
+        if (lastDispatchedLanguage == null) {
+            lastDispatchedLanguage = appLanguage
+            return@LaunchedEffect
+        }
+        if (lastDispatchedLanguage != appLanguage) {
+            lastDispatchedLanguage = appLanguage
+            viewModel.onLanguageChanged(context)
+        }
+    }
 
     // Defer non-critical visual/audio work until after Hero Card commits frame 0
     var isFirstFrameSettled by rememberSaveable { mutableStateOf(false) }
@@ -563,7 +585,8 @@ fun WeatherScreen(
                 isPagerScrolling ||
                     showSettingsDialog ||
                     showCityFavoritesDialog ||
-                    showAirQualityDetails
+                    showAirQualityDetails ||
+                    showOnboarding
             }
         )
 
@@ -627,11 +650,14 @@ fun WeatherScreen(
         val onNestedGestureActiveChangeCallback = remember { { active: Boolean -> isNestedGestureActive = active } }
         val onSelectSectionCallback = remember { { sectionIdx: Int -> activePageSelectSectionRef[0](sectionIdx) } }
         val onScrollToTopCallback = remember { { activePageScrollToTopRef[0]() } }
-        val onLogoTapCallback = remember(activeCity.name) {
+        val onLogoTapCallback = remember(activeCity.id, activeCity.name) {
             {
                 topIconTapCount++
                 if (topIconTapCount % 4 == 0) {
-                    easterEggToast = "✨ Surprise Météo ${activeCity.name} ! Le ciel veille sur vous aujourd'hui 🌈"
+                    easterEggToast = AppStrings.tr(
+                        "✨ Surprise Météo ${activeCity.name} ! Le ciel veille sur vous aujourd'hui 🌈",
+                        "✨ ${activeCity.localizedDisplayName()} Weather Surprise! Clear skies watch over you today 🌈"
+                    )
                 } else {
                     showSettingsDialog = true
                 }
@@ -649,11 +675,17 @@ fun WeatherScreen(
                             units = units
                         )
                         if (!ok) {
-                            easterEggToast = "Impossible de préparer le partage pour le moment."
+                            easterEggToast = AppStrings.tr(
+                                "Impossible de préparer le partage pour le moment.",
+                                "Unable to prepare forecast sharing right now."
+                            )
                         }
                     }
                 } else {
-                    easterEggToast = "Chargement de la météo de ${activeCity.name} en cours…"
+                    easterEggToast = AppStrings.tr(
+                        "Chargement de la météo de ${activeCity.name} en cours…",
+                        "Loading weather for ${activeCity.localizedDisplayName()}…"
+                    )
                 }
                 Unit
             }
@@ -663,9 +695,15 @@ fun WeatherScreen(
                 val nowEnabled = WeatherSoundscapeManager.toggleSoundEnabled(context)
                 val volPct = (soundVolume * 100).toInt()
                 easterEggToast = if (nowEnabled) {
-                    "🔊 ${activeSoundAmbiance.emoji} Ambiance : ${activeSoundAmbiance.shortLabel} ($volPct%)"
+                    AppStrings.tr(
+                        "🔊 ${activeSoundAmbiance.emoji} Ambiance : ${activeSoundAmbiance.shortLabel} ($volPct%)",
+                        "🔊 ${activeSoundAmbiance.emoji} Soundscape: ${activeSoundAmbiance.shortLabel} ($volPct%)"
+                    )
                 } else {
-                    "🔇 Ambiance sonore météo coupée"
+                    AppStrings.tr(
+                        "🔇 Ambiance sonore météo coupée",
+                        "🔇 Weather soundscape muted"
+                    )
                 }
             }
         }
@@ -1044,7 +1082,8 @@ fun WeatherScreen(
                         !activePageHeroVisible &&
                             !showSettingsDialog &&
                             !showCityFavoritesDialog &&
-                            !showAirQualityDetails
+                            !showAirQualityDetails &&
+                            !showOnboarding
                     },
                     onClick = onScrollToTopCallback,
                     modifier = Modifier
@@ -1087,7 +1126,8 @@ fun WeatherScreen(
                     activeCity = activeCity,
                     selectedSource = selectedSource,
                     cities = cities,
-                    onWidgetCitySelected = { cityId -> viewModel.syncWidgetForSelectedCity(context, cityId) }
+                    onWidgetCitySelected = { cityId -> viewModel.syncWidgetForSelectedCity(context, cityId) },
+                    onReplayOnboarding = { forceShowOnboarding = true }
                 )
             }
 
@@ -1103,6 +1143,37 @@ fun WeatherScreen(
                     onRemoveCity = { cityId -> viewModel.removeFavoriteCity(cityId, context) },
                     onMoveCity = { from, to -> viewModel.moveFavoriteCity(from, to, context) },
                     onDismiss = { showCityFavoritesDialog = false }
+                )
+            }
+
+            if (showOnboarding) {
+                WelcomeOnboardingDialog(
+                    initialLanguage = appLanguage,
+                    initialUnits = units,
+                    isGpsPermissionGranted = isGpsPermissionGranted,
+                    onLanguageChange = { lang ->
+                        WeatherPreferencesManager.setAppLanguage(context, lang)
+                    },
+                    onUnitsPresetChange = { tempUnit, windUnit ->
+                        WeatherPreferencesManager.setTemperatureUnit(context, tempUnit)
+                        WeatherPreferencesManager.setWindSpeedUnit(context, windUnit)
+                    },
+                    onRequestGpsPermission = {
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    },
+                    onComplete = { chosenCities, selectGps ->
+                        forceShowOnboarding = false
+                        viewModel.completeOnboarding(context, chosenCities, selectGps)
+                    },
+                    onSkip = {
+                        forceShowOnboarding = false
+                        WeatherPreferencesManager.setOnboardingCompleted(context, true)
+                    }
                 )
             }
         }
@@ -1145,7 +1216,7 @@ private fun BackToTopFab(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = "Remonter en haut de la page",
+                    contentDescription = tr("Remonter en haut de la page", "Back to top"),
                     tint = ext.accentCyan,
                     modifier = Modifier.size(24.dp)
                 )
