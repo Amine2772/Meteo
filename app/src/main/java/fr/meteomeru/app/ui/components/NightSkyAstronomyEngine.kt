@@ -676,111 +676,113 @@ object NightSkyAstronomyEngine {
 
         val sampleCal = Calendar.getInstance(tz)
         val hasHourlyNightSlots = hourSlotByHourOfDay.isNotEmpty()
-        for (step in 0..totalSteps) {
-            val frac = step.toFloat() / totalSteps.toFloat()
-            val sampleMs = nightStartMs + (nightSpanMs * frac).toLong()
-            val sunAlt = computeSunAltitudeDeg(city.latitude, city.longitude, sampleMs)
-            val isAstroDark = sunAlt <= -18.0
-            val (moonAlt, _) = computeMoonHorizontal(city.latitude, city.longitude, sampleMs)
-            val isMoonUp = moonAlt > 0.0
-            val isMoonGlare = isMoonUp && moonInfo.illuminationPercent > 12
+        if (!isMidnightSunTonight && totalSteps > 0) {
+            for (step in 0..totalSteps) {
+                val frac = step.toFloat() / totalSteps.toFloat()
+                val sampleMs = nightStartMs + (nightSpanMs * frac).toLong()
+                val sunAlt = computeSunAltitudeDeg(city.latitude, city.longitude, sampleMs)
+                val isAstroDark = sunAlt <= -18.0
+                val (moonAlt, _) = computeMoonHorizontal(city.latitude, city.longitude, sampleMs)
+                val isMoonUp = moonAlt > 0.0
+                val isMoonGlare = isMoonUp && moonInfo.illuminationPercent > 12
 
-            if (isAstroDark) {
-                if (firstAstroDarkMs == null) firstAstroDarkMs = sampleMs
-                lastAstroDarkMs = sampleMs
-            }
-
-            if (isMoonUp) {
-                moonUpSteps++
-                if (curMoonIntervalStart == null) curMoonIntervalStart = frac
-            } else if (curMoonIntervalStart != null) {
-                moonIntervals.add(curMoonIntervalStart to frac)
-                curMoonIntervalStart = null
-            }
-            if (prevMoonUp != null) {
-                if (!prevMoonUp && isMoonUp && moonRiseInNightMs == null) moonRiseInNightMs = sampleMs
-                if (prevMoonUp && !isMoonUp && moonSetInNightMs == null) moonSetInNightMs = sampleMs
-            }
-            prevMoonUp = isMoonUp
-
-            // True astronomical dark + no strong Moon glare
-            val isTrueDark = isAstroDark && !isMoonGlare
-            if (isTrueDark) {
-                darkMoonlessSteps++
-                if (curDarkNoMoonStartMs == null) curDarkNoMoonStartMs = sampleMs
-                val curDur = sampleMs - curDarkNoMoonStartMs
-                val bestDur = if (bestDarkNoMoonStartMs != null && bestDarkNoMoonEndMs != null) {
-                    bestDarkNoMoonEndMs - bestDarkNoMoonStartMs
-                } else -1L
-                if (curDur > bestDur) {
-                    bestDarkNoMoonStartMs = curDarkNoMoonStartMs
-                    bestDarkNoMoonEndMs = sampleMs
+                if (isAstroDark) {
+                    if (firstAstroDarkMs == null) firstAstroDarkMs = sampleMs
+                    lastAstroDarkMs = sampleMs
                 }
-            } else {
-                curDarkNoMoonStartMs = null
-            }
 
-            // Combine with real hourly clouds for Best Clear Observation Window (Sun < -12° nautical/astro + real forecast slot)
-            sampleCal.timeInMillis = sampleMs
-            val slot = hourSlotByHourOfDay[sampleCal.get(Calendar.HOUR_OF_DAY)]
-            val isClearObserving = if (hasHourlyNightSlots) {
-                if (slot != null) {
-                    val opacity = effectiveSlotOpacity(slot)
-                    val isPrecip = slot.precipitationProbability >= 35 || slot.precipitationAmount >= 0.1
-                    sunAlt <= -12.0 && opacity <= 35 && !isPrecip
+                if (isMoonUp) {
+                    moonUpSteps++
+                    if (curMoonIntervalStart == null) curMoonIntervalStart = frac
+                } else if (curMoonIntervalStart != null) {
+                    moonIntervals.add(curMoonIntervalStart to frac)
+                    curMoonIntervalStart = null
+                }
+                if (prevMoonUp != null) {
+                    if (!prevMoonUp && isMoonUp && moonRiseInNightMs == null) moonRiseInNightMs = sampleMs
+                    if (prevMoonUp && !isMoonUp && moonSetInNightMs == null) moonSetInNightMs = sampleMs
+                }
+                prevMoonUp = isMoonUp
+
+                // True astronomical dark + no strong Moon glare
+                val isTrueDark = isAstroDark && !isMoonGlare
+                if (isTrueDark) {
+                    darkMoonlessSteps++
+                    if (curDarkNoMoonStartMs == null) curDarkNoMoonStartMs = sampleMs
+                    val curDur = sampleMs - curDarkNoMoonStartMs
+                    val bestDur = if (bestDarkNoMoonStartMs != null && bestDarkNoMoonEndMs != null) {
+                        bestDarkNoMoonEndMs - bestDarkNoMoonStartMs
+                    } else -1L
+                    if (curDur > bestDur) {
+                        bestDarkNoMoonStartMs = curDarkNoMoonStartMs
+                        bestDarkNoMoonEndMs = sampleMs
+                    }
+                } else {
+                    curDarkNoMoonStartMs = null
+                }
+
+                // Combine with real hourly clouds for Best Clear Observation Window (Sun < -12° nautical/astro + real forecast slot)
+                sampleCal.timeInMillis = sampleMs
+                val slot = hourSlotByHourOfDay[sampleCal.get(Calendar.HOUR_OF_DAY)]
+                val isClearObserving = if (hasHourlyNightSlots) {
+                    if (slot != null) {
+                        val opacity = effectiveSlotOpacity(slot)
+                        val isPrecip = slot.precipitationProbability >= 35 || slot.precipitationAmount >= 0.1
+                        sunAlt <= -12.0 && opacity <= 35 && !isPrecip
+                    } else {
+                        false
+                    }
                 } else {
                     false
                 }
-            } else {
-                false
-            }
-            if (isClearObserving) {
-                if (curClearDarkStartMs == null) curClearDarkStartMs = sampleMs
-                val curDur = sampleMs - curClearDarkStartMs
-                val bestDur = if (bestClearDarkStartMs != null && bestClearDarkEndMs != null) {
-                    bestClearDarkEndMs - bestClearDarkStartMs
-                } else -1L
-                if (curDur > bestDur) {
-                    bestClearDarkStartMs = curClearDarkStartMs
-                    bestClearDarkEndMs = sampleMs
-                }
-            } else {
-                curClearDarkStartMs = null
-            }
-
-            // Galactic Core & Milky Way Arch altitude strictly during astronomical dark (or nautical if summer solstice)
-            if (sunAlt <= -15.0) {
-                val jd = julianDay(sampleMs)
-                val (coreAlt, coreAz) = equatorialToHorizontal(
-                    GALACTIC_CORE_RA_DEG, GALACTIC_CORE_DEC_DEG, city.latitude, city.longitude, jd
-                )
-                if (coreAlt > coreMaxAltDeg) {
-                    coreMaxAltDeg = coreAlt
-                    coreBestAzDeg = coreAz
-                }
-                if (coreAlt >= 8.0 && !isMoonGlare) {
-                    if (curCoreStartMs == null) curCoreStartMs = sampleMs
-                    val curDur = sampleMs - curCoreStartMs
-                    val bestDur = if (coreBestStartMs != null && coreBestEndMs != null) {
-                        coreBestEndMs - coreBestStartMs
+                if (isClearObserving) {
+                    if (curClearDarkStartMs == null) curClearDarkStartMs = sampleMs
+                    val curDur = sampleMs - curClearDarkStartMs
+                    val bestDur = if (bestClearDarkStartMs != null && bestClearDarkEndMs != null) {
+                        bestClearDarkEndMs - bestClearDarkStartMs
                     } else -1L
                     if (curDur > bestDur) {
-                        coreBestStartMs = curCoreStartMs
-                        coreBestEndMs = sampleMs
+                        bestClearDarkStartMs = curClearDarkStartMs
+                        bestClearDarkEndMs = sampleMs
+                    }
+                } else {
+                    curClearDarkStartMs = null
+                }
+
+                // Galactic Core & Milky Way Arch altitude strictly during astronomical dark (or nautical if summer solstice)
+                if (sunAlt <= -15.0) {
+                    val jd = julianDay(sampleMs)
+                    val (coreAlt, coreAz) = equatorialToHorizontal(
+                        GALACTIC_CORE_RA_DEG, GALACTIC_CORE_DEC_DEG, city.latitude, city.longitude, jd
+                    )
+                    if (coreAlt > coreMaxAltDeg) {
+                        coreMaxAltDeg = coreAlt
+                        coreBestAzDeg = coreAz
+                    }
+                    if (coreAlt >= 8.0 && !isMoonGlare) {
+                        if (curCoreStartMs == null) curCoreStartMs = sampleMs
+                        val curDur = sampleMs - curCoreStartMs
+                        val bestDur = if (coreBestStartMs != null && coreBestEndMs != null) {
+                            coreBestEndMs - coreBestStartMs
+                        } else -1L
+                        if (curDur > bestDur) {
+                            coreBestStartMs = curCoreStartMs
+                            coreBestEndMs = sampleMs
+                        }
+                    } else {
+                        curCoreStartMs = null
+                    }
+                    for ((aRa, aDec) in MILKY_WAY_ARCH_POINTS) {
+                        val (alt, _) = equatorialToHorizontal(aRa, aDec, city.latitude, city.longitude, jd)
+                        if (alt > archMaxAltDeg) archMaxAltDeg = alt
                     }
                 } else {
                     curCoreStartMs = null
                 }
-                for ((aRa, aDec) in MILKY_WAY_ARCH_POINTS) {
-                    val (alt, _) = equatorialToHorizontal(aRa, aDec, city.latitude, city.longitude, jd)
-                    if (alt > archMaxAltDeg) archMaxAltDeg = alt
-                }
-            } else {
-                curCoreStartMs = null
             }
-        }
-        if (curMoonIntervalStart != null) {
-            moonIntervals.add(curMoonIntervalStart to 1f)
+            if (curMoonIntervalStart != null) {
+                moonIntervals.add(curMoonIntervalStart to 1f)
+            }
         }
 
         // Build hourly visual slices across sunset -> sunrise for the unified Night Timeline Bar
@@ -816,6 +818,7 @@ object NightSkyAstronomyEngine {
         } else 0.5f
 
         val moonPresenceSummary = when {
+            isMidnightSunTonight -> "Soleil de minuit (pas de nuit noire)"
             moonUpSteps == 0 -> "Lune couchée toute la nuit"
             moonUpSteps >= totalSteps -> "Lune levée toute la nuit (${moonInfo.illuminationPercent}%)"
             moonSetInNightMs != null && moonRiseInNightMs == null ->
@@ -831,8 +834,12 @@ object NightSkyAstronomyEngine {
             else -> "Lune à ${moonInfo.illuminationPercent}%"
         }
 
-        val actualStepMin = (nightSpanMs.toDouble() / totalSteps.toDouble()) / 60_000.0
-        val darkMoonlessMinutes = ((darkMoonlessSteps - 1).coerceAtLeast(0) * actualStepMin).roundToInt()
+        val darkMoonlessMinutes = if (totalSteps > 0) {
+            val actualStepMin = (nightSpanMs.toDouble() / totalSteps.toDouble()) / 60_000.0
+            ((darkMoonlessSteps - 1).coerceAtLeast(0) * actualStepMin).roundToInt()
+        } else {
+            0
+        }
         val trueDarkWindowLabel = when {
             !hasAstroNight -> "Pas de nuit astro (Soleil > -18°)"
             bestDarkNoMoonStartMs != null && bestDarkNoMoonEndMs != null && darkMoonlessMinutes >= 30 ->

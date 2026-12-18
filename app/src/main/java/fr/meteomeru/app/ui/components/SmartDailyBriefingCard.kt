@@ -462,7 +462,7 @@ internal fun computeSmartWeatherAdvice(
     }
     val greeting = if (cityName.isNotBlank()) "$baseGreeting • $cityName" else "$baseGreeting !"
 
-    val temp = current.temperature.roundToInt()
+    val temp = if (current.temperature.isFinite()) current.temperature.roundToInt() else 0
     val tempFmt = WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)
     val upcoming6h = hourly.take(6)
     val next6hMaxProb = upcoming6h.maxOfOrNull { it.precipitationProbability } ?: 0
@@ -474,11 +474,11 @@ internal fun computeSmartWeatherAdvice(
     val max24hRainProb = hourly.take(24).maxOfOrNull { it.precipitationProbability }
         ?: today?.precipitationProbability
         ?: 0
+    val currentGustInt = if (current.windGusts.isFinite()) current.windGusts.roundToInt() else 0
     val peak12hWindGustInt = maxOf(
-        current.windGusts.roundToInt(),
-        hourly.take(12).maxOfOrNull { it.windGusts.roundToInt() } ?: 0
+        currentGustInt,
+        hourly.take(12).maxOfOrNull { if (it.windGusts.isFinite()) it.windGusts.roundToInt() else 0 } ?: 0
     )
-    val currentGustInt = current.windGusts.roundToInt()
     val currentGustFmt = WeatherFormatters.formatWindSpeed(current.windGusts, units.windSpeed)
     val peak12hGustFmt = WeatherFormatters.formatWindSpeed(peak12hWindGustInt.toDouble(), units.windSpeed)
     val peak12hGustNoUnit = WeatherFormatters.formatWindSpeed(peak12hWindGustInt.toDouble(), units.windSpeed, includeUnit = false)

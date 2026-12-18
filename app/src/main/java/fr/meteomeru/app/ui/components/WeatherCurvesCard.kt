@@ -973,11 +973,6 @@ fun WeatherCurvesCard(
                             val baselineY = padTop + innerH
                             val stepX = if (count >= 2) innerW / (count - 1) else innerW
 
-                            val baseTempRange = (maxTemp - minTemp).coerceAtLeast(3.0)
-                            val paddedMinTemp = minTemp - baseTempRange * 0.15
-                            val paddedMaxTemp = maxTemp + baseTempRange * 0.15
-                            val paddedTempRange = paddedMaxTemp - paddedMinTemp
-
                             val cursorStrokeW = 1.5.dp.toPx()
                             val haloDotR = 8.5.dp.toPx()
                             val outerDotR = 5.dp.toPx()
@@ -1002,7 +997,7 @@ fun WeatherCurvesCard(
 
                                     if (selectedMode == CurveMode.TEMPERATURE || selectedMode == CurveMode.COMBINED) {
                                         val interpT = data24h[i0].temperature + (data24h[i1].temperature - data24h[i0].temperature) * frac
-                                        val normT = ((interpT - paddedMinTemp) / paddedTempRange).toFloat().coerceIn(0f, 1f)
+                                        val normT = ((interpT - axisMinTemp) / axisTempRange).toFloat().coerceIn(0f, 1f)
                                         val ptY = padTop + innerH * (1f - normT)
                                         drawCircle(color = tempCurveColor.copy(alpha = 0.25f), radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))

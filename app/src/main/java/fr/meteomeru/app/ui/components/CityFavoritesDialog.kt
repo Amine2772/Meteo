@@ -383,7 +383,7 @@ object CitySearchEngine {
                                         region = reg,
                                         latitude = lat,
                                         longitude = lon,
-                                        countryCode = "FR"
+                                        countryCode = countryCode.uppercase(Locale.ROOT)
                                     )
                                 )
                             }

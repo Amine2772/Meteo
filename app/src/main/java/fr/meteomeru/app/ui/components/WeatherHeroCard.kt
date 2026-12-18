@@ -77,7 +77,7 @@ private fun AnimatedHeroTemperatureText(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val targetTempInt = temperature.roundToInt()
+    val targetTempInt = if (temperature.isFinite()) temperature.roundToInt() else 0
     val animationsAllowed = rememberAreAnimationsAllowed()
     val heroStyle = MaterialTheme.typography.displayLarge.copy(
         fontSize = fontSize,

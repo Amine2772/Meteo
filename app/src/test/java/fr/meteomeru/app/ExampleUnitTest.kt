@@ -3039,16 +3039,29 @@ class ExampleUnitTest {
 
   @Test
   fun auditV3_polarTonightSpanAndMidnightCrossing_staysMonotonic() {
+    // Late May in Tromsø = Midnight Sun -> zero-duration night (nightStartMs == nightEndMs)
     val mayUtcMs = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
       set(2026, java.util.Calendar.MAY, 25, 22, 30, 0)
     }.timeInMillis
-    val (nightStartMs, nightEndMs) = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.resolveTonightSpanUtcMs(
+    val (mayStartMs, mayEndMs) = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.resolveTonightSpanUtcMs(
       latitude = 69.6492,
       longitude = 18.9553,
       timezoneId = "Europe/Oslo",
       nowMillis = mayUtcMs
     )
-    assertTrue("High-latitude tonight span must never invert or collapse", nightEndMs >= nightStartMs + 3L * 3600_000L)
+    assertEquals("Midnight sun in Tromsø late May should collapse to zero night span", mayStartMs, mayEndMs)
+
+    // Mid-April in Tromsø = real sunset/sunrise crossing midnight -> monotonic multi-hour span
+    val aprilUtcMs = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+      set(2026, java.util.Calendar.APRIL, 15, 22, 30, 0)
+    }.timeInMillis
+    val (aprilStartMs, aprilEndMs) = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.resolveTonightSpanUtcMs(
+      latitude = 69.6492,
+      longitude = 18.9553,
+      timezoneId = "Europe/Oslo",
+      nowMillis = aprilUtcMs
+    )
+    assertTrue("High-latitude tonight span must never invert or collapse", aprilEndMs >= aprilStartMs + 60L * 60_000L)
   }
 
   @Test
