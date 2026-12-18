@@ -151,6 +151,10 @@ internal fun WeatherTopAppBar(
     ) {
         TopAppBar(
             title = {
+                val logoSettingsDesc = tr(
+                    "Ouvrir les paramètres de Météo ${activeCity.localizedDisplayName()}",
+                    "Open Meteo ${activeCity.localizedDisplayName()} settings"
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppBrandLogoBadge(
                         weatherCode = badgeCode,
@@ -160,10 +164,7 @@ internal fun WeatherTopAppBar(
                         cornerRadius = 11.dp,
                         modifier = Modifier
                             .semantics {
-                                contentDescription = tr(
-                                    "Ouvrir les paramètres de Météo ${activeCity.localizedDisplayName()}",
-                                    "Open Meteo ${activeCity.localizedDisplayName()} settings"
-                                )
+                                contentDescription = logoSettingsDesc
                             }
                             .clickable(onClick = onLogoTap)
                     )

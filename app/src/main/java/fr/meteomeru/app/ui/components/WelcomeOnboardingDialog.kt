@@ -146,9 +146,9 @@ fun WelcomeOnboardingDialog(
         }
     }
 
-    val searchSuggestions = remember(searchQuery, selectedCities, allLocalPool, remoteResults) {
+    val searchSuggestions: List<CityLocation> = remember(searchQuery, selectedCities, allLocalPool, remoteResults) {
         if (searchQuery.isBlank()) emptyList()
-        else CitySearchEngine.searchMerged(
+        else CitySearchEngine.matchAndRankCities(
             query = searchQuery,
             savedCities = selectedCities,
             localPool = allLocalPool,
