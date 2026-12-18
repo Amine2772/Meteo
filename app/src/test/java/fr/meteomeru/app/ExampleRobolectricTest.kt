@@ -110,8 +110,14 @@ class ExampleRobolectricTest {
   @Test
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val appName = context.getString(R.string.app_name)
-    assertEquals("Météo Méru", appName)
+    val frConfig = android.content.res.Configuration(context.resources.configuration).apply {
+      setLocale(java.util.Locale.FRANCE)
+    }
+    val enConfig = android.content.res.Configuration(context.resources.configuration).apply {
+      setLocale(java.util.Locale.ENGLISH)
+    }
+    assertEquals("Météo Méru", context.createConfigurationContext(frConfig).getString(R.string.app_name))
+    assertEquals("Meteo Meru", context.createConfigurationContext(enConfig).getString(R.string.app_name))
   }
 
   @Test
