@@ -53,12 +53,5 @@ Pour un compte développeur Google Play personnel créé après novembre 2023, G
 
 ---
 
-## 6. Activer l'intégration continue GitHub Actions (`docs/android-ci.yml`)
-Le modèle prêt à l'emploi se trouve dans [docs/android-ci.yml](./android-ci.yml). Pour l'activer sur GitHub :
-- **Via terminal :**
-  ```bash
-  gh auth refresh -s workflow
-  mkdir -p .github/workflows && mv docs/android-ci.yml .github/workflows/android-ci.yml
-  git add .github/workflows/android-ci.yml docs/android-ci.yml && git commit -m "ci: activer workflow Android CI" && git push
-  ```
-- **Ou via l'interface web GitHub :** onglet **Actions → New workflow → set up a workflow yourself**, puis copier le contenu de `docs/android-ci.yml` dans `.github/workflows/android-ci.yml`.
+## 6. Intégration continue GitHub Actions active
+Le workflow [.github/workflows/android-ci.yml](../.github/workflows/android-ci.yml) est actif sur chaque push et pull request vers `main` : il exécute automatiquement `testDebugUnitTest`, `lintVitalRelease` et `assembleRelease` (R8).
