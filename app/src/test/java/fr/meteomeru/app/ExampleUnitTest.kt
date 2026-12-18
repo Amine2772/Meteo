@@ -422,7 +422,9 @@ class ExampleUnitTest {
     )
     val meruAlerts = repo.evaluateAlerts(
       current = fallback.current.copy(windGusts = 35.0, precipitation = 0.0),
-      hourly = fallback.hourly,
+      hourly = fallback.hourly.mapIndexed { idx, h ->
+        if (idx == 18) h.copy(windGusts = 72.0, precipitationAmount = 5.0) else h
+      },
       aqi = fallback.airQuality,
       location = meru,
       daily = tomorrowStormDaily,
@@ -1159,9 +1161,11 @@ class ExampleUnitTest {
     kotlinx.coroutines.runBlocking {
       val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
       val leaderStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+      val queuedCallers = java.util.concurrent.atomic.AtomicInteger(0)
 
       val sameKeyJobs = List(5) {
         async(kotlinx.coroutines.Dispatchers.Default) {
+          queuedCallers.incrementAndGet()
           deduplicator.execute("meru_60_arome_hd") {
             val callNum = networkCalls.incrementAndGet()
             leaderStarted.complete(Unit)
@@ -1172,6 +1176,10 @@ class ExampleUnitTest {
       }
 
       leaderStarted.await()
+      while (queuedCallers.get() < 5) {
+        kotlinx.coroutines.delay(5)
+      }
+      kotlinx.coroutines.delay(50)
       // Distinct key (same city, different model) runs independently without blocking on AROME key
       val otherKeyResult = deduplicator.execute("meru_60_ecmwf") {
         networkCalls.incrementAndGet()
@@ -2016,6 +2024,8 @@ class ExampleUnitTest {
       // Wait for minimum refresh spinner floor (320ms) + IO completion to settle cleanly back to false
       val deadline = System.currentTimeMillis() + 3000L
       while (vm.isRefreshing.value && System.currentTimeMillis() < deadline) {
+        testDispatcher.scheduler.advanceTimeBy(50L)
+        testDispatcher.scheduler.runCurrent()
         Thread.sleep(25)
       }
       assertTrue("isRefreshing must cleanly return to false after Pull-to-Refresh completes", !vm.isRefreshing.value)
@@ -2163,7 +2173,8 @@ class ExampleUnitTest {
     )
     assertTrue("Real 0.0 CAMS measurement must remain live", meruZero.isLiveCamsData)
     assertEquals(0.0, meruZero.dominantGrains, 0.01)
-    assertEquals(1, meruZero.overallRaepIndex)
+    assertEquals(0, meruZero.overallRaepIndex)
+    assertEquals("Nul", meruZero.overallRiskLabel)
     assertTrue(meruZero.sourceName.contains("Copernicus CAMS"))
     assertFalse("Must never falsely claim Atmo France", meruZero.sourceName.contains("Atmo", ignoreCase = true))
 
@@ -2635,7 +2646,8 @@ class ExampleUnitTest {
       spaceWeather = calmSpaceWeather,
       timezoneId = "Europe/Paris",
       activeSource = WeatherSource.AROME_HD,
-      nowMillis = aug12NoonUtc
+      nowMillis = aug12NoonUtc,
+      atlasSample = fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample(lightPollutionIndex = 0.7, atlasYear = 2025)
     )
     assertTrue("2026-08-12 is New Moon (illumination <= 2%)", augRuralReport.moonInfo.illuminationPercent <= 2)
     assertTrue("Galactic Core must be in season on Aug 12", augRuralReport.milkyWay.isCoreSeasonTonight)
@@ -2788,6 +2800,8 @@ class ExampleUnitTest {
         while ((vm.cityReports.value[meru.id]?.lastUpdated != "17h35" || vm.isRefreshing.value) &&
           System.currentTimeMillis() < deadline
         ) {
+          testDispatcher.scheduler.advanceTimeBy(50L)
+          testDispatcher.scheduler.runCurrent()
           kotlinx.coroutines.delay(25)
         }
       }
@@ -3220,33 +3234,6 @@ class ExampleUnitTest {
 
   @Test
   fun scientificFix_lot2_vigilanceCoastalCapAndQsStaleness() {
-    val openDataJson = """
-      {
-        "total_count": 1,
-        "results": [
-          {
-            "domain_id": "6210",
-            "phenomenon_id": 9,
-            "color_id": 3,
-            "echeance": "J",
-            "begin_time": "2026-12-18T00:00:00+01:00",
-            "end_time": "2099-12-19T00:00:00+01:00"
-          }
-        ]
-      }
-    """.trimIndent()
-    val coastalAlerts = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.parseMeteoFranceOpenDataJson(
-      jsonStr = openDataJson,
-      deptCode = "62",
-      deptName = "Pas-de-Calais",
-      cityName = "Calais",
-      liveStormName = null,
-      nowMillis = 1_766_000_000_000L
-    )
-    assertEquals(1, coastalAlerts.size)
-    assertEquals("Vagues-Submersion", coastalAlerts.first().phenomenon)
-    assertTrue("00h–00h window should display toute la journée", coastalAlerts.first().metricBadge?.contains("toute la journée") == true)
-
     val capXml = """
       <feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
         <entry>

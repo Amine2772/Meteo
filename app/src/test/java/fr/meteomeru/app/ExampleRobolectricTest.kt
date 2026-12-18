@@ -276,6 +276,7 @@ class ExampleRobolectricTest {
     // Wait for initial Méru load
     val deadline1 = System.currentTimeMillis() + 3000L
     while (vm.cityReports.value[CityLocation.MERU.id] == null && System.currentTimeMillis() < deadline1) {
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
       Thread.sleep(20)
     }
     assertNotNull(vm.cityReports.value[CityLocation.MERU.id])
@@ -284,6 +285,7 @@ class ExampleRobolectricTest {
     vm.addFavoriteCity(lyon, context)
     val deadline2 = System.currentTimeMillis() + 3000L
     while (!vm.cityErrors.value.containsKey(lyon.id) && System.currentTimeMillis() < deadline2) {
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
       Thread.sleep(20)
     }
 
@@ -317,6 +319,7 @@ class ExampleRobolectricTest {
     vmWithCache.loadWeatherForCity(lyon, forceRefresh = true)
     val deadline3 = System.currentTimeMillis() + 3000L
     while (vmWithCache.cityReports.value[lyon.id] == null && System.currentTimeMillis() < deadline3) {
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
       Thread.sleep(20)
     }
     val resolvedLyon = vmWithCache.cityReports.value[lyon.id]
@@ -346,6 +349,36 @@ class ExampleRobolectricTest {
 
     assertTrue("GPS pill must have non-zero width and not be clipped on left edge, bounds=$gpsBounds", gpsBounds.left >= 0f && gpsBounds.width > 0f)
     assertTrue("Méru pill must be visible to the right of GPS pill, bounds=$meruBounds", meruBounds.left >= gpsBounds.right && meruBounds.width > 0f)
+  }
+
+  @Test
+  fun `verify coastal OpenDataSoft domain 6210 parses Vagues-Submersion with full-day badge`() {
+    val openDataJson = """
+      {
+        "total_count": 1,
+        "results": [
+          {
+            "domain_id": "6210",
+            "phenomenon_id": 9,
+            "color_id": 3,
+            "echeance": "J",
+            "begin_time": "2026-12-18T00:00:00+01:00",
+            "end_time": "2099-12-19T00:00:00+01:00"
+          }
+        ]
+      }
+    """.trimIndent()
+    val coastalAlerts = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.parseMeteoFranceOpenDataJson(
+      jsonStr = openDataJson,
+      deptCode = "62",
+      deptName = "Pas-de-Calais",
+      cityName = "Calais",
+      liveStormName = null,
+      nowMillis = 1_766_000_000_000L
+    )
+    assertEquals(1, coastalAlerts.size)
+    assertEquals("Vagues-Submersion", coastalAlerts.first().phenomenon)
+    assertTrue("00h–00h window should display toute la journée", coastalAlerts.first().metricBadge?.contains("toute la journée") == true)
   }
 }
 
