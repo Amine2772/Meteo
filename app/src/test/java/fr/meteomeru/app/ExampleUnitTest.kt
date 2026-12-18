@@ -2906,7 +2906,7 @@ class ExampleUnitTest {
     val n = 9
     val lpiGrid = FloatArray(n * n) { idx -> (idx % 5).toFloat() * 0.4f }
     val sqmGrid = FloatArray(n * n) { idx -> lp.sqmFromLpi(lpiGrid[idx].toDouble()).toFloat() }
-    val sampleMap = lp.LocalLightPollutionMap(
+    val sampleMap = fr.meteomeru.app.data.api.LightPollutionAtlasService.LocalLightPollutionMap(
       centerLat = 35.6762,
       centerLon = 139.6503,
       radiusKm = 30.0,
@@ -2914,7 +2914,7 @@ class ExampleUnitTest {
       gridSize = n,
       lpiGrid = lpiGrid,
       sqmGrid = sqmGrid,
-      centerSample = lp.SkyBrightnessSample(lightPollutionIndex = 4.0, atlasYear = 2025),
+      centerSample = fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample(lightPollutionIndex = 4.0, atlasYear = 2025),
       bestSpot = null
     )
     val northSpot = lp.sampleGridPoint(sampleMap, normX = 0.5f, normY = 0.0f)
@@ -3087,7 +3087,7 @@ class ExampleUnitTest {
     val n = 9
     val lpiGrid = FloatArray(n * n) { 0.5f }
     val sqmGrid = FloatArray(n * n) { 21.3f }
-    val sampleMap = lp.LocalLightPollutionMap(
+    val sampleMap = fr.meteomeru.app.data.api.LightPollutionAtlasService.LocalLightPollutionMap(
       centerLat = 49.2358,
       centerLon = 2.1350,
       radiusKm = 30.0,
@@ -3095,7 +3095,7 @@ class ExampleUnitTest {
       gridSize = n,
       lpiGrid = lpiGrid,
       sqmGrid = sqmGrid,
-      centerSample = lp.SkyBrightnessSample(lightPollutionIndex = 0.5, atlasYear = 2025),
+      centerSample = fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample(lightPollutionIndex = 0.5, atlasYear = 2025),
       bestSpot = null
     )
     assertEquals(n * n, sampleMap.heatmapPixels.size)
