@@ -1,7 +1,9 @@
 package fr.meteomeru.app.ui.components
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -662,6 +664,7 @@ private fun parseChangelogEntry(change: String): Triple<String?, Color?, String>
 @Composable
 internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
     val ext = LocalExtendedColors.current
+    val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -704,6 +707,22 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                     body = "• Météo Méru est 100 % gratuite, sans publicité, sans SDK publicitaire tiers et sans collecte d'identifiant publicitaire (AD_ID).\n• Contact développeur : amineaboudrar48@gmail.com",
                     accentColor = ext.accentCyan
                 )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://amine2772.github.io/Meteo/privacy-policy.html")
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+            ) {
+                Text("Version en ligne", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
