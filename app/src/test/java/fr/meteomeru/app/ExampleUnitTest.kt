@@ -3469,19 +3469,19 @@ class ExampleUnitTest {
       fr.meteomeru.app.util.AppStrings.currentLanguage = fr.meteomeru.app.util.AppLanguage.FRENCH
       assertEquals("Plein soleil", WeatherFormatters.getWeatherDescription(0, isDay = true))
       assertEquals("vent de nord-est", WeatherFormatters.getWindDirectionFullName(45))
-      assertEquals("O", WeatherFormatters.getWindDirectionCardinal(270))
-      assertEquals("Excellente", AirQuality.fromEaqi(15).levelName)
+      assertEquals("Ouest (O)", WeatherFormatters.getWindDirectionCardinal(270))
+      assertEquals("Bonne", AirQuality.fromEaqi(15).levelName)
       assertEquals("Ma position", fr.meteomeru.app.data.model.CityLocation.GPS_LOCATION.localizedDisplayName())
       assertEquals("14,5°", WeatherFormatters.formatTemperature(14.5, decimals = 1, showUnitSymbol = false))
 
       fr.meteomeru.app.util.AppStrings.currentLanguage = fr.meteomeru.app.util.AppLanguage.ENGLISH
       assertEquals("Clear sky", WeatherFormatters.getWeatherDescription(0, isDay = true))
       assertEquals("northeast wind", WeatherFormatters.getWindDirectionFullName(45))
-      assertEquals("W", WeatherFormatters.getWindDirectionCardinal(270))
+      assertEquals("West (W)", WeatherFormatters.getWindDirectionCardinal(270))
       assertEquals("Good", AirQuality.fromEaqi(15).levelName)
       assertEquals("My location", fr.meteomeru.app.data.model.CityLocation.GPS_LOCATION.localizedDisplayName())
       assertEquals("→ Steady", WeatherFormatters.formatPressureDelta3h(0.0))
-      assertEquals("Yellow", fr.meteomeru.app.data.model.VigilanceLevel.JAUNE.localizedLabel())
+      assertEquals("Yellow (Be aware)", fr.meteomeru.app.data.model.VigilanceLevel.JAUNE.localizedLabel())
       assertEquals("14.5°", WeatherFormatters.formatTemperature(14.5, decimals = 1, showUnitSymbol = false))
     } finally {
       fr.meteomeru.app.util.AppStrings.currentLanguage = prevLang
