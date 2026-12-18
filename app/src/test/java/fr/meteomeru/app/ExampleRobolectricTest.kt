@@ -32,6 +32,13 @@ class ExampleRobolectricTest {
   @get:Rule
   val composeTestRule = createComposeRule()
 
+  @org.junit.Before
+  fun resetFavoritesState() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    fr.meteomeru.app.util.CityFavoritesManager.saveFavoriteCities(context, CityLocation.DEFAULT_PRESETS)
+    fr.meteomeru.app.util.CityFavoritesManager.setLastSelectedCityIndex(context, 1)
+  }
+
   private fun createRobolectricSampleReport(
     source: WeatherSource = WeatherSource.AROME_HD
   ): MeruWeatherReport {
@@ -379,6 +386,50 @@ class ExampleRobolectricTest {
     assertEquals(1, coastalAlerts.size)
     assertEquals("Vagues-Submersion", coastalAlerts.first().phenomenon)
     assertTrue("00h–00h window should display toute la journée", coastalAlerts.first().metricBadge?.contains("toute la journée") == true)
+  }
+
+  @Test
+  fun `verify MeteoAlarm CAP XML ignores Cancel and Test entries while keeping Actual Crues`() {
+    val capXml = """
+      <feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+        <entry>
+          <id>cancel-1</id>
+          <cap:msgType>Cancel</cap:msgType>
+          <cap:status>Actual</cap:status>
+          <cap:areaDesc>Oise</cap:areaDesc>
+          <cap:expires>2099-01-01T00:00:00Z</cap:expires>
+          <cap:parameter><valueName>awareness_level</valueName><value>3; orange</value></cap:parameter>
+          <cap:parameter><valueName>awareness_type</valueName><value>12; flooding</value></cap:parameter>
+        </entry>
+        <entry>
+          <id>test-2</id>
+          <cap:msgType>Alert</cap:msgType>
+          <cap:status>Test</cap:status>
+          <cap:areaDesc>Oise</cap:areaDesc>
+          <cap:expires>2099-01-01T00:00:00Z</cap:expires>
+          <cap:parameter><valueName>awareness_level</valueName><value>3; orange</value></cap:parameter>
+          <cap:parameter><valueName>awareness_type</valueName><value>12; flooding</value></cap:parameter>
+        </entry>
+        <entry>
+          <id>real-3</id>
+          <cap:msgType>Alert</cap:msgType>
+          <cap:status>Actual</cap:status>
+          <cap:areaDesc>Oise</cap:areaDesc>
+          <cap:expires>2099-01-01T00:00:00Z</cap:expires>
+          <cap:parameter><valueName>awareness_level</valueName><value>2; yellow</value></cap:parameter>
+          <cap:parameter><valueName>awareness_type</valueName><value>12; flooding</value></cap:parameter>
+        </entry>
+      </feed>
+    """.trimIndent()
+    val capAlerts = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.parseMeteoAlarmFranceAtomXml(
+      xml = capXml,
+      deptCode = "60",
+      deptName = "Oise",
+      cityName = "Méru",
+      nowMillis = 1_766_000_000_000L
+    )
+    assertEquals(1, capAlerts.size)
+    assertTrue(capAlerts.first().phenomenon.contains("Crues"))
   }
 }
 

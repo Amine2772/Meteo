@@ -3234,47 +3234,6 @@ class ExampleUnitTest {
 
   @Test
   fun scientificFix_lot2_vigilanceCoastalCapAndQsStaleness() {
-    val capXml = """
-      <feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
-        <entry>
-          <id>cancel-1</id>
-          <cap:msgType>Cancel</cap:msgType>
-          <cap:status>Actual</cap:status>
-          <cap:areaDesc>Oise</cap:areaDesc>
-          <cap:expires>2099-01-01T00:00:00Z</cap:expires>
-          <cap:parameter><valueName>awareness_level</valueName><value>3; orange</value></cap:parameter>
-          <cap:parameter><valueName>awareness_type</valueName><value>12; flooding</value></cap:parameter>
-        </entry>
-        <entry>
-          <id>test-2</id>
-          <cap:msgType>Alert</cap:msgType>
-          <cap:status>Test</cap:status>
-          <cap:areaDesc>Oise</cap:areaDesc>
-          <cap:expires>2099-01-01T00:00:00Z</cap:expires>
-          <cap:parameter><valueName>awareness_level</valueName><value>3; orange</value></cap:parameter>
-          <cap:parameter><valueName>awareness_type</valueName><value>12; flooding</value></cap:parameter>
-        </entry>
-        <entry>
-          <id>real-3</id>
-          <cap:msgType>Alert</cap:msgType>
-          <cap:status>Actual</cap:status>
-          <cap:areaDesc>Oise</cap:areaDesc>
-          <cap:expires>2099-01-01T00:00:00Z</cap:expires>
-          <cap:parameter><valueName>awareness_level</valueName><value>2; yellow</value></cap:parameter>
-          <cap:parameter><valueName>awareness_type</valueName><value>12; flooding</value></cap:parameter>
-        </entry>
-      </feed>
-    """.trimIndent()
-    val capAlerts = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.parseMeteoAlarmFranceAtomXml(
-      xml = capXml,
-      deptCode = "60",
-      deptName = "Oise",
-      cityName = "Méru",
-      nowMillis = 1_766_000_000_000L
-    )
-    assertEquals(1, capAlerts.size)
-    assertTrue(capAlerts.first().phenomenon.contains("Crues"))
-
     val staleSnap = fr.meteomeru.app.widget.WeatherWidgetSnapshot(
       cityId = "city_meru",
       cityName = "Méru",
