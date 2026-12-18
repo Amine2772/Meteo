@@ -1,6 +1,9 @@
 package fr.meteomeru.app.ui.screens
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -21,15 +24,21 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -71,6 +80,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -157,6 +169,9 @@ fun WeatherScreen(
         }
     }
 
+    var hasCompletedInitialPermissionCheck by remember { mutableStateOf(false) }
+    var isGpsPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         viewModel.initCities(context)
         val hasPermission = withContext(Dispatchers.Default) {
@@ -164,24 +179,30 @@ fun WeatherScreen(
         }
         viewModel.setGpsPermissionGranted(hasPermission)
         if (hasPermission) {
+            isGpsPermanentlyDenied = false
             viewModel.fetchInitialGpsIfNeeded(context)
         }
+        hasCompletedInitialPermissionCheck = true
     }
 
     val currentGpsPermissionGranted by rememberUpdatedState(isGpsPermissionGranted)
 
     // Re-check location permission on resume (e.g. granted/revoked in Android System Settings or expired one-time grant)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (!hasCompletedInitialPermissionCheck) return@LifecycleEventEffect
         coroutineScope.launch {
             val granted = withContext(Dispatchers.Default) {
                 LocationServiceHelper.hasLocationPermission(context)
             }
             val wasGranted = currentGpsPermissionGranted
             viewModel.setGpsPermissionGranted(granted)
-            if (granted && !wasGranted) {
-                val loc = LocationServiceHelper.getCurrentLocation(context)
-                if (loc != null) {
-                    viewModel.updateGpsLocation(loc)
+            if (granted) {
+                isGpsPermanentlyDenied = false
+                if (!wasGranted) {
+                    val loc = LocationServiceHelper.getCurrentLocation(context)
+                    if (loc != null) {
+                        viewModel.updateGpsLocation(loc)
+                    }
                 }
             }
         }
@@ -194,12 +215,19 @@ fun WeatherScreen(
             permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         viewModel.setGpsPermissionGranted(granted)
         if (granted) {
+            isGpsPermanentlyDenied = false
             coroutineScope.launch {
                 val loc = LocationServiceHelper.getCurrentLocation(context)
                 if (loc != null) {
                     viewModel.updateGpsLocation(loc)
                 }
             }
+        } else {
+            val act = context as? android.app.Activity
+            val permanentlyDenied = act != null &&
+                !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(act, Manifest.permission.ACCESS_FINE_LOCATION) &&
+                !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(act, Manifest.permission.ACCESS_COARSE_LOCATION)
+            isGpsPermanentlyDenied = permanentlyDenied
         }
     }
 
@@ -553,6 +581,7 @@ fun WeatherScreen(
                 modifier = Modifier
                     .padding(horizontal = 20.dp)
                     .clip(RoundedCornerShape(16.dp))
+                    .semantics { liveRegion = LiveRegionMode.Polite }
                     .clickable { easterEggToast = null },
                 shape = RoundedCornerShape(16.dp),
                 color = ext.dialogBackground,
@@ -695,6 +724,10 @@ fun WeatherScreen(
                     }
                 }
 
+                val horizontalSafeInsets = WindowInsets.displayCutout
+                    .only(WindowInsetsSides.Horizontal)
+                    .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Single shared CityTabBar pinned once above HorizontalPager:
                     // - Zero nested horizontal LazyRow inside vertical LazyColumn inside HorizontalPager
@@ -710,12 +743,14 @@ fun WeatherScreen(
                         livePageOffsetProvider = {
                             pagerState.currentPage + pagerState.currentPageOffsetFraction
                         },
-                        modifier = Modifier.padding(
-                            start = horizontalContentPadding,
-                            end = horizontalContentPadding,
-                            top = 8.dp,
-                            bottom = 4.dp
-                        )
+                        modifier = Modifier
+                            .windowInsetsPadding(horizontalSafeInsets)
+                            .padding(
+                                start = horizontalContentPadding,
+                                end = horizontalContentPadding,
+                                top = 8.dp,
+                                bottom = 4.dp
+                            )
                     )
 
                     // Single persistent PullToRefreshBox OUTSIDE HorizontalPager:
@@ -926,6 +961,7 @@ fun WeatherScreen(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .windowInsetsPadding(horizontalSafeInsets)
                                     .testTag("weather_scroll_column_$pageIndex"),
                                 contentPadding = PaddingValues(
                                     start = horizontalContentPadding,
@@ -946,6 +982,17 @@ fun WeatherScreen(
                                                             Manifest.permission.ACCESS_COARSE_LOCATION
                                                         )
                                                     )
+                                                },
+                                                isPermanentlyDenied = isGpsPermanentlyDenied,
+                                                onOpenAppSettings = {
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            Intent(
+                                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                                Uri.fromParts("package", context.packageName, null)
+                                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        )
+                                                    }
                                                 }
                                             )
                                         }
@@ -1002,7 +1049,11 @@ fun WeatherScreen(
                     onClick = onScrollToTopCallback,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(
+                            WindowInsets.navigationBars.union(
+                                WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                            )
+                        )
                         .padding(end = 16.dp, bottom = 18.dp)
                         .zIndex(20f)
                 )
@@ -1080,7 +1131,7 @@ private fun BackToTopFab(
     ) {
         Surface(
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .bounceClick(pressedScale = 0.94f) {
                     fabHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

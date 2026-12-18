@@ -14,6 +14,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -108,6 +110,7 @@ private data class CurveStatsSummary(
     val totalRain: Double
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WeatherCurvesCard(
     hourly: List<HourlyForecast>,
@@ -292,15 +295,15 @@ fun WeatherCurvesCard(
             // REPERES VISUELS / LEGENDE INTERACTIVE (Toucher un repère isole ou rétablit la vue combinée)
             val humidityLabelColor = if (ext.isDark) HUMIDITY_COLOR else Color(0xFF0F766E)
             val rainLabelColor = if (ext.isDark) RAIN_BAR_COLOR else Color(0xFF1D4ED8)
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(ext.subtleSurface)
                     .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // Repère Température
                 Row(

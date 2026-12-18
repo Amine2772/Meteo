@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -535,9 +536,10 @@ fun CityFavoritesDialog(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .systemBarsPadding()
+                .displayCutoutPadding()
                 .imePadding()
                 .padding(vertical = 12.dp)
-                .heightIn(min = 340.dp, max = 640.dp)
+                .heightIn(min = 200.dp, max = 640.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .border(1.dp, ext.cardBorder, RoundedCornerShape(26.dp))
                 .testTag("city_favorites_dialog"),

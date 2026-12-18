@@ -46,6 +46,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -122,6 +125,7 @@ internal fun LazyListScope.weatherDashboardItems(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .border(1.dp, ext.accentAmber.copy(alpha = 0.50f), RoundedCornerShape(14.dp))
+                    .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("offline_cache_banner"),
                 color = ext.cardBackground,
                 shape = RoundedCornerShape(14.dp)
@@ -807,6 +811,7 @@ internal fun ErrorCityCard(
             .clip(RoundedCornerShape(22.dp))
             .background(ext.cardBackground)
             .border(1.dp, ext.accentAmber.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+            .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(22.dp)
             .testTag("weather_error_card"),
         contentAlignment = Alignment.Center

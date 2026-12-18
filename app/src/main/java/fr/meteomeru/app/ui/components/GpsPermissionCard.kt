@@ -37,7 +37,9 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 @Composable
 fun GpsPermissionCard(
     onRequestPermission: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPermanentlyDenied: Boolean = false,
+    onOpenAppSettings: (() -> Unit)? = null
 ) {
     val ext = LocalExtendedColors.current
     val cardBg = ext.cardBackground
@@ -101,8 +103,13 @@ fun GpsPermissionCard(
 
             Spacer(modifier = Modifier.height(4.dp))
 
+            val settingsAction = if (isPermanentlyDenied) onOpenAppSettings else null
             Text(
-                text = "Autorisez l'accès à votre position pour afficher automatiquement les observations et prévisions météo ultra-locales où que vous soyez.",
+                text = if (settingsAction != null) {
+                    "La permission de localisation a été refusée dans Android. Ouvrez les paramètres de l'application pour l'activer."
+                } else {
+                    "Autorisez l'accès à votre position pour afficher automatiquement les observations et prévisions météo ultra-locales où que vous soyez."
+                },
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 12.sp,
                     lineHeight = 17.sp
@@ -114,13 +121,13 @@ fun GpsPermissionCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             Button(
-                onClick = onRequestPermission,
+                onClick = { if (settingsAction != null) settingsAction() else onRequestPermission() },
                 colors = ButtonDefaults.buttonColors(containerColor = accentAmber),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.testTag("request_gps_button")
             ) {
                 Text(
-                    text = "Autoriser ma position",
+                    text = if (settingsAction != null) "Ouvrir les paramètres" else "Autoriser ma position",
                     color = if (ext.isDark) Color(0xFF0F172A) else Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1361,6 +1362,7 @@ private fun FullscreenRainRadarDialog(
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .systemBarsPadding()
+                        .displayCutoutPadding()
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1447,6 +1449,8 @@ private fun FullscreenRainRadarDialog(
                 Column(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
+                        .systemBarsPadding()
+                        .displayCutoutPadding()
                         .padding(end = 12.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xCC091426))
@@ -1507,6 +1511,7 @@ private fun FullscreenRainRadarDialog(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .systemBarsPadding()
+                        .displayCutoutPadding()
                         .padding(horizontal = 14.dp, vertical = 14.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xD9091426))

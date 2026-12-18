@@ -16,13 +16,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,6 +69,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -148,7 +156,11 @@ internal fun WeatherTopAppBar(
                         badgeSize = 36.dp,
                         iconSize = 24.dp,
                         cornerRadius = 11.dp,
-                        modifier = Modifier.clickable(onClick = onLogoTap)
+                        modifier = Modifier
+                            .semantics {
+                                contentDescription = "Ouvrir les paramètres de Météo ${activeCity.name}"
+                            }
+                            .clickable(onClick = onLogoTap)
                     )
                     Spacer(modifier = Modifier.width(9.dp))
                     Column(
@@ -361,6 +373,8 @@ internal fun WeatherTopAppBar(
                 titleContentColor = ext.textPrimary
             ),
             windowInsets = WindowInsets.statusBars
+                .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
         )
 
         QuickJumpAnchorBar(
@@ -369,7 +383,12 @@ internal fun WeatherTopAppBar(
             showAstroSection = showAstroSection,
             onSelectSection = onSelectSection,
             enableTestTags = true,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            modifier = Modifier
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                        .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+                )
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
         )
 
         // Subtle non-intrusive 2.dp background refresh indicator overlaid on a soft header hairline

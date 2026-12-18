@@ -17,7 +17,10 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,6 +28,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import java.util.Locale
 import kotlin.coroutines.resume
+import kotlin.math.abs
 
 /**
  * Robust Geolocation helper that retrieves the user's current GPS location
@@ -33,6 +37,35 @@ import kotlin.coroutines.resume
 object LocationServiceHelper {
 
     private const val TAG = "LocationServiceHelper"
+    private const val MAX_LOCATION_AGE_MS = 30L * 60_000L
+    private const val MAX_LOCATION_ACCURACY_M = 2_000f
+    private val legacyGeocoderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    internal fun isFreshReliableLocation(
+        latitude: Double,
+        longitude: Double,
+        timeMs: Long,
+        hasAccuracy: Boolean,
+        accuracyMeters: Float,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!latitude.isFinite() || !longitude.isFinite()) return false
+        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return false
+        if (abs(latitude) < 1e-4 && abs(longitude) < 1e-4) return false
+        if (timeMs > 0L && (nowMs - timeMs) > MAX_LOCATION_AGE_MS) return false
+        if (hasAccuracy && (!accuracyMeters.isFinite() || accuracyMeters > MAX_LOCATION_ACCURACY_M)) return false
+        return true
+    }
+
+    private fun isFreshReliableAndroidLocation(loc: Location, nowMs: Long = System.currentTimeMillis()): Boolean =
+        isFreshReliableLocation(
+            latitude = loc.latitude,
+            longitude = loc.longitude,
+            timeMs = loc.time,
+            hasAccuracy = loc.hasAccuracy(),
+            accuracyMeters = loc.accuracy,
+            nowMs = nowMs
+        )
 
     fun hasLocationPermission(context: Context): Boolean {
         val fine = ContextCompat.checkSelfPermission(
@@ -72,13 +105,14 @@ object LocationServiceHelper {
                 suspendCancellableCoroutine<Location?> { cont ->
                     fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
                         .addOnSuccessListener { loc ->
-                            if (loc != null) {
+                            if (loc != null && isFreshReliableAndroidLocation(loc)) {
                                 if (cont.isActive) cont.resume(loc)
                             } else {
                                 // Fallback to last known location
                                 fusedClient.lastLocation
                                     .addOnSuccessListener { lastLoc ->
-                                        if (cont.isActive) cont.resume(lastLoc)
+                                        val validLast = lastLoc?.takeIf { isFreshReliableAndroidLocation(it) }
+                                        if (cont.isActive) cont.resume(validLast)
                                     }
                                     .addOnFailureListener {
                                         if (cont.isActive) cont.resume(null)
@@ -129,7 +163,7 @@ object LocationServiceHelper {
                 try {
                     if (locManager.isProviderEnabled(p)) {
                         val loc = locManager.getLastKnownLocation(p)
-                        if (loc != null && (bestLocation == null || loc.time > bestLocation.time)) {
+                        if (loc != null && isFreshReliableAndroidLocation(loc) && (bestLocation == null || loc.time > bestLocation.time)) {
                             bestLocation = loc
                         }
                     }
@@ -178,11 +212,12 @@ object LocationServiceHelper {
                         }
                     }
                 } else {
+                    // Run blocking binder IPC on a detached job so withTimeoutOrNull returns immediately at 3.5s
                     withTimeoutOrNull(3500L) {
-                        withContext(Dispatchers.IO) {
+                        legacyGeocoderScope.async {
                             @Suppress("DEPRECATION")
-                            geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
-                        }
+                            runCatching { geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull() }.getOrNull()
+                        }.await()
                     }
                 }
             } else {

@@ -33,6 +33,8 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -177,6 +179,7 @@ private fun WidgetCardContent(
                             modifier = GlanceModifier
                                 .cornerRadius(8.dp)
                                 .background(bgChip)
+                                .semantics { contentDescription = "Actualiser la météo" }
                                 .clickable(actionRunCallback<RefreshWeatherWidgetAction>())
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                             contentAlignment = Alignment.Center
@@ -247,6 +250,7 @@ private fun WidgetCardContent(
                             modifier = GlanceModifier
                                 .cornerRadius(12.dp)
                                 .background(bgChip)
+                                .semantics { contentDescription = "Actualiser la météo" }
                                 .clickable(actionRunCallback<RefreshWeatherWidgetAction>())
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center

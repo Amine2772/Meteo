@@ -104,6 +104,10 @@ object LocalBarometerSensorHelper {
                 val collected = ArrayList<Float>(BURST_SAMPLE_COUNT)
                 val listener = object : SensorEventListener {
                     override fun onSensorChanged(event: SensorEvent?) {
+                        if (!cont.isActive) {
+                            runCatching { sm.unregisterListener(this) }
+                            return
+                        }
                         val hpa = event?.values?.firstOrNull() ?: return
                         if (hpa.isFinite() && hpa in MIN_VALID_HPA..MAX_VALID_HPA) {
                             collected.add(hpa)
@@ -119,9 +123,14 @@ object LocalBarometerSensorHelper {
                 cont.invokeOnCancellation {
                     runCatching { sm.unregisterListener(listener) }
                 }
+                if (!cont.isActive) return@suspendCancellableCoroutine
                 val registered = runCatching {
                     sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
                 }.getOrDefault(false)
+                if (registered && !cont.isActive) {
+                    runCatching { sm.unregisterListener(listener) }
+                    return@suspendCancellableCoroutine
+                }
                 if (!registered && cont.isActive) {
                     cont.resume(null)
                 }

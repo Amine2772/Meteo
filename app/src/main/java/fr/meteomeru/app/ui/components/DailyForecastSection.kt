@@ -294,14 +294,15 @@ private fun DailyItemRow(
                     color = if (isFirst) ext.accentCyan else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Visible
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = forecast.dateLabel,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 

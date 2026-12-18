@@ -566,20 +566,36 @@ object AudioWeatherManager {
     private var renderJob: Job? = null
     @Volatile
     private var activeRenderJob: Job? = null
+    @Volatile
+    private var activeAudioTrack: AudioTrack? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private var noisyReceiverRegistered: Boolean = false
+
+    private fun silenceTrackImmediate() {
+        val track = activeAudioTrack ?: return
+        runCatching {
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                track.pause()
+            }
+            track.flush()
+        }
+    }
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
                 Log.d(TAG, "Audio becoming noisy (headphones/Bluetooth disconnected) -> pausing soundscape")
+                markDirtyBeforeInit(KEY_SOUND_ENABLED)
+                pausedByTransientFocusLoss = false
+                _isSoundEnabledFlow.value = false
+                _playbackStatusFlow.value = AudioPlaybackStatus.IDLE
+                activeRenderJob?.cancel()
+                silenceTrackImmediate()
                 val ctx = context?.applicationContext ?: appContextRef
-                if (ctx != null) {
-                    setSoundEnabled(ctx, false)
-                } else {
-                    _isSoundEnabledFlow.value = false
-                    ioScope.launch {
-                        stopEngineLocked(abandonFocus = true, newStatus = AudioPlaybackStatus.IDLE)
+                ioScope.launch {
+                    stopEngineLocked(abandonFocus = true, newStatus = AudioPlaybackStatus.IDLE)
+                    ctx?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
+                        putBoolean(KEY_SOUND_ENABLED, false)
                     }
                 }
             }
@@ -625,6 +641,7 @@ object AudioWeatherManager {
                     pausedByTransientFocusLoss = true
                     _playbackStatusFlow.value = AudioPlaybackStatus.PAUSED_FOCUS
                     activeRenderJob?.cancel()
+                    silenceTrackImmediate()
                     ioScope.launch {
                         stopEngineLocked(abandonFocus = false, newStatus = AudioPlaybackStatus.PAUSED_FOCUS)
                     }
@@ -637,6 +654,7 @@ object AudioWeatherManager {
                 _isSoundEnabledFlow.value = false
                 _playbackStatusFlow.value = AudioPlaybackStatus.IDLE
                 activeRenderJob?.cancel()
+                silenceTrackImmediate()
                 appContextRef?.let { ctx ->
                     ioScope.launch {
                         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
@@ -828,8 +846,8 @@ object AudioWeatherManager {
         _acousticsModeFlow.value = mode
         WeatherPreferencesManager.setAudioAcousticsMode(appContext, mode)
 
-        val rebuilt = if (_isAutoSyncFlow.value && lastLiveWeatherSnapshot != null) {
-            val snap = lastLiveWeatherSnapshot!!
+        val snap = lastLiveWeatherSnapshot
+        val rebuilt = if (_isAutoSyncFlow.value && snap != null) {
             SoundscapeMixProfile.fromWeather(
                 weatherCode = snap.weatherCode,
                 isDay = snap.isDay,
@@ -930,7 +948,7 @@ object AudioWeatherManager {
         )
         applyProfile(nextProfile)
 
-        if (_isSoundEnabledFlow.value && isAppInForeground) {
+        if (_isSoundEnabledFlow.value && isAppInForeground && !pausedByTransientFocusLoss) {
             // Never acquire engineLock or call AudioManager.requestAudioFocus Binder IPC on Main Thread!
             ioScope.launch {
                 ensureEngineRunning(appContext)
@@ -942,7 +960,7 @@ object AudioWeatherManager {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
         isAppInForeground = true
-        if (_isSoundEnabledFlow.value) {
+        if (_isSoundEnabledFlow.value && !pausedByTransientFocusLoss) {
             ioScope.launch {
                 ensureEngineRunning(appContext)
             }
@@ -954,6 +972,8 @@ object AudioWeatherManager {
         pausedByTransientFocusLoss = false
         val nextStatus = if (_isSoundEnabledFlow.value) AudioPlaybackStatus.PAUSED_BACKGROUND else AudioPlaybackStatus.IDLE
         _playbackStatusFlow.value = nextStatus
+        activeRenderJob?.cancel()
+        silenceTrackImmediate()
         ioScope.launch {
             stopEngineLocked(
                 abandonFocus = true,
@@ -969,6 +989,7 @@ object AudioWeatherManager {
         // Cancel active DSP coroutine lock-free immediately, and offload engineLock + AudioManager Binder IPC
         // to ioScope so MainActivity.onTrimMemory / onDestroy NEVER deadlock or freeze the Main Thread.
         activeRenderJob?.cancel()
+        silenceTrackImmediate()
         ioScope.launch {
             stopEngineLocked(abandonFocus = true, newStatus = AudioPlaybackStatus.IDLE)
         }
@@ -981,7 +1002,7 @@ object AudioWeatherManager {
 
     private fun ensureEngineRunning(context: Context) {
         synchronized(engineLock) {
-            if (!_isSoundEnabledFlow.value || !isAppInForeground) return
+            if (!_isSoundEnabledFlow.value || !isAppInForeground || pausedByTransientFocusLoss) return
             if (renderJob?.isActive == true) return
 
             if (!requestAudioFocus(context)) {
@@ -1042,6 +1063,7 @@ object AudioWeatherManager {
             _playbackStatusFlow.value = newStatus
         }
         jobToCancel?.cancel()
+        silenceTrackImmediate()
     }
 
     @Suppress("DEPRECATION")
@@ -1049,23 +1071,23 @@ object AudioWeatherManager {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
         return try {
             val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                // Abandon any previous AudioFocusRequest before creating a new one (prevents handle leak on LOSS_TRANSIENT -> GAIN)
-                audioFocusRequest?.let { prev ->
-                    runCatching { am.abandonAudioFocusRequest(prev) }
-                    audioFocusRequest = null
-                }
-                val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(attrs)
+                val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
                     .setWillPauseWhenDucked(false)
+                    .setAcceptsDelayedFocusGain(true)
                     .setOnAudioFocusChangeListener(audioFocusChangeListener)
                     .build()
                 val res = am.requestAudioFocus(req)
-                if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED || res == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
                     audioFocusRequest = req
+                }
+                if (res == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
+                    pausedByTransientFocusLoss = true
                 }
                 res
             } else {
@@ -1139,9 +1161,9 @@ object AudioWeatherManager {
                     renderJob = null
                     activeRenderJob = null
                     unregisterBecomingNoisyReceiverLocked()
+                    abandonAudioFocus(context)
+                    _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
                 }
-                abandonAudioFocus(context)
-                _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
             }
             return
         }
@@ -1154,13 +1176,14 @@ object AudioWeatherManager {
                     renderJob = null
                     activeRenderJob = null
                     unregisterBecomingNoisyReceiverLocked()
+                    abandonAudioFocus(context)
+                    _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
                 }
-                abandonAudioFocus(context)
-                _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
             }
             return
         }
 
+        activeAudioTrack = audioTrack
         val pcmBuffer = ShortArray(BUFFER_FRAMES * CHANNELS)
         val dsp = FourLayerWeatherDsp(SAMPLE_RATE)
 
@@ -1209,6 +1232,9 @@ object AudioWeatherManager {
             Log.e(TAG, "DSP audio loop error", t)
             writeFailed = true
         } finally {
+            if (activeAudioTrack === audioTrack) {
+                activeAudioTrack = null
+            }
             runCatching {
                 if (audioTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
                     audioTrack.pause()

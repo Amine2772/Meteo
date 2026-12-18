@@ -3425,6 +3425,96 @@ class ExampleUnitTest {
     assertEquals(1326, mountainCurrent.stationElevationM)
     assertFalse(mountainCurrent.isVisibilityAvailable)
   }
+
+  @Test
+  fun auditV4_midnightSunAnalyzeTonight_doesNotThrowNaN() {
+    val svalbard = fr.meteomeru.app.data.model.CityLocation(
+      id = "test_svalbard",
+      name = "Longyearbyen",
+      latitude = 78.2232,
+      longitude = 15.6267,
+      department = "Svalbard",
+      region = "Norvège",
+      postalCode = "9170",
+      countryCode = "NO"
+    )
+    val base = createTestSampleReport(WeatherSource.BEST_MATCH)
+    val juneUtcMs = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+      set(2026, java.util.Calendar.JUNE, 21, 22, 0, 0)
+    }.timeInMillis
+    val skyReport = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.analyzeTonight(
+      current = base.current.copy(isDay = true),
+      hourly = base.hourly,
+      city = svalbard,
+      spaceWeather = base.spaceWeather,
+      timezoneId = "Arctic/Longyearbyen",
+      activeSource = WeatherSource.BEST_MATCH,
+      nowMillis = juneUtcMs
+    )
+    assertTrue("Score must be finite during Midnight Sun", skyReport.score.isFinite())
+    assertEquals(0, skyReport.timeline.darkMoonlessMinutes)
+    assertTrue(skyReport.verdictTitle.contains("Soleil de minuit"))
+  }
+
+  @Test
+  fun auditV4_locationFreshReliableValidation_rejectsStaleZeroAndInaccurate() {
+    val nowMs = 1_800_000_000_000L
+    // Valid fresh fix in Méru
+    assertTrue(
+      fr.meteomeru.app.util.LocationServiceHelper.isFreshReliableLocation(
+        latitude = 49.2353,
+        longitude = 2.1353,
+        timeMs = nowMs - 60_000L,
+        hasAccuracy = true,
+        accuracyMeters = 35f,
+        nowMs = nowMs
+      )
+    )
+    // Null Island (0, 0)
+    assertFalse(
+      fr.meteomeru.app.util.LocationServiceHelper.isFreshReliableLocation(
+        latitude = 0.0,
+        longitude = 0.0,
+        timeMs = nowMs - 10_000L,
+        hasAccuracy = true,
+        accuracyMeters = 10f,
+        nowMs = nowMs
+      )
+    )
+    // Non-finite coordinates
+    assertFalse(
+      fr.meteomeru.app.util.LocationServiceHelper.isFreshReliableLocation(
+        latitude = Double.NaN,
+        longitude = 2.1353,
+        timeMs = nowMs,
+        hasAccuracy = false,
+        accuracyMeters = 0f,
+        nowMs = nowMs
+      )
+    )
+    // Stale fix (> 30 min old)
+    assertFalse(
+      fr.meteomeru.app.util.LocationServiceHelper.isFreshReliableLocation(
+        latitude = 49.2353,
+        longitude = 2.1353,
+        timeMs = nowMs - 2L * 3600_000L,
+        hasAccuracy = true,
+        accuracyMeters = 20f,
+        nowMs = nowMs
+      )
+    )
+    // Too inaccurate (> 2000 m)
+    assertFalse(
+      fr.meteomeru.app.util.LocationServiceHelper.isFreshReliableLocation(
+        latitude = 49.2353,
+        longitude = 2.1353,
+        timeMs = nowMs - 10_000L,
+        hasAccuracy = true,
+        accuracyMeters = 5_000f,
+        nowMs = nowMs
+      )
+    )
+  }
 }
 
 
