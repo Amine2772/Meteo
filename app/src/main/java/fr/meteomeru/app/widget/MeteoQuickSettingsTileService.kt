@@ -13,6 +13,13 @@ import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.AppNavigationBus
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherUnits
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Android Quick Settings Control Center tile displaying live temperature, active city,
@@ -20,27 +27,44 @@ import fr.meteomeru.app.util.WeatherUnits
  */
 class MeteoQuickSettingsTileService : TileService() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var listenJob: Job? = null
+
     override fun onStartListening() {
         super.onStartListening()
-        val tile = qsTile ?: return
         val appCtx = applicationContext ?: this
-        WeatherPreferencesManager.init(appCtx)
-        val snapshot = WeatherWidgetUpdater.loadSnapshot(appCtx)
-        val units = WeatherPreferencesManager.unitsFlow.value
-        val presentation = formatTilePresentation(snapshot, units)
-
-        tile.label = presentation.label
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = presentation.subtitle
+        listenJob?.cancel()
+        listenJob = serviceScope.launch {
+            WeatherPreferencesManager.init(appCtx)
+            val snapshot = WeatherWidgetUpdater.loadSnapshot(appCtx)
+            val units = WeatherPreferencesManager.unitsFlow.value
+            val presentation = formatTilePresentation(snapshot, units)
+            withContext(Dispatchers.Main.immediate) {
+                val tile = qsTile ?: return@withContext
+                tile.label = presentation.label
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    tile.subtitle = presentation.subtitle
+                }
+                tile.state = if (presentation.isAlertOrRainActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                runCatching { tile.updateTile() }
+            }
         }
-        tile.state = if (presentation.isAlertOrRainActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.updateTile()
+    }
+
+    override fun onStopListening() {
+        listenJob?.cancel()
+        listenJob = null
+        super.onStopListening()
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
     }
 
     override fun onClick() {
         super.onClick()
-        val appCtx = applicationContext ?: this
-        val snapshot = WeatherWidgetUpdater.loadSnapshot(appCtx)
+        val snapshot = WeatherWidgetUpdater.snapshotFlow.value
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             snapshot?.cityId?.takeIf { it.isNotBlank() }?.let { cityId ->
@@ -54,10 +78,10 @@ class MeteoQuickSettingsTileService : TileService() {
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            startActivityAndCollapse(pi)
+            runCatching { startActivityAndCollapse(pi) }
         } else {
             @Suppress("DEPRECATION")
-            startActivityAndCollapse(launchIntent)
+            runCatching { startActivityAndCollapse(launchIntent) }
         }
     }
 

@@ -233,7 +233,7 @@ object NetworkClient {
             .writeTimeout(10, TimeUnit.SECONDS)
             .callTimeout(22, TimeUnit.SECONDS)
             .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
-            .connectionSpecs(listOf(okhttp3.ConnectionSpec.MODERN_TLS, okhttp3.ConnectionSpec.COMPATIBLE_TLS))
+            .connectionSpecs(listOf(okhttp3.ConnectionSpec.MODERN_TLS))
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
             .retryOnConnectionFailure(true)
             .apply {

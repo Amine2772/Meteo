@@ -67,8 +67,8 @@ object RainViewerService {
     private const val WEATHER_MAPS_URL = "https://api.rainviewer.com/public/weather-maps.json"
     private const val TIMELINE_TTL_MS = 5L * 60L * 1000L // 5 minutes
     private const val TILE_USER_AGENT = "MeteoMeruAndroid/3.1 (Weather Radar Viewer)"
-    private const val MAX_CACHED_TILES = 96
-    private const val MAX_TILE_CACHE_BYTES = 16L * 1024L * 1024L // 16 MB RAM ceiling
+    private const val MAX_CACHED_TILES = 128
+    private const val MAX_TILE_CACHE_BYTES = 28L * 1024L * 1024L // 28 MB RAM ceiling (covers 5x5 fullscreen radar animation)
     private const val MAX_TIMELINE_JSON_BYTES = 512L * 1024L // 512 KB cap
     private const val MAX_TILE_PAYLOAD_BYTES = 1024L * 1024L // 1 MB cap per tile
     private const val MAX_TILE_DIMENSION_PX = 1024 // Reject malformed / decompression-bomb images

@@ -140,8 +140,9 @@ class WeatherViewModel @JvmOverloads constructor(
                     val db = fr.meteomeru.app.data.local.AppDatabase.getInstance(appContext)
                     val dao = db.weatherCacheDao()
                     repository = WeatherRepository(cacheDao = dao)
-                    // Prune SQLite cache entries older than 7 days once per cold start
-                    runCatching { dao.clearExpired(System.currentTimeMillis() - 7L * 24L * 3600_000L) }
+                    // Prune SQLite cache entries older than 48h (matching maxCacheAgeMs) + purge legacy GPS cache rows
+                    runCatching { dao.clearExpired(System.currentTimeMillis() - 48L * 3600_000L) }
+                    runCatching { dao.deleteGpsRows() }
                     fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appContext)
                     fr.meteomeru.app.data.api.NetworkClient.warmUp()
                 }
@@ -688,6 +689,15 @@ class WeatherViewModel @JvmOverloads constructor(
 
         val appCtx = context.applicationContext ?: context
         CityFavoritesManager.saveFavoriteCitiesAsync(appCtx, updated)
+        if (!isCustomRepository) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    fr.meteomeru.app.data.local.AppDatabase.getInstance(appCtx)
+                        .weatherCacheDao()
+                        .deleteByCityId(cityId)
+                }
+            }
+        }
 
         // Cancel any in-flight jobs and reclaim memory caches for the removed city
         neighborPreloadJob?.cancel()

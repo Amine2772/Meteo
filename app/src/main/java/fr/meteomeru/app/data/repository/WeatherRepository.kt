@@ -783,6 +783,7 @@ class WeatherRepository @JvmOverloads constructor(
         location: CityLocation,
         source: WeatherSource
     ): MeruWeatherReport? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (location.isGps) return@withContext null
         val lat = round(location.latitude * 10000.0) / 10000.0
         val lon = round(location.longitude * 10000.0) / 10000.0
         val key = "${location.id}_${source.id}"

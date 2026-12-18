@@ -67,8 +67,10 @@ class MeteoMeruGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appCtx = context.applicationContext
-        WeatherPreferencesManager.init(appCtx)
-        val initialSnapshot = WeatherWidgetUpdater.loadSnapshot(appCtx)
+        val initialSnapshot = withContext(Dispatchers.IO) {
+            WeatherPreferencesManager.init(appCtx)
+            WeatherWidgetUpdater.loadSnapshot(appCtx)
+        }
 
         provideContent {
             // Observe live flows INSIDE provideContent so tapping ↻ or toggling theme/units

@@ -8,12 +8,10 @@
         <include domain="sharedpref" path="meteo_meru_settings_prefs.xml" />
         <include domain="sharedpref" path="meteo_meru_city_favorites.xml" />
         <include domain="sharedpref" path="meteo_meru_soundscape_prefs.xml" />
-        <exclude domain="database" path="." />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="meteo_meru_settings_prefs.xml" />
         <include domain="sharedpref" path="meteo_meru_city_favorites.xml" />
         <include domain="sharedpref" path="meteo_meru_soundscape_prefs.xml" />
-        <exclude domain="database" path="." />
     </device-transfer>
 </data-extraction-rules>

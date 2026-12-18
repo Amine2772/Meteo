@@ -2,14 +2,11 @@
    Sample backup rules file; uncomment and customize as necessary.
    See https://developer.android.com/guide/topics/data/autobackup
    for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+   Note: Applies to Android 11 (API 30) and lower; API 31+ uses data_extraction_rules.xml
 -->
 <full-backup-content>
-    <!-- Explicit allowlist of non-sensitive user preferences (units, theme, saved non-GPS cities, soundscape) -->
+    <!-- Explicit allowlist of non-sensitive user preferences (units, theme, saved non-GPS cities, soundscape); caches/databases are excluded by omission -->
     <include domain="sharedpref" path="meteo_meru_settings_prefs.xml" />
     <include domain="sharedpref" path="meteo_meru_city_favorites.xml" />
     <include domain="sharedpref" path="meteo_meru_soundscape_prefs.xml" />
-    <!-- Exclude local Room weather cache, widget snapshots, launcher icon alias state, notifications & VIIRS cache -->
-    <exclude domain="database" path="." />
 </full-backup-content>

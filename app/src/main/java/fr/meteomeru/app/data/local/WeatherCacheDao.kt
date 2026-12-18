@@ -19,6 +19,12 @@ interface WeatherCacheDao {
     @Query("DELETE FROM weather_cache WHERE fetchedAtTimestamp < :expiryTimestamp")
     suspend fun clearExpired(expiryTimestamp: Long)
 
+    @Query("DELETE FROM weather_cache WHERE cityId = :cityId")
+    suspend fun deleteByCityId(cityId: String)
+
+    @Query("DELETE FROM weather_cache WHERE cityId LIKE 'city_gps%'")
+    suspend fun deleteGpsRows()
+
     @Query("DELETE FROM weather_cache")
     suspend fun clearAll()
 }

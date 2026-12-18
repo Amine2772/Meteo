@@ -28,11 +28,11 @@ object WeatherNotificationScheduler {
         }
     }
 
-    suspend fun syncScheduleNow(context: Context) {
+    suspend fun syncScheduleNow(context: Context, assumeActiveWidget: Boolean = false) {
         val appContext = context.applicationContext ?: context
         WeatherNotificationPrefs.init(appContext)
         val alertsEnabled = WeatherNotificationPrefs.alertsEnabledFlow.value
-        val hasActiveWidgets = runCatching {
+        val hasActiveWidgets = assumeActiveWidget || runCatching {
             GlanceAppWidgetManager(appContext)
                 .getGlanceIds(MeteoMeruGlanceWidget::class.java)
                 .isNotEmpty()

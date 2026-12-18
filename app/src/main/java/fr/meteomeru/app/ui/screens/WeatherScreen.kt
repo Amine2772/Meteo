@@ -487,12 +487,14 @@ fun WeatherScreen(
     }
 
     val pendingNavRequest by AppNavigationBus.pendingRequest.collectAsStateWithLifecycle()
+    val hasActiveCityError = cityErrors[activeCity.id] != null
     LaunchedEffect(
         pendingNavRequest,
         isCitiesInitialized,
         hasAppliedInitialRestore,
         visualTabIndex,
         currentReport != null,
+        hasActiveCityError,
         activeIsNightLayout,
         dashboardModules.showAstroSpace
     ) {
@@ -506,7 +508,12 @@ fun WeatherScreen(
             }
         }
         if (req.sectionKey != null) {
-            if (currentReport == null) return@LaunchedEffect
+            if (currentReport == null) {
+                if (hasActiveCityError) {
+                    AppNavigationBus.consume(req.seq)
+                }
+                return@LaunchedEffect
+            }
             val targetSec = when (req.sectionKey) {
                 AppNavigationBus.SECTION_SYNTHESE -> 0
                 AppNavigationBus.SECTION_RADAR -> 1

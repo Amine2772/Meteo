@@ -30,11 +30,23 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
+  private fun consumeDeepLinkIntent(targetIntent: Intent?) {
+    if (targetIntent == null) return
+    AppNavigationBus.dispatchFromIntent(targetIntent)
+    targetIntent.removeExtra(AppNavigationBus.EXTRA_OPEN_CITY_ID)
+    targetIntent.removeExtra(AppNavigationBus.EXTRA_OPEN_SECTION)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    AppNavigationBus.dispatchFromIntent(intent)
-    // Register HTTP disk cache directory eagerly before any ViewModel or Worker touches NetworkClient.okHttpClient
-    fr.meteomeru.app.data.api.NetworkClient.initHttpCache(applicationContext)
+    if (savedInstanceState == null) {
+      consumeDeepLinkIntent(intent)
+    }
+    val appContext = applicationContext
+    // Register HTTP disk cache directory on IO before any network request
+    lifecycleScope.launch(Dispatchers.IO) {
+      runCatching { fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appContext) }
+    }
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -72,10 +84,10 @@ class MainActivity : ComponentActivity() {
     }
 
     // Defer disk/IPC-backed managers until after the initial surface frame is committed
-    val appContext = applicationContext
     window.decorView.post {
       fr.meteomeru.app.data.api.NetworkClient.prewarmDnsAsync()
       lifecycleScope.launch(Dispatchers.IO) {
+        fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appContext)
         WeatherPreferencesManager.init(appContext)
         DynamicWeatherIconManager.init(appContext)
         WeatherSoundscapeManager.init(appContext)
@@ -88,7 +100,7 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    AppNavigationBus.dispatchFromIntent(intent)
+    consumeDeepLinkIntent(intent)
   }
 
   override fun onStart() {

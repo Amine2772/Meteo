@@ -179,7 +179,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.quicksettings.ACTIVE_TILE"
-                android:value="true" />
+                android:value="false" />
         </service>
 
         <!-- FileProvider for one-tap weather summary card image sharing -->

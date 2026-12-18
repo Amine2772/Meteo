@@ -34,11 +34,9 @@ abstract class AppDatabase : RoomDatabase() {
                     .addCallback(object : RoomDatabase.Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)
-                            runCatching {
-                                db.query("PRAGMA synchronous = NORMAL").close()
-                                db.query("PRAGMA temp_store = MEMORY").close()
-                                db.query("PRAGMA cache_size = -2000").close()
-                            }
+                            runCatching { db.query("PRAGMA synchronous = NORMAL").use { it.moveToFirst() } }
+                            runCatching { db.query("PRAGMA temp_store = MEMORY").use { it.moveToFirst() } }
+                            runCatching { db.query("PRAGMA cache_size = -2000").use { it.moveToFirst() } }
                         }
                     })
                     .fallbackToDestructiveMigration(true)

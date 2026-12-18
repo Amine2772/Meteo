@@ -52,10 +52,14 @@
 -keep class fr.meteomeru.app.widget.RefreshWeatherWidgetAction {
     public <init>();
 }
+-keep public class * extends androidx.glance.appwidget.GlanceAppWidget {
+    public <init>();
+}
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
 -keep class * implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }
+-keepnames class kotlin.jvm.internal.DefaultConstructorMarker
 -keep class fr.meteomeru.app.worker.WeatherAlertWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
