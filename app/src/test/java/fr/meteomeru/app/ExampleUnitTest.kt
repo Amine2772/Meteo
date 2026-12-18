@@ -3471,7 +3471,7 @@ class ExampleUnitTest {
       assertEquals("Nord-Est", WeatherFormatters.getWindDirectionFullName(45))
       assertEquals("O", WeatherFormatters.getWindDirectionCardinal(270))
       assertEquals("Excellente", AirQuality.fromEaqi(15).levelName)
-      assertEquals("Ma position", fr.meteomeru.app.data.model.CityLocation.GPS_AUTO.localizedDisplayName())
+      assertEquals("Ma position", fr.meteomeru.app.data.model.CityLocation.GPS_LOCATION.localizedDisplayName())
       assertEquals("14,5°", WeatherFormatters.formatTemperature(14.5, decimals = 1, showUnitSymbol = false))
 
       fr.meteomeru.app.util.AppStrings.currentLanguage = fr.meteomeru.app.util.AppLanguage.ENGLISH
@@ -3479,7 +3479,7 @@ class ExampleUnitTest {
       assertEquals("North-East", WeatherFormatters.getWindDirectionFullName(45))
       assertEquals("W", WeatherFormatters.getWindDirectionCardinal(270))
       assertEquals("Good", AirQuality.fromEaqi(15).levelName)
-      assertEquals("My location", fr.meteomeru.app.data.model.CityLocation.GPS_AUTO.localizedDisplayName())
+      assertEquals("My location", fr.meteomeru.app.data.model.CityLocation.GPS_LOCATION.localizedDisplayName())
       assertEquals("→ Steady", WeatherFormatters.formatPressureDelta3h(0.0))
       assertEquals("Yellow", fr.meteomeru.app.data.model.VigilanceLevel.JAUNE.localizedLabel())
       assertEquals("14.5°", WeatherFormatters.formatTemperature(14.5, decimals = 1, showUnitSymbol = false))
@@ -3491,7 +3491,7 @@ class ExampleUnitTest {
   @Test
   fun phase1_canRemoveDefaultMeruWhenAnotherFixedCityExists() {
     val meru = fr.meteomeru.app.data.model.CityLocation.MERU
-    val gps = fr.meteomeru.app.data.model.CityLocation.GPS_AUTO
+    val gps = fr.meteomeru.app.data.model.CityLocation.GPS_LOCATION
     val london = fr.meteomeru.app.data.model.CityLocation(
       id = "int_londres",
       name = "London",
