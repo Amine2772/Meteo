@@ -52,7 +52,10 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherUnits
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -101,27 +104,27 @@ object SmartOutfitAdvisor {
         // 1. Primary clothing layer based on apparent temperature (concise labels for 360dp+ screens)
         badges.add(
             when {
-                feelsC <= 2.0 -> SmartOutfitBadge("Grand froid", Icons.Rounded.AcUnit, isAlertTone = true)
-                feelsC <= 9.5 -> SmartOutfitBadge("Manteau", Icons.Rounded.Checkroom)
-                feelsC <= 16.5 -> SmartOutfitBadge("Veste légère", Icons.Rounded.Checkroom)
-                feelsC <= 24.5 -> SmartOutfitBadge("Tenue légère", Icons.Rounded.Checkroom)
-                else -> SmartOutfitBadge("Air respirant", Icons.Rounded.WbSunny, isAlertTone = true)
+                feelsC <= 2.0 -> SmartOutfitBadge(AppStrings.tr("Grand froid", "Freezing cold"), Icons.Rounded.AcUnit, isAlertTone = true)
+                feelsC <= 9.5 -> SmartOutfitBadge(AppStrings.tr("Manteau", "Warm coat"), Icons.Rounded.Checkroom)
+                feelsC <= 16.5 -> SmartOutfitBadge(AppStrings.tr("Veste légère", "Light jacket"), Icons.Rounded.Checkroom)
+                feelsC <= 24.5 -> SmartOutfitBadge(AppStrings.tr("Tenue légère", "Light layers"), Icons.Rounded.Checkroom)
+                else -> SmartOutfitBadge(AppStrings.tr("Air respirant", "Breathable wear"), Icons.Rounded.WbSunny, isAlertTone = true)
             }
         )
 
         // 2. Rain gear if raining or significant rain risk within 12h
         if (current.precipitation >= 0.1 || maxRainProb12h >= 40) {
-            badges.add(SmartOutfitBadge("Parapluie", Icons.Rounded.Umbrella, isAlertTone = true))
+            badges.add(SmartOutfitBadge(AppStrings.tr("Parapluie", "Umbrella"), Icons.Rounded.Umbrella, isAlertTone = true))
         }
 
         // 3. Windbreaker for strong gusts
         if (badges.size < 3 && maxGust12h >= 42.0) {
-            badges.add(SmartOutfitBadge("Coupe-vent", Icons.Rounded.Air, isAlertTone = maxGust12h >= 55.0))
+            badges.add(SmartOutfitBadge(AppStrings.tr("Coupe-vent", "Windbreaker"), Icons.Rounded.Air, isAlertTone = maxGust12h >= 55.0))
         }
 
         // 4. Sun / UV protection during daytime
         if (badges.size < 3 && current.isDay && (effectiveUv >= 3.5 || (current.weatherCode in 0..1 && current.temperature >= 18.0))) {
-            badges.add(SmartOutfitBadge("Lunettes UV", Icons.Rounded.WbSunny))
+            badges.add(SmartOutfitBadge(AppStrings.tr("Lunettes UV", "Sunglasses"), Icons.Rounded.WbSunny))
         }
 
         // 5. Large daily thermal swing warning (cold morning -> mild afternoon or vice versa)
@@ -134,7 +137,7 @@ object SmartOutfitAdvisor {
                     decimals = 0,
                     includeSign = false
                 )
-                badges.add(SmartOutfitBadge("Écart $swingStr", Icons.Rounded.DeviceThermostat))
+                badges.add(SmartOutfitBadge(AppStrings.tr("Écart $swingStr", "$swingStr swing"), Icons.Rounded.DeviceThermostat))
             }
         }
 
@@ -164,7 +167,8 @@ fun SmartDailyBriefingCard(
     val tagBadgeBg = ext.accentCyan.copy(alpha = 0.16f)
     val tagBadgeBorder = ext.accentCyan.copy(alpha = 0.36f)
 
-    val advice = remember(current, hourly, todayForecast, cityName, uvIndex, units) {
+    val isEn = isEnglish()
+    val advice = remember(current, hourly, todayForecast, cityName, uvIndex, units, isEn) {
         computeSmartWeatherAdvice(current, hourly, todayForecast, cityName, units, uvIndex)
     }
 
@@ -258,7 +262,7 @@ fun SmartDailyBriefingCard(
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     AutoResizedText(
-                        text = "Synthèse live",
+                        text = tr("Synthèse live", "Live briefing"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
@@ -455,10 +459,10 @@ internal fun computeSmartWeatherAdvice(
     // Natural French clock-based greeting so winter early mornings (7h30) or late afternoons (16h55–17h59)
     // never display "Bonne nuit" or premature "Bonsoir" solely because winter sunset occurs at ~16h53.
     val baseGreeting = when (hourOfDay) {
-        in 5..11 -> "Bonjour"
-        in 12..17 -> "Bon après-midi"
-        in 18..22 -> "Bonsoir"
-        else -> "Bonne nuit"
+        in 5..11 -> AppStrings.tr("Bonjour", "Good morning")
+        in 12..17 -> AppStrings.tr("Bon après-midi", "Good afternoon")
+        in 18..22 -> AppStrings.tr("Bonsoir", "Good evening")
+        else -> AppStrings.tr("Bonne nuit", "Good night")
     }
     val greeting = if (cityName.isNotBlank()) "$baseGreeting • $cityName" else "$baseGreeting !"
 
@@ -487,111 +491,152 @@ internal fun computeSmartWeatherAdvice(
 
     val rainAdvice = when {
         current.precipitation >= 0.1 -> {
-            "Pluie en cours (${String.format(Locale.FRANCE, "%.1f", current.precipitation)} mm)"
+            val rainFmt = String.format(AppStrings.locale, "%.1f", current.precipitation)
+            AppStrings.tr("Pluie en cours ($rainFmt mm)", "Raining now ($rainFmt mm)")
         }
         nextRainHour != null -> {
-            "Averse à ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%)"
+            AppStrings.tr(
+                "Averse à ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%)",
+                "Rain at ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%)"
+            )
         }
         !current.isDay -> {
-            "Pluie 6h (nuit) : ${next6hMaxProb}%"
+            AppStrings.tr(
+                "Pluie 6h (nuit) : ${next6hMaxProb}%",
+                "6h rain (night): ${next6hMaxProb}%"
+            )
         }
         max24hRainProb < 30 -> {
-            "Risque pluie (6h) : ${next6hMaxProb}%"
+            AppStrings.tr(
+                "Risque pluie (6h) : ${next6hMaxProb}%",
+                "Rain risk (6h): ${next6hMaxProb}%"
+            )
         }
         else -> {
-            "Pluie 6h : ${next6hMaxProb}% (24h : ${max24hRainProb}%)"
+            AppStrings.tr(
+                "Pluie 6h : ${next6hMaxProb}% (24h : ${max24hRainProb}%)",
+                "6h rain: ${next6hMaxProb}% (24h: ${max24hRainProb}%)"
+            )
         }
     }
 
     val activityAdvice = when {
         currentGustInt >= 50 || current.windSpeed >= 35.0 -> {
             if (peak12hWindGustInt > currentGustInt + 4) {
-                "Rafales : $currentGustFmt (max $peak12hGustNoUnit)"
+                AppStrings.tr(
+                    "Rafales : $currentGustFmt (max $peak12hGustNoUnit)",
+                    "Gusts: $currentGustFmt (peak $peak12hGustNoUnit)"
+                )
             } else {
-                "Rafales : $currentGustFmt"
+                AppStrings.tr("Rafales : $currentGustFmt", "Gusts: $currentGustFmt")
             }
         }
         peak12hWindGustInt >= 55 -> {
-            "Rafales max : $peak12hGustFmt"
+            AppStrings.tr("Rafales max : $peak12hGustFmt", "Peak gusts: $peak12hGustFmt")
         }
         isFrostRisk -> {
-            "Risque de gel ($tempFmt)"
+            AppStrings.tr("Risque de gel ($tempFmt)", "Frost risk ($tempFmt)")
         }
         temp >= 26 -> {
-            "Chaud, s'hydrater"
+            AppStrings.tr("Chaud, s'hydrater", "Warm, stay hydrated")
         }
         temp in 16..25 && !isWindyNow && (nextRainHour == null || nextRainHour.precipitationProbability < 30) -> {
-            "Idéal pour sortir"
+            AppStrings.tr("Idéal pour sortir", "Great time to go out")
         }
         temp in 8..15 -> {
-            "Frais, veste légère"
+            AppStrings.tr("Frais, veste légère", "Crisp, light jacket")
         }
         temp < 8 -> {
-            "Froid, manteau chaud"
+            AppStrings.tr("Froid, manteau chaud", "Cold, warm coat")
         }
         else -> {
-            "Conditions stables"
+            AppStrings.tr("Conditions stables", "Steady conditions")
         }
     }
 
     val headline = buildString {
-        val desc = WeatherFormatters.getWeatherDescription(current.weatherCode, current.isDay)
+        val descLower = WeatherFormatters.getWeatherDescription(current.weatherCode, current.isDay)
+            .lowercase(AppStrings.locale)
         val firstSentence = when (current.weatherCode) {
             0 -> when {
-                isWindyNow && current.isDay -> "Plein soleil accompagné d'un vent vif (rafales $currentGustFmt)."
-                isWindyNow -> "Nuit claire balayée par un vent sensible ($currentGustFmt)."
-                isFrostRisk && !current.isDay -> "Nuit claire et glaciale ($tempFmt), risque de gelée blanche."
-                current.isDay -> "Atmosphère calme sous un plein soleil."
-                else -> "Atmosphère calme sous une nuit claire."
+                isWindyNow && current.isDay -> AppStrings.tr("Plein soleil accompagné d'un vent vif (rafales $currentGustFmt).", "Bright sunshine with brisk winds (gusts $currentGustFmt).")
+                isWindyNow -> AppStrings.tr("Nuit claire balayée par un vent sensible ($currentGustFmt).", "Clear night swept by noticeable winds ($currentGustFmt).")
+                isFrostRisk && !current.isDay -> AppStrings.tr("Nuit claire et glaciale ($tempFmt), risque de gelée blanche.", "Crisp, frosty clear night ($tempFmt) with ground frost risk.")
+                current.isDay -> AppStrings.tr("Atmosphère calme sous un plein soleil.", "Calm atmosphere under bright sunshine.")
+                else -> AppStrings.tr("Atmosphère calme sous une nuit claire.", "Calm conditions under a clear night sky.")
             }
             1 -> when {
-                isWindyNow && current.isDay -> "Beau temps peu nuageux mais venté (rafales $currentGustFmt)."
-                isWindyNow -> "Nuit peu nuageuse sous un flux dynamique ($currentGustFmt)."
-                current.isDay -> "Beau temps agréable avec quelques nuages."
-                else -> "Nuit étoilée calme et peu nuageuse."
+                isWindyNow && current.isDay -> AppStrings.tr("Beau temps peu nuageux mais venté (rafales $currentGustFmt).", "Mainly sunny and breezy (gusts $currentGustFmt).")
+                isWindyNow -> AppStrings.tr("Nuit peu nuageuse sous un flux dynamique ($currentGustFmt).", "Mostly clear night with a brisk breeze ($currentGustFmt).")
+                current.isDay -> AppStrings.tr("Beau temps agréable avec quelques nuages.", "Pleasant, mostly clear weather with light clouds.")
+                else -> AppStrings.tr("Nuit étoilée calme et peu nuageuse.", "Calm starry night with a few clouds.")
             }
             2 -> when {
-                isWindyNow && current.isDay -> "Belles éclaircies sous un vent soutenu ($currentGustFmt)."
-                isWindyNow -> "Ciel nocturne partagé et venté (rafales $currentGustFmt)."
-                current.isDay -> "Temps lumineux avec de belles éclaircies."
-                else -> "Ciel nocturne partiellement nuageux et calme."
+                isWindyNow && current.isDay -> AppStrings.tr("Belles éclaircies sous un vent soutenu ($currentGustFmt).", "Sunny breaks under steady wind (gusts $currentGustFmt).")
+                isWindyNow -> AppStrings.tr("Ciel nocturne partagé et venté (rafales $currentGustFmt).", "Partly cloudy and breezy night (gusts $currentGustFmt).")
+                current.isDay -> AppStrings.tr("Temps lumineux avec de belles éclaircies.", "Bright weather with pleasant sunny breaks.")
+                else -> AppStrings.tr("Ciel nocturne partiellement nuageux et calme.", "Calm, partly cloudy night sky.")
             }
             3 -> when {
-                isWindyNow && current.isDay -> "Ciel couvert balayé par des rafales à $currentGustFmt."
-                isWindyNow -> "Nuit couverte et ventée (rafales $currentGustFmt)."
-                current.isDay -> "Ciel couvert et ambiance paisible."
-                else -> "Nuit couverte et calme."
+                isWindyNow && current.isDay -> AppStrings.tr("Ciel couvert balayé par des rafales à $currentGustFmt.", "Overcast sky with wind gusts up to $currentGustFmt.")
+                isWindyNow -> AppStrings.tr("Nuit couverte et ventée (rafales $currentGustFmt).", "Overcast and gusty night ($currentGustFmt).")
+                current.isDay -> AppStrings.tr("Ciel couvert et ambiance paisible.", "Overcast sky and calm conditions.")
+                else -> AppStrings.tr("Nuit couverte et calme.", "Calm overcast night.")
             }
-            45, 48 -> "Visibilité réduite avec ${desc.lowercase(Locale.FRANCE)}."
-            56, 57, 66, 67 -> "Vigilance verglas avec ${desc.lowercase(Locale.FRANCE)}."
-            51, 53, 55, 61, 63, 65, 80, 81, 82 -> "Temps humide avec ${desc.lowercase(Locale.FRANCE)}."
-            71, 73, 75, 77, 85, 86 -> "Conditions hivernales avec ${desc.lowercase(Locale.FRANCE)}."
-            95, 96, 99 -> "Temps instable et électrique avec ${desc.lowercase(Locale.FRANCE)}."
-            else -> "Conditions actuelles : ${desc.lowercase(Locale.FRANCE)}."
+            45, 48 -> AppStrings.tr("Visibilité réduite avec $descLower.", "Reduced visibility with $descLower.")
+            56, 57, 66, 67 -> AppStrings.tr("Vigilance verglas avec $descLower.", "Black ice caution with $descLower.")
+            51, 53, 55, 61, 63, 65, 80, 81, 82 -> AppStrings.tr("Temps humide avec $descLower.", "Wet weather with $descLower.")
+            71, 73, 75, 77, 85, 86 -> AppStrings.tr("Conditions hivernales avec $descLower.", "Wintry conditions with $descLower.")
+            95, 96, 99 -> AppStrings.tr("Temps instable et électrique avec $descLower.", "Unsettled thunderstorm conditions with $descLower.")
+            else -> AppStrings.tr("Conditions actuelles : $descLower.", "Current conditions: $descLower.")
         }
 
         append(firstSentence)
         if (current.precipitation >= 0.1) {
             if (peak12hWindGustInt >= 55) {
-                append(" Chaussée humide et rafales jusqu'à $peak12hGustFmt attendues.")
+                append(
+                    AppStrings.tr(
+                        " Chaussée humide et rafales jusqu'à $peak12hGustFmt attendues.",
+                        " Wet roads and wind gusts up to $peak12hGustFmt expected."
+                    )
+                )
             } else {
-                append(" Précipitations actives en cours (${String.format(Locale.FRANCE, "%.1f", current.precipitation)} mm).")
+                val pFmt = String.format(AppStrings.locale, "%.1f", current.precipitation)
+                append(
+                    AppStrings.tr(
+                        " Précipitations actives en cours ($pFmt mm).",
+                        " Active precipitation falling ($pFmt mm)."
+                    )
+                )
             }
         } else if (nextRainHour != null) {
-            append(" Risque d'averse attendu vers ")
-            append(nextRainHour.hourLabel)
-            append(" (${nextRainHour.precipitationProbability}%).")
+            append(
+                AppStrings.tr(
+                    " Risque d'averse attendu vers ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%).",
+                    " Shower risk expected around ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%)."
+                )
+            )
         } else if (!current.isDay) {
             when {
-                max24hRainProb >= 40 -> append(" Temps sec ce soir (${next6hMaxProb}%), passage plus humide demain (${max24hRainProb}% sur 24h).")
-                isWindyNow -> append(" Maintien d'un temps sec cette nuit malgré le vent.")
-                else -> append(" Nuit paisible et sèche.")
+                max24hRainProb >= 40 -> append(
+                    AppStrings.tr(
+                        " Temps sec ce soir (${next6hMaxProb}%), passage plus humide demain (${max24hRainProb}% sur 24h).",
+                        " Dry tonight (${next6hMaxProb}%), turning wetter tomorrow (${max24hRainProb}% over 24h)."
+                    )
+                )
+                isWindyNow -> append(AppStrings.tr(" Maintien d'un temps sec cette nuit malgré le vent.", " Staying dry overnight despite the breeze."))
+                else -> append(AppStrings.tr(" Nuit paisible et sèche.", " Calm and dry night ahead."))
             }
         } else {
             when {
-                max24hRainProb >= 40 -> append(" Temps sec dans l'immédiat (${next6hMaxProb}%), évolution à ${max24hRainProb}% sur 24h.")
-                isWindyNow -> append(" Temps sec maintenu sur les prochaines heures.")
-                else -> append(" Ciel serein, journée sèche.")
+                max24hRainProb >= 40 -> append(
+                    AppStrings.tr(
+                        " Temps sec dans l'immédiat (${next6hMaxProb}%), évolution à ${max24hRainProb}% sur 24h.",
+                        " Dry for now (${next6hMaxProb}%), rain chance rises to ${max24hRainProb}% over 24h."
+                    )
+                )
+                isWindyNow -> append(AppStrings.tr(" Temps sec maintenu sur les prochaines heures.", " Expected to stay dry over the next few hours."))
+                else -> append(AppStrings.tr(" Ciel serein, journée sèche.", " Serene skies and a dry day ahead."))
             }
         }
     }

@@ -57,6 +57,9 @@ import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import java.util.Locale
 
 private val ActiveHourlyCardBgDark = Color(0xF2152E4A)
@@ -71,7 +74,7 @@ object HourlyForecastHelper {
      */
     fun findMidnightRolloverIndex(hourly: List<HourlyForecast>): Int {
         for (i in 1 until hourly.size) {
-            if (hourly[i].hourLabel == "00h") return i
+            if (hourly[i].hourLabel == "00h" || hourly[i].hourLabel == "00:00") return i
         }
         return -1
     }
@@ -122,7 +125,7 @@ fun HourlyForecastRow(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Prévisions Heure par Heure",
+                text = tr("Prévisions Heure par Heure", "Hourly Forecast"),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.3.sp
@@ -133,7 +136,7 @@ fun HourlyForecastRow(
             )
             Spacer(modifier = Modifier.width(8.dp))
             AutoResizedText(
-                text = "24h • Touchez une heure",
+                text = tr("24h • Touchez une heure", "24h • Tap an hour"),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 minFontSize = 9.sp,
                 color = MaterialTheme.colorScheme.primary,
@@ -218,15 +221,16 @@ private fun HourlyDetailStrip(
     val humidityColor = if (ext.isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
 
     val dayPrefix = when {
-        isCurrent -> "Actuel ("
-        isTomorrow -> "Demain • "
-        else -> "Aujourd'hui • "
+        isCurrent -> tr("Actuel (", "Now (")
+        isTomorrow -> tr("Demain • ", "Tomorrow • ")
+        else -> tr("Aujourd'hui • ", "Today • ")
     }
     val timeTitle = if (isCurrent) "$dayPrefix${forecast.hourLabel})" else "$dayPrefix${forecast.hourLabel}"
-    val conditionDesc = remember(forecast.weatherCode, forecast.isDay, forecast.cloudCoverPercent) {
+    val isEn = isEnglish()
+    val conditionDesc = remember(forecast.weatherCode, forecast.isDay, forecast.cloudCoverPercent, isEn) {
         val base = WeatherFormatters.getWeatherDescription(forecast.weatherCode, forecast.isDay)
         val cloudPct = forecast.cloudCoverPercent
-        if (cloudPct != null) "$base • Nuages $cloudPct%" else base
+        if (cloudPct != null) AppStrings.tr("$base • Nuages $cloudPct%", "$base • Clouds $cloudPct%") else base
     }
     val tempStr = remember(forecast.temperature, units.temperature) {
         WeatherFormatters.formatTemperature(forecast.temperature, units.temperature)
@@ -238,9 +242,9 @@ private fun HourlyDetailStrip(
     val pressureStr = remember(forecast.surfacePressure, units.pressure) {
         WeatherFormatters.formatPressure(forecast.surfacePressure, units.pressure)
     }
-    val rainStr = remember(forecast.precipitationProbability, forecast.precipitationAmount) {
+    val rainStr = remember(forecast.precipitationProbability, forecast.precipitationAmount, isEn) {
         if (forecast.precipitationAmount >= 0.1) {
-            "${forecast.precipitationProbability}% (${String.format(Locale.FRANCE, "%.1f", forecast.precipitationAmount)} mm)"
+            "${forecast.precipitationProbability}% (${String.format(AppStrings.locale, "%.1f", forecast.precipitationAmount)} mm)"
         } else {
             "${forecast.precipitationProbability}%"
         }
@@ -318,7 +322,7 @@ private fun HourlyDetailStrip(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Fermer le détail horaire",
+                    contentDescription = tr("Fermer le détail horaire", "Close hourly detail"),
                     tint = ext.textSecondary,
                     modifier = Modifier.size(14.dp)
                 )
@@ -363,7 +367,7 @@ private fun HourlyDetailStrip(
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 AutoResizedText(
-                    text = "Raf. $windDetailStr",
+                    text = tr("Raf. $windDetailStr", "Gusts $windDetailStr"),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
                     minFontSize = 8.sp,
                     color = if (gustSpeed >= 50.0) ext.accentAmber else ext.textPrimary,
@@ -484,8 +488,8 @@ private fun HourlyItemCard(
     ) {
         // Hour Label (highlights midnight rollover with subtle J+1 cue)
         val headerText = when {
-            isFirst -> "Actuel"
-            isMidnightMarker -> "00h J+1"
+            isFirst -> tr("Actuel", "Now")
+            isMidnightMarker -> tr("00h J+1", "00:00 +1d")
             else -> forecast.hourLabel
         }
         val headerColor = when {
@@ -546,7 +550,7 @@ private fun HourlyItemCard(
         ) {
             Icon(
                 imageVector = Icons.Rounded.WaterDrop,
-                contentDescription = "Pluie",
+                contentDescription = tr("Pluie", "Rain"),
                 tint = if (hasNotableRain) rainTint else ext.textTertiary.copy(alpha = 0.5f),
                 modifier = Modifier.size(10.dp)
             )

@@ -51,6 +51,8 @@ import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.model.WeatherAlert
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 
 @Composable
 fun AlertBannerCard(
@@ -161,7 +163,7 @@ fun AlertBannerCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "Statut Vigilance Vert",
+                                    contentDescription = tr("Statut Vigilance Vert", "Green Warning Status"),
                                     tint = bannerColor,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -169,9 +171,9 @@ fun AlertBannerCard(
                             Spacer(modifier = Modifier.width(10.dp))
                             AutoResizedText(
                                 text = if (isOfficialMfCovered) {
-                                    "Vigilance $deptBadge • Niveau Vert"
+                                    tr("Vigilance $deptBadge • Niveau Vert", "Weather Alert $deptBadge • Green Level")
                                 } else {
-                                    "Suivi météo $deptBadge • Calme"
+                                    tr("Suivi météo $deptBadge • Calme", "Weather Monitor $deptBadge • Calm")
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontWeight = FontWeight.Bold,
@@ -194,7 +196,7 @@ fun AlertBannerCard(
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Text(
-                                    text = "Calme",
+                                    text = tr("Calme", "Calm"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp
@@ -218,7 +220,7 @@ fun AlertBannerCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.ExpandMore,
-                                    contentDescription = if (isExpanded) "Réduire" else "Détails vigilance",
+                                    contentDescription = if (isExpanded) tr("Réduire", "Collapse") else tr("Détails vigilance", "Warning details"),
                                     tint = bannerColor,
                                     modifier = Modifier
                                         .size(16.dp)
@@ -247,7 +249,7 @@ fun AlertBannerCard(
                             ) {
                                 Icon(
                                     imageVector = if (hasAlerts || generalVigilance != VigilanceLevel.VERT) Icons.Rounded.WarningAmber else Icons.Rounded.CheckCircle,
-                                    contentDescription = "Statut Vigilance",
+                                    contentDescription = tr("Statut Vigilance", "Warning Status"),
                                     tint = bannerColor,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -278,10 +280,10 @@ fun AlertBannerCard(
                                         }
                                         AutoResizedText(
                                             text = when {
-                                                hasOfficialMfAlert -> "Vigilance Météo-France • $deptBadge"
-                                                hasAlerts -> "Suivi prévisionnel • $deptBadge"
-                                                isOfficialMfCovered -> "Vigilance Météo-France • $deptBadge"
-                                                else -> "Seuils météo • $deptBadge"
+                                                hasOfficialMfAlert -> tr("Vigilance Météo-France • $deptBadge", "Météo-France Warning • $deptBadge")
+                                                hasAlerts -> tr("Suivi prévisionnel • $deptBadge", "Forecast Advisory • $deptBadge")
+                                                isOfficialMfCovered -> tr("Vigilance Météo-France • $deptBadge", "Météo-France Warning • $deptBadge")
+                                                else -> tr("Seuils météo • $deptBadge", "Weather Thresholds • $deptBadge")
                                             },
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 letterSpacing = 0.2.sp,
@@ -329,10 +331,10 @@ fun AlertBannerCard(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 AutoResizedText(
                                     text = when {
-                                        alerts.size == 1 -> "1 alerte active : ${alerts.first().phenomenon}"
-                                        alerts.size > 1 -> "${alerts.size} alertes actives : ${alerts.joinToString(" • ") { it.phenomenon }}"
-                                        generalVigilance != VigilanceLevel.VERT -> "Vigilance ${generalVigilance.label} en cours • $cityName"
-                                        else -> "Niveau Vert • Situation calme à $cityName"
+                                        alerts.size == 1 -> tr("1 alerte active : ${alerts.first().phenomenon}", "1 active alert: ${alerts.first().phenomenon}")
+                                        alerts.size > 1 -> tr("${alerts.size} alertes actives : ${alerts.joinToString(" • ") { it.phenomenon }}", "${alerts.size} active alerts: ${alerts.joinToString(" • ") { it.phenomenon }}")
+                                        generalVigilance != VigilanceLevel.VERT -> tr("Vigilance ${generalVigilance.localizedLabel()} en cours • $cityName", "${generalVigilance.localizedLabel()} warning in effect • $cityName")
+                                        else -> tr("Niveau Vert • Situation calme à $cityName", "Green Level • Calm conditions in $cityName")
                                     },
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.Bold,
@@ -358,7 +360,7 @@ fun AlertBannerCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = if (isExpanded) "Réduire" else "Détails alertes",
+                                contentDescription = if (isExpanded) tr("Réduire", "Collapse") else tr("Détails alertes", "Alert details"),
                                 tint = bannerColor,
                                 modifier = Modifier
                                     .size(20.dp)
@@ -398,15 +400,30 @@ fun AlertBannerCard(
                                 Text(
                                     text = when {
                                         officialVigilance != VigilanceLevel.VERT && isOfficialMfCovered ->
-                                            "Vigilance ${officialVigilance.label} en cours sur le département $deptBadge à $cityName • Détail bulletin temporairement indisponible."
+                                            tr(
+                                                "Vigilance ${officialVigilance.localizedLabel()} en cours sur le département $deptBadge à $cityName • Détail bulletin temporairement indisponible.",
+                                                "${officialVigilance.localizedLabel()} warning active for $deptBadge ($cityName) • Detailed bulletin temporarily unavailable."
+                                            )
                                         generalVigilance != VigilanceLevel.VERT ->
-                                            "Seuils prévisionnels ${generalVigilance.label} détectés pour $cityName • Consultez le suivi horaire."
+                                            tr(
+                                                "Seuils prévisionnels ${generalVigilance.localizedLabel()} détectés pour $cityName • Consultez le suivi horaire.",
+                                                "Forecast threshold alert (${generalVigilance.localizedLabel()}) detected for $cityName • Check hourly telemetry."
+                                            )
                                         isOfficialMfCovered ->
-                                            "Aucune vigilance météorologique particulière en vigueur sur le département $deptBadge. Conditions atmosphériques calmes pour les prochaines 24 heures à $cityName."
+                                            tr(
+                                                "Aucune vigilance météorologique particulière en vigueur sur le département $deptBadge. Conditions atmosphériques calmes pour les prochaines 24 heures à $cityName.",
+                                                "No active severe weather warning for department $deptBadge. Calm conditions expected over the next 24 hours in $cityName."
+                                            )
                                         isFrenchLocation ->
-                                            "Aucun phénomène météo intense détecté sur les prochaines 24 heures à $cityName d'après les seuils prévisionnels Open-Meteo. (La vigilance départementale OpenData couvre la France métropolitaine.)"
+                                            tr(
+                                                "Aucun phénomène météo intense détecté sur les prochaines 24 heures à $cityName d'après les seuils prévisionnels Open-Meteo. (La vigilance départementale OpenData couvre la France métropolitaine.)",
+                                                "No severe weather detected over the next 24 hours in $cityName from Open-Meteo forecast thresholds. (Departmental bulletins cover metropolitan France.)"
+                                            )
                                         else ->
-                                            "Aucun phénomène météo intense détecté sur les prochaines 24 heures à $cityName d'après les seuils prévisionnels Open-Meteo. (La vigilance officielle Météo-France couvre uniquement la France.)"
+                                            tr(
+                                                "Aucun phénomène météo intense détecté sur les prochaines 24 heures à $cityName d'après les seuils prévisionnels Open-Meteo. (La vigilance officielle Météo-France couvre uniquement la France.)",
+                                                "No severe weather hazard detected over the next 24 hours in $cityName based on Open-Meteo forecast thresholds."
+                                            )
                                     },
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 11.5.sp,
@@ -417,9 +434,15 @@ fun AlertBannerCard(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = if (isOfficialMfCovered) {
-                                        "Sources : Vigilance Officielle Météo-France ($deptBadge) & suivi modèle prévisionnel"
+                                        tr(
+                                            "Sources : Vigilance Officielle Météo-France ($deptBadge) & suivi modèle prévisionnel",
+                                            "Sources: Official Météo-France Warnings ($deptBadge) & forecast threshold monitor"
+                                        )
                                     } else {
-                                        "Source : Analyse locale des seuils prévisionnels Open-Meteo"
+                                        tr(
+                                            "Source : Analyse locale des seuils prévisionnels Open-Meteo",
+                                            "Source: Local Open-Meteo forecast threshold analysis"
+                                        )
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 10.sp,
@@ -468,7 +491,7 @@ private fun AlertDetailItem(alert: WeatherAlert) {
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = alert.level.label,
+                    text = alert.level.localizedLabel(),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = alertColor,
                     maxLines = 1,
@@ -549,10 +572,12 @@ private fun AlertDetailItem(alert: WeatherAlert) {
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        val displayDescription = remember(alert.description) {
+        val isEn = isEnglish()
+        val displayDescription = remember(alert.description, isEn) {
             val trimmed = alert.description.trim()
+            val loc = if (isEn) java.util.Locale.US else java.util.Locale.FRANCE
             if (trimmed.isEmpty()) "" else trimmed.replaceFirstChar { ch ->
-                if (ch.isLowerCase()) ch.titlecase(java.util.Locale.FRANCE) else ch.toString()
+                if (ch.isLowerCase()) ch.titlecase(loc) else ch.toString()
             }
         }
         Text(
@@ -564,7 +589,7 @@ private fun AlertDetailItem(alert: WeatherAlert) {
         if (alert.recommendations.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Consignes de comportement :",
+                text = tr("Consignes de comportement :", "Safety Guidance:"),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = alertColor
             )
@@ -580,7 +605,7 @@ private fun AlertDetailItem(alert: WeatherAlert) {
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Source : ${alert.sourceLabel}",
+            text = tr("Source : ${alert.sourceLabel}", "Source: ${alert.sourceLabel}"),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Medium

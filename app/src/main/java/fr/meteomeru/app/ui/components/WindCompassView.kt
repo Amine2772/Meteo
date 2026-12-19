@@ -52,6 +52,9 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -76,23 +79,23 @@ fun computeRoadAdherenceStatus(
     val dewSpread = (temperature - dewPoint).coerceAtLeast(0.0)
     return when {
         temperature <= 1.5 && (currentPrecipMm >= 0.1 || rain24hSumMm >= 0.5 || dewSpread <= 2.0) -> RoadAdherenceStatus(
-            badgeLabel = "Risque de verglas",
-            detailText = "Température proche de 0°C sur chaussée humide",
+            badgeLabel = AppStrings.tr("Risque de verglas", "Black ice risk"),
+            detailText = AppStrings.tr("Température proche de 0°C sur chaussée humide", "Near-freezing temp on wet pavement"),
             color = Color(0xFFEF4444)
         )
         (currentPrecipMm >= 0.1 || rain24hSumMm >= 2.0) && windGustsKmh >= 40.0 -> RoadAdherenceStatus(
-            badgeLabel = "Chaussée glissante (pluie & vent)",
-            detailText = "Pluie + vent fort : adhérence réduite en virage et freinage",
+            badgeLabel = AppStrings.tr("Chaussée glissante (pluie & vent)", "Slippery roads (rain & wind)"),
+            detailText = AppStrings.tr("Pluie + vent fort : adhérence réduite en virage et freinage", "Rain + strong wind: reduced cornering & braking grip"),
             color = Color(0xFFF97316)
         )
         currentPrecipMm >= 0.1 || rain24hSumMm >= 1.0 || dewSpread <= 1.5 -> RoadAdherenceStatus(
-            badgeLabel = "Route mouillée (freinage)",
-            detailText = "Chaussée humide : anticipez vos distances de freinage",
+            badgeLabel = AppStrings.tr("Route mouillée (freinage)", "Wet roads (braking)"),
+            detailText = AppStrings.tr("Chaussée humide : anticipez vos distances de freinage", "Wet surface: allow longer braking distances"),
             color = Color(0xFF38BDF8)
         )
         else -> RoadAdherenceStatus(
-            badgeLabel = "Chaussée sèche",
-            detailText = "Adhérence optimale sur le réseau routier",
+            badgeLabel = AppStrings.tr("Chaussée sèche", "Dry roads"),
+            detailText = AppStrings.tr("Adhérence optimale sur le réseau routier", "Optimal grip across road network"),
             color = Color(0xFF10B981)
         )
     }
@@ -142,6 +145,7 @@ fun WindCompassView(
 ) {
     val units = LocalWeatherUnits.current
     val ext = LocalExtendedColors.current
+    val isEn = isEnglish()
 
     // Shortest-arc cumulative rotation prevents 350° backwards spins across North (0°/360°),
     // tracked in a plain FloatArray(1) with zero extra recompositions and read strictly inside onDrawBehind!
@@ -157,32 +161,33 @@ fun WindCompassView(
         label = "wind_rotation"
     )
 
-    val cardinal = remember(degrees) { WeatherFormatters.getWindDirectionCardinal(degrees) }
-    val directionFullName = remember(degrees) { WeatherFormatters.getWindDirectionFullName(degrees) }
-    val (beaufortLabel, _) = remember(speedKmh) { WeatherFormatters.getBeaufortScale(speedKmh) }
+    val cardinal = remember(degrees, isEn) { WeatherFormatters.getWindDirectionCardinal(degrees) }
+    val directionFullName = remember(degrees, isEn) { WeatherFormatters.getWindDirectionFullName(degrees) }
+    val (beaufortLabel, _) = remember(speedKmh, isEn) { WeatherFormatters.getBeaufortScale(speedKmh) }
 
     // Commuting / Cycling impact calculation
-    val (mobilityTitle, mobilityColor, mobilityDesc) = remember(gustsKmh, directionFullName, units.windSpeed) {
+    val (mobilityTitle, mobilityColor, mobilityDesc) = remember(gustsKmh, directionFullName, units.windSpeed, isEn) {
+        val gustFmt = WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)
         when {
             gustsKmh < 22.0 -> Triple(
-                "Idéal vélo & trottinette",
+                AppStrings.tr("Idéal vélo & trottinette", "Ideal for bike & scooter"),
                 Color(0xFF10B981),
-                "Prise au vent très faible. Trajet fluide et aisé sur toutes les routes."
+                AppStrings.tr("Prise au vent très faible. Trajet fluide et aisé sur toutes les routes.", "Very light headwind drag. Smooth ride across all roads.")
             )
             gustsKmh < 38.0 -> Triple(
-                "Vent sensible",
+                AppStrings.tr("Vent sensible", "Noticeable wind"),
                 Color(0xFFF59E0B),
-                "Rouler à découvert sera modérément éprouvant face au vent sur les plateaux dégagés."
+                AppStrings.tr("Rouler à découvert sera modérément éprouvant face au vent sur les plateaux dégagés.", "Exposed sections and open ridges will feel moderately demanding.")
             )
             gustsKmh < 55.0 -> Triple(
-                "Trajet éprouvant",
+                AppStrings.tr("Trajet éprouvant", "Challenging ride"),
                 Color(0xFFF97316),
-                "Rouler à découvert sera éprouvant : rafales à ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)} déstabilisantes, prudence aux carrefours."
+                AppStrings.tr("Rouler à découvert sera éprouvant : rafales à $gustFmt déstabilisantes, prudence aux carrefours.", "Open riding is demanding: $gustFmt crosswind gusts, use care at intersections.")
             )
             else -> Triple(
-                "Fort coup de vent",
+                AppStrings.tr("Fort coup de vent", "Strong gusts / gale"),
                 Color(0xFFEF4444),
-                "Trajets à découvert déconseillés pour les 2 roues légers et trottinettes."
+                AppStrings.tr("Trajets à découvert déconseillés pour les 2 roues légers et trottinettes.", "Exposed two-wheeler and e-scooter trips are discouraged.")
             )
         }
     }
@@ -191,40 +196,49 @@ fun WindCompassView(
         computeMovingFeelsLikeAt25Kmh(temperature, speedKmh, precipitation, rain24hSum)
     }
 
-    val gearAdvice = remember(movingFeelsLike25, precipitation, gustsKmh, units.windSpeed) {
+    val gearAdvice = remember(movingFeelsLike25, precipitation, gustsKmh, units.windSpeed, isEn) {
         when {
-            movingFeelsLike25 <= 5 && precipitation >= 0.1 -> "Gants chauds & coupe-vent étanche indispensables"
-            movingFeelsLike25 <= 5 -> "Gants & veste coupe-vent thermique conseillés"
-            precipitation >= 0.1 -> "Coupe-vent imperméable & surpantalon conseillés"
-            movingFeelsLike25 <= 11 -> "Coupe-vent respirant recommandé à ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)}"
-            else -> "Tenue légère adaptée"
+            movingFeelsLike25 <= 5 && precipitation >= 0.1 -> AppStrings.tr("Gants chauds & coupe-vent étanche indispensables", "Warm gloves & waterproof windbreaker essential")
+            movingFeelsLike25 <= 5 -> AppStrings.tr("Gants & veste coupe-vent thermique conseillés", "Thermal gloves & windproof jacket advised")
+            precipitation >= 0.1 -> AppStrings.tr("Coupe-vent imperméable & surpantalon conseillés", "Waterproof shell & overtrousers advised")
+            movingFeelsLike25 <= 11 -> AppStrings.tr("Coupe-vent respirant recommandé à ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)}", "Breathable windbreaker advised at ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)}")
+            else -> AppStrings.tr("Tenue légère adaptée", "Light activewear suitable")
         }
     }
 
-    val roadStatus = remember(temperature, dewPoint, precipitation, rain24hSum, gustsKmh) {
+    val roadStatus = remember(temperature, dewPoint, precipitation, rain24hSum, gustsKmh, isEn) {
         computeRoadAdherenceStatus(temperature, dewPoint, precipitation, rain24hSum, gustsKmh)
     }
 
     // Day slots wind analysis restricted to normal commuting hours (06h00 – 21h00)
-    val daySlotSummary = remember(hourly, speedKmh, gustsKmh, units.windSpeed) {
+    val daySlotSummary = remember(hourly, speedKmh, gustsKmh, units.windSpeed, isEn) {
         val commutingHours = hourly.take(18).filter { item ->
-            val h = item.hourLabel.removeSuffix("h").toIntOrNull() ?: 12
+            val h = item.hourLabel.substringBefore("h").substringBefore(":").toIntOrNull() ?: 12
             h in 6..21
         }.ifEmpty { hourly.take(12) }
 
         if (commutingHours.isNotEmpty()) {
-            val firstHourNum = hourly.firstOrNull()?.hourLabel?.removeSuffix("h")?.toIntOrNull() ?: 12
+            val firstHourNum = hourly.firstOrNull()?.hourLabel?.substringBefore("h")?.substringBefore(":")?.toIntOrNull() ?: 12
             val isNowCommutingHour = firstHourNum in 6..21
             val calmest = commutingHours.minByOrNull { it.windSpeed }
             val peak = commutingHours.maxByOrNull { it.windGusts }
 
             val useCurrentAsBest = isNowCommutingHour && (calmest == null || calmest == hourly.firstOrNull() || speedKmh <= calmest.windSpeed + 0.6)
             val bestLabel = if (useCurrentAsBest) {
-                "maintenant (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)})"
+                AppStrings.tr("maintenant (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)})", "now (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)})")
             } else {
-                "vers ${calmest?.hourLabel ?: "10h"} (${WeatherFormatters.formatWindSpeed(calmest?.windSpeed ?: speedKmh, units.windSpeed)})"
+                val fallback10 = AppStrings.tr("10h", "10:00")
+                AppStrings.tr(
+                    "vers ${calmest?.hourLabel ?: fallback10} (${WeatherFormatters.formatWindSpeed(calmest?.windSpeed ?: speedKmh, units.windSpeed)})",
+                    "around ${calmest?.hourLabel ?: fallback10} (${WeatherFormatters.formatWindSpeed(calmest?.windSpeed ?: speedKmh, units.windSpeed)})"
+                )
             }
-            "Meilleur créneau : $bestLabel • Pic : ${peak?.hourLabel ?: "06h"} (${WeatherFormatters.formatWindSpeed(peak?.windGusts ?: gustsKmh, units.windSpeed)})"
+            val fallbackPeak = AppStrings.tr("06h", "06:00")
+            val peakGustFmt = WeatherFormatters.formatWindSpeed(peak?.windGusts ?: gustsKmh, units.windSpeed)
+            AppStrings.tr(
+                "Meilleur créneau : $bestLabel • Pic : ${peak?.hourLabel ?: fallbackPeak} ($peakGustFmt)",
+                "Best slot: $bestLabel • Peak: ${peak?.hourLabel ?: fallbackPeak} ($peakGustFmt)"
+            )
         } else {
             null
         }
@@ -271,7 +285,7 @@ fun WindCompassView(
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
                 Text(
-                    text = "O",
+                    text = tr("O", "W"),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold
@@ -387,7 +401,10 @@ fun WindCompassView(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Rafales jusqu'à ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)}",
+                    text = tr(
+                        "Rafales jusqu'à ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)}",
+                        "Gusts up to ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)}"
+                    ),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = if (gustsKmh >= 50.0) ext.accentAmber else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -456,13 +473,13 @@ fun WindCompassView(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.DirectionsBike,
-                            contentDescription = "Trajets vélo et micro-mobilité",
+                            contentDescription = tr("Trajets vélo et micro-mobilité", "Bike and micro-mobility trips"),
                             tint = mobilityColor.readableOnSurface(ext.isDark),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         AutoResizedText(
-                            text = "Trajets Vélo & Micro-mobilité",
+                            text = tr("Trajets Vélo & Micro-mobilité", "Bike & Micro-Mobility Trips"),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp
@@ -509,7 +526,7 @@ fun WindCompassView(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = if (showMobilityDetails) "Réduire" else "Ouvrir",
+                                contentDescription = if (showMobilityDetails) tr("Réduire", "Collapse") else tr("Ouvrir", "Expand"),
                                 tint = mobilityColor.readableOnSurface(ext.isDark),
                                 modifier = Modifier
                                     .size(16.dp)
@@ -566,7 +583,10 @@ fun WindCompassView(
                         )
                         Spacer(modifier = Modifier.width(2.5.dp))
                         Text(
-                            text = "Ressenti ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)} : ${WeatherFormatters.formatTemperature(movingFeelsLike25.toDouble(), units.temperature, showUnitSymbol = true)}",
+                            text = tr(
+                                "Ressenti ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)} : ${WeatherFormatters.formatTemperature(movingFeelsLike25.toDouble(), units.temperature, showUnitSymbol = true)}",
+                                "Feels at ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)}: ${WeatherFormatters.formatTemperature(movingFeelsLike25.toDouble(), units.temperature, showUnitSymbol = true)}"
+                            ),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -615,7 +635,10 @@ fun WindCompassView(
                 ) {
                     Column(modifier = Modifier.padding(top = 6.dp)) {
                         Text(
-                            text = "${directionFullName.replaceFirstChar { it.uppercase() }} (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)}, rafales à ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)}).",
+                            text = tr(
+                                "${directionFullName.replaceFirstChar { it.uppercase() }} (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)}, rafales à ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)}).",
+                                "${directionFullName.replaceFirstChar { it.uppercase() }} (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)}, gusts up to ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)})."
+                            ),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.sp
@@ -623,7 +646,7 @@ fun WindCompassView(
                             color = ext.textPrimary
                         )
                         Text(
-                            text = "$mobilityDesc Équipement : $gearAdvice.",
+                            text = tr("$mobilityDesc Équipement : $gearAdvice.", "$mobilityDesc Gear: $gearAdvice."),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontSize = 10.5.sp,
                                 lineHeight = 14.sp

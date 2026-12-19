@@ -58,6 +58,9 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import java.util.Locale
 
 private val DailyBarGradientColors = listOf(Color(0xFF38BDF8), Color(0xFFF59E0B))
@@ -110,7 +113,7 @@ fun DailyForecastSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Prévisions 7 Jours",
+                text = tr("Prévisions 7 Jours", "7-Day Forecast"),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.3.sp
@@ -121,7 +124,7 @@ fun DailyForecastSection(
             )
             Spacer(modifier = Modifier.width(8.dp))
             AutoResizedText(
-                text = "Tendance $cityName • Touchez un jour pour le détail",
+                text = tr("Tendance $cityName • Touchez un jour pour le détail", "$cityName trend • Tap any day for details"),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 minFontSize = 8.5.sp,
                 color = MaterialTheme.colorScheme.primary,
@@ -213,15 +216,18 @@ private fun DailyItemRow(
 ) {
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
-    val rowMetrics = remember(forecast, globalMin, range, units) {
+    val isEn = isEnglish()
+    val rowMetrics = remember(forecast, globalMin, range, units, isEn) {
+        val precStr = String.format(AppStrings.locale, "%.1f", forecast.precipitationSum)
+        val gustsStr = WeatherFormatters.formatWindSpeed(forecast.windGustsMax, units.windSpeed)
         DailyRowMetrics(
             minTempLabel = WeatherFormatters.formatTemperature(forecast.tempMin, units.temperature, showUnitSymbol = false),
             maxTempLabel = WeatherFormatters.formatTemperature(forecast.tempMax, units.temperature, showUnitSymbol = false),
             rainProbLabel = "${forecast.precipitationProbability}%",
             startRatio = ((forecast.tempMin - globalMin) / range).toFloat().coerceIn(0f, 1f),
             endRatio = ((forecast.tempMax - globalMin) / range).toFloat().coerceIn(0f, 1f),
-            cumulLabel = "Cumul : ${String.format(Locale.FRANCE, "%.1f", forecast.precipitationSum)} mm",
-            gustsLabel = "Rafales : ${WeatherFormatters.formatWindSpeed(forecast.windGustsMax, units.windSpeed)}",
+            cumulLabel = AppStrings.tr("Cumul : $precStr mm", "Total: $precStr mm"),
+            gustsLabel = AppStrings.tr("Rafales : $gustsStr", "Gusts: $gustsStr"),
             relLabel = "${formatShortModelBadge(forecast.modelName)} ${forecast.reliabilityPercent}%"
         )
     }
@@ -286,7 +292,7 @@ private fun DailyItemRow(
             // Fixed width column (94.dp) guarantees "Aujourd'hui" and "Dimanche" are NEVER truncated when rain is 100%
             Column(modifier = Modifier.width(94.dp)) {
                 Text(
-                    text = if (isFirst) "Aujourd'hui" else forecast.dayOfWeek,
+                    text = if (isFirst) tr("Aujourd'hui", "Today") else forecast.dayOfWeek,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (isFirst) FontWeight.Bold else FontWeight.SemiBold,
                         fontSize = 13.sp
@@ -333,7 +339,7 @@ private fun DailyItemRow(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.WaterDrop,
-                            contentDescription = "Pluie",
+                            contentDescription = tr("Pluie", "Rain"),
                             tint = rainTint,
                             modifier = Modifier.size(9.dp)
                         )
@@ -416,7 +422,7 @@ private fun DailyItemRow(
 
                 Icon(
                     imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = if (isExpanded) "Replier le détail" else "Déplier le détail",
+                    contentDescription = if (isExpanded) tr("Replier le détail", "Collapse details") else tr("Déplier le détail", "Expand details"),
                     tint = if (isExpanded) ext.accentCyan else ext.textTertiary,
                     modifier = Modifier
                         .size(16.dp)
@@ -464,21 +470,21 @@ private fun DailyItemRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DayPeriodMiniTile(
-                        periodLabel = "Matin (08h)",
+                        periodLabel = tr("Matin (08h)", "Morning (8 AM)"),
                         weatherCode = forecast.morningCode,
                         temp = forecast.morningTemp,
                         isDay = true,
                         modifier = Modifier.weight(1f)
                     )
                     DayPeriodMiniTile(
-                        periodLabel = "Après-midi",
+                        periodLabel = tr("Après-midi", "Afternoon"),
                         weatherCode = forecast.afternoonCode,
                         temp = forecast.afternoonTemp,
                         isDay = true,
                         modifier = Modifier.weight(1f)
                     )
                     DayPeriodMiniTile(
-                        periodLabel = "Soir (20h)",
+                        periodLabel = tr("Soir (20h)", "Evening (8 PM)"),
                         weatherCode = forecast.eveningCode,
                         temp = forecast.eveningTemp,
                         isDay = false,
@@ -597,18 +603,22 @@ private fun DailyItemRow(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Lever ${forecast.sunrise} • Coucher ${forecast.sunset}",
+                                text = tr(
+                                    "Lever ${forecast.sunrise} • Coucher ${forecast.sunset}",
+                                    "Sunrise ${forecast.sunrise} • Sunset ${forecast.sunset}"
+                                ),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                 color = ext.textSecondary,
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
-                        val uvLabel = remember(forecast.uvIndexMax, forecast.isUvMaxAvailable) {
+                        val uvLabel = remember(forecast.uvIndexMax, forecast.isUvMaxAvailable, isEn) {
                             if (forecast.isUvMaxAvailable) {
-                                "UV max ${String.format(Locale.FRANCE, "%.1f", forecast.uvIndexMax)}"
+                                val uvStr = String.format(AppStrings.locale, "%.1f", forecast.uvIndexMax)
+                                AppStrings.tr("UV max $uvStr", "Peak UV $uvStr")
                             } else {
-                                "UV max N/D"
+                                AppStrings.tr("UV max N/D", "Peak UV N/A")
                             }
                         }
                         Text(
@@ -629,7 +639,7 @@ private fun DailyItemRow(
                     Spacer(modifier = Modifier.height(10.dp))
                     DayHourlyBreakdownStrip(
                         hourly = forecast.hourlyBreakdown,
-                        dayLabel = if (isFirst) "Aujourd'hui" else forecast.dayOfWeek
+                        dayLabel = if (isFirst) tr("Aujourd'hui", "Today") else forecast.dayOfWeek
                     )
                 }
             }
@@ -647,10 +657,11 @@ private fun DayPeriodMiniTile(
 ) {
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
+    val isEn = isEnglish()
     val tempStr = remember(temp, units.temperature) {
         WeatherFormatters.formatTemperature(temp, units.temperature)
     }
-    val descStr = remember(weatherCode, isDay) {
+    val descStr = remember(weatherCode, isDay, isEn) {
         WeatherFormatters.getWeatherDescription(weatherCode, isDay)
     }
     val tileBg = ext.pillBackground
@@ -733,7 +744,7 @@ private fun DayHourlyBreakdownStrip(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Évolution heure par heure • $dayLabel",
+                text = tr("Évolution heure par heure • $dayLabel", "Hour-by-hour trend • $dayLabel"),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.5.sp

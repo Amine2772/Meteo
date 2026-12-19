@@ -75,13 +75,23 @@ import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import kotlin.math.roundToInt
 
 enum class CurveMode(val label: String) {
     COMBINED("Combinée"),
     TEMPERATURE("Température"),
     HUMIDITY("Humidité"),
-    PRECIPITATION("Pluie")
+    PRECIPITATION("Pluie");
+
+    fun localizedLabel(): String = when (this) {
+        COMBINED -> AppStrings.tr("Combinée", "Combined")
+        TEMPERATURE -> AppStrings.tr("Température", "Temperature")
+        HUMIDITY -> AppStrings.tr("Humidité", "Humidity")
+        PRECIPITATION -> AppStrings.tr("Pluie", "Rain")
+    }
 }
 
 private val GRID_FRACTIONS = floatArrayOf(0.0f, 0.5f, 1.0f)
@@ -266,7 +276,7 @@ fun WeatherCurvesCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoGraph,
-                            contentDescription = "Courbes prévisionnelles",
+                            contentDescription = tr("Courbes prévisionnelles", "Forecast charts"),
                             tint = ext.accentCyan,
                             modifier = Modifier.size(18.dp)
                         )
@@ -274,7 +284,7 @@ fun WeatherCurvesCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Courbes des Prochaines 24 Heures",
+                            text = tr("Courbes des Prochaines 24 Heures", "Next 24-Hour Trends"),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp
@@ -282,7 +292,10 @@ fun WeatherCurvesCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Modèle ${activeSource.shortName} (${activeSource.resolution}) • Glissez pour explorer",
+                            text = tr(
+                                "Modèle ${activeSource.localizedShortName()} (${activeSource.localizedResolution()}) • Glissez pour explorer",
+                                "${activeSource.localizedShortName()} (${activeSource.localizedResolution()}) • Drag chart to inspect"
+                            ),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -325,7 +338,7 @@ fun WeatherCurvesCard(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Température (${units.temperature.symbol})",
+                        text = tr("Température (${units.temperature.symbol})", "Temperature (${units.temperature.symbol})"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
@@ -356,7 +369,7 @@ fun WeatherCurvesCard(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Humidité (%)",
+                        text = tr("Humidité (%)", "Humidity (%)"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
@@ -386,7 +399,7 @@ fun WeatherCurvesCard(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Pluie (%)",
+                        text = tr("Pluie (%)", "Rain (%)"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
@@ -475,7 +488,7 @@ fun WeatherCurvesCard(
                         contentAlignment = Alignment.Center
                     ) {
                         AutoResizedText(
-                            text = mode.label,
+                            text = mode.localizedLabel(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 10.sp,
@@ -541,7 +554,7 @@ fun WeatherCurvesCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (!isScrubbing) "Actuel (${item.hourLabel})" else item.hourLabel,
+                                text = if (!isScrubbing) tr("Actuel (${item.hourLabel})", "Now (${item.hourLabel})") else item.hourLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp
@@ -575,7 +588,7 @@ fun WeatherCurvesCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Revenir à l'heure actuelle",
+                                    contentDescription = tr("Revenir à l'heure actuelle", "Reset to current hour"),
                                     tint = ext.textSecondary,
                                     modifier = Modifier.size(13.dp)
                                 )
@@ -635,8 +648,10 @@ fun WeatherCurvesCard(
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(2.dp))
+                            val isEn = isEnglish()
                             val rainLabel = if (item.precipitationAmount >= 0.1) {
-                                "${item.precipitationProbability}% (${String.format(java.util.Locale.FRANCE, "%.1f", item.precipitationAmount)} mm)"
+                                val rainLoc = if (isEn) java.util.Locale.US else java.util.Locale.FRANCE
+                                "${item.precipitationProbability}% (${String.format(rainLoc, "%.1f", item.precipitationAmount)} mm)"
                             } else {
                                 "${item.precipitationProbability}%"
                             }
@@ -1134,19 +1149,22 @@ fun WeatherCurvesCard(
                 horizontalArrangement = Arrangement.SpaceAround
             ) {
                 MetricHighlight(
-                    label = "Températures",
-                    value = "${WeatherFormatters.formatTemperature(minTemp, units.temperature, showUnitSymbol = false)} à ${WeatherFormatters.formatTemperature(maxTemp, units.temperature, showUnitSymbol = true)}",
+                    label = tr("Températures", "Temperatures"),
+                    value = tr(
+                        "${WeatherFormatters.formatTemperature(minTemp, units.temperature, showUnitSymbol = false)} à ${WeatherFormatters.formatTemperature(maxTemp, units.temperature, showUnitSymbol = true)}",
+                        "${WeatherFormatters.formatTemperature(minTemp, units.temperature, showUnitSymbol = false)} to ${WeatherFormatters.formatTemperature(maxTemp, units.temperature, showUnitSymbol = true)}"
+                    ),
                     accent = ext.accentAmber
                 )
                 Box(modifier = Modifier.width(1.dp).height(24.dp).background(ext.divider))
                 MetricHighlight(
-                    label = "Humidité",
+                    label = tr("Humidité", "Humidity"),
                     value = "$minHumidity% - $maxHumidity%",
                     accent = HUMIDITY_COLOR.readableOnSurface(ext.isDark)
                 )
                 Box(modifier = Modifier.width(1.dp).height(24.dp).background(ext.divider))
                 MetricHighlight(
-                    label = "Risque pluie max",
+                    label = tr("Risque pluie max", "Peak rain chance"),
                     value = "$maxPrecipProb%",
                     accent = RAIN_BAR_COLOR.readableOnSurface(ext.isDark)
                 )

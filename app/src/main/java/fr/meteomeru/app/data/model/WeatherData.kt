@@ -398,7 +398,7 @@ data class ModelConsensusSummary(
                     cityId = cityId,
                     entries = entries,
                     consensusScore = 100,
-                    consensusLabel = "Modèle unique",
+                    consensusLabel = fr.meteomeru.app.util.AppStrings.tr("Modèle unique", "Single model"),
                     tempSpreadC = 0.0,
                     rainSpreadMm = 0.0
                 )
@@ -414,9 +414,9 @@ data class ModelConsensusSummary(
             val rainPenalty = (rainSpread * 3.5 + probSpread * 0.25).coerceAtMost(45.0)
             val score = (100.0 - tempPenalty - rainPenalty).toInt().coerceIn(20, 100)
             val label = when {
-                score >= 82 -> "Consensus élevé"
-                score >= 62 -> "Consensus modéré"
-                else -> "Modèles divergents"
+                score >= 82 -> fr.meteomeru.app.util.AppStrings.tr("Consensus élevé", "High consensus")
+                score >= 62 -> fr.meteomeru.app.util.AppStrings.tr("Consensus modéré", "Moderate consensus")
+                else -> fr.meteomeru.app.util.AppStrings.tr("Modèles divergents", "Models diverge")
             }
             return ModelConsensusSummary(
                 cityId = cityId,

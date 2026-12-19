@@ -45,7 +45,9 @@ import fr.meteomeru.app.data.model.MinutelyRainSlot
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
-import java.util.Locale
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 
 @Immutable
 data class RainNextHourSummary(
@@ -73,10 +75,10 @@ object RainNextHourAnalyzer {
         val peakPerHour = peak15m * 4.0
 
         val intensityLabel = when {
-            peakPerHour >= 7.5 -> "Forte averse"
-            peakPerHour >= 2.5 -> "Pluie modérée"
-            peakPerHour >= 0.8 -> "Averse"
-            else -> "Bruine légère"
+            peakPerHour >= 7.5 -> AppStrings.tr("Forte averse", "Heavy shower")
+            peakPerHour >= 2.5 -> AppStrings.tr("Pluie modérée", "Moderate rain")
+            peakPerHour >= 0.8 -> AppStrings.tr("Averse", "Rain shower")
+            else -> AppStrings.tr("Bruine légère", "Light drizzle")
         }
 
         val wetCount = window.count { it.precipitationMm >= WET_THRESHOLD_MM }
@@ -84,24 +86,41 @@ object RainNextHourAnalyzer {
 
         val headline = when {
             firstWetIdx == 0 && lastWetIdx == window.lastIndex && isContinuous -> {
-                "$intensityLabel continue sur les 2 prochaines heures"
+                AppStrings.tr(
+                    "$intensityLabel continue sur les 2 prochaines heures",
+                    "Continuous $intensityLabel over the next 2 hours"
+                )
             }
             firstWetIdx == 0 && lastWetIdx == window.lastIndex -> {
-                "$intensityLabel par intermittence sur les 2 prochaines heures"
+                AppStrings.tr(
+                    "$intensityLabel par intermittence sur les 2 prochaines heures",
+                    "Intermittent $intensityLabel over the next 2 hours"
+                )
             }
             firstWetIdx == 0 -> {
                 val endMin = (lastWetIdx + 1) * 15
-                "$intensityLabel en cours • Accalmie dans ~$endMin min"
+                AppStrings.tr(
+                    "$intensityLabel en cours • Accalmie dans ~$endMin min",
+                    "$intensityLabel now • Clearing in ~$endMin min"
+                )
             }
             else -> {
                 val startMin = firstWetIdx * 15
                 val durationMin = (lastWetIdx - firstWetIdx + 1) * 15
-                "$intensityLabel dans $startMin min pendant ~$durationMin min"
+                AppStrings.tr(
+                    "$intensityLabel dans $startMin min pendant ~$durationMin min",
+                    "$intensityLabel in $startMin min for ~$durationMin min"
+                )
             }
         }
 
         val totalMm = window.sumOf { it.precipitationMm }
-        val subtitle = "Pic ${String.format(Locale.FRANCE, "%.1f", peakPerHour)} mm/h • Cumul 2h : ${String.format(Locale.FRANCE, "%.1f", totalMm)} mm"
+        val peakFmt = String.format(AppStrings.locale, "%.1f", peakPerHour)
+        val totalFmt = String.format(AppStrings.locale, "%.1f", totalMm)
+        val subtitle = AppStrings.tr(
+            "Pic $peakFmt mm/h • Cumul 2h : $totalFmt mm",
+            "Peak $peakFmt mm/h • 2h total: $totalFmt mm"
+        )
 
         return RainNextHourSummary(
             headline = headline,
@@ -121,7 +140,8 @@ fun RainNextHourCard(
     slots: List<MinutelyRainSlot>,
     modifier: Modifier = Modifier
 ) {
-    val summary = remember(slots) { RainNextHourAnalyzer.analyze(slots) } ?: return
+    val isEn = isEnglish()
+    val summary = remember(slots, isEn) { RainNextHourAnalyzer.analyze(slots) } ?: return
     val ext = LocalExtendedColors.current
     val cardBg = ext.cardBackground
     val accentBlue = if (ext.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
@@ -178,7 +198,7 @@ fun RainNextHourCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Umbrella,
-                        contentDescription = "Pluie dans l'heure",
+                        contentDescription = tr("Pluie dans l'heure", "Rain in next hour"),
                         tint = accentBlue,
                         modifier = Modifier.size(17.dp)
                     )

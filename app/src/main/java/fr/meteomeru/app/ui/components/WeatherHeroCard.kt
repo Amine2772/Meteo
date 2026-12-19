@@ -68,6 +68,9 @@ import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.ui.util.glassSheenSweep
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import kotlin.math.roundToInt
 
 @Composable
@@ -130,7 +133,8 @@ fun WeatherHeroCard(
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
     val haptic = LocalHapticFeedback.current
-    val weatherDesc = remember(current.weatherCode, current.isDay) {
+    val isEn = isEnglish()
+    val weatherDesc = remember(current.weatherCode, current.isDay, isEn) {
         WeatherFormatters.getWeatherDescription(current.weatherCode, current.isDay)
     }
 
@@ -239,7 +243,7 @@ fun WeatherHeroCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.LocationOn,
-                                contentDescription = "Localisation ${city.name}",
+                                contentDescription = tr("Localisation ${city.localizedDisplayName()}", "Location ${city.localizedDisplayName()}"),
                                 tint = ext.accentCyan,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -251,7 +255,7 @@ fun WeatherHeroCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 AutoResizedText(
-                                    text = city.name,
+                                    text = city.localizedDisplayName(),
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 18.5.sp,
@@ -286,8 +290,8 @@ fun WeatherHeroCard(
                                     }
                                 }
                             }
-                            val subtitle = remember(city.department, city.region) {
-                                val parts = listOf(city.department.trim(), city.region.trim())
+                            val subtitle = remember(city.department, city.region, isEn) {
+                                val parts = listOf(city.localizedDepartment().trim(), city.region.trim())
                                     .filter { it.isNotBlank() }
                                     .distinctBy { it.lowercase() }
                                 parts.joinToString(" • ")
@@ -319,13 +323,13 @@ fun WeatherHeroCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.Sensors,
-                                contentDescription = "Modèle météo",
+                                contentDescription = tr("Modèle météo", "Weather model"),
                                 tint = ext.accentCyan,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = activeSource.shortName,
+                                text = activeSource.localizedShortName(),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp,
@@ -359,8 +363,12 @@ fun WeatherHeroCard(
                                         showUnitSymbol = true
                                     )
                                     val kelvin = current.temperature + 273.15
-                                    val kelvinStr = String.format(java.util.Locale.FRANCE, "%.1f", kelvin)
-                                    eggMessageText = "✨ Easter Egg : $activeTempLabel = $kelvinStr K ! Climat optimal à ${city.name} ☕"
+                                    val kelvinStr = String.format(AppStrings.locale, "%.1f", kelvin)
+                                    val cName = city.localizedDisplayName()
+                                    eggMessageText = AppStrings.tr(
+                                        "✨ Easter Egg : $activeTempLabel = $kelvinStr K ! Climat optimal à $cName ☕",
+                                        "✨ Easter Egg: $activeTempLabel = $kelvinStr K! Prime conditions in $cName ☕"
+                                    )
                                     showEggMessage = true
                                 }
                             }
@@ -400,8 +408,10 @@ fun WeatherHeroCard(
 
                         Spacer(modifier = Modifier.height(4.dp))
 
-                        val feelsAndWind = remember(current.apparentTemperature, current.windSpeed, units) {
-                            "Ressenti ${WeatherFormatters.formatTemperature(current.apparentTemperature, units.temperature)} • Vent ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}"
+                        val feelsAndWind = remember(current.apparentTemperature, current.windSpeed, units, isEn) {
+                            val fStr = WeatherFormatters.formatTemperature(current.apparentTemperature, units.temperature)
+                            val wStr = WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)
+                            AppStrings.tr("Ressenti $fStr • Vent $wStr", "Feels like $fStr • Wind $wStr")
                         }
                         AutoResizedText(
                             text = feelsAndWind,
@@ -424,14 +434,15 @@ fun WeatherHeroCard(
                             .background(iconHaloBrush)
                             .border(1.dp, ext.cardBorder, CircleShape)
                             .bounceClick(pressedScale = 0.94f) {
+                                val cName = city.localizedDisplayName()
                                 eggMessageText = when {
-                                    city.id.contains("atlantide") -> "🧜‍♂️ Easter Egg : Atlantide retrouvée sous les flots ! Pression sous-marine stable 🌊"
-                                    city.id.contains("poudlard") -> "⚡ Easter Egg : Sortilège Meteojinx Recanto actif sur Poudlard ! 🪄"
-                                    city.id.contains("polenord") -> "🎅 Easter Egg : Les rennes s'entraînent dans la neige polaire ! 🦌✨"
-                                    city.id.contains("meru3000") -> "🚀 Easter Egg : Méru An 3000 sous dôme bioclimatique futuriste ! 🛸"
-                                    city.id.contains("paris") -> "🗼 Easter Egg : Paris sous les nuages, la Tour Eiffel veille au grain ! 🥐"
-                                    city.id.contains("meru") -> "🐚 Easter Egg : Méru est fièrement surnommée la « Capitale de la Nacre » ! ✨"
-                                    else -> "✨ Easter Egg : Météo haute précision calculée avec passion pour ${city.name} ! 🌤️"
+                                    city.id.contains("atlantide") -> AppStrings.tr("🧜‍♂️ Easter Egg : Atlantide retrouvée sous les flots ! Pression sous-marine stable 🌊", "🧜‍♂️ Easter Egg: Atlantis found beneath the waves! Subsea pressure steady 🌊")
+                                    city.id.contains("poudlard") -> AppStrings.tr("⚡ Easter Egg : Sortilège Meteojinx Recanto actif sur Poudlard ! 🪄", "⚡ Easter Egg: Meteojinx Recanto spell active over Hogwarts! 🪄")
+                                    city.id.contains("polenord") -> AppStrings.tr("🎅 Easter Egg : Les rennes s'entraînent dans la neige polaire ! 🦌✨", "🎅 Easter Egg: Reindeer flight practice underway in the polar snow! 🦌✨")
+                                    city.id.contains("meru3000") -> AppStrings.tr("🚀 Easter Egg : Méru An 3000 sous dôme bioclimatique futuriste ! 🛸", "🚀 Easter Egg: Méru Year 3000 beneath a futuristic bioclimatic dome! 🛸")
+                                    city.id.contains("paris") -> AppStrings.tr("🗼 Easter Egg : Paris sous les nuages, la Tour Eiffel veille au grain ! 🥐", "🗼 Easter Egg: Above the clouds of Paris, the Eiffel Tower keeps watch! 🥐")
+                                    city.id.contains("meru") -> AppStrings.tr("🐚 Easter Egg : Méru est fièrement surnommée la « Capitale de la Nacre » ! ✨", "🐚 Easter Egg: Méru is proudly known as the 'Mother-of-Pearl Capital'! ✨")
+                                    else -> AppStrings.tr("✨ Easter Egg : Météo haute précision calculée avec passion pour $cName ! 🌤️", "✨ Easter Egg: High-precision weather crunched with care for $cName! 🌤️")
                                 }
                                 showEggMessage = true
                             },
@@ -479,7 +490,7 @@ fun WeatherHeroCard(
                             Spacer(modifier = Modifier.width(8.dp))
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Fermer",
+                                contentDescription = tr("Fermer", "Close"),
                                 tint = ext.textSecondary,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -490,7 +501,7 @@ fun WeatherHeroCard(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 // Micro-climat : Détecteur d'Inversion Thermique & Brouillard de Vallée (Vallée de l'Esches ~100m vs Plateau ~200m)
-                val inversionInfo = remember(current, city) {
+                val inversionInfo = remember(current, city, isEn) {
                     computeThermalInversionTelemetry(current, emptyList(), city)
                 }
                 if (inversionInfo.isInversionActive) {
@@ -546,9 +557,12 @@ fun WeatherHeroCard(
                             ) {
                                 Text(
                                     text = if (inversionInfo.isMeasuredProbe) {
-                                        "${WeatherFormatters.formatTemperatureDelta(inversionInfo.deltaTempC.coerceAtLeast(0.0), units.temperature)} plateau"
+                                        tr(
+                                            "${WeatherFormatters.formatTemperatureDelta(inversionInfo.deltaTempC.coerceAtLeast(0.0), units.temperature)} plateau",
+                                            "${WeatherFormatters.formatTemperatureDelta(inversionInfo.deltaTempC.coerceAtLeast(0.0), units.temperature)} ridge"
+                                        )
                                     } else {
-                                        "Inversion radiative"
+                                        tr("Inversion radiative", "Radiative inversion")
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 9.5.sp,
@@ -644,8 +658,9 @@ fun WeatherHeroCard(
                                     softWrap = false
                                 )
                                 if (seasonalDeviation != null) {
-                                    val deviationText = remember(seasonalDeviation, units.temperature) {
-                                        "${WeatherFormatters.formatTemperatureDelta(seasonalDeviation, units.temperature)} vs normale mens."
+                                    val deviationText = remember(seasonalDeviation, units.temperature, isEn) {
+                                        val delta = WeatherFormatters.formatTemperatureDelta(seasonalDeviation, units.temperature)
+                                        AppStrings.tr("$delta vs normale mens.", "$delta vs monthly avg")
                                     }
                                     val deviationColor = when {
                                         seasonalDeviation <= -0.8 -> ext.accentCyan
@@ -697,14 +712,14 @@ fun WeatherHeroCard(
                         if (onRefresh != null) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Actualiser",
+                                contentDescription = tr("Actualiser", "Refresh"),
                                 tint = ext.accentCyan.copy(alpha = 0.85f),
                                 modifier = Modifier.size(11.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                         }
                         Text(
-                            text = "MAJ $lastUpdated",
+                            text = tr("MAJ $lastUpdated", "Updated $lastUpdated"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = ext.textTertiary,
                             maxLines = 1,

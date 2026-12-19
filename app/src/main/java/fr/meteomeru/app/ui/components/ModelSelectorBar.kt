@@ -60,6 +60,8 @@ import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.tr
 import java.util.Locale
 
 private val DarkSegmentSelectedBgTop = Color(0xFF163D5E)
@@ -126,7 +128,7 @@ fun ModelSelectorBar(
                 }
                 Spacer(modifier = Modifier.width(7.dp))
                 Text(
-                    text = "Modèle Météorologique",
+                    text = tr("Modèle Météorologique", "Forecast Model"),
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp
@@ -162,13 +164,13 @@ fun ModelSelectorBar(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.AutoGraph,
-                            contentDescription = "Comparer les 3 modèles",
+                            contentDescription = tr("Comparer les 3 modèles", "Compare all 3 models"),
                             tint = if (showComparisonDrawer) ext.accentCyan else ext.textSecondary,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Comparer",
+                            text = tr("Comparer", "Compare"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
@@ -195,7 +197,7 @@ fun ModelSelectorBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Info,
-                            contentDescription = "Informations sur les modèles",
+                            contentDescription = tr("Informations sur les modèles", "Model information"),
                             tint = if (ext.isDark) WeatherCyanLight else ext.accentCyan,
                             modifier = Modifier.size(16.dp)
                         )
@@ -277,8 +279,8 @@ fun ModelSelectorBar(
             sources.forEach { source ->
                 val isSelected = source == currentSource
                 val resolutionSubtitle = when (source) {
-                    WeatherSource.AROME_HD -> "Maille 1,3 km"
-                    WeatherSource.BEST_MATCH -> "Sélection auto"
+                    WeatherSource.AROME_HD -> tr("Maille 1,3 km", "1.3 km Grid")
+                    WeatherSource.BEST_MATCH -> tr("Sélection auto", "Auto Select")
                     WeatherSource.ECMWF -> "IFS 25 km"
                 }
 
@@ -298,7 +300,7 @@ fun ModelSelectorBar(
                     verticalArrangement = Arrangement.Center
                 ) {
                     AutoResizedText(
-                        text = source.shortName,
+                        text = source.localizedShortName(),
                         maxLines = 1,
                         minFontSize = 10.sp,
                         softWrap = false,
@@ -355,7 +357,7 @@ fun ModelSelectorBar(
             onDismissRequest = { showExplanationDialog = false },
             title = {
                 Text(
-                    text = "Modèles Haute Précision ($cityName)",
+                    text = tr("Modèles Haute Précision ($cityName)", "High-Precision Models ($cityName)"),
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp
@@ -372,17 +374,26 @@ fun ModelSelectorBar(
                     SourceExplanationCard(
                         title = "AROME HD / ARPEGE",
                         badge = "France (Météo-France)",
-                        description = "Modèle haute résolution Météo-France servi via Open-Meteo : maille fine AROME 1,3 km sur 0–48h relayée par ARPEGE (J+2 à J+7) en France métropolitaine. Hors France, bascule automatique sur Open-Meteo Multi-Sources."
+                        description = tr(
+                            "Modèle haute résolution Météo-France servi via Open-Meteo : maille fine AROME 1,3 km sur 0–48h relayée par ARPEGE (J+2 à J+7) en France métropolitaine. Hors France, bascule automatique sur Open-Meteo Multi-Sources.",
+                            "High-resolution Météo-France model via Open-Meteo: fine 1.3 km AROME grid (0–48h) followed by ARPEGE (days 2–7) in metropolitan France. Outside France, automatically switches to Open-Meteo Multi-Source."
+                        )
                     )
                     SourceExplanationCard(
-                        title = "Sélection Multi-Sources",
-                        badge = "Automatique (Open-Meteo)",
-                        description = "Mode best_match d'Open-Meteo : sélectionne automatiquement le modèle numérique le plus adapté selon la zone géographique et l'échéance (AROME, ICON, GFS, ECMWF…)."
+                        title = tr("Sélection Multi-Sources", "Multi-Source Auto"),
+                        badge = tr("Automatique (Open-Meteo)", "Automatic (Open-Meteo)"),
+                        description = tr(
+                            "Mode best_match d'Open-Meteo : sélectionne automatiquement le modèle numérique le plus adapté selon la zone géographique et l'échéance (AROME, ICON, GFS, ECMWF…).",
+                            "Open-Meteo best_match mode: automatically chooses the highest-skill weather model for your region and lead time (AROME, ICON, GFS, ECMWF, NOAA HRRR…)."
+                        )
                     )
                     SourceExplanationCard(
                         title = "ECMWF IFS 0.25°",
-                        badge = "Mondial (25 km)",
-                        description = "Modèle mondial Open Data du Centre Européen (maille 0,25° ≈ 25 km via Open-Meteo), référence pour la trajectoire des dépressions et les tendances à 7 jours."
+                        badge = tr("Mondial (25 km)", "Global (25 km)"),
+                        description = tr(
+                            "Modèle mondial Open Data du Centre Européen (maille 0,25° ≈ 25 km via Open-Meteo), référence pour la trajectoire des dépressions et les tendances à 7 jours.",
+                            "European Centre global open-data model (0.25° ≈ 25 km grid via Open-Meteo), benchmark for storm tracks and 7-day synoptic trends."
+                        )
                     )
                 }
             },
@@ -391,7 +402,7 @@ fun ModelSelectorBar(
                     onClick = { showExplanationDialog = false },
                     modifier = Modifier.testTag("close_model_info_dialog")
                 ) {
-                    Text("Compris", color = ext.accentCyan, fontWeight = FontWeight.Bold)
+                    Text(tr("Compris", "Got it"), color = ext.accentCyan, fontWeight = FontWeight.Bold)
                 }
             },
             containerColor = ext.dialogBackground,
@@ -489,7 +500,10 @@ private fun ModelComparisonDrawer(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Calcul du consensus AROME • Multi-Sources • ECMWF…",
+                    text = tr(
+                        "Calcul du consensus AROME • Multi-Sources • ECMWF…",
+                        "Computing AROME • Multi-Source • ECMWF consensus…"
+                    ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = ext.textSecondary
                 )
@@ -501,12 +515,12 @@ private fun ModelComparisonDrawer(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Comparaison indisponible hors-ligne",
+                    text = tr("Comparaison indisponible hors-ligne", "Model comparison unavailable offline"),
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.textSecondary
                 )
                 TextButton(onClick = onRetry) {
-                    Text("Réessayer", color = ext.accentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Réessayer", "Retry"), color = ext.accentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         } else {
@@ -522,7 +536,7 @@ private fun ModelComparisonDrawer(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Comparateur du jour",
+                        text = tr("Comparateur du jour", "Today's Model Comparison"),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -534,8 +548,12 @@ private fun ModelComparisonDrawer(
                         units.temperature,
                         decimals = 1
                     ).removePrefix("+")
+                    val rainSpreadFmt = String.format(AppStrings.locale, "%.1f", comparison.rainSpreadMm)
                     Text(
-                        text = "Écart : $tempSpreadLabel • Pluie ${String.format(Locale.FRANCE, "%.1f", comparison.rainSpreadMm)} mm",
+                        text = tr(
+                            "Écart : $tempSpreadLabel • Pluie $rainSpreadFmt mm",
+                            "Spread: $tempSpreadLabel • Rain $rainSpreadFmt mm"
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = ext.textSecondary
                     )
@@ -568,7 +586,7 @@ private fun ModelComparisonDrawer(
                     val isSelected = entry.source == activeSource
                     val maxStr = WeatherFormatters.formatTemperature(entry.todayMaxTemp, units.temperature, showUnitSymbol = false)
                     val minStr = WeatherFormatters.formatTemperature(entry.todayMinTemp, units.temperature, showUnitSymbol = false)
-                    val rainStr = "${String.format(Locale.FRANCE, "%.1f", entry.todayPrecipMm)} mm"
+                    val rainStr = "${String.format(AppStrings.locale, "%.1f", entry.todayPrecipMm)} mm"
                     val gustsStr = WeatherFormatters.formatWindSpeed(entry.todayWindGustsMax, units.windSpeed)
 
                     Column(
@@ -589,7 +607,7 @@ private fun ModelComparisonDrawer(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         AutoResizedText(
-                            text = entry.source.shortName,
+                            text = entry.source.localizedShortName(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
@@ -625,7 +643,7 @@ private fun ModelComparisonDrawer(
                             softWrap = false
                         )
                         AutoResizedText(
-                            text = "Raf. $gustsStr",
+                            text = tr("Raf. $gustsStr", "Gusts $gustsStr"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                             minFontSize = 7.5.sp,
                             color = ext.textTertiary,
