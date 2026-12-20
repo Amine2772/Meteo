@@ -514,6 +514,21 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
+            // If AROME HD on France, also fetch precipitation probabilities from standard forecast
+            val probDeferred = async {
+                if (source == WeatherSource.AROME_HD && isFrenchCity) {
+                    try {
+                        weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+
             // Async fetch weather forecast based on selected source with seamless fallback and retry
             val forecastDeferred = async {
                 try {
@@ -525,7 +540,9 @@ class WeatherRepository @JvmOverloads constructor(
                                 } catch (ce: kotlinx.coroutines.CancellationException) {
                                     throw ce
                                 } catch (_: Exception) {
-                                    weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
+                                    val reusedProb = probDeferred.await()
+                                    val fallbackDto = reusedProb ?: weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                                    fallbackDto to WeatherSource.BEST_MATCH
                                 }
                             } else {
                                 // Outside Météo-France domain, query global Best-Match directly without wasting an HTTP failure
@@ -558,21 +575,6 @@ class WeatherRepository @JvmOverloads constructor(
                     // Resilient auto-retry on temporary network glitch
                     kotlinx.coroutines.delay(400)
                     weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
-                }
-            }
-
-            // If AROME HD on France, also fetch precipitation probabilities from standard forecast
-            val probDeferred = async {
-                if (source == WeatherSource.AROME_HD && isFrenchCity) {
-                    try {
-                        weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
-                    } catch (ce: kotlinx.coroutines.CancellationException) {
-                        throw ce
-                    } catch (_: Exception) {
-                        null
-                    }
-                } else {
-                    null
                 }
             }
 

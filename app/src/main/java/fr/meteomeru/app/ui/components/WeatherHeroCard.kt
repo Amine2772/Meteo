@@ -441,7 +441,7 @@ fun WeatherHeroCard(
                                     city.id.contains("polenord") -> AppStrings.tr("🎅 Easter Egg : Les rennes s'entraînent dans la neige polaire ! 🦌✨", "🎅 Easter Egg: Reindeer flight practice underway in the polar snow! 🦌✨")
                                     city.id.contains("meru3000") -> AppStrings.tr("🚀 Easter Egg : Méru An 3000 sous dôme bioclimatique futuriste ! 🛸", "🚀 Easter Egg: Méru Year 3000 beneath a futuristic bioclimatic dome! 🛸")
                                     city.id.contains("paris") -> AppStrings.tr("🗼 Easter Egg : Paris sous les nuages, la Tour Eiffel veille au grain ! 🥐", "🗼 Easter Egg: Above the clouds of Paris, the Eiffel Tower keeps watch! 🥐")
-                                    city.id.contains("meru") -> AppStrings.tr("🐚 Easter Egg : Méru est fièrement surnommée la « Capitale de la Nacre » ! ✨", "🐚 Easter Egg: Méru is proudly known as the 'Mother-of-Pearl Capital'! ✨")
+                                    city.id == "city_meru" -> AppStrings.tr("🐚 Easter Egg : Méru est fièrement surnommée la « Capitale de la Nacre » ! ✨", "🐚 Easter Egg: Méru is proudly known as the 'Mother-of-Pearl Capital'! ✨")
                                     else -> AppStrings.tr("✨ Easter Egg : Météo haute précision calculée avec passion pour $cName ! 🌤️", "✨ Easter Egg: High-precision weather crunched with care for $cName! 🌤️")
                                 }
                                 showEggMessage = true

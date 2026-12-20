@@ -3639,6 +3639,8 @@ class ExampleUnitTest {
           !it.titleEn.isNullOrBlank() && !it.releaseDateEn.isNullOrBlank() && !it.changesEn.isNullOrEmpty()
         }
       )
+      val nanFeels = fr.meteomeru.app.ui.components.computeMovingFeelsLikeAt25Kmh(Double.NaN, 10.0, 0.0, 0.0)
+      assertTrue("computeMovingFeelsLikeAt25Kmh must not crash on NaN", nanFeels.isNaN())
     } finally {
       fr.meteomeru.app.util.AppStrings.currentLanguage = prevLang
     }

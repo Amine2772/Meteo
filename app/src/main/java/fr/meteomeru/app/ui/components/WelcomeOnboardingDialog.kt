@@ -107,7 +107,8 @@ fun WelcomeOnboardingDialog(
     onUnitsPresetChange: (TemperatureUnit, WindSpeedUnit) -> Unit,
     onRequestGpsPermission: () -> Unit,
     onComplete: (chosenCities: List<CityLocation>, selectGps: Boolean) -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    initialCities: List<CityLocation> = emptyList()
 ) {
     val ext = LocalExtendedColors.current
     val focusManager = LocalFocusManager.current
@@ -115,33 +116,63 @@ fun WelcomeOnboardingDialog(
     val presets = if (english) ONBOARDING_EN_PRESETS else ONBOARDING_FR_PRESETS
 
     var activeLanguage by remember(initialLanguage) { mutableStateOf(initialLanguage) }
+    val defaultCity = if (initialLanguage.resolveIsEnglish()) ONBOARDING_EN_PRESETS.first() else CityLocation.MERU
     var selectedCities by remember {
-        mutableStateOf(listOf(if (initialLanguage.resolveIsEnglish()) ONBOARDING_EN_PRESETS.first() else CityLocation.MERU))
+        mutableStateOf(
+            initialCities.filter { !it.isGps }.distinctBy { it.id }.ifEmpty { listOf(defaultCity) }
+        )
     }
-    var hasUserEditedSelection by remember { mutableStateOf(false) }
+    var hasUserEditedSelection by remember { mutableStateOf(initialCities.any { !it.isGps }) }
     var useGpsAsStart by remember { mutableStateOf(isGpsPermissionGranted) }
+    var pendingGpsEnable by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var remoteResults by remember { mutableStateOf<List<CityLocation>>(emptyList()) }
     var isSearchingRemote by remember { mutableStateOf(false) }
 
-    val allLocalPool = remember {
-        CityLocation.DEFAULT_PRESETS + CityLocation.POPULAR_FRENCH_CITIES + ONBOARDING_EN_PRESETS + CityLocation.EASTER_EGG_CITIES
+    LaunchedEffect(initialLanguage) {
+        if (!hasUserEditedSelection) {
+            selectedCities = listOf(if (initialLanguage.resolveIsEnglish()) ONBOARDING_EN_PRESETS.first() else CityLocation.MERU)
+        }
     }
 
-    LaunchedEffect(searchQuery) {
+    LaunchedEffect(isGpsPermissionGranted) {
+        if (pendingGpsEnable && isGpsPermissionGranted) {
+            useGpsAsStart = true
+            pendingGpsEnable = false
+        } else if (!isGpsPermissionGranted && useGpsAsStart) {
+            useGpsAsStart = false
+        }
+    }
+
+    val allLocalPool = remember(english) {
+        if (english) {
+            ONBOARDING_EN_PRESETS + CityLocation.DEFAULT_PRESETS + CityLocation.POPULAR_FRENCH_CITIES + CityLocation.EASTER_EGG_CITIES
+        } else {
+            CityLocation.DEFAULT_PRESETS + CityLocation.POPULAR_FRENCH_CITIES + ONBOARDING_EN_PRESETS + CityLocation.EASTER_EGG_CITIES
+        }
+    }
+
+    val searchGenRef = remember { IntArray(1) }
+    LaunchedEffect(searchQuery, english) {
+        val myGen = ++searchGenRef[0]
         val q = searchQuery.trim()
         if (q.length < 2) {
             remoteResults = emptyList()
             isSearchingRemote = false
             return@LaunchedEffect
         }
+        remoteResults = emptyList()
         isSearchingRemote = true
         delay(250L)
-        remoteResults = try {
+        val fetched = try {
             CitySearchEngine.searchRemoteCities(q)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Exception) {
             emptyList()
-        } finally {
+        }
+        if (searchGenRef[0] == myGen) {
+            remoteResults = fetched
             isSearchingRemote = false
         }
     }
@@ -356,10 +387,15 @@ fun WelcomeOnboardingDialog(
                                 RoundedCornerShape(14.dp)
                             )
                             .clickable {
-                                if (!isGpsPermissionGranted) {
+                                if (useGpsAsStart) {
+                                    pendingGpsEnable = false
+                                    useGpsAsStart = false
+                                } else if (isGpsPermissionGranted) {
+                                    useGpsAsStart = true
+                                } else {
+                                    pendingGpsEnable = true
                                     onRequestGpsPermission()
                                 }
-                                useGpsAsStart = !useGpsAsStart
                             }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,

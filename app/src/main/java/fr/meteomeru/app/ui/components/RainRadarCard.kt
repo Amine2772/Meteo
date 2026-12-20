@@ -483,8 +483,8 @@ fun RainRadarCard(
                                             if (cumulativeZoom >= 1.30f && zoom < RainViewerService.MAX_MAP_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 zoom++
-                                                panOffsetX = (panOffsetX * 1.4f).coerceIn(-maxPan, maxPan)
-                                                panOffsetY = (panOffsetY * 1.4f).coerceIn(-maxPan, maxPan)
+                                                panOffsetX = (panOffsetX * 2.0f).coerceIn(-maxPan, maxPan)
+                                                panOffsetY = (panOffsetY * 2.0f).coerceIn(-maxPan, maxPan)
                                                 cumulativeZoom = 1f
                                             } else if (cumulativeZoom <= 0.76f && zoom > RainViewerService.MIN_RADAR_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

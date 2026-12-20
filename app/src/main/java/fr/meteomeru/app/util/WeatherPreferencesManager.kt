@@ -199,11 +199,19 @@ object WeatherPreferencesManager {
             } else {
                 val hasExistingSettings = prefs.contains(KEY_THEME_MODE) ||
                     prefs.contains(KEY_WEATHER_SOURCE) ||
-                    prefs.contains(KEY_TEMP_UNIT)
+                    prefs.contains(KEY_TEMP_UNIT) ||
+                    prefs.contains(KEY_WIND_UNIT) ||
+                    prefs.contains(KEY_PRESSURE_UNIT) ||
+                    appContext.getSharedPreferences("meteo_meru_ui_prefs", Context.MODE_PRIVATE).all.isNotEmpty()
                 val hasExistingFavs = appContext
                     .getSharedPreferences("meteo_meru_city_favorites", Context.MODE_PRIVATE)
                     .contains("saved_favorite_cities")
-                hasExistingSettings || hasExistingFavs
+                val isLegacyExistingUser = hasExistingSettings || hasExistingFavs
+                if (!isLegacyExistingUser) {
+                    // Persist false immediately so toggling units during onboarding never triggers a premature skip
+                    prefs.edit { putBoolean(KEY_ONBOARDING_COMPLETED, false) }
+                }
+                isLegacyExistingUser
             }
 
             _unitsFlow.update { cur ->

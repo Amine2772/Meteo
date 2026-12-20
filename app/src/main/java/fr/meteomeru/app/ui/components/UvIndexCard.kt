@@ -185,8 +185,8 @@ fun UvIndexCard(
     val ext = LocalExtendedColors.current
     val cardBg = ext.cardBackground
     val cardBorder = ext.cardBorder
-    val uvAvailable = !isDay || airQuality.isUvAvailable
-    val uvValue = if (!isDay) 0.0 else airQuality.uvIndex
+    val uvAvailable = !isDay || (airQuality.isUvAvailable && airQuality.uvIndex.isFinite())
+    val uvValue = if (!isDay || !airQuality.uvIndex.isFinite()) 0.0 else airQuality.uvIndex
     val maxUvAvailable = todayForecast?.isUvMaxAvailable ?: false
     val maxUv = todayForecast?.uvIndexMax ?: 0.0
     val isEn = isEnglish()

@@ -327,7 +327,10 @@ internal fun SettingsAlertsNotificationCard() {
                     )
                     NotificationSubToggleRow(
                         title = tr("Pluie imminente dans l'heure", "Imminent Rain Next Hour"),
-                        subtitle = tr("Prévient avant une averse ou pluie modérée (≥ 55%)", "Notifies before a shower or moderate rain (≥ 55%)"),
+                        subtitle = tr(
+                            "Prévient dès qu'une averse (≥ 0,15 mm/15 min ou ≥ 65 %) approche",
+                            "Notifies when rain approaches (≥ 0.15 mm/15m or ≥ 65%)"
+                        ),
                         checked = rainEnabled,
                         testTag = "toggle_alert_rain",
                         onCheckedChange = {

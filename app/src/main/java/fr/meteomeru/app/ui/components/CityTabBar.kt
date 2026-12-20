@@ -27,6 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.firstOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +92,9 @@ fun CityTabBar(
     // Scroll ONLY if the selected tab is actually outside the visible viewport so index 0 ("GPS") stays 100% visible
     LaunchedEffect(selectedCityIndex, cities.size) {
         if (selectedCityIndex in cities.indices) {
+            if (listState.layoutInfo.visibleItemsInfo.isEmpty()) {
+                snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }.firstOrNull { it }
+            }
             val layoutInfo = listState.layoutInfo
             val visibleItems = layoutInfo.visibleItemsInfo
             if (visibleItems.isEmpty()) return@LaunchedEffect

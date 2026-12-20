@@ -833,7 +833,9 @@ fun CityFavoritesDialog(
                                         }
                                     }
                                     Text(
-                                        text = "${suggestion.department} • ${suggestion.postalCode}",
+                                        text = listOf(suggestion.localizedDepartment(), suggestion.postalCode)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" • "),
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1228,7 +1230,9 @@ fun CityFavoritesDialog(
                                             }
                                         }
                                         Text(
-                                            text = "${suggestion.department} • ${suggestion.postalCode}",
+                                            text = listOf(suggestion.localizedDepartment(), suggestion.postalCode)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" • "),
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,

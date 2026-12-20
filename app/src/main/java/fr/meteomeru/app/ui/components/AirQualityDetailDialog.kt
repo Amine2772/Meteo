@@ -220,8 +220,18 @@ fun AirQualityDetailDialog(
                     )
                 )
 
-                val uvFormatted = String.format(AppStrings.locale, "%.1f", airQuality.uvIndex.coerceAtLeast(0.0))
-                val uvAdvice = when {
+                val uvAvailable = airQuality.isUvAvailable && airQuality.uvIndex.isFinite()
+                val uvFormatted = if (uvAvailable) {
+                    String.format(AppStrings.locale, "%.1f", airQuality.uvIndex.coerceAtLeast(0.0))
+                } else {
+                    tr("N/D", "N/A")
+                }
+                val uvAdvice = if (!uvAvailable) {
+                    tr(
+                        "Indice UV momentanément indisponible.",
+                        "UV index temporarily unavailable."
+                    )
+                } else when {
                     airQuality.uvIndex < 0.5 -> tr(
                         "Rayonnement UV nul (nuit ou soleil très bas).",
                         "No UV radiation (night or very low sun)."

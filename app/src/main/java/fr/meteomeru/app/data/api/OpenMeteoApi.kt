@@ -386,7 +386,8 @@ object NoaaSpaceWeatherService {
             val latestKp = estimatedMatches.last()
             // 1-minute planetary_k_index_1m feed: 24h = 1440 samples (was 360 = 6h)
             val max24h = estimatedMatches.takeLast(1440).maxOrNull() ?: latestKp
-            val latestTs = TIME_TAG_REGEX.findAll(body).lastOrNull()?.groupValues?.getOrNull(1)
+            val tailIdx = body.lastIndexOf("\"time_tag\"").coerceAtLeast(0)
+            val latestTs = TIME_TAG_REGEX.find(body, tailIdx)?.groupValues?.getOrNull(1)
             return Triple(latestKp, max24h, latestTs)
         }
 
@@ -399,7 +400,8 @@ object NoaaSpaceWeatherService {
         if (objValues.isNotEmpty()) {
             val latestKp = objValues.last()
             val max24h = objValues.takeLast(8).maxOrNull() ?: latestKp
-            val latestTs = TIME_TAG_REGEX.findAll(body).lastOrNull()?.groupValues?.getOrNull(1)
+            val tailIdx = body.lastIndexOf("\"time_tag\"").coerceAtLeast(0)
+            val latestTs = TIME_TAG_REGEX.find(body, tailIdx)?.groupValues?.getOrNull(1)
             return Triple(latestKp, max24h, latestTs)
         }
         return null

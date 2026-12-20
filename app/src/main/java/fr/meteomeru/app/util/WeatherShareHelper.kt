@@ -43,12 +43,16 @@ object WeatherShareHelper {
                 val bitmap = renderWeatherCardBitmap(city, report, units)
                 try {
                     val dir = File(context.cacheDir, "shared_weather").apply { mkdirs() }
+                    val cutoffMs = System.currentTimeMillis() - 3600_000L
                     dir.listFiles()?.forEach { stale ->
-                        if (stale.isFile) runCatching { stale.delete() }
+                        if (stale.isFile && stale.lastModified() < cutoffMs) {
+                            runCatching { stale.delete() }
+                        }
                     }
-                    val outFile = File(dir, "meteo_${city.id.replace(SAFE_FILENAME_REGEX, "_")}.png")
-                    FileOutputStream(outFile).use { fos ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                    val safeId = city.id.replace(SAFE_FILENAME_REGEX, "_")
+                    val outFile = File(dir, "meteo_${safeId}_${System.currentTimeMillis()}.png")
+                    FileOutputStream(outFile).buffered().use { fos ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
                     }
                     outFile
                 } finally {

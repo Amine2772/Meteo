@@ -89,7 +89,6 @@ class MainActivity : ComponentActivity() {
     window.decorView.post {
       fr.meteomeru.app.data.api.NetworkClient.prewarmDnsAsync()
       lifecycleScope.launch(Dispatchers.IO) {
-        fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appContext)
         WeatherPreferencesManager.init(appContext)
         DynamicWeatherIconManager.init(appContext)
         WeatherSoundscapeManager.init(appContext)

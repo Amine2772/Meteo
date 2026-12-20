@@ -109,7 +109,12 @@ fun computeMovingFeelsLikeAt25Kmh(
     windSpeedKmh: Double,
     currentPrecipMm: Double,
     rain24hSumMm: Double
-): Int {
+): Double {
+    if (!temperatureC.isFinite() || !windSpeedKmh.isFinite()) {
+        return Double.NaN
+    }
+    val safePrecip = if (currentPrecipMm.isFinite()) currentPrecipMm else 0.0
+    val safeRain24 = if (rain24hSumMm.isFinite()) rain24hSumMm else 0.0
     val effectiveWindKmh = (windSpeedKmh * 0.65 + 25.0).coerceAtLeast(25.0)
     // Environment Canada / Météo-France wind-chill equation is physically valid ONLY for T <= 10°C.
     // Above 10°C, the formula inverts and falsely makes hot weather feel warmer; apply mild convective cooling instead.
@@ -124,11 +129,11 @@ fun computeMovingFeelsLikeAt25Kmh(
         temperatureC - coolingAt10 * taper * 0.65
     }
     val wetPenalty = when {
-        currentPrecipMm >= 0.2 -> 2.2
-        currentPrecipMm >= 0.1 || rain24hSumMm >= 5.0 -> 1.4
+        safePrecip >= 0.2 -> 2.2
+        safePrecip >= 0.1 || safeRain24 >= 5.0 -> 1.4
         else -> 0.0
     }
-    return (baseFeelsLike - wetPenalty).roundToInt()
+    return baseFeelsLike - wetPenalty
 }
 
 @Composable
@@ -582,15 +587,16 @@ fun WindCompassView(
                             modifier = Modifier.size(11.dp)
                         )
                         Spacer(modifier = Modifier.width(2.5.dp))
-                        Text(
+                        AutoResizedText(
                             text = tr(
-                                "Ressenti ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)} : ${WeatherFormatters.formatTemperature(movingFeelsLike25.toDouble(), units.temperature, showUnitSymbol = true)}",
-                                "Feels at ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)}: ${WeatherFormatters.formatTemperature(movingFeelsLike25.toDouble(), units.temperature, showUnitSymbol = true)}"
+                                "Ressenti ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)} : ${WeatherFormatters.formatTemperature(movingFeelsLike25, units.temperature, showUnitSymbol = true)}",
+                                "Feels at ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)}: ${WeatherFormatters.formatTemperature(movingFeelsLike25, units.temperature, showUnitSymbol = true)}"
                             ),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
+                            minFontSize = 8.sp,
                             color = ext.textPrimary,
                             maxLines = 1,
                             softWrap = false

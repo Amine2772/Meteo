@@ -506,8 +506,9 @@ fun MetricsDewVisibilityRow(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.width(4.dp))
+                        val spreadSign = if (dewPointDifference >= 0.05) "-" else ""
                         AutoResizedText(
-                            text = tr("écart : -", "spread: -") + WeatherFormatters.formatTemperatureDelta(dewPointDifference, units.temperature, decimals = 1, includeSign = false),
+                            text = tr("écart : $spreadSign", "spread: $spreadSign") + WeatherFormatters.formatTemperatureDelta(dewPointDifference, units.temperature, decimals = 1, includeSign = false),
                             style = MaterialTheme.typography.labelSmall,
                             minFontSize = 8.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

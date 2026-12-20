@@ -287,7 +287,7 @@ fun WeatherAtmosphere3DView(
         // - 13.5 ms step prevents dropping to 30 fps under minor 60 Hz jitter
         // - calm sky scenes use a 24 ms step with 30 ms yield (eliminating the 62 ms double-sleep jump).
         val minStepNanos = if (scene.requiresHighFps) 13_500_000L else 24_000_000L
-        val idleYieldMs = if (scene.requiresHighFps) 8L else 30L
+        val idleYieldMs = if (scene.requiresHighFps) 0L else 24L
         var lastFrameNanos = 0L
         while (true) {
             if (idleYieldMs > 0L) {
@@ -300,7 +300,7 @@ fun WeatherAtmosphere3DView(
                     val deltaNanos = frameNanos - lastFrameNanos
                     if (deltaNanos >= minStepNanos) {
                         val dtSec = (deltaNanos / 1_000_000_000f).coerceIn(0f, 0.064f)
-                        clockSecondsState.floatValue = (clockSecondsState.floatValue + dtSec) % 3600f
+                        clockSecondsState.floatValue += dtSec
                         lastFrameNanos = frameNanos
                     }
                 }

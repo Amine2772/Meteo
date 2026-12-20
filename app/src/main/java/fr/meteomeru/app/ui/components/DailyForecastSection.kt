@@ -377,7 +377,7 @@ private fun DailyItemRow(
                     textAlign = TextAlign.End,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.width(30.dp)
+                    modifier = Modifier.width(36.dp)
                 )
 
                 Spacer(
@@ -389,8 +389,10 @@ private fun DailyItemRow(
                             val trackCorner = CornerRadius(size.height / 2f, size.height / 2f)
 
                             onDrawBehind {
-                                val sr = animatedStartRatio.value.coerceIn(0f, 1f)
-                                val er = animatedEndRatio.value.coerceIn(sr, 1f)
+                                val rawSr = animatedStartRatio.value
+                                val rawEr = animatedEndRatio.value
+                                val sr = if (rawSr.isFinite()) rawSr.coerceIn(0f, 1f) else 0f
+                                val er = if (rawEr.isFinite()) rawEr.coerceIn(sr, 1f) else sr
                                 val barWidth = (size.width * (er - sr)).coerceAtLeast(size.height)
                                 val safeStart = (size.width * sr).coerceAtMost((size.width - barWidth).coerceAtLeast(0f))
                                 drawRoundRect(
@@ -416,7 +418,7 @@ private fun DailyItemRow(
                     ),
                     minFontSize = 9.5.sp,
                     color = ext.textPrimary,
-                    modifier = Modifier.width(30.dp),
+                    modifier = Modifier.width(36.dp),
                     maxLines = 1,
                     softWrap = false
                 )

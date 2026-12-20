@@ -99,9 +99,10 @@ object LocalBarometerSensorHelper {
         }.getOrNull() ?: return
         val sensor = sm.getDefaultSensor(Sensor.TYPE_PRESSURE) ?: return
 
-        val medianHpa = withTimeoutOrNull(BURST_TIMEOUT_MS) {
+        val collected = ArrayList<Float>(BURST_SAMPLE_COUNT)
+        val collectedLock = Any()
+        val burstMedianHpa = withTimeoutOrNull(BURST_TIMEOUT_MS) {
             suspendCancellableCoroutine<Double?> { cont ->
-                val collected = ArrayList<Float>(BURST_SAMPLE_COUNT)
                 val listener = object : SensorEventListener {
                     override fun onSensorChanged(event: SensorEvent?) {
                         if (!cont.isActive) {
@@ -109,12 +110,16 @@ object LocalBarometerSensorHelper {
                             return
                         }
                         val hpa = event?.values?.firstOrNull() ?: return
-                        if (hpa.isFinite() && hpa in MIN_VALID_HPA..MAX_VALID_HPA) {
-                            collected.add(hpa)
+                        val shouldFinish = synchronized(collectedLock) {
+                            if (hpa.isFinite() && hpa in MIN_VALID_HPA..MAX_VALID_HPA) {
+                                collected.add(hpa)
+                            }
+                            collected.size >= BURST_SAMPLE_COUNT
                         }
-                        if (collected.size >= BURST_SAMPLE_COUNT && cont.isActive) {
+                        if (shouldFinish && cont.isActive) {
                             runCatching { sm.unregisterListener(this) }
-                            cont.resume(computeMedianValidPressure(collected))
+                            val snapshot = synchronized(collectedLock) { collected.toList() }
+                            cont.resume(computeMedianValidPressure(snapshot))
                         }
                     }
 
@@ -135,6 +140,9 @@ object LocalBarometerSensorHelper {
                     cont.resume(null)
                 }
             }
+        }
+        val medianHpa = burstMedianHpa ?: synchronized(collectedLock) {
+            if (collected.isNotEmpty()) computeMedianValidPressure(collected.toList()) else null
         } ?: return
 
         val prev = _readingFlow.value

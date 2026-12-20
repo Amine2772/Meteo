@@ -80,6 +80,19 @@ class WeatherAlertWorker(
         WeatherPreferencesManager.init(ctx)
         WeatherNotificationPrefs.init(ctx)
 
+        val alertsEnabled = WeatherNotificationPrefs.alertsEnabledFlow.value
+        val hasActiveWidgets = runCatching {
+            androidx.glance.appwidget.GlanceAppWidgetManager(ctx)
+                .getGlanceIds(fr.meteomeru.app.widget.MeteoMeruGlanceWidget::class.java)
+                .isNotEmpty()
+        }.getOrDefault(false)
+        if (!alertsEnabled && !hasActiveWidgets) {
+            runCatching {
+                androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork(WeatherNotificationScheduler.UNIQUE_WORK_NAME)
+            }
+            return Result.success()
+        }
+
         return try {
             val cities = CityFavoritesManager.getFavoriteCities(ctx)
             val preferredWidgetCityId = WeatherPreferencesManager.getWidgetAlertCityId(ctx)

@@ -621,17 +621,24 @@ object LightPollutionAtlasService {
         }
     }
 
+    @Volatile
+    private var skipUnpublishedYear2025 = false
+
     private suspend fun obtainTile(tileX: Int, tileY: Int): DecodedTile? {
         val key = "${tileX}_${tileY}"
         synchronized(tileLock) { tileCache[key] }?.let { return it }
         for (year in ATLAS_YEARS) {
+            if (year == 2025 && skipUnpublishedYear2025) continue
             when (val result = downloadTile(year, tileX, tileY)) {
                 is TileDownload.Ok -> {
                     val decoded = DecodedTile(key, tileX, tileY, year, result.data)
                     synchronized(tileLock) { tileCache[key] = decoded }
                     return decoded
                 }
-                TileDownload.NotFound -> continue // newest year not published yet → previous year
+                TileDownload.NotFound -> {
+                    if (year == 2025) skipUnpublishedYear2025 = true
+                    continue // newest year not published yet → previous year
+                }
                 TileDownload.Failed -> return null
             }
         }

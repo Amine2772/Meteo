@@ -105,7 +105,6 @@ object WeatherWidgetUpdater {
             val snapshot = buildSnapshot(city, report)
             persistSnapshot(appContext, snapshot)
             MeteoMeruGlanceWidget().updateAll(appContext)
-            MeteoQuickSettingsTileService.requestTileUpdate(appContext)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (_: Exception) {

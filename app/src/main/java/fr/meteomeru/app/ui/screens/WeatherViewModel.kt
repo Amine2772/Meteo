@@ -790,8 +790,16 @@ class WeatherViewModel @JvmOverloads constructor(
         val existingReport = _cityReports.value[city.id]
         val shouldBypassTtl = forceRefresh || bypassCacheTtl
 
-        // Stale-While-Revalidate (10 min TTL): skip network fetch when data for this city + source is still fresh
-        if (existingReport != null && existingReport.activeSource == targetSource) {
+        // Stale-While-Revalidate (10 min TTL): skip network fetch when data for this city + effective source is still fresh
+        val effectiveExpectedSource = if (
+            targetSource == WeatherSource.AROME_HD &&
+            !fr.meteomeru.app.data.repository.WeatherRepository.isMetropolitanFrance(city)
+        ) {
+            WeatherSource.BEST_MATCH
+        } else {
+            targetSource
+        }
+        if (existingReport != null && existingReport.activeSource == effectiveExpectedSource) {
             val effectiveTimestamp = maxOf(
                 lastFetchTimes[cacheKey] ?: 0L,
                 existingReport.cacheTimestamp ?: 0L
@@ -983,10 +991,23 @@ class WeatherViewModel @JvmOverloads constructor(
             .ifEmpty { listOf(CityLocation.MERU) }
         val gpsEntry = _currentGpsLocation.value ?: CityLocation.GPS_LOCATION
         val finalList = listOf(gpsEntry) + fixed
+        val keptIds = finalList.map { it.id }.toSet()
+        activeFetchJobs.entries.toList().forEach { (key, job) ->
+            val cityId = key.substringBefore("|")
+            if (cityId !in keptIds) {
+                job.cancel()
+                if (activeFetchJobs.remove(key, job)) {
+                    activeForcedFetchKeys.remove(key)
+                }
+            }
+        }
+        _cityReports.value = _cityReports.value.filterKeys { it in keptIds }
+        _cityErrors.value = _cityErrors.value.filterKeys { it in keptIds }
+        _modelComparisons.value = _modelComparisons.value.filterKeys { it in keptIds }
         _cities.value = finalList
         CityFavoritesManager.saveFavoriteCitiesAsync(appCtx, finalList)
         fr.meteomeru.app.util.WeatherPreferencesManager.setOnboardingCompleted(appCtx, true)
-        val targetIdx = if (selectGps) 0 else 1
+        val targetIdx = if (selectGps && _isGpsPermissionGranted.value) 0 else 1
         selectCityIndex(targetIdx, appCtx)
     }
 
@@ -1066,7 +1087,19 @@ class WeatherViewModel @JvmOverloads constructor(
             citySwitchFetchJob?.cancel()
             manualGpsRefreshJob?.cancel()
             // Drop cached reports, stale errors & fallback flags belonging to the previous model
-            val keptReports = _cityReports.value.filterValues { it.activeSource == source }
+            val keptReports = _cityReports.value.filterValues { report ->
+                val city = _cities.value.firstOrNull { it.id == report.cityName || it.localizedDisplayName() == report.cityName }
+                val expected = if (
+                    source == WeatherSource.AROME_HD &&
+                    city != null &&
+                    !fr.meteomeru.app.data.repository.WeatherRepository.isMetropolitanFrance(city)
+                ) {
+                    WeatherSource.BEST_MATCH
+                } else {
+                    source
+                }
+                report.activeSource == expected || (source == WeatherSource.AROME_HD && report.activeSource == WeatherSource.BEST_MATCH)
+            }
             if (keptReports.size != _cityReports.value.size) {
                 _cityReports.value = keptReports
             }

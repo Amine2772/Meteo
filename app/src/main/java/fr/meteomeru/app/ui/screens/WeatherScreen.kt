@@ -364,7 +364,7 @@ fun WeatherScreen(
             }
     }
 
-    LaunchedEffect(selectedCityIndex, cities.size, isCitiesInitialized) {
+    LaunchedEffect(selectedCityIndex, cities.size, cities.getOrNull(selectedCityIndex)?.id, isCitiesInitialized) {
         if (selectedCityIndex !in cities.indices) return@LaunchedEffect
         val targetId = cities.getOrNull(selectedCityIndex)?.id
         val isColdInitialSnap = isCitiesInitialized && !hasAppliedInitialRestore
@@ -971,7 +971,8 @@ fun WeatherScreen(
                                         isPagerScrolling ||
                                         showSettingsDialog ||
                                         showCityFavoritesDialog ||
-                                        showAirQualityDetails
+                                        showAirQualityDetails ||
+                                        showOnboarding
                                 }
                             }
 
@@ -1145,6 +1146,7 @@ fun WeatherScreen(
                     initialLanguage = appLanguage,
                     initialUnits = units,
                     isGpsPermissionGranted = isGpsPermissionGranted,
+                    initialCities = if (forceShowOnboarding) cities.filter { !it.isGps } else emptyList(),
                     onLanguageChange = { lang ->
                         WeatherPreferencesManager.setAppLanguage(context, lang)
                     },

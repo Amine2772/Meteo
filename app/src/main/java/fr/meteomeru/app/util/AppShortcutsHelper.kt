@@ -68,15 +68,21 @@ object AppShortcutsHelper {
                 val tempLabel = report?.let {
                     WeatherFormatters.formatTemperature(it.current.temperature, units.temperature)
                 }
-                val shortLabel = if (tempLabel != null) "${city.localizedDisplayName()} • $tempLabel" else city.localizedDisplayName()
+                val displayName = city.localizedDisplayName()
+                val shortLabel = if (tempLabel != null) {
+                    val suffix = " • $tempLabel"
+                    "${displayName.take((24 - suffix.length).coerceAtLeast(4))}$suffix"
+                } else {
+                    displayName.take(24)
+                }
                 specs.add(
                     ShortcutSpec(
                         id = "shortcut_city_${city.id}",
-                        shortLabel = shortLabel.take(24),
+                        shortLabel = shortLabel,
                         longLabel = if (tempLabel != null) {
-                            "${city.localizedDisplayName()} ($tempLabel)"
+                            "$displayName ($tempLabel)"
                         } else {
-                            AppStrings.tr("Météo ${city.localizedDisplayName()}", "${city.localizedDisplayName()} weather")
+                            AppStrings.tr("Météo $displayName", "$displayName weather")
                         },
                         cityId = city.id
                     )
@@ -93,9 +99,8 @@ object AppShortcutsHelper {
     ) {
         val appCtx = context.applicationContext ?: context
         val specs = buildShortcutSpecs(cities, reports, units)
-        val sig = specs.joinToString("|") { "${it.id}:${it.shortLabel}:${it.cityId}:${it.sectionKey}" }
+        val sig = specs.joinToString("|") { "${it.id}:${it.shortLabel}:${it.longLabel}:${it.cityId}:${it.sectionKey}" }
         if (sig == lastPublishedSignature) return
-        lastPublishedSignature = sig
 
         ioScope.launch {
             runCatching {
@@ -114,6 +119,7 @@ object AppShortcutsHelper {
                         .build()
                 }
                 ShortcutManagerCompat.setDynamicShortcuts(appCtx, shortcuts)
+                lastPublishedSignature = sig
             }
         }
     }

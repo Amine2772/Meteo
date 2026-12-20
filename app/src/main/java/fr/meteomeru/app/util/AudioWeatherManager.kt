@@ -774,7 +774,7 @@ object AudioWeatherManager {
                 }
             } ?: SoundscapeMixProfile.fromPreset(resolvedAmbiance, resolvedAcoustics)
 
-            if (dirtySnapshot.isEmpty() || KEY_MANUAL_AMBIANCE !in dirtySnapshot || KEY_RUNTIME_ACOUSTICS !in dirtySnapshot) {
+            if (KEY_MANUAL_AMBIANCE !in dirtySnapshot && KEY_RUNTIME_ACOUSTICS !in dirtySnapshot && KEY_AUTO_SYNC !in dirtySnapshot) {
                 applyProfile(initialProfile)
             }
 
@@ -810,6 +810,8 @@ object AudioWeatherManager {
         } else {
             val nextStatus = if (enabled) AudioPlaybackStatus.PAUSED_BACKGROUND else AudioPlaybackStatus.IDLE
             _playbackStatusFlow.value = nextStatus
+            activeRenderJob?.cancel()
+            silenceTrackImmediate()
             ioScope.launch {
                 stopEngineLocked(
                     abandonFocus = true,
