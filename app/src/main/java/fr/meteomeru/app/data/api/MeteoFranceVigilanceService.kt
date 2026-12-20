@@ -11,6 +11,8 @@ import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
 import fr.meteomeru.app.util.AppStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -393,11 +395,11 @@ object MeteoFranceVigilanceService {
         cityName: String
     ): VigilanceFetchResult {
         // Run both official sources concurrently (cuts vigilance latency ~40-50% inside 4.5s timeout)
-        val (openDataResult, meteoAlarmResult) = kotlinx.coroutines.coroutineScope {
-            val openDataDeferred = kotlinx.coroutines.async {
+        val (openDataResult, meteoAlarmResult) = coroutineScope {
+            val openDataDeferred = async {
                 fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null)
             }
-            val meteoAlarmDeferred = kotlinx.coroutines.async {
+            val meteoAlarmDeferred = async {
                 fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null)
             }
             openDataDeferred.await() to meteoAlarmDeferred.await()
