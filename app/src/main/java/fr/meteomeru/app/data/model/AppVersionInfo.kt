@@ -26,6 +26,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.7.1",
+            buildNumber = 31,
+            releaseDate = "20 Décembre 2026",
+            releaseDateEn = "December 20, 2026",
+            title = "Audit Complet v4 : Traduction 100 % Temps Réel, Correctifs Stabilité & Perf 120 Hz",
+            titleEn = "Full Audit v4: 100% Real-Time Localization, Stability Fixes & 120 Hz Perf",
+            isMajor = false,
+            changes = listOf(
+                "🔵 [TRADUCTION] Bascule FR ↔ EN instantanée sur toutes les villes, caches Room, widget Glance, tuile rapide, raccourcis, canaux de notification (sécurisés en processus froid), géocodage et heures locales (HH:mm / HH'h'mm)",
+                "🟢 [QUALITÉ] Historique des 31 versions 100 % bilingue, échelle pollens RAEP corrigée (grains/m³), grammaire astronomie/vigilances affinée et unités respectées (mph / °F)",
+                "🔴 [STABILITÉ] Correctifs Onboarding (GPS, annulation recherche, replay favoris, anti-skip), bug DST lever soleil, balade calme contiguë, gardes NaN (boussole vélo, UV, courbes), fallback RAM GPS, baromètre et partage PNG horodaté",
+                "⚡ [PERFORMANCE] Vigilances Météo-France/MeteoAlarm en parallèle, réutilisation /v1/forecast, cache 404 VIIRS 2025, scan NOAA optimisé, doublon tuile supprimé et affichage 360dp renforcé"
+            ),
+            changesEn = listOf(
+                "🔵 [LOCALIZATION] Instant live FR ↔ EN switching across all cities, Room caches, Glance widget, Quick Settings tile, shortcuts, cold-process-safe notification channels, geocoding, and local clock format (HH:mm / HH'h'mm)",
+                "🟢 [QUALITY] Complete 31-release bilingual changelog, fixed RAEP pollen scale (grains/m³), refined astronomy/warning grammar, and consistent user units (mph / °F)",
+                "🔴 [STABILITY] Fixed Onboarding (GPS sync, search cancellation, favorite-preserving replay, anti-skip), DST sunrise shift, contiguous calm-walk window, NaN guards (bike compass, UV, bars), GPS RAM fallback, partial barometer burst, and timestamped PNG share",
+                "⚡ [PERFORMANCE] Parallel Météo-France/MeteoAlarm warnings, reused /v1/forecast fallback, cached VIIRS 2025 404, faster NOAA tail scan, removed duplicate tile refresh, and 360dp layout polish"
+            )
+        ),
+        VersionRelease(
             version = "3.7.0",
             buildNumber = 30,
             releaseDate = "20 Décembre 2026",
