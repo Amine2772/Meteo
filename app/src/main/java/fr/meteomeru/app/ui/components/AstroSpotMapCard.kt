@@ -436,7 +436,7 @@ internal fun AstroSpotMapCard(
                     // Cardinal labels (N / S / E / O)
                     CardinalBadge(text = "N", modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp))
                     CardinalBadge(text = "S", modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
-                    CardinalBadge(text = "O", modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp))
+                    CardinalBadge(text = tr("O", "W"), modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp))
                     CardinalBadge(text = "E", modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp))
 
                     // Top-left scale pill
@@ -452,7 +452,7 @@ internal fun AstroSpotMapCard(
                         val halfRadiusStr = if (radiusKm % 2 == 0) {
                             "${radiusKm / 2}"
                         } else {
-                            String.format(Locale.FRANCE, "%.1f", radiusKm / 2.0)
+                            String.format(AppStrings.locale, "%.1f", radiusKm / 2.0)
                         }
                         Text(
                             text = "$halfRadiusStr / $radiusKm km",
@@ -539,15 +539,16 @@ internal fun AstroSpotMapCard(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
+                                    val compassDir = activeSpot.localizedCompassDirection()
                                     text = if (isProbed) {
                                         tr(
-                                            "Point sondé • ${activeSpot.compassDirection} ($distStr)",
-                                            "Sampled point • ${activeSpot.compassDirection} ($distStr)"
+                                            "Point sondé • $compassDir ($distStr)",
+                                            "Sampled point • $compassDir ($distStr)"
                                         )
                                     } else {
                                         tr(
-                                            "Meilleur spot sombre • Cap ${activeSpot.compassDirection} ($distStr)",
-                                            "Best dark spot • Bearing ${activeSpot.compassDirection} ($distStr)"
+                                            "Meilleur spot sombre • Cap $compassDir ($distStr)",
+                                            "Best dark spot • Bearing $compassDir ($distStr)"
                                         )
                                     },
                                     style = MaterialTheme.typography.labelMedium.copy(
@@ -584,7 +585,8 @@ internal fun AstroSpotMapCard(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val latFmt = String.format(Locale.US, "%.5f", activeSpot.latitude)
                                     val lonFmt = String.format(Locale.US, "%.5f", activeSpot.longitude)
-                                    val geoUri = Uri.parse("geo:$latFmt,$lonFmt?q=$latFmt,$lonFmt(Spot+Astro)")
+                                    val spotTag = if (AppStrings.isEn) "Astro+Spot" else "Spot+Astro"
+                                    val geoUri = Uri.parse("geo:$latFmt,$lonFmt?q=$latFmt,$lonFmt($spotTag)")
                                     val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
                                         if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }

@@ -112,6 +112,7 @@ import fr.meteomeru.app.util.LocationServiceHelper
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherShareHelper
 import fr.meteomeru.app.util.WeatherSoundscapeManager
+import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -163,17 +164,10 @@ fun WeatherScreen(
     var easterEggToast by remember { mutableStateOf<String?>(null) }
     var topIconTapCount by remember { mutableIntStateOf(0) }
 
-    var lastDispatchedLanguage by remember { mutableStateOf<AppLanguage?>(null) }
-    LaunchedEffect(appLanguage, isPrefsInitialized) {
+    val isEnNow = isEnglish()
+    LaunchedEffect(isEnNow, isPrefsInitialized) {
         if (!isPrefsInitialized) return@LaunchedEffect
-        if (lastDispatchedLanguage == null) {
-            lastDispatchedLanguage = appLanguage
-            return@LaunchedEffect
-        }
-        if (lastDispatchedLanguage != appLanguage) {
-            lastDispatchedLanguage = appLanguage
-            viewModel.onLanguageChanged(context)
-        }
+        viewModel.syncResolvedLanguageIfChanged(context, isEnNow)
     }
 
     // Defer non-critical visual/audio work until after Hero Card commits frame 0
@@ -530,7 +524,7 @@ fun WeatherScreen(
         wasRefreshing = isRefreshing
     }
 
-    LaunchedEffect(isFirstFrameSettled, cities, activeCity.id, currentReport?.current?.temperature, units.temperature) {
+    LaunchedEffect(isFirstFrameSettled, cities, activeCity.id, currentReport?.current?.temperature, units.temperature, appLanguage) {
         if (!isFirstFrameSettled || cities.isEmpty()) return@LaunchedEffect
         delay(800)
         AppShortcutsHelper.syncShortcutsAsync(context, cities, cityReports, units)
@@ -650,12 +644,12 @@ fun WeatherScreen(
         val onNestedGestureActiveChangeCallback = remember { { active: Boolean -> isNestedGestureActive = active } }
         val onSelectSectionCallback = remember { { sectionIdx: Int -> activePageSelectSectionRef[0](sectionIdx) } }
         val onScrollToTopCallback = remember { { activePageScrollToTopRef[0]() } }
-        val onLogoTapCallback = remember(activeCity.id, activeCity.name) {
+        val onLogoTapCallback = remember(activeCity.id, activeCity.name, isEnNow) {
             {
                 topIconTapCount++
                 if (topIconTapCount % 4 == 0) {
                     easterEggToast = AppStrings.tr(
-                        "✨ Surprise Météo ${activeCity.name} ! Le ciel veille sur vous aujourd'hui 🌈",
+                        "✨ Surprise Météo ${activeCity.localizedDisplayName()} ! Le ciel veille sur vous aujourd'hui 🌈",
                         "✨ ${activeCity.localizedDisplayName()} Weather Surprise! Clear skies watch over you today 🌈"
                     )
                 } else {
@@ -663,7 +657,7 @@ fun WeatherScreen(
                 }
             }
         }
-        val onShareWeatherCallback: () -> Unit = remember(activeCity, currentReport, units, context, coroutineScope) {
+        val onShareWeatherCallback: () -> Unit = remember(activeCity, currentReport, units, context, coroutineScope, isEnNow) {
             {
                 val reportToShare = currentReport
                 if (reportToShare != null) {
@@ -683,7 +677,7 @@ fun WeatherScreen(
                     }
                 } else {
                     easterEggToast = AppStrings.tr(
-                        "Chargement de la météo de ${activeCity.name} en cours…",
+                        "Chargement de la météo de ${activeCity.localizedDisplayName()} en cours…",
                         "Loading weather for ${activeCity.localizedDisplayName()}…"
                     )
                 }
@@ -1062,12 +1056,12 @@ fun WeatherScreen(
                                     item(key = "${pageCity.id}_loading_or_error", contentType = "loading_or_error") {
                                         if (pageError != null) {
                                             ErrorCityCard(
-                                                cityName = pageCity.name,
+                                                cityName = pageCity.localizedDisplayName(),
                                                 message = pageError,
                                                 onRetry = onPageRetry
                                             )
                                         } else {
-                                            LoadingCityCard(cityName = pageCity.name)
+                                            LoadingCityCard(cityName = pageCity.localizedDisplayName())
                                         }
                                     }
                                 }
@@ -1109,7 +1103,7 @@ fun WeatherScreen(
                 if (reportForAqi != null) {
                     AirQualityDetailDialog(
                         airQuality = reportForAqi.airQuality,
-                        cityName = reportForAqi.cityName,
+                        cityName = activeCity.localizedDisplayName(),
                         onDismiss = { showAirQualityDetails = false }
                     )
                 }

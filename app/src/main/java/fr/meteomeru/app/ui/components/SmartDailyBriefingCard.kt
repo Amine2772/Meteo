@@ -108,7 +108,7 @@ object SmartOutfitAdvisor {
                 feelsC <= 9.5 -> SmartOutfitBadge(AppStrings.tr("Manteau", "Warm coat"), Icons.Rounded.Checkroom)
                 feelsC <= 16.5 -> SmartOutfitBadge(AppStrings.tr("Veste légère", "Light jacket"), Icons.Rounded.Checkroom)
                 feelsC <= 24.5 -> SmartOutfitBadge(AppStrings.tr("Tenue légère", "Light layers"), Icons.Rounded.Checkroom)
-                else -> SmartOutfitBadge(AppStrings.tr("Air respirant", "Breathable wear"), Icons.Rounded.WbSunny, isAlertTone = true)
+                else -> SmartOutfitBadge(AppStrings.tr("Tenue respirante", "Breathable wear"), Icons.Rounded.WbSunny, isAlertTone = true)
             }
         )
 
@@ -464,7 +464,7 @@ internal fun computeSmartWeatherAdvice(
         in 18..22 -> AppStrings.tr("Bonsoir", "Good evening")
         else -> AppStrings.tr("Bonne nuit", "Good night")
     }
-    val greeting = if (cityName.isNotBlank()) "$baseGreeting • $cityName" else "$baseGreeting !"
+    val greeting = if (cityName.isNotBlank()) "$baseGreeting • $cityName" else AppStrings.tr("$baseGreeting !", "$baseGreeting!")
 
     val temp = if (current.temperature.isFinite()) current.temperature.roundToInt() else 0
     val tempFmt = WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)
@@ -495,9 +495,10 @@ internal fun computeSmartWeatherAdvice(
             AppStrings.tr("Pluie en cours ($rainFmt mm)", "Raining now ($rainFmt mm)")
         }
         nextRainHour != null -> {
+            val formattedHour = WeatherFormatters.formatLocalizedHour(nextRainHour.hourLabel)
             AppStrings.tr(
-                "Averse à ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%)",
-                "Rain at ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%)"
+                "Averse à $formattedHour (${nextRainHour.precipitationProbability}%)",
+                "Rain at $formattedHour (${nextRainHour.precipitationProbability}%)"
             )
         }
         !current.isDay -> {
@@ -583,11 +584,11 @@ internal fun computeSmartWeatherAdvice(
                 current.isDay -> AppStrings.tr("Ciel couvert et ambiance paisible.", "Overcast sky and calm conditions.")
                 else -> AppStrings.tr("Nuit couverte et calme.", "Calm overcast night.")
             }
-            45, 48 -> AppStrings.tr("Visibilité réduite avec $descLower.", "Reduced visibility with $descLower.")
-            56, 57, 66, 67 -> AppStrings.tr("Vigilance verglas avec $descLower.", "Black ice caution with $descLower.")
-            51, 53, 55, 61, 63, 65, 80, 81, 82 -> AppStrings.tr("Temps humide avec $descLower.", "Wet weather with $descLower.")
-            71, 73, 75, 77, 85, 86 -> AppStrings.tr("Conditions hivernales avec $descLower.", "Wintry conditions with $descLower.")
-            95, 96, 99 -> AppStrings.tr("Temps instable et électrique avec $descLower.", "Unsettled thunderstorm conditions with $descLower.")
+            45, 48 -> AppStrings.tr("Visibilité réduite par du $descLower.", "Reduced visibility with $descLower.")
+            56, 57, 66, 67 -> AppStrings.tr("Vigilance verglas : $descLower.", "Black ice caution: $descLower.")
+            51, 53, 55, 61, 63, 65, 80, 81, 82 -> AppStrings.tr("Temps humide : $descLower.", "Wet weather with $descLower.")
+            71, 73, 75, 77, 85, 86 -> AppStrings.tr("Conditions hivernales : $descLower.", "Wintry conditions with $descLower.")
+            95, 96, 99 -> AppStrings.tr("Temps instable et électrique : $descLower.", "Unsettled stormy conditions: $descLower.")
             else -> AppStrings.tr("Conditions actuelles : $descLower.", "Current conditions: $descLower.")
         }
 
@@ -610,10 +611,11 @@ internal fun computeSmartWeatherAdvice(
                 )
             }
         } else if (nextRainHour != null) {
+            val formattedHour = WeatherFormatters.formatLocalizedHour(nextRainHour.hourLabel)
             append(
                 AppStrings.tr(
-                    " Risque d'averse attendu vers ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%).",
-                    " Shower risk expected around ${nextRainHour.hourLabel} (${nextRainHour.precipitationProbability}%)."
+                    " Risque d'averse attendu vers $formattedHour (${nextRainHour.precipitationProbability}%).",
+                    " Shower risk expected around $formattedHour (${nextRainHour.precipitationProbability}%)."
                 )
             )
         } else if (!current.isDay) {

@@ -401,7 +401,7 @@ fun SettingsDialog(
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = tr(
-                                                    "100 % gratuit • Sans publicité • AROME HD",
+                                                    "100 % gratuit • Sans publicité • AROME HD & ECMWF",
                                                     "100% Free • Ad-Free • AROME HD & ECMWF"
                                                 ),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
@@ -743,7 +743,7 @@ private fun StationAndCacheCard(
             kotlin.math.abs(activeCity.longitude),
             lonDir
         )
-        val stationSubtitle = listOf(activeCity.localizedDepartment(), activeCity.region, coordsLabel)
+        val stationSubtitle = listOf(activeCity.localizedDepartment(), activeCity.localizedRegion(), coordsLabel)
             .filter { it.isNotBlank() }
             .distinct()
             .joinToString(" • ")

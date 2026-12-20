@@ -40,12 +40,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.AudioAcousticsMode
 import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.WeatherAmbianceType
 import fr.meteomeru.app.util.WeatherIconType
 import fr.meteomeru.app.util.WeatherSoundscapeManager
+import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
 import kotlin.math.roundToInt
 
@@ -60,7 +62,8 @@ internal fun SettingsDynamicIconCard(
 
     val dynamicIcon by DynamicWeatherIconManager.currentIconFlow.collectAsStateWithLifecycle()
     val isAutoSync by DynamicWeatherIconManager.isAutoSyncFlow.collectAsStateWithLifecycle()
-    val liveConditionName = remember(currentWeatherCode, currentIsDay) {
+    val isEn = isEnglish()
+    val liveConditionName = remember(currentWeatherCode, currentIsDay, isEn) {
         WeatherFormatters.getWeatherDescription(currentWeatherCode, currentIsDay)
     }
 
@@ -251,7 +254,9 @@ internal fun SettingsSoundscapeCard() {
     val mixProfile by WeatherSoundscapeManager.mixProfileFlow.collectAsStateWithLifecycle()
     val playbackStatus by WeatherSoundscapeManager.playbackStatusFlow.collectAsStateWithLifecycle()
 
-    val activeLayersSummary = remember(mixProfile) { mixProfile.activeLayersSummary() }
+    val isEn = isEnglish()
+    val windUnit = LocalWeatherUnits.current.windSpeed
+    val activeLayersSummary = remember(mixProfile, isEn, windUnit) { mixProfile.activeLayersSummary(windUnit) }
 
     Box(
         modifier = Modifier

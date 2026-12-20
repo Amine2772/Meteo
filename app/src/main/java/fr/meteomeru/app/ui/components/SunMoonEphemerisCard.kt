@@ -214,7 +214,10 @@ object SolarTwilightCalculator {
     fun formatMinutes(totalMins: Int?): String {
         if (totalMins == null) return "—"
         val norm = ((totalMins % 1440) + 1440) % 1440
-        return String.format(Locale.FRANCE, "%02dh%02d", norm / 60, norm % 60)
+        val h = norm / 60
+        val m = norm % 60
+        return if (AppStrings.isEn) String.format(AppStrings.locale, "%02d:%02d", h, m)
+        else String.format(AppStrings.locale, "%02dh%02d", h, m)
     }
 
     fun computeTwilights(
@@ -382,7 +385,7 @@ fun calculateSunTime(
     val totalDayMins = (effectiveSunsetMins - sunriseMins).coerceIn(60, 24 * 60)
     val totalHours = totalDayMins / 60
     val totalMinsRemainder = totalDayMins % 60
-    val totalLabel = "${totalHours}h ${String.format(Locale.FRANCE, "%02d", totalMinsRemainder)}min"
+    val totalLabel = "${totalHours}h ${String.format(AppStrings.locale, "%02d", totalMinsRemainder)}min"
 
     val isDaytime = effectiveCurrentMins in sunriseMins..effectiveSunsetMins
 
@@ -450,11 +453,12 @@ fun calculateSunTime(
         else -> (((24 * 60 - sunsetMins) + currentMins).toFloat() / totalNightMins.toFloat()).coerceIn(0.04f, 0.96f)
     }
 
-    // Pretty format times e.g. "07h45"
+    // Pretty format times e.g. "07h45" (FR) or "07:45" (EN)
     fun formatH(mins: Int): String {
         val h = mins / 60
         val m = mins % 60
-        return String.format(Locale.FRANCE, "%02dh%02d", h, m)
+        return if (AppStrings.isEn) String.format(AppStrings.locale, "%02d:%02d", h, m)
+        else String.format(AppStrings.locale, "%02dh%02d", h, m)
     }
 
     return SunTimeCalculation(
@@ -489,7 +493,8 @@ fun SunCyclesAndMoonCard(
         ?: computedTwilights.sunsetMins?.let { SolarTwilightCalculator.formatMinutes(it) }
         ?: "—"
 
-    val sunCalc = remember(sunriseRaw, sunsetRaw, current.timeFormatted, timezoneId, computedTwilights.isMidnightSun, computedTwilights.isPolarNight) {
+    val isEn = isEnglish()
+    val sunCalc = remember(sunriseRaw, sunsetRaw, current.timeFormatted, timezoneId, computedTwilights.isMidnightSun, computedTwilights.isPolarNight, isEn) {
         calculateSunTime(
             sunriseRaw = sunriseRaw,
             sunsetRaw = sunsetRaw,
@@ -500,7 +505,7 @@ fun SunCyclesAndMoonCard(
         )
     }
 
-    val moonInfo = remember(todayForecast?.dateLabel) {
+    val moonInfo = remember(todayForecast?.dateLabel, isEn) {
         MoonCalculator.calculateCurrentMoon()
     }
 
@@ -1592,8 +1597,11 @@ fun AstroNightSkyCard(
                                 color = ext.textPrimary
                             )
                             Text(
-                                text = if (nightReport.visiblePlanets.isEmpty()) "Aucune"
-                                else "${nightReport.visiblePlanets.size} visible${if (nightReport.visiblePlanets.size > 1) "s" else ""}",
+                                text = run {
+                                    val count = nightReport.visiblePlanets.size
+                                    if (count == 0) tr("Aucune", "None")
+                                    else tr("$count visible${if (count > 1) "s" else ""}", "$count visible")
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
@@ -1884,7 +1892,7 @@ private fun planetDotColor(planetName: String): Color = when {
     planetName.contains("Vénus", ignoreCase = true) || planetName.contains("Venus", ignoreCase = true) -> Color(0xFFFEF08A)
     planetName.contains("Mars", ignoreCase = true) -> Color(0xFFFB923C)
     planetName.contains("Jupiter", ignoreCase = true) -> Color(0xFFFDE68A)
-    planetName.contains("Saturne", ignoreCase = true) -> Color(0xFFFBBF24)
+    planetName.contains("Saturn", ignoreCase = true) -> Color(0xFFFBBF24)
     else -> Color(0xFF93C5FD)
 }
 

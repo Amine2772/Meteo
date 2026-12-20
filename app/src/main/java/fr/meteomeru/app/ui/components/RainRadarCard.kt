@@ -1549,7 +1549,11 @@ private fun FullscreenRainRadarDialog(
                         ) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Lecture",
+                                contentDescription = if (isPlaying) {
+                                    tr("Mettre en pause le radar", "Pause radar animation")
+                                } else {
+                                    tr("Lire l'animation radar", "Play radar animation")
+                                },
                                 tint = WeatherCyan,
                                 modifier = Modifier.size(19.dp)
                             )

@@ -70,7 +70,8 @@ private fun formatShortModelBadge(modelName: String): String {
         modelName.startsWith("AROME HD", ignoreCase = true) -> "AROME HD"
         modelName.startsWith("ARPEGE", ignoreCase = true) -> "ARPEGE"
         modelName.startsWith("ECMWF", ignoreCase = true) -> "ECMWF"
-        modelName.startsWith("Multi-Sources", ignoreCase = true) -> "Multi-Sources"
+        modelName.startsWith("Multi-Sources", ignoreCase = true) ||
+            modelName.startsWith("Best Match", ignoreCase = true) -> AppStrings.tr("Multi-Sources", "Best Match")
         else -> modelName.substringBefore(" ")
     }
 }
@@ -470,7 +471,7 @@ private fun DailyItemRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DayPeriodMiniTile(
-                        periodLabel = tr("Matin (08h)", "Morning (8 AM)"),
+                        periodLabel = tr("Matin (08h)", "Morning (08:00)"),
                         weatherCode = forecast.morningCode,
                         temp = forecast.morningTemp,
                         isDay = true,
@@ -484,7 +485,7 @@ private fun DailyItemRow(
                         modifier = Modifier.weight(1f)
                     )
                     DayPeriodMiniTile(
-                        periodLabel = tr("Soir (20h)", "Evening (8 PM)"),
+                        periodLabel = tr("Soir (20h)", "Evening (20:00)"),
                         weatherCode = forecast.eveningCode,
                         temp = forecast.eveningTemp,
                         isDay = false,
@@ -602,10 +603,12 @@ private fun DailyItemRow(
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
+                            val sunriseDisplay = WeatherFormatters.formatLocalizedClock(forecast.sunrise, isEn)
+                            val sunsetDisplay = WeatherFormatters.formatLocalizedClock(forecast.sunset, isEn)
                             Text(
                                 text = tr(
-                                    "Lever ${forecast.sunrise} • Coucher ${forecast.sunset}",
-                                    "Sunrise ${forecast.sunrise} • Sunset ${forecast.sunset}"
+                                    "Lever $sunriseDisplay • Coucher $sunsetDisplay",
+                                    "Sunrise $sunriseDisplay • Sunset $sunsetDisplay"
                                 ),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                 color = ext.textSecondary,

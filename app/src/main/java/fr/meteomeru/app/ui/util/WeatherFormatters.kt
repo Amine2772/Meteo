@@ -117,12 +117,46 @@ object WeatherFormatters {
         if (!deltaHpa.isFinite()) return "--"
         val converted = convertPressure(deltaHpa, unit).roundToInt()
         return when {
-            converted <= -2 -> "↘ $converted ${unit.symbol}/3h"
-            converted == -1 -> "↘ -1 ${unit.symbol}/3h"
-            converted >= 2 -> "↗ +$converted ${unit.symbol}/3h"
-            converted == 1 -> "↗ +1 ${unit.symbol}/3h"
+            converted <= -1 -> "↘ $converted ${unit.symbol}/3h"
+            converted >= 1 -> "↗ +$converted ${unit.symbol}/3h"
             else -> AppStrings.tr("→ Stable", "→ Steady")
         }
+    }
+
+    private val CLOCK_H_REGEX = Regex("^(\\d{1,2})h(\\d{2})$", RegexOption.IGNORE_CASE)
+    private val CLOCK_COLON_REGEX = Regex("^(\\d{1,2}):(\\d{2})$")
+    private val HOUR_H_REGEX = Regex("^(\\d{1,2})h$", RegexOption.IGNORE_CASE)
+    private val HOUR_COLON_REGEX = Regex("^(\\d{1,2}):00$")
+
+    fun formatLocalizedClock(raw: String, isEn: Boolean = AppStrings.isEn): String {
+        val trimmed = raw.trim()
+        CLOCK_H_REGEX.matchEntire(trimmed)?.let { m ->
+            val h = m.groupValues[1].padStart(2, '0')
+            val min = m.groupValues[2]
+            return if (isEn) "$h:$min" else "${h}h$min"
+        }
+        CLOCK_COLON_REGEX.matchEntire(trimmed)?.let { m ->
+            val h = m.groupValues[1].padStart(2, '0')
+            val min = m.groupValues[2]
+            return if (isEn) "$h:$min" else "${h}h$min"
+        }
+        return raw
+    }
+
+    fun formatLocalizedHour(raw: String, isEn: Boolean = AppStrings.isEn): String {
+        val trimmed = raw.trim()
+        HOUR_H_REGEX.matchEntire(trimmed)?.let { m ->
+            val h = m.groupValues[1].padStart(2, '0')
+            return if (isEn) "$h:00" else "${h}h"
+        }
+        HOUR_COLON_REGEX.matchEntire(trimmed)?.let { m ->
+            val h = m.groupValues[1].padStart(2, '0')
+            return if (isEn) "$h:00" else "${h}h"
+        }
+        if (CLOCK_H_REGEX.matches(trimmed) || CLOCK_COLON_REGEX.matches(trimmed)) {
+            return formatLocalizedClock(trimmed, isEn)
+        }
+        return raw
     }
 
     fun getWeatherDescription(code: Int, isDay: Boolean = true): String {
@@ -132,7 +166,7 @@ object WeatherFormatters {
             2 -> if (isDay) AppStrings.tr("Belles éclaircies", "Partly cloudy") else AppStrings.tr("Ciel nocturne nuageux", "Partly cloudy night")
             3 -> if (isDay) AppStrings.tr("Ciel couvert", "Overcast") else AppStrings.tr("Nuit couverte", "Overcast night")
             45 -> AppStrings.tr("Brouillard", "Fog")
-            48 -> AppStrings.tr("Brouillard givrant", "Depositing rime fog")
+            48 -> AppStrings.tr("Brouillard givrant", "Freezing fog")
             51 -> AppStrings.tr("Pluie très fine", "Light drizzle")
             53 -> AppStrings.tr("Pluie fine", "Moderate drizzle")
             55 -> AppStrings.tr("Pluie fine continue", "Dense drizzle")
@@ -145,9 +179,9 @@ object WeatherFormatters {
             73 -> AppStrings.tr("Chutes de neige", "Moderate snow")
             75 -> AppStrings.tr("Fortes chutes de neige", "Heavy snow")
             77 -> AppStrings.tr("Neige en grains", "Snow grains")
-            80 -> AppStrings.tr("Averses éparses", "Slight rain showers")
+            80 -> AppStrings.tr("Averses éparses", "Light rain showers")
             81 -> AppStrings.tr("Averses soutenues", "Moderate rain showers")
-            82 -> AppStrings.tr("Fortes averses", "Violent rain showers")
+            82 -> AppStrings.tr("Fortes averses", "Heavy rain showers")
             85 -> AppStrings.tr("Averses de neige", "Light snow showers")
             86 -> AppStrings.tr("Fortes averses de neige", "Heavy snow showers")
             95 -> AppStrings.tr("Orage", "Thunderstorm")

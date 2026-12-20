@@ -416,6 +416,7 @@ object WeatherPreferencesManager {
                 putString(KEY_APP_LANGUAGE, language.name)
             }
             fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
+            fr.meteomeru.app.worker.WeatherNotificationHelper.ensureChannels(appContext)
         }
     }
 

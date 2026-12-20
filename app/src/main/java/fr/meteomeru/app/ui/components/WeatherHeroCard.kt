@@ -291,7 +291,7 @@ fun WeatherHeroCard(
                                 }
                             }
                             val subtitle = remember(city.department, city.region, isEn) {
-                                val parts = listOf(city.localizedDepartment().trim(), city.region.trim())
+                                val parts = listOf(city.localizedDepartment().trim(), city.localizedRegion().trim())
                                     .filter { it.isNotBlank() }
                                     .distinctBy { it.lowercase() }
                                 parts.joinToString(" • ")
@@ -501,8 +501,8 @@ fun WeatherHeroCard(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 // Micro-climat : Détecteur d'Inversion Thermique & Brouillard de Vallée (Vallée de l'Esches ~100m vs Plateau ~200m)
-                val inversionInfo = remember(current, city, isEn) {
-                    computeThermalInversionTelemetry(current, emptyList(), city)
+                val inversionInfo = remember(current, city, units, isEn) {
+                    computeThermalInversionTelemetry(current, emptyList(), city, units)
                 }
                 if (inversionInfo.isInversionActive) {
                     Column(
@@ -718,8 +718,11 @@ fun WeatherHeroCard(
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                         }
+                        val updatedDisplay = remember(lastUpdated, isEn) {
+                            WeatherFormatters.formatLocalizedClock(lastUpdated, isEn)
+                        }
                         Text(
-                            text = tr("MAJ $lastUpdated", "Updated $lastUpdated"),
+                            text = tr("MAJ $updatedDisplay", "Updated $updatedDisplay"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = ext.textTertiary,
                             maxLines = 1,

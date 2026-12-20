@@ -411,9 +411,9 @@ object PollenHealthAnalyzer {
 
         val (overallLabel, overallColor) = when {
             maxTaxonRaep == 0 -> AppStrings.tr("Nul", "None") to Color(0xFF10B981)
-            overallRaep == 1 -> AppStrings.tr("Faible", "Low") to Color(0xFF10B981)
-            overallRaep == 2 -> AppStrings.tr("Modéré", "Moderate") to Color(0xFF38BDF8)
-            overallRaep == 3 -> AppStrings.tr("Moyen", "Medium") to Color(0xFFFBBF24)
+            overallRaep == 1 -> AppStrings.tr("Très faible", "Very low") to Color(0xFF10B981)
+            overallRaep == 2 -> AppStrings.tr("Faible", "Low") to Color(0xFF38BDF8)
+            overallRaep == 3 -> AppStrings.tr("Moyen", "Moderate") to Color(0xFFFBBF24)
             overallRaep == 4 -> AppStrings.tr("Élevé", "High") to Color(0xFFF97316)
             else -> AppStrings.tr("Très élevé", "Very high") to Color(0xFFEF4444)
         }
@@ -476,16 +476,26 @@ object PollenHealthAnalyzer {
                 "Avec ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)} de vent, les grains de pollen restent facilement en suspension dans l'air.",
                 "With ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)} winds, pollen grains stay airborne easily."
             )
-            else -> AppStrings.tr(
-                "Mesure Copernicus CAMS en temps réel (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, vent ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}) : risque pollinique ${overallLabel.lowercase(AppStrings.locale)}.",
-                "Live Copernicus CAMS reading (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, wind ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}): ${overallLabel.lowercase(AppStrings.locale)} pollen risk."
-            )
+            else -> {
+                val riskPhrase = if (maxTaxonRaep == 0) {
+                    AppStrings.tr("risque pollinique nul", "no pollen risk")
+                } else {
+                    AppStrings.tr(
+                        "risque pollinique ${overallLabel.lowercase(AppStrings.locale)}",
+                        "${overallLabel.lowercase(AppStrings.locale)} pollen risk"
+                    )
+                }
+                AppStrings.tr(
+                    "Mesure Copernicus CAMS en temps réel (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, vent ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}) : $riskPhrase.",
+                    "Live Copernicus CAMS reading (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, wind ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}): $riskPhrase."
+                )
+            }
         }
 
         val dominantDisplay = when {
             maxTaxonRaep == 0 && isWinterOffSeason -> AppStrings.tr("Aucun (hors saison)", "None (off-season)")
             maxTaxonRaep == 0 -> AppStrings.tr("Aucun détecté", "None detected")
-            else -> "${dominantTaxon.nameFr} (${formatGrains(dominantTaxon.grainsPerM3)} gr/m³)"
+            else -> "${dominantTaxon.nameFr} (${formatGrains(dominantTaxon.grainsPerM3)} ${AppStrings.tr("gr/m³", "grains/m³")})"
         }
 
         return PollenSituationAssessment(
@@ -536,11 +546,11 @@ object PollenHealthAnalyzer {
             Triple(0, AppStrings.tr("Non mesuré", "Not measured"), Color(0xFF94A3B8))
         } else when {
             grains < 0.3 -> Triple(0, AppStrings.tr("Aucun", "None"), Color(0xFF10B981))
-            grains < lowThreshold -> Triple(1, AppStrings.tr("Faible", "Low"), Color(0xFF10B981))
-            grains < modThreshold -> Triple(2, AppStrings.tr("Modéré", "Moderate"), Color(0xFF38BDF8))
-            grains < highThreshold -> Triple(3, AppStrings.tr("Moyen", "Medium"), Color(0xFFFBBF24))
+            grains < lowThreshold -> Triple(1, AppStrings.tr("Très faible", "Very low"), Color(0xFF10B981))
+            grains < modThreshold -> Triple(2, AppStrings.tr("Faible", "Low"), Color(0xFF38BDF8))
+            grains < highThreshold -> Triple(3, AppStrings.tr("Moyen", "Moderate"), Color(0xFFFBBF24))
             grains < veryHighThreshold -> Triple(4, AppStrings.tr("Élevé", "High"), Color(0xFFF97316))
-            else -> Triple(5, AppStrings.tr("Fort", "Strong"), Color(0xFFEF4444))
+            else -> Triple(5, AppStrings.tr("Très élevé", "Very high"), Color(0xFFEF4444))
         }
         return PollenTaxonReading(
             id = id,
@@ -744,7 +754,11 @@ fun PollenAllergyCard(
                         ) {
                             Text(
                                 text = if (assessment.isLiveCamsData) {
-                                    tr("Risque ${assessment.overallRiskLabel}", "${assessment.overallRiskLabel} risk")
+                                    if (assessment.overallRaepIndex == 0) {
+                                        tr("Risque nul", "No risk")
+                                    } else {
+                                        tr("Risque ${assessment.overallRiskLabel}", "${assessment.overallRiskLabel} risk")
+                                    }
                                 } else {
                                     assessment.overallRiskLabel
                                 },
@@ -1339,7 +1353,7 @@ fun PollenDetailDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (assessment.isLiveCamsData && taxon.isMeasured) {
-                                        "${taxon.riskLabel} • ${PollenHealthAnalyzer.formatGrains(taxon.grainsPerM3)} gr/m³"
+                                        "${taxon.riskLabel} • ${PollenHealthAnalyzer.formatGrains(taxon.grainsPerM3)} ${tr("gr/m³", "grains/m³")}"
                                     } else {
                                         tr("Non mesuré", "Not measured")
                                     },

@@ -116,24 +116,27 @@ class MeteoQuickSettingsTileService : TileService() {
             val tempStr = WeatherFormatters.formatTemperature(snapshot.temperatureC, units.temperature)
             val label = "$tempStr • ${snapshot.cityName}"
             if (isStale) {
+                val staleClock = WeatherFormatters.formatLocalizedClock(snapshot.lastUpdated)
                 return TilePresentation(
                     label = label,
                     subtitle = AppStrings.tr(
-                        "Màj ${snapshot.lastUpdated} (ancien) • Actualiser",
-                        "Updated ${snapshot.lastUpdated} (stale) • Refresh"
+                        "Màj $staleClock (ancien) • Actualiser",
+                        "Updated $staleClock (stale) • Refresh"
                     ),
                     isAlertOrRainActive = false
                 )
             }
-            val isVigAlert = snapshot.vigilanceLevelName == "ORANGE" || snapshot.vigilanceLevelName == "ROUGE"
+            val alertLevel = runCatching {
+                fr.meteomeru.app.data.model.VigilanceLevel.valueOf(snapshot.vigilanceLevelName)
+            }.getOrDefault(fr.meteomeru.app.data.model.VigilanceLevel.VERT)
+            val isVigAlert = alertLevel == fr.meteomeru.app.data.model.VigilanceLevel.ORANGE ||
+                alertLevel == fr.meteomeru.app.data.model.VigilanceLevel.ROUGE
             val subtitle = if (isVigAlert) {
-                val vigText = snapshot.vigilanceLabel.ifBlank {
-                    AppStrings.tr("Vigilance ${snapshot.vigilanceLevelName}", "${snapshot.vigilanceLevelName} Warning")
-                }
-                "⚠ $vigText"
+                "⚠ ${alertLevel.localizedShortTitle()}"
             } else {
                 val windStr = WeatherFormatters.formatWindSpeed(snapshot.windSpeedKmh, units.windSpeed)
-                "${snapshot.conditionLabel} • $windStr"
+                val cond = WeatherFormatters.getWeatherDescription(snapshot.weatherCode, snapshot.isDay)
+                "$cond • $windStr"
             }
             val isRainOrStorm = snapshot.weatherCode in RAIN_STORM_CODES
             return TilePresentation(

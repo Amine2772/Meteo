@@ -104,18 +104,17 @@ object WeatherShareHelper {
             " • Min ${WeatherFormatters.formatTemperature(today.tempMin, units.temperature)} / Max ${WeatherFormatters.formatTemperature(today.tempMax, units.temperature)}"
         } else ""
         val vigPart = if (report.generalVigilance != VigilanceLevel.VERT) {
-            AppStrings.tr(
-                " • Vigilance ${report.generalVigilance.localizedLabel()}",
-                " • Warning ${report.generalVigilance.localizedLabel()}"
-            )
+            " • ${report.generalVigilance.localizedShortTitle()}"
         } else ""
         val aqiPart = if (report.airQuality.isAvailable) {
-            " • Air ${report.airQuality.levelName} (EAQI ${report.airQuality.eaqi})"
+            " • Air ${report.airQuality.localizedLevelName()} (EAQI ${report.airQuality.eaqi})"
         } else ""
+        val deptDisplay = city.localizedDepartment().ifBlank { report.department }
+        val updatedDisplay = WeatherFormatters.formatLocalizedClock(report.lastUpdated)
         return if (AppStrings.isEn) {
-            "Weather ${city.localizedDisplayName()} (${report.department}): $tempStr — $condStr$minMax • Wind $windStr • Humidity ${current.humidity}%$aqiPart$vigPart (${report.activeSource.localizedShortName()} model, ${report.lastUpdated})."
+            "Weather ${city.localizedDisplayName()} ($deptDisplay): $tempStr — $condStr$minMax • Wind $windStr • Humidity ${current.humidity}%$aqiPart$vigPart (${report.activeSource.localizedShortName()} model, $updatedDisplay)."
         } else {
-            "Météo ${city.localizedDisplayName()} (${report.department}) : $tempStr — $condStr$minMax • Vent $windStr • Humidité ${current.humidity}%$aqiPart$vigPart (Modèle ${report.activeSource.localizedShortName()}, ${report.lastUpdated})."
+            "Météo ${city.localizedDisplayName()} ($deptDisplay) : $tempStr — $condStr$minMax • Vent $windStr • Humidité ${current.humidity}%$aqiPart$vigPart (Modèle ${report.activeSource.localizedShortName()}, $updatedDisplay)."
         }
     }
 
@@ -208,9 +207,6 @@ object WeatherShareHelper {
         }
 
         // 3. Header Brand, Timestamp & Air Quality Pill (non-overlapping bounded header)
-        canvas.drawText(AppStrings.tr("MÉTÉO MÉRU • DIRECT", "METEO MERU • LIVE"), 120f, 150f, brandPaint)
-        drawEllipsizedText(canvas, "${report.activeSource.localizedDisplayName()} • ${report.lastUpdated}", 120f, 198f, width - 240f, subtitlePaint)
-
         val aqi = report.airQuality
         val aqiHex = when {
             !aqi.isAvailable -> "#94A3B8"
@@ -221,7 +217,7 @@ object WeatherShareHelper {
             else -> "#EF4444"
         }
         val aqiColorInt = Color.parseColor(aqiHex)
-        val aqiText = if (aqi.isAvailable) "Air ${aqi.levelName} (${aqi.eaqi})" else AppStrings.tr("Air N/D", "Air N/A")
+        val aqiText = if (aqi.isAvailable) "Air ${aqi.localizedLevelName()} (${aqi.eaqi})" else AppStrings.tr("Air N/D", "Air N/A")
         val aqiTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = aqiColorInt
             textSize = 25f
@@ -229,6 +225,16 @@ object WeatherShareHelper {
         }
         val aqiTextW = aqiTextPaint.measureText(aqiText)
         val aqiPillRect = RectF(width - 120f - aqiTextW - 36f, 114f, width - 120f, 162f)
+        val brandMaxWidth = (aqiPillRect.left - 136f).coerceAtLeast(180f)
+        drawEllipsizedText(canvas, AppStrings.tr("MÉTÉO MÉRU • DIRECT", "METEO MERU • LIVE"), 120f, 150f, brandMaxWidth, brandPaint)
+        drawEllipsizedText(
+            canvas,
+            "${report.activeSource.localizedDisplayName()} • ${WeatherFormatters.formatLocalizedClock(report.lastUpdated)}",
+            120f,
+            198f,
+            width - 240f,
+            subtitlePaint
+        )
         val aqiPillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(46, Color.red(aqiColorInt), Color.green(aqiColorInt), Color.blue(aqiColorInt))
         }
@@ -242,8 +248,8 @@ object WeatherShareHelper {
         canvas.drawText(aqiText, aqiPillRect.left + 18f, aqiPillRect.top + 33f, aqiTextPaint)
 
         // 4. City Name & Department (bounded cleanly inside card width)
-        drawEllipsizedText(canvas, city.name, 120f, 308f, width - 240f, cityPaint)
-        drawEllipsizedText(canvas, report.department, 120f, 358f, width - 240f, subtitlePaint)
+        drawEllipsizedText(canvas, city.localizedDisplayName(), 120f, 308f, width - 240f, cityPaint)
+        drawEllipsizedText(canvas, city.localizedDepartment().ifBlank { report.department }, 120f, 358f, width - 240f, subtitlePaint)
 
         // 5. Hero Temperature & Condition
         val tempLabel = WeatherFormatters.formatTemperature(current.temperature, units.temperature)
@@ -397,7 +403,7 @@ object WeatherShareHelper {
 
             upcoming6h.forEachIndexed { idx, slot ->
                 val cx = stripRect.left + 20f + slotW * (idx + 0.5f)
-                canvas.drawText(slot.hourLabel, cx, stripTop + 68f, hourPaint)
+                canvas.drawText(WeatherFormatters.formatLocalizedHour(slot.hourLabel), cx, stripTop + 68f, hourPaint)
                 val slotTempStr = WeatherFormatters.formatTemperature(slot.temperature, units.temperature, showUnitSymbol = false)
                 canvas.drawText(slotTempStr, cx, stripTop + 106f, slotTempPaint)
                 if (slot.precipitationProbability >= 15) {

@@ -1648,7 +1648,7 @@ class ExampleUnitTest {
       today = base.daily.first().copy(tempMin = 15.0, tempMax = 29.0, uvIndexMax = 7.5),
       uvIndex = 7.0
     ).map { it.label }
-    assertTrue(hotBadges.contains("Air respirant"))
+    assertTrue(hotBadges.contains("Tenue respirante"))
     assertTrue(hotBadges.contains("Lunettes UV"))
     assertFalse(hotBadges.contains("Parapluie"))
   }
@@ -3620,6 +3620,24 @@ class ExampleUnitTest {
         "Expected English Milky Way badge, got: ${nightReport.milkyWay.badge}",
         !nightReport.milkyWay.badge.contains("Nuages", ignoreCase = false) &&
           !nightReport.milkyWay.badge.contains("Lune", ignoreCase = true)
+      )
+
+      // 6. Stage 1 Audit v4 live localization & changelog completeness checks
+      assertEquals("Live", fr.meteomeru.app.data.model.CityLocation.GPS_LOCATION.localizedRegion())
+      assertEquals("14:32", fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedClock("14h32", true))
+      assertEquals("14h32", fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedClock("14:32", false))
+      assertEquals("14:00", fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedHour("14h", true))
+      assertEquals("Red Alert", fr.meteomeru.app.data.model.VigilanceLevel.ROUGE.localizedShortTitle())
+      val aqiSample = fr.meteomeru.app.data.model.AirQuality.fromEaqi(15)
+      assertEquals("Good", aqiSample.localizedLevelName())
+      fr.meteomeru.app.util.AppStrings.currentLanguage = fr.meteomeru.app.util.AppLanguage.FRENCH
+      assertEquals("Bonne", aqiSample.localizedLevelName())
+      assertEquals("En direct", fr.meteomeru.app.data.model.CityLocation.GPS_LOCATION.localizedRegion())
+      assertTrue(
+        "All changelog entries must provide English translations",
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory.all {
+          !it.titleEn.isNullOrBlank() && !it.releaseDateEn.isNullOrBlank() && !it.changesEn.isNullOrEmpty()
+        }
       )
     } finally {
       fr.meteomeru.app.util.AppStrings.currentLanguage = prevLang

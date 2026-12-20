@@ -51,4 +51,10 @@ interface IWeatherRepository {
      * Clears local and in-memory weather cache.
      */
     suspend fun clearCache() {}
+
+    /**
+     * Invalidates in-memory localized report caches (e.g. after a live FR <-> EN switch)
+     * so cached Room DTOs can be rebuilt immediately in the new language.
+     */
+    fun invalidateInMemoryReportCaches() {}
 }

@@ -140,7 +140,8 @@ internal fun WeatherTopAppBar(
             WeatherIconType.SNOWY -> 71 to activeIsDay
         }
     }
-    val activeConditionText = remember(displayReport?.current?.weatherCode, displayReport?.current?.isDay) {
+    val isEn = isEnglish()
+    val activeConditionText = remember(displayReport?.current?.weatherCode, displayReport?.current?.isDay, isEn) {
         displayReport?.current?.let { WeatherFormatters.getWeatherDescription(it.weatherCode, it.isDay) }.orEmpty()
     }
 
@@ -153,7 +154,7 @@ internal fun WeatherTopAppBar(
             title = {
                 val logoSettingsDesc = tr(
                     "Ouvrir les paramètres de Météo ${activeCity.localizedDisplayName()}",
-                    "Open Meteo ${activeCity.localizedDisplayName()} settings"
+                    "Open ${activeCity.localizedDisplayName()} Weather settings"
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppBrandLogoBadge(

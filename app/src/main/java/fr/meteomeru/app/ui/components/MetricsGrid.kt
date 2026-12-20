@@ -454,7 +454,7 @@ fun MetricsDewVisibilityRow(
             val statusText = when {
                 current.dewPoint <= 0.0 && frostPossible -> AppStrings.tr("Risque gelée blanche", "Ground frost risk")
                 diff <= 2.5 -> AppStrings.tr("Condensation / Brume", "Condensation / Mist")
-                else -> AppStrings.tr("Air sain sans buée", "Crisp, no mist")
+                else -> AppStrings.tr("Air sain sans buée", "Clear, no mist")
             }
             val color = when {
                 current.dewPoint <= 0.0 && frostPossible -> if (ext.isDark) Color(0xFF67E8F9) else ext.accentCyan
@@ -700,7 +700,7 @@ fun AirQualityMetricCard(
                         Spacer(modifier = Modifier.width(10.dp))
 
                         AutoResizedText(
-                            text = airQuality.levelName,
+                            text = airQuality.localizedLevelName(),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             minFontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -728,7 +728,7 @@ fun AirQualityMetricCard(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = airQuality.advice,
+                    text = airQuality.localizedAdvice(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

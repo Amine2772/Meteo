@@ -19,20 +19,88 @@ data class CityLocation(
     val isDefault: Boolean = false,
     val countryCode: String = ""
 ) {
-    fun localizedDisplayName(): String =
-        if (isGps && (name == "Ma position" || name == "My location")) {
+    fun localizedDisplayName(): String = when {
+        isGps && (name == "Ma position" || name == "My location") ->
             AppStrings.tr("Ma position", "My location")
-        } else {
-            name
-        }
+        AppStrings.isEn -> EN_CITY_NAMES[name] ?: name
+        else -> name
+    }
 
     fun localizedDepartment(): String = when {
-        isGps && department == "Position actuelle" -> AppStrings.tr("Position actuelle", "Current location")
-        isGps && department == "Position GPS" -> AppStrings.tr("Position GPS", "GPS Location")
+        isGps && (department == "Position actuelle" || department == "Current location") ->
+            AppStrings.tr("Position actuelle", "Current location")
+        isGps && (department == "Position GPS" || department == "GPS Location") ->
+            AppStrings.tr("Position GPS", "GPS Location")
+        AppStrings.isEn -> EN_DEPARTMENT_NAMES[department] ?: department
         else -> department
     }
 
+    fun localizedRegion(): String = when {
+        isGps && (region == "En direct" || region == "Live") ->
+            AppStrings.tr("En direct", "Live")
+        region == "En direct" || region == "Live" ->
+            AppStrings.tr("En direct", "Live")
+        AppStrings.isEn -> EN_REGION_NAMES[region] ?: region
+        else -> region
+    }
+
     companion object {
+        private val EN_CITY_NAMES = mapOf(
+            "Londres" to "London",
+            "Bruxelles" to "Brussels",
+            "Genève" to "Geneva",
+            "Barcelone" to "Barcelona",
+            "Rome" to "Rome",
+            "Milan" to "Milan",
+            "Lisbonne" to "Lisbon",
+            "Tanger" to "Tangier",
+            "Alger" to "Algiers",
+            "Montréal" to "Montreal",
+            "Dubaï" to "Dubai",
+            "Atlantide 🧜‍♂️" to "Atlantis 🧜‍♂️",
+            "Poudlard ⚡" to "Hogwarts ⚡",
+            "Village du Père Noël 🎅" to "Santa's Village 🎅",
+            "Méru An 3000 🚀" to "Méru Year 3000 🚀"
+        )
+
+        private val EN_DEPARTMENT_NAMES = mapOf(
+            "Royaume-Uni" to "United Kingdom",
+            "Belgique" to "Belgium",
+            "Suisse" to "Switzerland",
+            "Principauté de Monaco" to "Principality of Monaco",
+            "Espagne" to "Spain",
+            "Italie" to "Italy",
+            "Allemagne" to "Germany",
+            "Pays-Bas" to "Netherlands",
+            "Portugal" to "Portugal",
+            "Maroc" to "Morocco",
+            "Algérie" to "Algeria",
+            "Tunisie" to "Tunisia",
+            "Sénégal" to "Senegal",
+            "Côte d'Ivoire" to "Ivory Coast",
+            "Québec • Canada" to "Quebec • Canada",
+            "États-Unis" to "United States",
+            "Émirats Arabes Unis" to "United Arab Emirates",
+            "Japon" to "Japan",
+            "Cité Mythique" to "Mythic City",
+            "Écosse Magique" to "Magical Scotland",
+            "Laponie Polaire" to "Polar Lapland",
+            "Dôme Climatique" to "Climate Dome",
+            "La Réunion (974)" to "Réunion (974)"
+        )
+
+        private val EN_REGION_NAMES = mapOf(
+            "Outre-Mer" to "Overseas France",
+            "Afrique du Nord" to "North Africa",
+            "Afrique de l'Ouest" to "West Africa",
+            "Amérique du Nord" to "North America",
+            "Moyen-Orient" to "Middle East",
+            "Asie" to "Asia",
+            "Océan Perdu" to "Lost Ocean",
+            "Royaume-Uni" to "United Kingdom",
+            "Finlande" to "Finland",
+            "Hauts-de-France du Futur" to "Future Hauts-de-France"
+        )
         val MERU = CityLocation(
             id = "city_meru",
             name = "Méru",
@@ -212,37 +280,37 @@ data class CityLocation(
             CityLocation("pop_melun", "Melun", "77000", "Seine-et-Marne (77)", "Île-de-France", 48.5396, 2.6608),
             CityLocation("pop_evry", "Évry-Courcouronnes", "91000", "Essonne (91)", "Île-de-France", 48.6298, 2.4418),
             CityLocation("pop_montreuil", "Montreuil", "93100", "Seine-Saint-Denis (93)", "Île-de-France", 48.8638, 2.4485),
-            CityLocation("pop_saint_denis_reunion", "Saint-Denis (La Réunion)", "97400", "La Réunion (974)", "Outre-Mer", -20.8823, 55.4504),
-            CityLocation("pop_fort_de_france", "Fort-de-France", "97200", "Martinique (972)", "Outre-Mer", 14.6161, -61.0588),
-            CityLocation("pop_pointe_a_pitre", "Pointe-à-Pitre", "97110", "Guadeloupe (971)", "Outre-Mer", 16.2412, -61.5361),
+            CityLocation("pop_saint_denis_reunion", "Saint-Denis (La Réunion)", "97400", "La Réunion (974)", "Outre-Mer", -20.8823, 55.4504, countryCode = "RE"),
+            CityLocation("pop_fort_de_france", "Fort-de-France", "97200", "Martinique (972)", "Outre-Mer", 14.6161, -61.0588, countryCode = "MQ"),
+            CityLocation("pop_pointe_a_pitre", "Pointe-à-Pitre", "97110", "Guadeloupe (971)", "Outre-Mer", 16.2412, -61.5361, countryCode = "GP"),
             // Grandes métropoles internationales
-            CityLocation("int_londres", "Londres", "UK", "Royaume-Uni", "Europe", 51.5074, -0.1278),
-            CityLocation("int_bruxelles", "Bruxelles", "BE", "Belgique", "Europe", 50.8503, 4.3517),
-            CityLocation("int_geneve", "Genève", "CH", "Suisse", "Europe", 46.2044, 6.1432),
-            CityLocation("int_lausanne", "Lausanne", "CH", "Suisse", "Europe", 46.5197, 6.6323),
-            CityLocation("int_luxembourg", "Luxembourg", "LU", "Luxembourg", "Europe", 49.6116, 6.1319),
-            CityLocation("int_monaco", "Monaco", "98000", "Principauté de Monaco", "Europe", 43.7384, 7.4246),
-            CityLocation("int_madrid", "Madrid", "ES", "Espagne", "Europe", 40.4168, -3.7038),
-            CityLocation("int_barcelone", "Barcelone", "ES", "Espagne", "Europe", 41.3851, 2.1734),
-            CityLocation("int_rome", "Rome", "IT", "Italie", "Europe", 41.9028, 12.4964),
-            CityLocation("int_milan", "Milan", "IT", "Italie", "Europe", 45.4642, 9.1900),
-            CityLocation("int_berlin", "Berlin", "DE", "Allemagne", "Europe", 52.5200, 13.4050),
-            CityLocation("int_amsterdam", "Amsterdam", "NL", "Pays-Bas", "Europe", 52.3676, 4.9041),
-            CityLocation("int_lisbonne", "Lisbonne", "PT", "Portugal", "Europe", 38.7223, -9.1393),
-            CityLocation("int_marrakech", "Marrakech", "MA", "Maroc", "Afrique du Nord", 31.6295, -7.9811),
-            CityLocation("int_casablanca", "Casablanca", "MA", "Maroc", "Afrique du Nord", 33.5731, -7.5898),
-            CityLocation("int_rabat", "Rabat", "MA", "Maroc", "Afrique du Nord", 34.0209, -6.8416),
-            CityLocation("int_tanger", "Tanger", "MA", "Maroc", "Afrique du Nord", 35.7595, -5.8340),
-            CityLocation("int_agadir", "Agadir", "MA", "Maroc", "Afrique du Nord", 30.4278, -9.5981),
-            CityLocation("int_alger", "Alger", "DZ", "Algérie", "Afrique du Nord", 36.7538, 3.0588),
-            CityLocation("int_oran", "Oran", "DZ", "Algérie", "Afrique du Nord", 35.6971, -0.6308),
-            CityLocation("int_tunis", "Tunis", "TN", "Tunisie", "Afrique du Nord", 36.8065, 10.1815),
-            CityLocation("int_dakar", "Dakar", "SN", "Sénégal", "Afrique de l'Ouest", 14.7167, -17.4677),
-            CityLocation("int_abidjan", "Abidjan", "CI", "Côte d'Ivoire", "Afrique de l'Ouest", 5.3600, -4.0083),
-            CityLocation("int_montreal", "Montréal", "CA", "Québec • Canada", "Amérique du Nord", 45.5017, -73.5673),
-            CityLocation("int_new_york", "New York", "US", "États-Unis", "Amérique du Nord", 40.7128, -74.0060),
-            CityLocation("int_dubai", "Dubaï", "AE", "Émirats Arabes Unis", "Moyen-Orient", 25.2048, 55.2708),
-            CityLocation("int_tokyo", "Tokyo", "JP", "Japon", "Asie", 35.6762, 139.6503)
+            CityLocation("int_londres", "Londres", "UK", "Royaume-Uni", "Europe", 51.5074, -0.1278, countryCode = "GB"),
+            CityLocation("int_bruxelles", "Bruxelles", "BE", "Belgique", "Europe", 50.8503, 4.3517, countryCode = "BE"),
+            CityLocation("int_geneve", "Genève", "CH", "Suisse", "Europe", 46.2044, 6.1432, countryCode = "CH"),
+            CityLocation("int_lausanne", "Lausanne", "CH", "Suisse", "Europe", 46.5197, 6.6323, countryCode = "CH"),
+            CityLocation("int_luxembourg", "Luxembourg", "LU", "Luxembourg", "Europe", 49.6116, 6.1319, countryCode = "LU"),
+            CityLocation("int_monaco", "Monaco", "98000", "Principauté de Monaco", "Europe", 43.7384, 7.4246, countryCode = "MC"),
+            CityLocation("int_madrid", "Madrid", "ES", "Espagne", "Europe", 40.4168, -3.7038, countryCode = "ES"),
+            CityLocation("int_barcelone", "Barcelone", "ES", "Espagne", "Europe", 41.3851, 2.1734, countryCode = "ES"),
+            CityLocation("int_rome", "Rome", "IT", "Italie", "Europe", 41.9028, 12.4964, countryCode = "IT"),
+            CityLocation("int_milan", "Milan", "IT", "Italie", "Europe", 45.4642, 9.1900, countryCode = "IT"),
+            CityLocation("int_berlin", "Berlin", "DE", "Allemagne", "Europe", 52.5200, 13.4050, countryCode = "DE"),
+            CityLocation("int_amsterdam", "Amsterdam", "NL", "Pays-Bas", "Europe", 52.3676, 4.9041, countryCode = "NL"),
+            CityLocation("int_lisbonne", "Lisbonne", "PT", "Portugal", "Europe", 38.7223, -9.1393, countryCode = "PT"),
+            CityLocation("int_marrakech", "Marrakech", "MA", "Maroc", "Afrique du Nord", 31.6295, -7.9811, countryCode = "MA"),
+            CityLocation("int_casablanca", "Casablanca", "MA", "Maroc", "Afrique du Nord", 33.5731, -7.5898, countryCode = "MA"),
+            CityLocation("int_rabat", "Rabat", "MA", "Maroc", "Afrique du Nord", 34.0209, -6.8416, countryCode = "MA"),
+            CityLocation("int_tanger", "Tanger", "MA", "Maroc", "Afrique du Nord", 35.7595, -5.8340, countryCode = "MA"),
+            CityLocation("int_agadir", "Agadir", "MA", "Maroc", "Afrique du Nord", 30.4278, -9.5981, countryCode = "MA"),
+            CityLocation("int_alger", "Alger", "DZ", "Algérie", "Afrique du Nord", 36.7538, 3.0588, countryCode = "DZ"),
+            CityLocation("int_oran", "Oran", "DZ", "Algérie", "Afrique du Nord", 35.6971, -0.6308, countryCode = "DZ"),
+            CityLocation("int_tunis", "Tunis", "TN", "Tunisie", "Afrique du Nord", 36.8065, 10.1815, countryCode = "TN"),
+            CityLocation("int_dakar", "Dakar", "SN", "Sénégal", "Afrique de l'Ouest", 14.7167, -17.4677, countryCode = "SN"),
+            CityLocation("int_abidjan", "Abidjan", "CI", "Côte d'Ivoire", "Afrique de l'Ouest", 5.3600, -4.0083, countryCode = "CI"),
+            CityLocation("int_montreal", "Montréal", "CA", "Québec • Canada", "Amérique du Nord", 45.5017, -73.5673, countryCode = "CA"),
+            CityLocation("int_new_york", "New York", "US", "États-Unis", "Amérique du Nord", 40.7128, -74.0060, countryCode = "US"),
+            CityLocation("int_dubai", "Dubaï", "AE", "Émirats Arabes Unis", "Moyen-Orient", 25.2048, 55.2708, countryCode = "AE"),
+            CityLocation("int_tokyo", "Tokyo", "JP", "Japon", "Asie", 35.6762, 139.6503, countryCode = "JP")
             )
         }
 

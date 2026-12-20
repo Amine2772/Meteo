@@ -617,7 +617,7 @@ private fun ChangelogItem(
                     }
                 }
 
-                if (release.changes.size > maxInitialChanges) {
+                if (localizedChanges.size > maxInitialChanges) {
                     val moreChangesArrowRotationState = animateFloatAsState(
                         targetValue = if (showAllChanges) 180f else 0f,
                         animationSpec = IosMotion.SnappyFloatSpring,
@@ -642,7 +642,7 @@ private fun ChangelogItem(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (showAllChanges) tr("Voir moins de détails", "Show fewer details") else tr("Voir plus (+${release.changes.size - maxInitialChanges} autres)", "Show more (+${release.changes.size - maxInitialChanges} more)"),
+                                text = if (showAllChanges) tr("Voir moins de détails", "Show fewer details") else tr("Voir plus (+${localizedChanges.size - maxInitialChanges} autres)", "Show more (+${localizedChanges.size - maxInitialChanges} more)"),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
@@ -657,27 +657,32 @@ private fun ChangelogItem(
     }
 }
 
+private val CHANGELOG_TAG_REGEX = Regex("^([^\\[\\n]{0,4})\\[([^\\]]+)]\\s*:?\\s*(.*)$")
+
 private fun parseChangelogEntry(change: String): Triple<String?, Color?, String> {
-    return when {
-        change.startsWith("🔴 [CRITIQUE]") -> Triple(AppStrings.tr("CRITIQUE", "CRITICAL"), Color(0xFFEF4444), change.removePrefix("🔴 [CRITIQUE]").trim().removePrefix(":").trim())
-        change.startsWith("🟠 [MAJEUR]") -> Triple(AppStrings.tr("MAJEUR", "MAJOR"), Color(0xFFF59E0B), change.removePrefix("🟠 [MAJEUR]").trim().removePrefix(":").trim())
-        change.startsWith("🔵 [PRÉCISION]") -> Triple(AppStrings.tr("PRÉCISION", "ACCURACY"), Color(0xFF06B6D4), change.removePrefix("🔵 [PRÉCISION]").trim().removePrefix(":").trim())
-        change.startsWith("🟢 [CORRECTION]") -> Triple(AppStrings.tr("CORRECTIF", "FIX"), Color(0xFF10B981), change.removePrefix("🟢 [CORRECTION]").trim().removePrefix(":").trim())
-        change.startsWith("🟢 [ERGONOMIE]") -> Triple(AppStrings.tr("ERGONOMIE", "UX"), Color(0xFF10B981), change.removePrefix("🟢 [ERGONOMIE]").trim().removePrefix(":").trim())
-        change.contains("[") && change.contains("]") -> {
-            val tag = change.substringAfter("[").substringBefore("]")
-            val rest = change.substringAfter("]").trim().removePrefix(":").trim()
+    val match = CHANGELOG_TAG_REGEX.matchEntire(change.trim()) ?: return Triple(null, null, change)
+    val prefix = match.groupValues[1].trim()
+    val rawTag = match.groupValues[2].trim()
+    val rest = match.groupValues[3].trim()
+    val normalizedUpper = rawTag.uppercase()
+    val (displayTag, color) = when (normalizedUpper) {
+        "CRITIQUE", "CRITICAL" -> AppStrings.tr("CRITIQUE", "CRITICAL") to Color(0xFFEF4444)
+        "MAJEUR", "MAJOR" -> AppStrings.tr("MAJEUR", "MAJOR") to Color(0xFFF59E0B)
+        "PRÉCISION", "PRECISION", "ACCURACY" -> AppStrings.tr("PRÉCISION", "ACCURACY") to Color(0xFF06B6D4)
+        "CORRECTION", "FIX" -> AppStrings.tr("CORRECTIF", "FIX") to Color(0xFF10B981)
+        "ERGONOMIE", "UX" -> AppStrings.tr("ERGONOMIE", "UX") to Color(0xFF10B981)
+        else -> {
             val badgeColor = when {
-                change.startsWith("🔴") -> Color(0xFFEF4444)
-                change.startsWith("🟠") || change.startsWith("⚡") -> Color(0xFFF59E0B)
-                change.startsWith("🔵") -> Color(0xFF06B6D4)
-                change.startsWith("🟣") -> Color(0xFFA855F7)
+                prefix.startsWith("🔴") -> Color(0xFFEF4444)
+                prefix.startsWith("🟠") || prefix.startsWith("⚡") -> Color(0xFFF59E0B)
+                prefix.startsWith("🔵") -> Color(0xFF06B6D4)
+                prefix.startsWith("🟣") -> Color(0xFFA855F7)
                 else -> Color(0xFF10B981)
             }
-            Triple(tag, badgeColor, rest)
+            rawTag to badgeColor
         }
-        else -> Triple(null, null, change)
     }
+    return Triple(displayTag, color, rest)
 }
 
 @Composable

@@ -25,12 +25,14 @@ object WeatherNotificationHelper {
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val appCtx = context.applicationContext ?: context
+        fr.meteomeru.app.util.WeatherPreferencesManager.init(appCtx)
+        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
         val channels = listOf(
             NotificationChannel(
                 CHANNEL_VIGILANCE,
-                AppStrings.tr("Vigilance Météo-France", "Météo-France Warnings"),
+                AppStrings.tr("Vigilance Météo-France", "Official Weather Warnings"),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = AppStrings.tr(

@@ -46,13 +46,13 @@ enum class WeatherSource(
     }
 
     fun localizedDescription(): String = when (this) {
-        AROME_HD -> AppStrings.tr(description, "High-resolution Météo-France model (AROME 0–48h, ARPEGE D+2–D+3) with Open-Meteo Best Match beyond Day 3, reference for metropolitan France")
+        AROME_HD -> AppStrings.tr(description, "High-resolution Météo-France model (AROME 0–48h, ARPEGE Days 2–3) with Open-Meteo Best Match beyond Day 3, reference for metropolitan France")
         BEST_MATCH -> AppStrings.tr(description, "Open-Meteo automatic blend selecting the highest-precision numerical weather model for each region and lead time")
         ECMWF -> AppStrings.tr(description, "Global flagship model from ECMWF (IFS Open Data 0.25° ≈ 25 km via Open-Meteo) for 7-day trends")
     }
 
     fun localizedResolution(): String = when (this) {
-        AROME_HD -> "1.3 km"
+        AROME_HD -> AppStrings.tr("1,3 km", "1.3 km")
         BEST_MATCH -> AppStrings.tr("Multi-modèle", "Multi-model")
         ECMWF -> "25 km"
     }
@@ -69,6 +69,20 @@ enum class VigilanceLevel(val label: String, val color: Color, val hexCode: Stri
         JAUNE -> AppStrings.tr("Jaune (Soyez attentif)", "Yellow (Be aware)")
         ORANGE -> AppStrings.tr("Orange (Soyez très vigilant)", "Orange (Be prepared)")
         ROUGE -> AppStrings.tr("Rouge (Vigilance absolue)", "Red (Take action)")
+    }
+
+    fun localizedShortColor(): String = when (this) {
+        VERT -> AppStrings.tr("Verte", "Green")
+        JAUNE -> AppStrings.tr("Jaune", "Yellow")
+        ORANGE -> AppStrings.tr("Orange", "Orange")
+        ROUGE -> AppStrings.tr("Rouge", "Red")
+    }
+
+    fun localizedShortTitle(): String = when (this) {
+        VERT -> AppStrings.tr("Vigilance Verte", "Green Alert")
+        JAUNE -> AppStrings.tr("Vigilance Jaune", "Yellow Alert")
+        ORANGE -> AppStrings.tr("Vigilance Orange", "Orange Alert")
+        ROUGE -> AppStrings.tr("Vigilance Rouge", "Red Alert")
     }
 }
 
@@ -106,6 +120,55 @@ data class AirQuality(
     val isAvailable: Boolean = true,
     val isUvAvailable: Boolean = true
 ) {
+    fun localizedLevelName(): String {
+        if (!isAvailable) return AppStrings.tr("Indisponible", "Unavailable")
+        val safeEaqi = eaqi.coerceAtLeast(0)
+        return when {
+            safeEaqi <= 20 -> AppStrings.tr("Bonne", "Good")
+            safeEaqi <= 40 -> AppStrings.tr("Moyenne", "Fair")
+            safeEaqi <= 60 -> AppStrings.tr("Dégradée", "Moderate")
+            safeEaqi <= 80 -> AppStrings.tr("Mauvaise", "Poor")
+            safeEaqi <= 100 -> AppStrings.tr("Très mauvaise", "Very poor")
+            else -> AppStrings.tr("Extrêmement mauvaise", "Extremely poor")
+        }
+    }
+
+    fun localizedAdvice(): String {
+        if (!isAvailable) {
+            return AppStrings.tr(
+                "Mesures qualité de l'air momentanément indisponibles (Copernicus CAMS via Open-Meteo).",
+                "Air quality measurements temporarily unavailable (Copernicus CAMS via Open-Meteo)."
+            )
+        }
+        val safeEaqi = eaqi.coerceAtLeast(0)
+        return when {
+            safeEaqi <= 20 -> AppStrings.tr(
+                "Qualité de l'air idéale pour toutes vos activités extérieures.",
+                "Ideal air quality for all outdoor activities."
+            )
+            safeEaqi <= 40 -> AppStrings.tr(
+                "Air convenable. Aucune restriction particulière pour la population générale.",
+                "Acceptable air quality. No restrictions for the general public."
+            )
+            safeEaqi <= 60 -> AppStrings.tr(
+                "Les personnes sensibles aux voies respiratoires peuvent ressentir une légère gêne.",
+                "Sensitive individuals may experience mild respiratory discomfort."
+            )
+            safeEaqi <= 80 -> AppStrings.tr(
+                "Évitez les efforts physiques intenses prolongés en extérieur.",
+                "Avoid prolonged intense outdoor physical exertion."
+            )
+            safeEaqi <= 100 -> AppStrings.tr(
+                "Alerte pollution active. Privilégiez les activités calmes en intérieur.",
+                "Pollution alert active. Prefer calm indoor activities."
+            )
+            else -> AppStrings.tr(
+                "Épisode de pollution sévère. Évitez tout effort physique en extérieur.",
+                "Severe pollution episode. Avoid all outdoor physical exertion."
+            )
+        }
+    }
+
     /**
      * Returns a WCAG-readable badge tint tailored for Dark or Light surfaces
      * (avoids low-contrast bright yellow text over white Light-Mode cards/dialogs).
@@ -280,6 +343,17 @@ data class SpaceWeatherInfo(
     val isLiveData: Boolean = false,
     val observedTimeUtc: String? = null
 ) {
+    fun localizedGeomagStatus(): String {
+        if (!isLiveData) return AppStrings.tr("Indisponible", "Unavailable")
+        return fr.meteomeru.app.data.api.NoaaSpaceWeatherService.formatGeomagStatus(kpIndex)
+    }
+
+    fun localizedSourceLabel(): String = if (isLiveData) {
+        AppStrings.tr("NOAA SWPC (Direct)", "NOAA SWPC (Live)")
+    } else {
+        AppStrings.tr("NOAA SWPC (hors-ligne)", "NOAA SWPC (offline)")
+    }
+
     companion object {
         fun unavailable(): SpaceWeatherInfo = SpaceWeatherInfo(
             kpIndex = 0.0,
@@ -342,7 +416,17 @@ data class MinutelyRainSlot(
     val label: String,
     val minutesFromNow: Int,
     val precipitationMm: Double
-)
+) {
+    fun localizedLabel(index: Int = if (minutesFromNow == 0) 0 else 1): String {
+        if (index == 0 || minutesFromNow == 0) return AppStrings.tr("Maint.", "Now")
+        return when {
+            minutesFromNow < 60 -> "+${minutesFromNow}m"
+            minutesFromNow % 60 == 0 -> "+${minutesFromNow / 60}h"
+            AppStrings.isEn -> "+${minutesFromNow / 60}h ${minutesFromNow % 60}m"
+            else -> "+${minutesFromNow / 60}h${minutesFromNow % 60}"
+        }
+    }
+}
 
 @Immutable
 data class ModelComparisonEntry(
@@ -366,6 +450,13 @@ data class ModelConsensusSummary(
     val tempSpreadC: Double,
     val rainSpreadMm: Double
 ) {
+    fun localizedConsensusLabel(): String = when {
+        entries.size < 2 -> AppStrings.tr("Modèle unique", "Single model")
+        consensusScore >= 82 -> AppStrings.tr("Consensus élevé", "High consensus")
+        consensusScore >= 62 -> AppStrings.tr("Consensus modéré", "Moderate consensus")
+        else -> AppStrings.tr("Modèles divergents", "Models diverge")
+    }
+
     companion object {
         /**
          * Computes a meteorological consensus index (0..100%) from temperature max spread

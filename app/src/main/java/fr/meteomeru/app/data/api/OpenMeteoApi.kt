@@ -568,7 +568,7 @@ object NoaaSpaceWeatherService {
         kp >= 7.0 -> AppStrings.tr("Tempête forte (G3)", "Strong storm (G3)")
         kp >= 6.0 -> AppStrings.tr("Tempête modérée (G2)", "Moderate storm (G2)")
         kp >= 5.0 -> AppStrings.tr("Tempête mineure (G1)", "Minor storm (G1)")
-        kp >= 4.0 -> AppStrings.tr("Activité géomagnétique (G0)", "Active geomagnetic (G0)")
+        kp >= 4.0 -> AppStrings.tr("Activité géomagnétique (G0)", "Active (G0)")
         kp >= 3.0 -> AppStrings.tr("Instable (G0)", "Unsettled (G0)")
         else -> AppStrings.tr("Calme (G0)", "Quiet (G0)")
     }

@@ -333,7 +333,7 @@ fun AlertBannerCard(
                                     text = when {
                                         alerts.size == 1 -> tr("1 alerte active : ${alerts.first().phenomenon}", "1 active alert: ${alerts.first().phenomenon}")
                                         alerts.size > 1 -> tr("${alerts.size} alertes actives : ${alerts.joinToString(" • ") { it.phenomenon }}", "${alerts.size} active alerts: ${alerts.joinToString(" • ") { it.phenomenon }}")
-                                        generalVigilance != VigilanceLevel.VERT -> tr("Vigilance ${generalVigilance.localizedLabel()} en cours • $cityName", "${generalVigilance.localizedLabel()} warning in effect • $cityName")
+                                        generalVigilance != VigilanceLevel.VERT -> tr("Vigilance ${generalVigilance.localizedShortColor()} en cours • $cityName", "${generalVigilance.localizedShortColor()} warning in effect • $cityName")
                                         else -> tr("Niveau Vert • Situation calme à $cityName", "Green Level • Calm conditions in $cityName")
                                     },
                                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -401,18 +401,18 @@ fun AlertBannerCard(
                                     text = when {
                                         officialVigilance != VigilanceLevel.VERT && isOfficialMfCovered ->
                                             tr(
-                                                "Vigilance ${officialVigilance.localizedLabel()} en cours sur le département $deptBadge à $cityName • Détail bulletin temporairement indisponible.",
-                                                "${officialVigilance.localizedLabel()} warning active for $deptBadge ($cityName) • Detailed bulletin temporarily unavailable."
+                                                "Vigilance ${officialVigilance.localizedShortColor()} en cours sur le département $deptBadge à $cityName • Détail bulletin temporairement indisponible.",
+                                                "${officialVigilance.localizedShortColor()} warning active for $deptBadge ($cityName) • Detailed bulletin temporarily unavailable."
                                             )
                                         generalVigilance != VigilanceLevel.VERT ->
                                             tr(
-                                                "Seuils prévisionnels ${generalVigilance.localizedLabel()} détectés pour $cityName • Consultez le suivi horaire.",
-                                                "Forecast threshold alert (${generalVigilance.localizedLabel()}) detected for $cityName • Check hourly telemetry."
+                                                "Seuils prévisionnels ${generalVigilance.localizedShortColor()} détectés pour $cityName • Consultez le suivi horaire.",
+                                                "Forecast threshold alert (${generalVigilance.localizedShortColor()}) detected for $cityName • Check hourly telemetry."
                                             )
                                         isOfficialMfCovered ->
                                             tr(
                                                 "Aucune vigilance météorologique particulière en vigueur sur le département $deptBadge. Conditions atmosphériques calmes pour les prochaines 24 heures à $cityName.",
-                                                "No active severe weather warning for department $deptBadge. Calm conditions expected over the next 24 hours in $cityName."
+                                                "No active severe weather warning for $deptBadge. Calm conditions expected over the next 24 hours in $cityName."
                                             )
                                         isFrenchLocation ->
                                             tr(
@@ -491,7 +491,7 @@ private fun AlertDetailItem(alert: WeatherAlert) {
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = alert.level.localizedLabel(),
+                    text = alert.level.localizedShortColor(),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = alertColor,
                     maxLines = 1,

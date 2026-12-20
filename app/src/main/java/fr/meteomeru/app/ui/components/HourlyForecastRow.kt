@@ -236,7 +236,7 @@ private fun HourlyDetailStrip(
         WeatherFormatters.formatTemperature(forecast.temperature, units.temperature)
     }
     val gustSpeed = maxOf(forecast.windGusts, forecast.windSpeed)
-    val windDetailStr = remember(gustSpeed, units.windSpeed) {
+    val windDetailStr = remember(gustSpeed, units.windSpeed, isEn) {
         WeatherFormatters.formatWindSpeed(gustSpeed, units.windSpeed)
     }
     val pressureStr = remember(forecast.surfacePressure, units.pressure) {
@@ -433,7 +433,8 @@ private fun HourlyItemCard(
     val tempLabel = remember(forecast.temperature, units.temperature) {
         WeatherFormatters.formatTemperature(forecast.temperature, units.temperature, showUnitSymbol = false)
     }
-    val windLabel = remember(forecast.windSpeed, units.windSpeed) {
+    val isEn = isEnglish()
+    val windLabel = remember(forecast.windSpeed, units.windSpeed, isEn) {
         WeatherFormatters.formatWindSpeed(forecast.windSpeed, units.windSpeed)
     }
     val precipLabel = remember(forecast.precipitationProbability) { "${forecast.precipitationProbability}%" }

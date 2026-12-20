@@ -459,7 +459,7 @@ object NightSkyAstronomyEngine {
                     visibleMid && visibleLate -> AppStrings.tr("2ᵉ moitié de nuit", "Late night")
                     visibleEarly -> AppStrings.tr("En soirée", "Evening")
                     visibleLate -> AppStrings.tr("Avant l'aube", "Before dawn")
-                    else -> AppStrings.tr("Milieu de nuit", "Mid-night")
+                    else -> AppStrings.tr("Milieu de nuit", "Around midnight")
                 }
                 val localizedName = when (planet.name) {
                     "Vénus" -> AppStrings.tr("Vénus", "Venus")
@@ -548,20 +548,45 @@ object NightSkyAstronomyEngine {
         val sunsetMin = twEvening.sunsetMins ?: (19 * 60)
         val sunriseMin = twMorning.sunriseMins ?: (7 * 60)
 
-        // DST-safe: add DAY_OF_YEAR before MINUTE offset from 00:00
+        // DST-safe: set local wall-clock HOUR_OF_DAY/MINUTE directly so spring-forward/fall-back
+        // transitions never shift sunrise/sunset by ±1 hour.
+        val sunsetDayShift = kotlin.math.floor(sunsetMin / 1440.0).toInt()
+        val normSunsetMin = ((sunsetMin % 1440) + 1440) % 1440
         val nightStartMs = (anchorDayCal.clone() as Calendar).apply {
-            add(Calendar.MINUTE, sunsetMin)
+            add(Calendar.DAY_OF_YEAR, sunsetDayShift)
+            set(Calendar.HOUR_OF_DAY, normSunsetMin / 60)
+            set(Calendar.MINUTE, normSunsetMin % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
         }.timeInMillis
+        val sunriseDayShift = 1 + kotlin.math.floor(sunriseMin / 1440.0).toInt()
+        val normSunriseMin = ((sunriseMin % 1440) + 1440) % 1440
         val nightEndMs = (anchorDayCal.clone() as Calendar).apply {
-            add(Calendar.DAY_OF_YEAR, 1)
-            add(Calendar.MINUTE, sunriseMin)
+            add(Calendar.DAY_OF_YEAR, sunriseDayShift)
+            set(Calendar.HOUR_OF_DAY, normSunriseMin / 60)
+            set(Calendar.MINUTE, normSunriseMin % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
         }.timeInMillis.coerceAtLeast(nightStartMs + 60L * 60_000L)
         return nightStartMs to nightEndMs
     }
 
     private fun formatUtcMsInTz(utcMillis: Long, tz: TimeZone): String {
         val c = Calendar.getInstance(tz).apply { timeInMillis = utcMillis }
-        return String.format(Locale.FRANCE, "%02dh%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+        val h = c.get(Calendar.HOUR_OF_DAY)
+        val m = c.get(Calendar.MINUTE)
+        return if (AppStrings.isEn) String.format(AppStrings.locale, "%02d:%02d", h, m)
+        else String.format(AppStrings.locale, "%02dh%02d", h, m)
+    }
+
+    private fun frTowardDirection(dir: String): String = when {
+        dir.startsWith("E", ignoreCase = true) || dir.startsWith("O", ignoreCase = true) -> "vers l'$dir"
+        else -> "vers le $dir"
+    }
+
+    private fun frAtDirection(dir: String): String = when {
+        dir.startsWith("E", ignoreCase = true) || dir.startsWith("O", ignoreCase = true) -> "à l'$dir"
+        else -> "au $dir"
     }
 
     private fun extractHourFromSlot(item: HourlyForecast): Int {
@@ -814,7 +839,7 @@ object NightSkyAstronomyEngine {
                 NightTimelineSlice(
                     startFraction = sFrac,
                     endFraction = eFrac,
-                    hourLabel = "${String.format(Locale.FRANCE, "%02d", h)}h",
+                    hourLabel = if (AppStrings.isEn) "${String.format(AppStrings.locale, "%02d", h)}:00" else "${String.format(AppStrings.locale, "%02d", h)}h",
                     isTwilight = sunAlt > -18.0,
                     isMoonUp = moonAlt > 0.0 && moonInfo.illuminationPercent > 12,
                     cloudCoverPct = slot?.let { effectiveSlotOpacity(it) }
@@ -952,9 +977,9 @@ object NightSkyAstronomyEngine {
             if (visPart != null) append("$visPart • ")
             append(AppStrings.tr("Humidité $nightHumidity% • ", "Humidity $nightHumidity% • "))
             if (isDewRisk) {
-                append(AppStrings.tr("Risque de brume/buée (écart -$formattedDewSpread)", "Mist/dew risk (spread -$formattedDewSpread)"))
+                append(AppStrings.tr("Risque de brume/buée (écart $formattedDewSpread)", "Mist/dew risk (spread $formattedDewSpread)"))
             } else {
-                append(AppStrings.tr("Air clair sans buée (écart -$formattedDewSpread)", "Clear dry air (spread -$formattedDewSpread)"))
+                append(AppStrings.tr("Air clair sans buée (écart $formattedDewSpread)", "Clear dry air (spread $formattedDewSpread)"))
             }
         }
 
@@ -1184,7 +1209,7 @@ object NightSkyAstronomyEngine {
                 badge = AppStrings.tr("Essaim actif", "Active shower"),
                 status = ObservationStatus.GOOD,
                 summary = AppStrings.tr(
-                    "${meteorSummary.substringBefore("(").trim()} actifs cette nuit !",
+                    "${meteorSummary.substringBefore("(").trim()} actives cette nuit !",
                     "${meteorSummary.substringBefore("(").trim()} active tonight!"
                 ),
                 color = Color(0xFF06B6D4)
@@ -1194,7 +1219,7 @@ object NightSkyAstronomyEngine {
                 badge = AppStrings.tr("Gêné nuages", "Cloudy"),
                 status = ObservationStatus.FAINT_OR_PARTIAL,
                 summary = AppStrings.tr(
-                    "${meteorSummary.substringBefore("(").trim()} actifs, mais ciel nuageux.",
+                    "${meteorSummary.substringBefore("(").trim()} actives, mais ciel nuageux.",
                     "${meteorSummary.substringBefore("(").trim()} active, but cloudy sky."
                 ),
                 color = WeatherAmber
@@ -1556,9 +1581,10 @@ object NightSkyAstronomyEngine {
                 badge = AppStrings.tr("Très faible", "Very faint"),
                 headline = AppStrings.tr("Quasi invisible à l'œil nu (Bortle 6)", "Barely visible naked-eye (Bortle 6)"),
                 detail = if (isCoreSeasonTonight && coreWindowLabel != null) {
+                    val resolvedDir = coreDirection ?: defaultCoreDir
                     AppStrings.tr(
-                        "Le cœur galactique passe au ${coreDirection ?: defaultCoreDir} ($coreWindowLabel), accessible surtout en photo pose longue hors lampadaires.",
-                        "The galactic core crosses the ${coreDirection ?: defaultCoreDir} ($coreWindowLabel), best captured with long-exposure photography away from streetlights."
+                        "Le cœur galactique passe ${frAtDirection(resolvedDir)} ($coreWindowLabel), accessible surtout en photo pose longue hors lampadaires.",
+                        "The galactic core crosses the $resolvedDir ($coreWindowLabel), best captured with long-exposure photography away from streetlights."
                     )
                 } else {
                     AppStrings.tr(
@@ -1585,9 +1611,10 @@ object NightSkyAstronomyEngine {
                     AppStrings.tr("Voie lactée incertaine (carte lumineuse indisponible)", "Uncertain Milky Way (atlas unavailable)")
                 },
                 detail = if (isCoreSeasonTonight && coreWindowLabel != null) {
+                    val resolvedDir = coreDirection ?: defaultCoreDir
                     AppStrings.tr(
-                        "Le cœur galactique culmine vers le ${coreDirection ?: defaultCoreDir} ($coreWindowLabel, max ${coreMaxAltDeg}°), mais visibilité non vérifiable sans données satellite locales.",
-                        "The galactic core peaks toward the ${coreDirection ?: defaultCoreDir} ($coreWindowLabel, max ${coreMaxAltDeg}°), but visibility cannot be verified without local satellite data."
+                        "Le cœur galactique culmine ${frTowardDirection(resolvedDir)} ($coreWindowLabel, max ${coreMaxAltDeg}°), mais visibilité non vérifiable sans données satellite locales.",
+                        "The galactic core peaks toward the $resolvedDir ($coreWindowLabel, max ${coreMaxAltDeg}°), but visibility cannot be verified without local satellite data."
                     )
                 } else {
                     AppStrings.tr(
@@ -1609,7 +1636,8 @@ object NightSkyAstronomyEngine {
                     badge = AppStrings.tr("Faible au zénith", "Faint overhead"),
                     headline = AppStrings.tr("Visible faiblement au zénith (Bortle 5)", "Faintly visible overhead (Bortle 5)"),
                     detail = buildString {
-                        append(AppStrings.tr("Cœur galactique au ${coreDirection ?: defaultCoreDir} ", "Galactic core to the ${coreDirection ?: defaultCoreDir} "))
+                        val resolvedDir = coreDirection ?: defaultCoreDir
+                        append(AppStrings.tr("Cœur galactique ${frAtDirection(resolvedDir)} ", "Galactic core to the $resolvedDir "))
                         if (coreWindowLabel != null) append("($coreWindowLabel, max ${coreMaxAltDeg}°) ")
                         append(AppStrings.tr(
                             "mais atténué par le halo urbain : bien plus net en campagne à 15 min.",
@@ -1628,7 +1656,8 @@ object NightSkyAstronomyEngine {
                     badge = AppStrings.tr("Visible !", "Visible!"),
                     headline = AppStrings.tr("Voie lactée & Cœur galactique visibles", "Milky Way & Galactic Core visible"),
                     detail = buildString {
-                        append(AppStrings.tr("Regardez vers le ${coreDirection ?: defaultCoreDir}", "Look toward the ${coreDirection ?: defaultCoreDir}"))
+                        val resolvedDir = coreDirection ?: defaultCoreDir
+                        append(AppStrings.tr("Regardez ${frTowardDirection(resolvedDir)}", "Look toward the $resolvedDir"))
                         if (coreWindowLabel != null) append(AppStrings.tr(" entre $coreWindowLabel", " between $coreWindowLabel"))
                         append(AppStrings.tr(" (hauteur max ${coreMaxAltDeg}°, ciel noir sans Lune).", " (max altitude ${coreMaxAltDeg}°, dark moonless sky)."))
                     },

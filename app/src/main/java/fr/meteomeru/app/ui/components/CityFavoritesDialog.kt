@@ -72,6 +72,7 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.CityFavoritesManager
+import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -206,7 +207,9 @@ object CitySearchEngine {
         val trimmed = rawQuery.trim()
         if (trimmed.length < 2) return@coroutineScope emptyList()
 
-        val cacheKey = normalizeSearchText(trimmed)
+        val apiLang = if (fr.meteomeru.app.util.AppStrings.isEn) "en" else "fr"
+        val normalized = normalizeSearchText(trimmed)
+        val cacheKey = if (normalized.isNotEmpty()) "$apiLang:$normalized" else ""
         if (cacheKey.isNotEmpty()) {
             remoteSearchCache[cacheKey]?.let { return@coroutineScope it }
         }
@@ -325,7 +328,8 @@ object CitySearchEngine {
         // First try direct OkHttp JSON parsing (zero reflection failure possible)
         try {
             val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-            val url = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=15&language=fr&format=json"
+            val apiLang = if (fr.meteomeru.app.util.AppStrings.isEn) "en" else "fr"
+            val url = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=15&language=$apiLang&format=json"
             val request = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
@@ -401,7 +405,8 @@ object CitySearchEngine {
         }
 
         return try {
-            val response = NetworkClient.geocodingApi.searchCities(name = cleanQuery, count = 15, language = "fr")
+            val apiLang = if (fr.meteomeru.app.util.AppStrings.isEn) "en" else "fr"
+            val response = NetworkClient.geocodingApi.searchCities(name = cleanQuery, count = 15, language = apiLang)
             response.results.orEmpty().mapNotNull { dto ->
                 val name = dto.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val lat = dto.latitude ?: return@mapNotNull null
@@ -411,9 +416,9 @@ object CitySearchEngine {
                 }
                 val dept = dto.admin2?.takeIf { it.isNotBlank() }
                     ?: dto.admin1?.takeIf { it.isNotBlank() }
-                    ?: dto.country.orEmpty().ifBlank { "France" }
+                    ?: dto.country.orEmpty()
                 val reg = dto.admin1?.takeIf { it.isNotBlank() }
-                    ?: dto.country.orEmpty().ifBlank { "France" }
+                    ?: dto.country.orEmpty()
                 val id = "geo_${dto.id ?: "${name}_${(lat * 100).toInt()}_${(lon * 100).toInt()}"}"
                 CityLocation(
                     id = id,
@@ -466,6 +471,7 @@ fun CityFavoritesDialog(
     val focusManager = LocalFocusManager.current
     val haptic = LocalHapticFeedback.current
     val units = LocalWeatherUnits.current
+    val isEn = isEnglish()
     val listState = rememberLazyListState()
 
     var searchQuery by remember { mutableStateOf("") }
@@ -931,7 +937,7 @@ fun CityFavoritesDialog(
                             val liveLocalClock = remember(liveReport?.timezoneId) {
                                 formatCityLocalClock(liveReport?.timezoneId)
                             }
-                            val liveRangeAndCond = remember(liveReport, units.temperature) {
+                            val liveRangeAndCond = remember(liveReport, units.temperature, isEn) {
                                 liveReport?.let { rep ->
                                     val today = rep.daily.firstOrNull()
                                     val desc = WeatherFormatters.getWeatherDescription(rep.current.weatherCode, rep.current.isDay)

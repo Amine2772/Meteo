@@ -88,13 +88,13 @@ object RainNextHourAnalyzer {
             firstWetIdx == 0 && lastWetIdx == window.lastIndex && isContinuous -> {
                 AppStrings.tr(
                     "$intensityLabel continue sur les 2 prochaines heures",
-                    "Continuous $intensityLabel over the next 2 hours"
+                    "Continuous ${intensityLabel.lowercase(AppStrings.locale)} over the next 2 hours"
                 )
             }
             firstWetIdx == 0 && lastWetIdx == window.lastIndex -> {
                 AppStrings.tr(
                     "$intensityLabel par intermittence sur les 2 prochaines heures",
-                    "Intermittent $intensityLabel over the next 2 hours"
+                    "Intermittent ${intensityLabel.lowercase(AppStrings.locale)} over the next 2 hours"
                 )
             }
             firstWetIdx == 0 -> {
@@ -311,7 +311,7 @@ fun RainNextHourCard(
                 summary.slots.forEachIndexed { idx, slot ->
                     val showLabel = idx == 0 || idx == 2 || idx == 4 || idx == 6 || idx == summary.slots.lastIndex
                     Text(
-                        text = if (showLabel) slot.label else "",
+                        text = if (showLabel) slot.localizedLabel(idx) else "",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.sp,
                             fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium

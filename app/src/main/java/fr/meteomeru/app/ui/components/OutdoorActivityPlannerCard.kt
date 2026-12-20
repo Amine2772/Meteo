@@ -152,7 +152,8 @@ object OutdoorActivityPlanner {
             listOf(
                 HourlyForecast(
                     timeFormatted = current.timeFormatted,
-                    hourLabel = String.format(Locale.FRANCE, "%02dh", fallbackHour.coerceIn(0, 23)),
+                    hourLabel = if (AppStrings.isEn) String.format(AppStrings.locale, "%02d:00", fallbackHour.coerceIn(0, 23))
+                    else String.format(AppStrings.locale, "%02dh", fallbackHour.coerceIn(0, 23)),
                     temperature = current.temperature,
                     precipitationProbability = if (current.precipitation >= 0.1) 80 else 10,
                     precipitationAmount = current.precipitation,
@@ -213,13 +214,13 @@ object OutdoorActivityPlanner {
             val bestRange = bestStart until (bestStart + windowLength).coerceAtMost(windowSource.size)
             val windowSlots = windowSource.subList(bestRange.first, bestRange.last + 1)
 
-            val startHourLabel = windowSlots.first().hourLabel
+            val startHourLabel = WeatherFormatters.formatLocalizedHour(windowSlots.first().hourLabel)
             val lastHourNum = parseHourLabel(windowSlots.last().hourLabel)
             val endHourLabel = if (lastHourNum != null) {
                 val hFmt = if (AppStrings.isEn) "%02d:00" else "%02dh"
                 String.format(AppStrings.locale, hFmt, (lastHourNum + 1) % 24)
             } else {
-                windowSlots.last().hourLabel
+                WeatherFormatters.formatLocalizedHour(windowSlots.last().hourLabel)
             }
 
             val bestWindowLabel = if (finalScore >= 40) {
@@ -257,7 +258,7 @@ object OutdoorActivityPlanner {
                 futureRainLikely = hasRainShortlyAfter(windowSource, bestRange.last)
             )
 
-            val airLabel = if (airQuality.isAvailable) airQuality.levelName else AppStrings.tr("N/D", "N/A")
+            val airLabel = if (airQuality.isAvailable) airQuality.localizedLevelName() else AppStrings.tr("N/D", "N/A")
             val detailMetrics = when (type) {
                 OutdoorActivityType.RUNNING -> AppStrings.tr(
                     "$tempFmt • Pluie $maxRainProb% • Air $airLabel",
@@ -285,7 +286,7 @@ object OutdoorActivityPlanner {
             val chartEnd = (chartStart + 12).coerceAtMost(windowSource.size)
             val timelineSlots = (chartStart until chartEnd).map { idx ->
                 ActivityHourSlot(
-                    hourLabel = windowSource[idx].hourLabel,
+                    hourLabel = WeatherFormatters.formatLocalizedHour(windowSource[idx].hourLabel),
                     score = rawScores[idx],
                     isBestWindow = idx in bestRange && finalScore >= 40
                 )
@@ -957,9 +958,9 @@ fun OutdoorActivityPlannerCard(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            val firstLbl = selectedRec.slots.first().hourLabel
-                            val midLbl = selectedRec.slots[selectedRec.slots.size / 2].hourLabel
-                            val lastLbl = selectedRec.slots.last().hourLabel
+                            val firstLbl = WeatherFormatters.formatLocalizedHour(selectedRec.slots.first().hourLabel)
+                            val midLbl = WeatherFormatters.formatLocalizedHour(selectedRec.slots[selectedRec.slots.size / 2].hourLabel)
+                            val lastLbl = WeatherFormatters.formatLocalizedHour(selectedRec.slots.last().hourLabel)
                             Text(
                                 text = firstLbl,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),

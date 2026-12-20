@@ -81,7 +81,7 @@ object AppVersionInfo {
                 "🟣 [ASTRO] Carte Interactive « Spot Astro » Mondiale : Visualisation satellite NOAA/Lorenz VIIRS autour de n'importe quelle ville (rayon 15 / 30 / 50 km), détection du meilleur ciel noir, sondage tactile et itinéraire GPS en un clic",
                 "🟠 [MAJEUR] Alertes Automatiques Nuit Astro & Aurores : Notification locale lorsque le ciel est dégagé et la Lune favorable ou l'indice géomagnétique Kp suffisant selon la latitude de votre ville",
                 "⚡ [PERFORMANCE] Fluide 60/120 Hz & LTPO : Rythme pluie 60 fps LTPO, polices réelles Outfit et Plus Jakarta Sans intégrées, suppression du double padding de barre de navigation et mise en cache des Stroke",
-                "🔵 [PRÉCISION] Fiabilité Données & Migration Room : Garde géographique des codes postaux, grammaire vigilance Météo-France suspendue, migration Room 1→2 sécurisée et cache atlas VIIRS borné",
+                "🔵 [PRÉCISION] Fiabilité Données & Migration Room : Garde géographique des codes postaux, grammaire vigilance Météo-France soignée, migration Room 1→2 sécurisée et cache atlas VIIRS borné",
                 "🟢 [ERGONOMIE] Mode Clair, 360dp & Open Source : Contraste mode clair renforcé sur l'ensemble des cartes, ajustements écrans compacts 360dp, icône notification 24dp et standards GitHub (Licence MIT, Sécurité, Contribution)"
             ),
             changesEn = listOf(
@@ -119,20 +119,30 @@ object AppVersionInfo {
             version = "3.3.0",
             buildNumber = 26,
             releaseDate = "6 Décembre 2026",
+            releaseDateEn = "December 6, 2026",
             title = "Éradication des ANR 120 Hz, Stack Android 2026 & Fiabilisation Globale des Sources",
+            titleEn = "120 Hz ANR Eradication, Android 2026 Stack & Global Source Reliability",
             isMajor = true,
             changes = listOf(
                 "🔴 [CRITIQUE] Éradication Définitive des Gels ANR : Suppression de la récursion DerivedSnapshotState dans LazyColumn au changement de ville, retrait des IPC MotionPolicy sur le thread principal et stabilisation d'AutoResizedText",
                 "⚡ [ARCHITECTURE] Montée de Stack Android 2026 (SDK 36) : Migration Compose BOM 2026.06, Lifecycle 2.10, Room 2.8.5, WorkManager 2.11, Glance 1.2, OkHttp 5.3, Retrofit 3.0 et KSP 2.3.14",
                 "🔵 [PRÉCISION] Fiabilisation 100 % des Calculs : Harmonisation météo, pollens, qualité de l'air, sol, astronomie, bascule jour/nuit astronomique en direct et PullToRefreshBox débloqué",
                 "🟢 [ERGONOMIE] Géolocalisation Android 13+ & Radar Dédupliqué : Géocodage asynchrone moderne, requêtes radar dédupliquées et barre d'onglets villes ancrée hors du pager"
+            ),
+            changesEn = listOf(
+                "🔴 [CRITICAL] Definitive ANR Elimination: Removed DerivedSnapshotState recursion in LazyColumn on city switch, moved MotionPolicy IPC off main thread, and stabilized AutoResizedText",
+                "⚡ [ARCHITECTURE] Android 2026 Stack Upgrade (SDK 36): Migrated to Compose BOM 2026.06, Lifecycle 2.10, Room 2.8.5, WorkManager 2.11, Glance 1.2, OkHttp 5.3, Retrofit 3.0, and KSP 2.3.14",
+                "🔵 [PRECISION] 100% Calculation Reliability: Harmonized weather, pollen, air quality, soil, astronomy, live astronomical day/night switch, and fixed PullToRefreshBox",
+                "🟢 [UX] Android 13+ Geolocation & Deduplicated Radar: Modern async geocoding, deduplicated radar requests, and city tab bar anchored outside the pager"
             )
         ),
         VersionRelease(
             version = "3.2.0",
             buildNumber = 25,
             releaseDate = "6 Décembre 2026",
+            releaseDateEn = "December 6, 2026",
             title = "Refonte UX, Radar Pluie Plein Écran, Planificateur 24h, Atmosphère 3D & Partage Studio",
+            titleEn = "UX Redesign, Fullscreen Rain Radar, 24h Planner, 3D Atmosphere & Studio Share",
             isMajor = true,
             changes = listOf(
                 "🟠 [MAJEUR] Radar Pluie Plein Écran & Pluie dans l'Heure : Superposition RainViewer + ArcGIS avec glisser illimité, zoom pincé jusqu'au niveau 11, vitesse 1×/2× et prévision 15 min dans l'heure",
@@ -140,13 +150,22 @@ object AppVersionInfo {
                 "🟣 [IMMERSION] Atmosphère 3D (11 Scénarios) & Animations 120 Hz : Ciels dynamiques inspirés HyperOS, compteur odomètre, reflets verre, étoiles filantes et boussole plus court chemin",
                 "🟢 [ERGONOMIE] Réglages 3 Onglets & Tableau de Bord Modulable : Cartes activables individuellement, températures en direct dans les onglets villes, widget Glance responsive (2×2 / 4×2 / 4×3) sur ville choisie",
                 "🔵 [CONFIDENTIALITÉ] 100 % Sans Publicité & Namespace Propre : Suppression complète de tout SDK/code publicitaire, migration du package fr.meteomeru.app et mise en conformité RGPD"
+            ),
+            changesEn = listOf(
+                "🟠 [MAJOR] Fullscreen Rain Radar & Next-Hour Rain: RainViewer + ArcGIS overlay with unlimited pan, pinch-zoom up to level 11, 1×/2× speed, and 15-min next-hour nowcast",
+                "🟠 [MAJOR] 24h Planner, 3-Model Comparator & Studio Share: Best windows for Running/Cycling/Laundry/Garden/Photo, smart outfit advisor, AROME/Best Match/ECMWF consensus, and enriched PNG share card",
+                "🟣 [IMMERSION] 3D Atmosphere (11 Scenarios) & 120 Hz Animations: Dynamic skies, odometer temperature counter, glass reflections, shooting stars, and shortest-path wind compass",
+                "🟢 [UX] 3-Tab Settings & Modular Dashboard: Toggleable cards, live temperatures in city tabs, and responsive Glance widget (2×2 / 4×2 / 4×3) for your chosen city",
+                "🔵 [PRIVACY] 100% Ad-Free & Clean Namespace: Removed all ad SDKs/code, migrated package to fr.meteomeru.app, and aligned with GDPR privacy standards"
             )
         ),
         VersionRelease(
             version = "3.1.0",
             buildNumber = 24,
             releaseDate = "25 Octobre 2026",
+            releaseDateEn = "October 25, 2026",
             title = "Audit Hiérarchie Compose, Modifier.drawWithCache, derivedStateOf & SurfaceSyncGroup <16ms",
+            titleEn = "Compose Hierarchy Audit, drawWithCache, derivedStateOf & <16ms SurfaceSyncGroup",
             isMajor = true,
             changes = listOf(
                 "🔴 [CORRECTIF] Résolution du Timeout SurfaceSyncGroup (MainActivityAliasDefault) : Engagement immédiat de la 1re frame Compose (setContent) et report post-frame des gestionnaires (Préférences, Connectivité, Icône dynamique)",
@@ -154,13 +173,22 @@ object AppVersionInfo {
                 "⚡ [ÉTATS DÉRIVÉS] Optimisation par derivedStateOf sur les Listes de Prévisions : Isolation des tranches horaires 24h, des bornes min/max sur 7 jours, des cumuls/tendances barométriques et des offsets de bannières pour éliminer les recompositions inutiles au défilement",
                 "⚡ [DÉMARRAGE] Initialisation Lazy de Retrofit & Moshi + Déport IO de Room SQLite : Suppression de la réflexion et des accès disque sur le thread principal lors de la frame 0",
                 "🔵 [COMPOSITEUR] Clés Stables & Pré-chargement Progressif du HorizontalPager : Stabilisation key() des lignes 7 jours et rendu exclusif de la ville active sur la frame 0"
+            ),
+            changesEn = listOf(
+                "🔴 [FIX] SurfaceSyncGroup Timeout Fix: Immediate first Compose frame commit with post-frame deferral of preferences, connectivity, and dynamic icon managers",
+                "⚡ [COMPOSE] Modifier.drawWithCache Rollout: Cached Bézier Paths, Brushes, Strokes, and geometries across 24h curves, 7-day bars, hourly cards, compass, solar/lunar arcs, dark-sky strip, and UV/rain gauges",
+                "⚡ [DERIVED STATE] derivedStateOf Forecast Optimizations: Isolated 24h slices, 7-day min/max bounds, pressure trends, and banner offsets to eliminate scroll recompositions",
+                "⚡ [STARTUP] Lazy Retrofit/Moshi & Off-Main Room IO: Removed reflection and disk I/O from the main thread on Frame 0",
+                "🔵 [COMPOSITOR] Stable Keys & Progressive HorizontalPager Preload: Stabilized 7-day row keys and Frame 0 rendering focused on the active city"
             )
         ),
         VersionRelease(
             version = "3.0.0",
             buildNumber = 23,
             releaseDate = "25 Octobre 2026",
+            releaseDateEn = "October 25, 2026",
             title = "Moteur Ultra-Fluide 120 FPS, Zéro Allocation GC & En-tête Fixe Invariable",
+            titleEn = "Ultra-Smooth 120 FPS Engine, Zero GC Allocations & Stable Fixed Header",
             isMajor = true,
             changes = listOf(
                 "⚡ [PERFORMANCE] Architecture d'En-tête Fixe 120 FPS : Séparation de la barre des villes dans le flux naturel de la liste pour éliminer tout saut géométrique (reflow) au défilement",
@@ -169,13 +197,23 @@ object AppVersionInfo {
                 "🔵 [GPU & MÉMOIRE] Zéro Allocation GC dans les Canvas : Pré-allocation des Path, Brush et tableaux primitifs (FloatArray) sur l'atmosphère 3D, les icônes météo, la boussole, la Lune 3D et les courbes 24h",
                 "🔵 [GPU & MÉMOIRE] Allègement des Surfaces : Remplacement des flous temps réel coûteux sur les cartes par des surfaces opaques haute densité imitant la teinte exacte du verre dépoli",
                 "🟢 [ARCHITECTURE] Annotations @Immutable & Multi-Threading : Activation du Strong Skipping Compose sur tous les modèles météo et déport des analyses lourdes sur Dispatchers.Default"
+            ),
+            changesEn = listOf(
+                "⚡ [PERFORMANCE] 120 FPS Fixed-Header Architecture: Decoupled the city tab bar from the list flow to prevent scroll reflows",
+                "⚡ [PERFORMANCE] ScrollSpy Lock & Hybrid Jump: Disabled tab recalculation during programmatic tap scrolling with smooth glide near targets",
+                "⚡ [PERFORMANCE] Smart 3D Atmosphere Pacing: Automatic particle throttling during gestures with smooth resume",
+                "🔵 [GPU & MEMORY] Zero-GC Canvas Rendering: Pre-allocated Paths, Brushes, and primitive FloatArrays across 3D atmosphere, weather icons, compass, 3D Moon, and 24h curves",
+                "🔵 [GPU & MEMORY] Lighter Card Surfaces: Replaced costly real-time blur passes with high-density frosted-glass surface styling",
+                "🟢 [ARCHITECTURE] @Immutable Models & Off-Main Threading: Enabled Compose strong skipping across weather models and moved heavy analytics to Dispatchers.Default"
             )
         ),
         VersionRelease(
             version = "2.9.0",
             buildNumber = 22,
             releaseDate = "24 Octobre 2026",
+            releaseDateEn = "October 24, 2026",
             title = "Astrophysique Avancée, Météo Spatiale NOAA, ISS, Bortle & Archives Climatiques ERA5",
+            titleEn = "Advanced Astrophysics, NOAA Space Weather, ISS, Bortle & ERA5 Climate Archive",
             isMajor = true,
             changes = listOf(
                 "🟣 [ASTRO] Frise de « Vraie Nuit Noire » : Barre chronologique (crépuscule, clarté lunaire, nuit noire astronomique avec Soleil < -18° et Lune couchée) pour l'astrophotographie",
@@ -183,13 +221,22 @@ object AppVersionInfo {
                 "🟣 [ASTRO] Échelle Officielle de Bortle (Classes 1 à 9) : Évaluation automatique de la pollution lumineuse et de la brillance du ciel (SQM en mag/arcsec²) selon la commune",
                 "🔵 [ESPACE] Météo Spatiale NOAA SWPC, ISS & Étoiles Filantes : Indice géomagnétique planétaire Kp en direct, vitesse du vent solaire (km/s), alerte d'aurores boréales (Kp >= 5), prochain passage visible de l'ISS et calendrier IAU des essaims météoritiques",
                 "🟠 [CLIMAT] Archives Climatiques ERA5 (1991–2020) : Comparaison de la température du jour avec la normale de saison sur 30 ans, records historiques datés de chaleur/froid et bilan pluviométrique sur 30 jours"
+            ),
+            changesEn = listOf(
+                "🟣 [ASTRO] True Dark-Sky Timeline: Chronological strip showing twilight, moonlight, and astronomical darkness (Sun < -18° with Moon down) for astrophotography",
+                "🟣 [ASTRO] Procedural 3D Moon & Synodic Cycle: Exact convex/concave terminator geometry from illumination, lunar age (29.53 d), and Earth-Moon distance",
+                "🟣 [ASTRO] Official Bortle Scale (Classes 1–9): Automatic light-pollution rating and zenith sky brightness (SQM in mag/arcsec²) per city",
+                "🔵 [SPACE] NOAA SWPC Space Weather & Meteor Showers: Live planetary Kp index, solar wind speed (km/s), aurora alerts, and IAU meteor shower calendar",
+                "🟠 [CLIMATE] ERA5 Climate Archive (1991–2020): Comparison against 30-year seasonal normals, dated temperature extremes, and 30-day rainfall balance"
             )
         ),
         VersionRelease(
             version = "2.8.0",
             buildNumber = 21,
             releaseDate = "22 Octobre 2026",
+            releaseDateEn = "October 22, 2026",
             title = "Module Maison & Aération VMC, Fenêtres de Toit & État des Sentiers Forestiers",
+            titleEn = "Home Ventilation Advisor, Skylight Alerts & Forest Trail Conditions",
             isMajor = true,
             changes = listOf(
                 "🟢 [MAISON] Conseiller d'Aération par Humidité Absolue (g/m³) : Calcul physique de la vapeur d'eau extérieure et projection de l'humidité relative intérieure à 19°C pour optimiser l'ouverture des fenêtres",
@@ -197,52 +244,85 @@ object AppVersionInfo {
                 "🔵 [THERMIQUE] Indice de Déperdition Thermique Éolienne : Estimation du refroidissement accéléré des combles et murs par infiltration d'air sous vent fort et pluie froide",
                 "🟢 [NATURE] État Réel des Sentiers & Sous-Bois : Lecture de l'humidité volumétrique et température du sol (0–7 cm) pour qualifier les chemins (Sol sec & porteur, Terre souple, Sols saturés/boueux, Croûte gelée)",
                 "🟢 [NATURE] Créneau « Accalmie & Pétrichor » & Risque en Forêt : Détection de la fenêtre post-pluie sans vent (< 15 km/h) et maintien d'une alerte de chute de branches pendant 12h après fortes rafales"
+            ),
+            changesEn = listOf(
+                "🟢 [HOME] Absolute-Humidity Ventilation Advisor (g/m³): Computes outdoor vapor density and projected indoor humidity at 19°C for optimal window airing",
+                "🟠 [HOME] Skylight Rain Alert & Night Acoustics: Combines instant rain and gusts to warn of leaks and rain noise on roof windows",
+                "🔵 [THERMAL] Wind-Driven Heat-Loss Index: Estimates accelerated wall/attic cooling under strong wind and cold rain",
+                "🟢 [NATURE] Forest Trail Conditions: Uses volumetric soil moisture and 0–7 cm soil temperature to classify trail firmness (Dry, Soft, Muddy, Frozen)",
+                "🟢 [NATURE] Post-Rain Calm Window & Woodland Risk: Detects calm dry windows (< 15 km/h) and retains branch-fall warnings for 12h after strong gusts"
             )
         ),
         VersionRelease(
             version = "2.7.0",
             buildNumber = 20,
             releaseDate = "21 Octobre 2026",
+            releaseDateEn = "October 21, 2026",
             title = "Barre de Rubriques, Mobilité Vélo/Route, Boussole Éolienne 3D & Baromètre",
+            titleEn = "Section Bar, Cycling/Road Mobility, 3D Wind Compass & Barometer",
             isMajor = false,
             changes = listOf(
                 "🟠 [NAVIGATION] Barre de Rubriques Rapides : Accès direct par pilules compactes (Synthèse, Graphiques, Mobilité, Astro, Air) tenant à 100 % sur la largeur de l'écran sans troncature",
                 "🔵 [MOBILITÉ] Carte Trajets Vélo & Adhérence Routière : Diagnostic en temps réel de l'état de la chaussée (sèche, humide, feuilles mortes glissantes, verglas), vent de face et équipement recommandé",
                 "🔵 [VENT & PRESSION] Boussole 3D & Jauge Barométrique : Flèches directionnelles par heure, boussole vectorielle animée et tendance barométrique sur 3h (hPa/3h) avec seuil normal à 1013 hPa",
                 "🟢 [ERGONOMIE] Ajustement Typographique Anti-Troncature : Optimisation des badges sur les demi-tuiles (Pluie continue, Dépression, Chaussée glissante) et repli nocturne automatique de la carte UV"
+            ),
+            changesEn = listOf(
+                "🟠 [NAVIGATION] Quick Section Pills: Compact navigation bar (Summary, Charts, Mobility, Astro, Air) fitting screen width without clipping",
+                "🔵 [MOBILITY] Cycling & Road Grip Card: Live road-surface assessment (dry, wet, slippery leaves, black ice), headwind, and recommended gear",
+                "🔵 [WIND & PRESSURE] 3D Compass & Barometer Gauge: Hourly direction arrows, animated vector compass, and 3h pressure trend (hPa/3h) around 1013 hPa",
+                "🟢 [UX] Anti-Truncation Typography: Refined compact tile badges and automatic nighttime hiding of the UV card"
             )
         ),
         VersionRelease(
             version = "2.6.0",
             buildNumber = 19,
             releaseDate = "19 Octobre 2026",
+            releaseDateEn = "October 19, 2026",
             title = "Vigilance Officielle Météo-France, Tempêtes Nommées & Santé Pollinique CAMS",
+            titleEn = "Official Météo-France Warnings, Named Storms & CAMS Pollen Health",
             isMajor = true,
             changes = listOf(
                 "🔴 [VIGILANCE] Flux Officiel Météo-France par Département : Isolation stricte des alertes départementales (ex. Oise 60 vs Val-d'Oise 95) et horaires de validité précis",
                 "🟠 [TEMPÊTES] Détection des Tempêtes Nommées & Tornades : Extraction automatique des noms officiels Eumetnet (Austen, Boelo, etc.) et phénomènes tourbillonnaires depuis les bulletins CAP",
                 "🟢 [CORRECTIF] Mémoire d'État du Bandeau d'Alerte : Sauvegarde de la fermeture manuelle (rememberSaveable) pour empêcher la réouverture intempestive lors du défilement vertical",
                 "🟣 [SANTÉ] Module Allergies & Pollens Copernicus CAMS : Suivi en direct de 6 taxons (Graminées, Bouleau, Ambroisie, Olivier, Aulne, Armoise), indice RAEP (0 à 5) et analyse des symptômes oculaires et respiratoires"
+            ),
+            changesEn = listOf(
+                "🔴 [WARNING] Official Météo-France Departmental Feed: Strict per-department alert isolation (e.g., Oise 60 vs Val-d'Oise 95) with exact validity windows",
+                "🟠 [STORMS] Named Storm & Tornado Detection: Automatic extraction of official storm names and tornado warnings from CAP bulletins",
+                "🟢 [FIX] Alert Banner Dismiss State: Saved manual dismissal via rememberSaveable to prevent reopening while scrolling",
+                "🟣 [HEALTH] Copernicus CAMS Pollen Module: Live tracking for 6 pollen taxa (Grass, Birch, Ragweed, Olive, Alder, Mugwort) with 0–5 risk index"
             )
         ),
         VersionRelease(
             version = "2.5.0",
             buildNumber = 18,
             releaseDate = "18 Octobre 2026",
+            releaseDateEn = "October 18, 2026",
             title = "Système Multi-Villes, Favoris, Recherche Mondiale & Villes Secrètes Easter Eggs",
+            titleEn = "Multi-City System, Favorites, Global Search & Secret Easter-Egg Cities",
             isMajor = true,
             changes = listOf(
                 "🟠 [MULTI-VILLES] Carrousel de Villes & Swipe Horizontal : Navigation fluide entre la position GPS en direct, Méru, Paris, Saint-Gratien et vos villes favorites",
                 "🔵 [RECHERCHE] Moteur Hybride France & Monde : Recherche instantanée par nom de commune, code postal, abréviation (St/Ste) et géocodage mondial Open-Meteo",
                 "🟣 [EASTER EGGS] 17 Destinations Secrètes & Climats Légendaires : Atlantide, Poudlard, Mordor, Tatooine, Hoth, Asgard, Wakanda, Fondcombe, Gotham City, Hawkins, Vice City, Hyrule, Bikinitown, Pôle Nord, Île de Pâques, Zone 51 et Méru 3000",
                 "🟢 [SECRET] Laboratoire Développeur Caché : Accès secret en touchant 5 fois le titre de l'historique des versions dans les Paramètres pour explorer toutes les destinations spéciales"
+            ),
+            changesEn = listOf(
+                "🟠 [MULTI-CITY] City Carousel & Horizontal Swipe: Smooth swiping between live GPS location and your favorite cities",
+                "🔵 [SEARCH] Hybrid France & World Search: Instant lookup by city name, postal code, abbreviations, and global Open-Meteo geocoding",
+                "🟣 [EASTER EGGS] Secret Destinations & Legendary Climates: Explore hidden cities including Atlantis, Hogwarts, Santa's Village, and Méru Year 3000",
+                "🟢 [SECRET] Hidden Developer Lab: Tap the changelog header 5 times in Settings to unlock special destinations"
             )
         ),
         VersionRelease(
             version = "2.4.1",
             buildNumber = 17,
             releaseDate = "17 Octobre 2026",
+            releaseDateEn = "October 17, 2026",
             title = "Optimisation Moteur, Stabilité Hors-Ligne, AROME HD & Refonte des Paramètres",
+            titleEn = "Engine Optimization, Offline Stability, AROME HD & Settings Redesign",
             isMajor = true,
             changes = listOf(
                 "🔴 [CRITIQUE] Fiabilité Réseau & Déduplication : Élimination des faux statuts hors-ligne (débounce 1,5s), suppression des requêtes triplées au démarrage et avancement automatique du cache SQLite à l'heure courante (Europe/Paris)",
@@ -252,13 +332,24 @@ object AppVersionInfo {
                 "🔵 [PRÉCISION] Moteur Météo & Magnus-Tetens : Alignement horodaté des probabilités de pluie AROME HD, formule physique de Magnus-Tetens pour le point de rosée et cohérence thermique (tempMax >= actuel >= tempMin)",
                 "🔵 [PRÉCISION] Observation céleste & Courbes 24h : Calcul de la plus longue séquence nocturne continue (21h00 - 05h30) sans fusionner deux nuits, et alignement pixel-perfect du curseur 24h",
                 "🟢 [ERGONOMIE] Historique des versions compact : Liste raccourcie et classée par importance avec boutons 'Voir plus' interactifs"
+            ),
+            changesEn = listOf(
+                "🔴 [CRITICAL] Network Reliability & Deduplication: Removed false offline states (1.5s debounce), eliminated duplicate startup requests, and synced SQLite cache time",
+                "🔴 [CRITICAL] Seamless Icon Switching & IO Geocoder: Fixed Android AMS crash with DONT_KILL_APP and moved GPS Geocoder to IO thread",
+                "🟠 [MAJOR] Reorganized Settings: Cleaner sections (Station & Model, Display & Effects, Changelog, Privacy) with real SQLite cache clearing",
+                "🟠 [MAJOR] Rain Radar Overhaul: Retired the legacy experimental module (later replaced by RainViewer + ArcGIS)",
+                "🔵 [PRECISION] Weather Engine & Magnus-Tetens: Timestamp-aligned AROME HD rain probabilities, dew-point physics, and min/max thermal consistency",
+                "🔵 [PRECISION] Stargazing & 24h Curves: Computed the longest continuous nighttime window (21:00–05:30) and pixel-aligned 24h scrub cursor",
+                "🟢 [UX] Compact Changelog: Shortened expandable release history with interactive 'Show more' buttons"
             )
         ),
         VersionRelease(
             version = "2.4.0",
             buildNumber = 16,
             releaseDate = "14 Octobre 2026",
+            releaseDateEn = "October 14, 2026",
             title = "Fiabilité Hors-Ligne, Icône Seamless, AROME HD & Éphéméride Nocturne",
+            titleEn = "Offline Reliability, Seamless Icon, AROME HD & Night Ephemeris",
             isMajor = true,
             changes = listOf(
                 "🔴 [CRITIQUE] Fiabilisation hors-ligne intégrale : Élimination des faux statuts hors-ligne lors des transitions Wi-Fi/4G (débounce 1,5s), validation en direct via markOnline et suppression du bandeau cache intempestif au démarrage",
@@ -266,94 +357,154 @@ object AppVersionInfo {
                 "🟠 [MAJEUR] Refonte du radar de précipitations : Retrait temporaire de l'ancien module (remplacé depuis par le radar RainViewer + ArcGIS)",
                 "🔵 [PRÉCISION] Authenticité & cohérence AROME HD : Alignement parfait des températures entre carte Hero, carrousel horaire (Actuel), courbes 24h et extrêmes journaliers (tempMax >= actuel >= tempMin)",
                 "🟢 [CORRECTION] Fenêtre d'observation céleste : Restriction stricte à la nuit noire astronomique (21h00 - 05h30) et élimination définitive de l'horaire erroné en pleine journée"
+            ),
+            changesEn = listOf(
+                "🔴 [CRITICAL] Complete Offline Reliability: Eliminated false offline banners on Wi-Fi/4G transitions (1.5s debounce) with live markOnline validation",
+                "🔴 [CRITICAL] Seamless Icon Switching: Fixed Android AMS crash using safe DONT_KILL_APP updates",
+                "🟠 [MAJOR] Rain Radar Overhaul: Temporarily removed the legacy radar (subsequently replaced by RainViewer + ArcGIS)",
+                "🔵 [PRECISION] AROME HD Thermal Consistency: Aligned current temperatures across Hero card, hourly row, 24h curves, and daily extremes",
+                "🟢 [FIX] Stargazing Window: Restricted observation windows strictly to nighttime hours (21:00–05:30)"
             )
         ),
         VersionRelease(
             version = "2.3.1",
             buildNumber = 15,
             releaseDate = "12 Octobre 2026",
+            releaseDateEn = "October 12, 2026",
             title = "Optimisations UI & UX, Marges Graphiques et Publicité Dark Mode",
+            titleEn = "UI & UX Optimizations, Chart Margins & Dark Mode Polish",
             isMajor = false,
             changes = listOf(
                 "Pills de l'aperçu du moment : Défilement horizontal (marquee) garanti sans coupure et textes concis",
                 "Sélecteur de modèles : Simplification avec AROME HD, Multi-Sources et ECMWF sans libellés tronqués",
                 "Badge éphéméride : Élargissement et simplification pour éviter la césure de mot en haut à droite",
                 "Tag Icône live : Contraste rehaussé en blanc pur sur fond sombre avec point vert d'activité sous le titre",
-                "Courbes 24h : Marge de respiration au-dessus et en-dessous pour éviter que les tracés ne frôlent les libellés d'axes",
+                "Courbes 24h : Marge de respiration au-dessus et en dessous pour éviter que les tracés ne frôlent les libellés d'axes",
                 "Synchronisation du risque de pluie : Données harmonisées entre l'aperçu, la courbe 24h et les indicateurs d'atmosphère",
                 "Publicité Native Dark Mode (#1e293b) & Option de suppression des publicités (In-App Ad-Free) dans les paramètres"
+            ),
+            changesEn = listOf(
+                "Summary pills: Smooth unclipped horizontal marquee with concise labels",
+                "Model selector: Streamlined AROME HD, Best Match, and ECMWF labels without truncation",
+                "Ephemeris badge: Wider layout to prevent awkward word wrapping",
+                "Live icon tag: Improved white-on-dark contrast with active status dot",
+                "24h curves: Added top/bottom breathing room away from axis labels",
+                "Rain-risk sync: Harmonized probabilities across summary, 24h curve, and atmosphere indicators",
+                "Dark Mode polish (#1e293b) and ad-free settings option (later superseded by 100% ad-free release)"
             )
         ),
         VersionRelease(
             version = "2.3.0",
             buildNumber = 14,
             releaseDate = "11 Octobre 2026",
+            releaseDateEn = "October 11, 2026",
             title = "Icône d'Application Premium & Dynamique selon la Météo",
+            titleEn = "Premium Dynamic Weather-Adaptive App Icon",
             isMajor = true,
             changes = listOf(
                 "Refonte complète de l'icône de l'application en qualité ultra haute définition 3D skeuomorphique et verre dépoli",
                 "Changement d'icône dynamique en temps réel selon la météo actuelle à Méru (Soleil, Nuageux, Pluie, Orage, Neige)",
                 "Icônes adaptatives vectorielles et déclinaisons matricielles haute résolution conformes aux standards Material You",
                 "Indicateur d'icône live dans la barre supérieure et panneau de contrôle dédié dans les paramètres"
+            ),
+            changesEn = listOf(
+                "Redesigned app icon in high-definition 3D frosted-glass style",
+                "Real-time dynamic app icon synced with live weather (Sun, Cloudy, Rain, Storm, Snow)",
+                "Adaptive vector and high-density mipmap icons compliant with Material You",
+                "Live icon indicator in the top bar and dedicated controls in Settings"
             )
         ),
         VersionRelease(
             version = "2.2.4",
             buildNumber = 13,
             releaseDate = "11 Octobre 2026",
+            releaseDateEn = "October 11, 2026",
             title = "Contraste Renforcé du Bandeau d'Alerte & Vigilance",
+            titleEn = "Enhanced Contrast for Alert & Warning Banner",
             isMajor = false,
             changes = listOf(
                 "Contraste rehaussé pour le bandeau d'alerte et vigilance météo situé sous l'aperçu du moment",
                 "Fond en verre dépoli sombre haute densité (80% d'opacité) avec bordure subtilement teintée selon le niveau de vigilance",
                 "Badge d'identification de la vigilance contrasté et typographie blanche pure pour une lisibilité parfaite sur fond gris nuageux",
                 "Détails des alertes et consignes de sécurité stylisés avec haute clarté visuelle"
+            ),
+            changesEn = listOf(
+                "Stronger contrast on the weather warning banner below the Hero card",
+                "High-density frosted dark surface (80% opacity) with alert-level tinted border",
+                "High-contrast warning badge and crisp typography for overcast backgrounds",
+                "Styled alert details and safety recommendations for clear readability"
             )
         ),
         VersionRelease(
             version = "2.2.3",
             buildNumber = 12,
             releaseDate = "11 Octobre 2026",
+            releaseDateEn = "October 11, 2026",
             title = "Contraste Élevé & Lisibilité Optimale sur Fond Gris",
+            titleEn = "High Contrast & Optimal Readability on Overcast Skies",
             isMajor = false,
             changes = listOf(
                 "Augmentation du contraste du message et du badge 'Aperçu du moment' pour une visibilité parfaite sur fond gris nuageux",
                 "Fond de carte en verre dépoli haute densité (80% d'opacité) et typographie blanche nette avec badge cyan",
                 "Ajustement du dégradé gris ardoise atmosphérique pour garantir un contraste irréprochable et un confort de lecture maximal",
                 "Renforcement de l'opacité des surfaces glassmorphism sur l'ensemble de l'application"
+            ),
+            changesEn = listOf(
+                "Improved contrast on the summary message and badge over cloudy gray backgrounds",
+                "High-density frosted card background (80% opacity) with crisp typography",
+                "Tuned atmospheric slate gradient for comfortable reading",
+                "Increased opacity on glassmorphic surfaces throughout the app"
             )
         ),
         VersionRelease(
             version = "2.2.2",
             buildNumber = 11,
             releaseDate = "11 Octobre 2026",
+            releaseDateEn = "October 11, 2026",
             title = "Dégradé Atmosphérique Unique par Condition Météo",
+            titleEn = "Dedicated Atmospheric Gradient per Weather Condition",
             isMajor = false,
             changes = listOf(
                 "Dégradé vertical de couleur harmonieux représentant fidèlement le ciel selon le temps actuel",
                 "Bleu ciel authentique et lumineux pour ciel dégagé (bleu azur au zénith vers ciel pur)",
                 "Camaïeux ardoise et bleus profonds pour temps couvert, pluie et orage, sans aucune teinte orange parasite",
                 "Rendu réaliste et immersif sublime sans couleur criarde"
+            ),
+            changesEn = listOf(
+                "Harmonious vertical sky gradient matching current weather conditions",
+                "Authentic bright azure-to-horizon sky blue for clear weather",
+                "Deep slate and blue tones for overcast, rain, and storm without unwanted orange casts",
+                "Balanced, immersive visual rendering"
             )
         ),
         VersionRelease(
             version = "2.2.1",
             buildNumber = 10,
             releaseDate = "11 Octobre 2026",
+            releaseDateEn = "October 11, 2026",
             title = "Couleur Unique par Condition Météo en Arrière-plan",
+            titleEn = "Clean Unified Sky Color per Weather Condition",
             isMajor = false,
             changes = listOf(
                 "Arrière-plan monochrome épuré avec exactement une seule couleur harmonieuse par condition météo",
                 "Suppression intégrale des teintes orangées parasites au crépuscule et à l'aube",
                 "Nuages blancs lumineux et rayons solaires dorés cristallins sans halo orange",
                 "Cohérence visuelle totale et lisibilité optimale des données météo"
+            ),
+            changesEn = listOf(
+                "Clean atmospheric background using one cohesive palette per condition",
+                "Removed unwanted orange tinting at dawn and dusk",
+                "Bright white clouds and clean golden sunbeams",
+                "Consistent visual hierarchy and readability across cards"
             )
         ),
         VersionRelease(
             version = "2.2.0",
             buildNumber = 9,
             releaseDate = "11 Octobre 2026",
+            releaseDateEn = "October 11, 2026",
             title = "Atmosphère Ultra-Réaliste & Nuages Volumétriques",
+            titleEn = "Ultra-Realistic Atmosphere & Volumetric Clouds",
             isMajor = false,
             changes = listOf(
                 "Suppression complète des boules / orbes géométriques en arrière-plan",
@@ -362,26 +513,44 @@ object AppVersionInfo {
                 "Simulation d'averses et d'orages cinématiques avec rideaux de pluie (virga), buée sur l'objectif et éclairs ramifiés",
                 "Ciel nocturne avec étoiles scintillantes de précision et traînées d'étoiles filantes",
                 "Animation 100% continue et fluide cadencée au VSYNC sans aucune rupture de boucle"
+            ),
+            changesEn = listOf(
+                "Removed geometric background orbs completely",
+                "Volumetric layered clouds with harmonic waves and silver lining",
+                "Cinematic solar god rays with lens flare and Rayleigh scattering",
+                "Realistic rain and storm scenes with rain curtains, glass mist, and branched lightning",
+                "Night sky with twinkling stars and shooting-star trails",
+                "Continuous VSync-paced animation loop"
             )
         ),
         VersionRelease(
             version = "2.1.0",
             buildNumber = 8,
             releaseDate = "08 Octobre 2026",
+            releaseDateEn = "October 8, 2026",
             title = "Icônes Claymorphism 3D & Briefing Météo Intelligent",
+            titleEn = "3D Claymorphism Icons & Smart Weather Briefing",
             isMajor = false,
             changes = listOf(
-                "Remodelisation complète des icônes météo 3D Claymorphic conforme à la charte graphique de référence",
+                "Remodélisation complète des icônes météo 3D Claymorphic conforme à la charte graphique de référence",
                 "Nouveau briefing conversationnel intelligent en haut d'écran intégré au décor",
                 "Courbe 24h avec repères visuels nets pour différencier température, humidité et pluie",
                 "Défilement horizontal fluide des modes de courbes sans texte tronqué"
+            ),
+            changesEn = listOf(
+                "Redesigned 3D claymorphic weather icons",
+                "New conversational smart daily briefing at the top of the screen",
+                "24h curves with clear visual markers for temperature, humidity, and rain",
+                "Smooth horizontal scrolling of curve mode pills without truncation"
             )
         ),
         VersionRelease(
             version = "2.0.0",
             buildNumber = 7,
             releaseDate = "07 Octobre 2026",
+            releaseDateEn = "October 7, 2026",
             title = "Refonte Graphique Photoréaliste & Atmosphère Plein Écran",
+            titleEn = "Photorealistic UI Redesign & Fullscreen Atmosphere",
             isMajor = true,
             changes = listOf(
                 "Arrière-plan atmosphérique plein écran vivant et photoréaliste fidèle aux vidéos de démonstration météo de référence",
@@ -391,13 +560,24 @@ object AppVersionInfo {
                 "Design Liquid Glassmorphism (verre dépoli translucide) pour toutes les cartes et indicateurs du tableau de bord",
                 "Ciel nocturne avec constellation d'étoiles scintillantes et halo lunaire",
                 "Optimisation GPU matérielle à 120 FPS constants avec zéro allocation mémoire par trame"
+            ),
+            changesEn = listOf(
+                "Live fullscreen atmospheric background inspired by modern weather apps",
+                "Realistic multi-layer rain simulation driven by local wind with glass condensation and trickling droplets",
+                "Immersive thunderstorms with atmospheric flashes and procedural lightning",
+                "Photorealistic sunny sky with solar disc, crepuscular rays, and golden dust motes",
+                "Liquid glassmorphism styling across dashboard cards and indicators",
+                "Night sky with twinkling starfield and lunar halo",
+                "Hardware-accelerated 120 FPS rendering with zero per-frame allocations"
             )
         ),
         VersionRelease(
             version = "1.5.0",
             buildNumber = 6,
             releaseDate = "07 Octobre 2026",
+            releaseDateEn = "October 7, 2026",
             title = "Moteur visuel 2.5D/3D & Atmosphère vivante",
+            titleEn = "2.5D/3D Visual Engine & Live Atmosphere",
             isMajor = false,
             changes = listOf(
                 "Moteur 2.5D/3D temps réel avec perspective dynamique réactive au toucher",
@@ -406,68 +586,113 @@ object AppVersionInfo {
                 "Éclairs atmosphériques pour temps orageux et rayons solaires dorés pour ciel dégagé",
                 "Optimisation extrême 120 FPS : zéro allocation mémoire dans les boucles de rendu (zéro saccade)",
                 "Interrupteur d'activation / désactivation dans les Paramètres"
+            ),
+            changesEn = listOf(
+                "Real-time 2.5D/3D engine with dynamic perspective",
+                "Immersive weather effects including wind-angled rain streaks",
+                "Water droplets on glass with specular highlights",
+                "Atmospheric lightning for storms and golden sunbeams for clear skies",
+                "120 FPS zero-allocation render loops",
+                "Enable/disable toggle in Settings"
             )
         ),
         VersionRelease(
             version = "1.4.0",
             buildNumber = 5,
             releaseDate = "07 Octobre 2026",
+            releaseDateEn = "October 7, 2026",
             title = "Indice UV en temps réel & Recommandations",
+            titleEn = "Live UV Index & Sun Protection Advice",
             isMajor = false,
             changes = listOf(
                 "Ajout de la nouvelle carte Indice UV en temps réel pour Méru",
                 "Échelle colorimétrique OMS (Faible, Modéré, Élevé, Très élevé, Extrême)",
                 "Conseils de protection solaire personnalisés et prévision du pic UV"
+            ),
+            changesEn = listOf(
+                "Added live UV Index card",
+                "WHO color scale (Low, Moderate, High, Very high, Extreme)",
+                "Personalized sun protection guidance and UV peak forecast"
             )
         ),
         VersionRelease(
             version = "1.3.0",
             buildNumber = 4,
             releaseDate = "07 Octobre 2026",
+            releaseDateEn = "October 7, 2026",
             title = "Système de versioning & Panneau Paramètres",
+            titleEn = "Versioning System & Settings Panel",
             isMajor = false,
             changes = listOf(
                 "Mise en place d'un système de versioning dynamique incrémental lié à BuildConfig",
                 "Ajout du panneau complet 'Paramètres & À propos' avec historique des versions",
                 "Gestion du cache local et affichage des métadonnées de l'application"
+            ),
+            changesEn = listOf(
+                "Dynamic incremental versioning linked to BuildConfig",
+                "Added complete 'Settings & About' panel with release history",
+                "Local cache management and app metadata display"
             )
         ),
         VersionRelease(
             version = "1.2.0",
             buildNumber = 3,
             releaseDate = "07 Octobre 2026",
+            releaseDateEn = "October 7, 2026",
             title = "Courbes interactives 24h & Visualisation",
+            titleEn = "Interactive 24h Curves & Visualization",
             isMajor = false,
             changes = listOf(
                 "Intégration d'un graphique interactif 24h avec splines cubiques de Bézier",
                 "Visualisation des courbes de températures et de probabilités de pluie",
                 "Curseur tactile d'inspection horaire en temps réel avec infobulle dynamique"
+            ),
+            changesEn = listOf(
+                "Interactive 24h chart with cubic Bézier splines",
+                "Temperature and rain-probability curve visualizations",
+                "Real-time touch scrub cursor with dynamic tooltip"
             )
         ),
         VersionRelease(
             version = "1.1.0",
             buildNumber = 2,
             releaseDate = "07 Octobre 2026",
+            releaseDateEn = "October 7, 2026",
             title = "Optimisations de fluidité 120 FPS",
+            titleEn = "120 FPS Smoothness Optimizations",
             isMajor = false,
             changes = listOf(
                 "Suppression des recompositions complètes par image de l'écran principal",
                 "Passage au défilement accéléré matériellement sur le GPU",
                 "Remplacement du défilement des heures par un LazyRow optimisé",
                 "Zéro allocation mémoire lors des rotations de la boussole et des tracés Canvas"
+            ),
+            changesEn = listOf(
+                "Eliminated full-screen per-frame recompositions",
+                "Switched to GPU hardware-accelerated scrolling",
+                "Replaced hourly scroll row with optimized LazyRow",
+                "Zero memory allocations during compass rotations and Canvas draws"
             )
         ),
         VersionRelease(
             version = "1.0.0",
             buildNumber = 1,
             releaseDate = "07 Octobre 2026",
+            releaseDateEn = "October 7, 2026",
             title = "Lancement Initial Météo Méru",
+            titleEn = "Initial Launch of Météo Méru",
             isMajor = true,
             changes = listOf(
                 "Modèle AROME HD 1.3 km de Météo-France pour la commune de Méru (60110)",
                 "Alertes météorologiques et vigilance en temps réel pour l'Oise",
                 "Indice de qualité de l'air européen (EAQI), PM2.5, PM10, NO2, O3, SO2",
                 "Vitesse du vent, rafales avec boussole dynamique et prévisions 7 jours"
+            ),
+            changesEn = listOf(
+                "Météo-France AROME HD 1.3 km model for Méru (60110, France)",
+                "Real-time weather alerts and warnings for the Oise department",
+                "European Air Quality Index (EAQI) with PM2.5, PM10, NO2, O3, SO2",
+                "Wind speed, gusts with dynamic compass, and 7-day forecast"
             )
         )
         )

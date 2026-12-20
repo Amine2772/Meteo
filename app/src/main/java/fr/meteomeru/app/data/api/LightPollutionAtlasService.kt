@@ -117,7 +117,11 @@ object LightPollutionAtlasService {
         val bortleClass: Int,
         val normX: Float,
         val normY: Float
-    )
+    ) {
+        fun localizedCompassDirection(): String =
+            if (distanceKm < 0.8) AppStrings.tr("Sur place", "On site")
+            else compassLabelFromBearing(bearingDeg)
+    }
 
     @Immutable
     class LocalLightPollutionMap(

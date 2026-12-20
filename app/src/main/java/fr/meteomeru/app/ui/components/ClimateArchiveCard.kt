@@ -830,22 +830,23 @@ fun DeepSkyAndSpaceWeatherPanel(
 
             val bortleClass = nightReport.bortle.bortleClass
             val bortleNote = if (bortleClass in 1..9) " (Bortle $bortleClass)" else ""
+            val geomagLabel = spaceWeather.localizedGeomagStatus()
             val auroraText = when {
                 !spaceWeather.isLiveData -> tr(
                     "Données NOAA SWPC momentanément inaccessibles (aucune valeur simulée). Reconnectez-vous pour l'indice Kp en direct.",
                     "NOAA SWPC data temporarily unreachable (no simulated values). Reconnect for live Kp index."
                 )
                 probableThreshold == null -> tr(
-                    "Activité ${spaceWeather.geomagStatus} • Latitude $latDisplay trop basse pour voir des aurores (hors tempête historique).",
-                    "Activity ${spaceWeather.geomagStatus} • Latitude $latDisplay is too low for aurora visibility (outside historic storms)."
+                    "Activité : $geomagLabel • Latitude $latDisplay trop basse pour voir des aurores (hors tempête historique).",
+                    "Activity: $geomagLabel • Latitude $latDisplay is too low for aurora visibility (outside historic storms)."
                 )
                 isAuroraProbableHere -> tr(
-                    "Alerte aurore à $latDisplay : activité forte (${spaceWeather.geomagStatus}) ! Regardez vers l'horizon $horizonDir sous ciel dégagé$bortleNote.",
-                    "Aurora alert at $latDisplay: strong activity (${spaceWeather.geomagStatus})! Look toward the $horizonDir horizon under clear skies$bortleNote."
+                    "Alerte aurore à $latDisplay : activité forte ($geomagLabel) ! Regardez vers l'horizon $horizonDir sous ciel dégagé$bortleNote.",
+                    "Aurora alert at $latDisplay: strong activity ($geomagLabel)! Look toward the $horizonDir horizon under clear skies$bortleNote."
                 )
                 isAuroraPhotoHere -> tr(
-                    "Activité élevée (${spaceWeather.geomagStatus}) : faible aurore potentiellement visible en photo pose longue vers le $horizonDir ($latDisplay).",
-                    "Elevated activity (${spaceWeather.geomagStatus}): faint aurora may be visible in long-exposure photos toward $horizonDir ($latDisplay)."
+                    "Activité élevée ($geomagLabel) : faible aurore potentiellement visible en photo pose longue vers le $horizonDir ($latDisplay).",
+                    "Elevated activity ($geomagLabel): faint aurora may be visible in long-exposure photos toward $horizonDir ($latDisplay)."
                 )
                 else -> {
                     fun fmtKp(v: Double): String = if (v % 1.0 == 0.0) {
@@ -867,8 +868,8 @@ fun DeepSkyAndSpaceWeatherPanel(
                         )
                     }
                     tr(
-                        "Magnétosphère ${spaceWeather.geomagStatus} (max 24h : Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail",
-                        "Magnetosphere ${spaceWeather.geomagStatus} (24h max: Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail"
+                        "Activité géomagnétique : $geomagLabel (max 24h : Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail",
+                        "Geomagnetic activity: $geomagLabel (24h max: Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail"
                     )
                 }
             }

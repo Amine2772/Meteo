@@ -106,8 +106,8 @@ fun AirQualityDetailDialog(
                         Text(
                             text = if (airQuality.isAvailable) {
                                 tr(
-                                    "Indice : ${airQuality.eaqi} • ${airQuality.levelName}",
-                                    "Index: ${airQuality.eaqi} • ${airQuality.levelName}"
+                                    "Indice : ${airQuality.eaqi} • ${airQuality.localizedLevelName()}",
+                                    "Index: ${airQuality.eaqi} • ${airQuality.localizedLevelName()}"
                                 )
                             } else {
                                 tr("Données temporairement indisponibles", "Data temporarily unavailable")
@@ -119,7 +119,7 @@ fun AirQualityDetailDialog(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = airQuality.advice,
+                            text = airQuality.localizedAdvice(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -654,16 +654,18 @@ fun computeForestAndSoilTelemetry(
         )
     }
 
-    // 2. Détecteur du créneau « Accalmie après la pluie » (priorité heures de jour dans les 24h)
+    // 2. Détecteur du créneau « Accalmie après la pluie » (priorité heures de jour contiguës dans les 24h)
     val hadOrWillHaveRain = rain24hSum >= 0.2 || current.precipitation > 0.0 || slice24.any { it.precipitationProbability >= 35 }
-    val walkCandidateHours = slice24.filter { it.isDay }.ifEmpty { slice24 }
+    val requireDaytime = slice24.any { it.isDay }
+    val walkCandidateHours = if (requireDaytime) slice24.filter { it.isDay } else slice24
     var strictCalmRun = mutableListOf<HourlyForecast>()
     var bestStrictRun = emptyList<HourlyForecast>()
 
-    for (h in walkCandidateHours) {
-        val isZeroRain = h.precipitationProbability == 0 || (h.precipitationAmount == 0.0 && h.precipitationProbability <= 10)
+    // Iterate over contiguous slice24 so today's evening never merges across darkness with tomorrow morning
+    for (h in slice24) {
+        val isZeroRain = h.precipitationAmount == 0.0 && h.precipitationProbability <= 10
         val isLightWind = h.windSpeed < 15.0
-        if (isZeroRain && isLightWind) {
+        if ((!requireDaytime || h.isDay) && isZeroRain && isLightWind) {
             strictCalmRun.add(h)
             if (strictCalmRun.size > bestStrictRun.size) {
                 bestStrictRun = strictCalmRun.toList()
@@ -676,7 +678,7 @@ fun computeForestAndSoilTelemetry(
     val windThresholdFmt = WeatherFormatters.formatWindSpeed(15.0, units.windSpeed)
     val hourFmt = if (AppStrings.isEn) "%02d:00" else "%02dh"
     val (calmTitle, calmSubtitle, calmColor) = if (bestStrictRun.isNotEmpty()) {
-        val startLbl = bestStrictRun.first().hourLabel
+        val startLbl = WeatherFormatters.formatLocalizedHour(bestStrictRun.first().hourLabel)
         val lastH = bestStrictRun.last().hourLabel.substringBefore("h").substringBefore(":").toIntOrNull() ?: 18
         val endLbl = String.format(AppStrings.locale, hourFmt, (lastH + 1) % 24)
         val minW = bestStrictRun.minOf { it.windSpeed }
@@ -710,8 +712,8 @@ fun computeForestAndSoilTelemetry(
         // Find the calmest relative hour in the next 24h daytime slots
         val bestFallback = walkCandidateHours.minByOrNull { it.precipitationProbability * 1.5 + it.windSpeed }
         if (bestFallback != null && bestFallback.precipitationAmount == 0.0 && bestFallback.windSpeed <= 20.0) {
-            val hStart = bestFallback.hourLabel
-            val hNum = hStart.substringBefore("h").substringBefore(":").toIntOrNull() ?: 14
+            val hStart = WeatherFormatters.formatLocalizedHour(bestFallback.hourLabel)
+            val hNum = bestFallback.hourLabel.substringBefore("h").substringBefore(":").toIntOrNull() ?: 14
             val hEnd = String.format(AppStrings.locale, hourFmt, (hNum + 2) % 24)
             val fbWindFmt = WeatherFormatters.formatWindSpeed(bestFallback.windSpeed, units.windSpeed)
             Triple(

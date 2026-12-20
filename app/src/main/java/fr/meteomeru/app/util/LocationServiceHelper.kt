@@ -191,7 +191,7 @@ object LocationServiceHelper {
         val appCtx = context.applicationContext ?: context
         val androidAddress: Address? = try {
             if (Geocoder.isPresent()) {
-                val geocoder = Geocoder(appCtx, Locale.FRANCE)
+                val geocoder = Geocoder(appCtx, fr.meteomeru.app.util.AppStrings.locale)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     withTimeoutOrNull(3500L) {
                         suspendCancellableCoroutine<Address?> { cont ->
@@ -238,20 +238,23 @@ object LocationServiceHelper {
 
         if (androidAddress != null) {
             val postalCode = androidAddress.postalCode.orEmpty().trim()
-            if (inFrenchTerritory && (postalCode.isBlank() || androidAddress.locality.isNullOrBlank())) {
+            if (inFrenchTerritory &&
+                (androidAddress.countryCode.isNullOrBlank() || androidAddress.countryCode.equals("FR", ignoreCase = true)) &&
+                (postalCode.isBlank() || androidAddress.locality.isNullOrBlank())
+            ) {
                 reverseGeocodeFrenchGouv(latitude, longitude)?.let { return it }
             }
             val cityName = androidAddress.locality
                 ?: androidAddress.subAdminArea
                 ?: androidAddress.adminArea
-                ?: "Ma position"
+                ?: fr.meteomeru.app.util.AppStrings.tr("Ma position", "My location")
             val department = androidAddress.subAdminArea?.takeIf { it.isNotBlank() }
                 ?: androidAddress.adminArea?.takeIf { it.isNotBlank() }
                 ?: androidAddress.countryName?.takeIf { it.isNotBlank() }
-                ?: (if (postalCode.isNotBlank()) "($postalCode)" else "Position GPS")
+                ?: (if (postalCode.isNotBlank()) "($postalCode)" else fr.meteomeru.app.util.AppStrings.tr("Position GPS", "GPS Location"))
             val region = androidAddress.adminArea?.takeIf { it.isNotBlank() }
                 ?: androidAddress.countryName?.takeIf { it.isNotBlank() }
-                ?: "En direct"
+                ?: fr.meteomeru.app.util.AppStrings.tr("En direct", "Live")
 
             return CityLocation(
                 id = "city_gps",
@@ -274,10 +277,10 @@ object LocationServiceHelper {
 
         return CityLocation(
             id = "city_gps",
-            name = "Ma position",
+            name = fr.meteomeru.app.util.AppStrings.tr("Ma position", "My location"),
             postalCode = "GPS",
-            department = "Position GPS",
-            region = "En direct",
+            department = fr.meteomeru.app.util.AppStrings.tr("Position GPS", "GPS Location"),
+            region = fr.meteomeru.app.util.AppStrings.tr("En direct", "Live"),
             latitude = latitude,
             longitude = longitude,
             isGps = true,

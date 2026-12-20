@@ -46,7 +46,7 @@ object MeteoFranceVigilanceService {
     private val PARENS_CODE_REGEX = Regex("\\((\\d{2,3}|2[abAB])\\)")
     // Case-insensitive ONLY for the weather prefix; the storm/tornado proper name must start with an uppercase letter
     private val STORM_NAME_REGEX = Regex(
-        "(?i:\\b(temp[eê]te|d[eé]pression|ouragan|cyclone|tornade|ph[eé]nom[eè]ne tourbillonnaire))\\s+([A-ZÉÈÊÀÂÎÏÔÙÛÇ][a-zéèêàâîïôùûç'-]{2,18})(?:\\s*\\(EF[0-5]\\))?"
+        "(?i:\\b(temp[eê]te|storm|d[eé]pression|depression|ouragan|hurricane|cyclone|tornade|tornado|ph[eé]nom[eè]ne tourbillonnaire))\\s+([A-ZÉÈÊÀÂÎÏÔÙÛÇ][a-zéèêàâîïôùûç'-]{2,18})(?:\\s*\\(EF[0-5]\\))?"
     )
     private val HTML_TAG_REGEX = Regex("<[^>]*>")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
@@ -280,9 +280,9 @@ object MeteoFranceVigilanceService {
     }
 
     fun formatOfficialDepartmentLabel(location: CityLocation): String {
-        val code = resolveDepartmentCode(location) ?: return location.department.ifBlank { location.name }
+        val code = resolveDepartmentCode(location) ?: return location.localizedDepartment().ifBlank { location.localizedDisplayName() }
         val name = CODE_TO_FRENCH_DEPT_NAME[code]
-        return if (name != null) "$name ($code)" else location.department.ifBlank { AppStrings.tr("Département $code", "Department $code") }
+        return if (name != null) "$name ($code)" else location.localizedDepartment().ifBlank { AppStrings.tr("Département $code", "Department $code") }
     }
 
     fun isOfficialMfDeptCode(deptCode: String?): Boolean {
@@ -586,7 +586,7 @@ object MeteoFranceVigilanceService {
                             append("$eventBadge — ")
                         }
                         if (AppStrings.isEn) {
-                            append("$levelTitle Météo-France \"$phenomenonTitle\" active for $areaWithCity")
+                            append("Météo-France $levelTitle for \"$phenomenonTitle\" active in $areaWithCity")
                             if (windowLabel.isNotBlank()) {
                                 append(" (official window: $windowLabel)")
                             }
@@ -932,7 +932,7 @@ object MeteoFranceVigilanceService {
 
                                             alerts.add(
                                                 WeatherAlert(
-                                                    id = "cap_${deptCode}_${phenomLocalized.lowercase(AppStrings.locale)}_${level.name}",
+                                                    id = "cap_${deptCode}_${normalizeText(phenomLocalized).replace(' ', '_')}_${level.name}",
                                                     level = level,
                                                     phenomenon = phenomLocalized,
                                                     description = finalDesc,
@@ -1193,7 +1193,14 @@ object MeteoFranceVigilanceService {
             AppStrings.tr("Aujourd'hui", "Today")
         }
         val rainPhenom = AppStrings.tr("Pluie-Inondation", "Rain-Flood")
-        val peakRainHourFallback = peakRainEntry?.hourLabel ?: AppStrings.tr("aujourd'hui", "today")
+        val peakRainClauseEn = peakRainEntry?.hourLabel?.let {
+            val h = fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedHour(it, true)
+            " around $h"
+        }.orEmpty()
+        val peakRainClauseFr = peakRainEntry?.hourLabel?.let {
+            val h = fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedHour(it, false)
+            " vers $h"
+        }.orEmpty()
 
         if (maxRainHourMm >= 20.0 || sumRain24hMm >= 50.0) {
             alerts.add(
@@ -1202,9 +1209,9 @@ object MeteoFranceVigilanceService {
                     level = VigilanceLevel.ORANGE,
                     phenomenon = rainPhenom,
                     description = if (AppStrings.isEn) {
-                        "Heavy 24h rainfall total expected in $areaLabel: ${String.format(AppStrings.locale, "%.1f", sumRain24hMm)} mm over 24h (peak intensity ${String.format(AppStrings.locale, "%.1f", maxRainHourMm)} mm/h around $peakRainHourFallback)."
+                        "Heavy 24h rainfall total expected in $areaLabel: ${String.format(AppStrings.locale, "%.1f", sumRain24hMm)} mm over 24h (peak intensity ${String.format(AppStrings.locale, "%.1f", maxRainHourMm)} mm/h$peakRainClauseEn)."
                     } else {
-                        "Fort cumul pluvieux prévu sur $areaLabel : ${String.format(Locale.FRANCE, "%.1f", sumRain24hMm)} mm sur 24h (intensité max ${String.format(Locale.FRANCE, "%.1f", maxRainHourMm)} mm/h vers $peakRainHourFallback)."
+                        "Fort cumul pluvieux prévu sur $areaLabel : ${String.format(Locale.FRANCE, "%.1f", sumRain24hMm)} mm sur 24h (intensité max ${String.format(Locale.FRANCE, "%.1f", maxRainHourMm)} mm/h$peakRainClauseFr)."
                     },
                     timeSpan = rainTimeSpan,
                     recommendations = getOfficialRecommendationsForPhenomenon(rainPhenom, VigilanceLevel.ORANGE, cityName),
@@ -1220,9 +1227,9 @@ object MeteoFranceVigilanceService {
                     level = VigilanceLevel.JAUNE,
                     phenomenon = rainPhenom,
                     description = if (AppStrings.isEn) {
-                        "Sustained rainfall in $areaLabel: ${String.format(AppStrings.locale, "%.1f", sumRain24hMm)} mm expected over 24h (hourly peak ${String.format(AppStrings.locale, "%.1f", maxRainHourMm)} mm/h around $peakRainHourFallback). Risk of standing water on roads."
+                        "Sustained rainfall in $areaLabel: ${String.format(AppStrings.locale, "%.1f", sumRain24hMm)} mm expected over 24h (hourly peak ${String.format(AppStrings.locale, "%.1f", maxRainHourMm)} mm/h$peakRainClauseEn). Risk of standing water on roads."
                     } else {
-                        "Précipitations soutenues sur $areaLabel : cumul prévu de ${String.format(Locale.FRANCE, "%.1f", sumRain24hMm)} mm sur 24h (pic horaire de ${String.format(Locale.FRANCE, "%.1f", maxRainHourMm)} mm/h vers $peakRainHourFallback). Risque d'accumulation d'eau sur la chaussée."
+                        "Précipitations soutenues sur $areaLabel : cumul prévu de ${String.format(Locale.FRANCE, "%.1f", sumRain24hMm)} mm sur 24h (pic horaire de ${String.format(Locale.FRANCE, "%.1f", maxRainHourMm)} mm/h$peakRainClauseFr). Risque d'accumulation d'eau sur la chaussée."
                     },
                     timeSpan = rainTimeSpan,
                     recommendations = getOfficialRecommendationsForPhenomenon(rainPhenom, VigilanceLevel.JAUNE, cityName),
@@ -1465,9 +1472,9 @@ object MeteoFranceVigilanceService {
             val candidateName = match.groupValues.getOrNull(2)?.trim().orEmpty()
             if (candidateName.isNotEmpty() && normalizeText(candidateName) !in FORBIDDEN_STORM_WORDS_NORMALIZED) {
                 val prefix = when {
-                    kindRaw.contains("tornade") || kindRaw.contains("tourbillon") -> AppStrings.tr("Tornade", "Tornado")
-                    kindRaw.contains("ouragan") -> AppStrings.tr("Ouragan", "Hurricane")
-                    kindRaw.contains("depression") || kindRaw.contains("dépression") -> AppStrings.tr("Dépression", "Low pressure")
+                    kindRaw.contains("tornade") || kindRaw.contains("tornado") || kindRaw.contains("tourbillon") -> AppStrings.tr("Tornade", "Tornado")
+                    kindRaw.contains("ouragan") || kindRaw.contains("hurricane") -> AppStrings.tr("Ouragan", "Hurricane")
+                    kindRaw.contains("depression") || kindRaw.contains("dépression") -> AppStrings.tr("Dépression", "Depression")
                     else -> AppStrings.tr("Tempête", "Storm")
                 }
                 return "$prefix $candidateName"
@@ -1495,7 +1502,7 @@ object MeteoFranceVigilanceService {
         if (maxGustKmh < 85.0) return null
 
         return when {
-            maxGustKmh >= 100.0 && surfacePressureHpa <= 995.0 -> AppStrings.tr("Dépression tempétueuse", "Storm depression")
+            maxGustKmh >= 100.0 && surfacePressureHpa <= 995.0 -> AppStrings.tr("Dépression tempétueuse", "Deep windstorm")
             hasThunderstorm && maxGustKmh >= 85.0 -> AppStrings.tr("Front de rafales orageux", "Severe thunderstorm gust front")
             else -> null
         }
@@ -1688,7 +1695,7 @@ object MeteoFranceVigilanceService {
             norm.contains("canicule") || norm.contains("heat") -> if (AppStrings.isEn) {
                 listOf(
                     "Drink water regularly without waiting to feel thirsty and keep your home cool.",
-                    "Avoid outdoor activity and intense exertion during the hottest hours (11 AM–5 PM) and check on vulnerable relatives."
+                    "Avoid outdoor activity and intense exertion during the hottest hours (11:00–17:00) and check on vulnerable relatives."
                 )
             } else {
                 listOf(

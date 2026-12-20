@@ -141,7 +141,9 @@ data class SoundscapeMixProfile(
      * Ex : « Nuit fraîche • Air calme • Vent 6 km/h • Extérieur »
      * Ex : « Pluie 2,4 mm/h • Rafales 45 km/h • Orage • Sous abri »
      */
-    fun activeLayersSummary(): String {
+    fun activeLayersSummary(
+        windUnit: fr.meteomeru.app.util.WindSpeedUnit = WeatherPreferencesManager.unitsFlow.value.windSpeed
+    ): String {
         val parts = mutableListOf<String>()
 
         when (precipType) {
@@ -189,8 +191,14 @@ data class SoundscapeMixProfile(
         val windRound = windSpeedKmh.roundToInt().coerceAtLeast(0)
         val gustRound = windGustsKmh.roundToInt().coerceAtLeast(windRound)
         when {
-            gustRound >= 35 -> parts += AppStrings.tr("Rafales $gustRound km/h", "Gusts $gustRound km/h")
-            windRound >= 1 -> parts += AppStrings.tr("Vent $windRound km/h", "Wind $windRound km/h")
+            gustRound >= 35 -> {
+                val gustLabel = fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(windGustsKmh.coerceAtLeast(0.0), windUnit)
+                parts += AppStrings.tr("Rafales $gustLabel", "Gusts $gustLabel")
+            }
+            windRound >= 1 -> {
+                val windLabel = fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(windSpeedKmh.coerceAtLeast(0.0), windUnit)
+                parts += AppStrings.tr("Vent $windLabel", "Wind $windLabel")
+            }
         }
 
         if (thunderEnabled) {
@@ -211,7 +219,7 @@ data class SoundscapeMixProfile(
         private val FOG_CODES = setOf(45, 48)
 
         private fun formatFrenchDecimal(value: Double): String =
-            String.format(Locale.FRANCE, "%.1f", value)
+            String.format(AppStrings.locale, "%.1f", value)
 
         /**
          * Calcule un profil 4 couches déterministe et continu à partir des vraies données météo.

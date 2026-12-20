@@ -222,14 +222,11 @@ class WeatherAlertWorker(
             if (enableVigilance && isAnySevere) {
                 val topAlert = report.alerts.firstOrNull()
                 val title = if (isOfficialVig) {
-                    AppStrings.tr(
-                        "Vigilance ${report.officialVigilance.localizedLabel()} • ${report.department}",
-                        "${report.officialVigilance.localizedLabel()} Warning • ${report.department}"
-                    )
+                    "${report.officialVigilance.localizedShortTitle()} • ${report.department}"
                 } else {
                     AppStrings.tr(
-                        "Seuils météo élevés (${report.generalVigilance.localizedLabel()}) • ${report.cityName}",
-                        "High weather thresholds (${report.generalVigilance.localizedLabel()}) • ${report.cityName}"
+                        "Seuils météo élevés (${report.generalVigilance.localizedShortColor()}) • ${report.cityName}",
+                        "High weather thresholds (${report.generalVigilance.localizedShortColor()}) • ${report.cityName}"
                     )
                 }
                 val msg = topAlert?.let { "${it.phenomenon} — ${it.description}" }
@@ -316,9 +313,13 @@ class WeatherAlertWorker(
                                 )
                             },
                             message = if (hasFog) {
+                                val windLabel = fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(
+                                    current.windSpeed,
+                                    fr.meteomeru.app.util.WeatherPreferencesManager.unitsFlow.value.windSpeed
+                                )
                                 AppStrings.tr(
-                                    "Brouillard observé en air calme (${current.humidity}%, vent ${current.windSpeed.toInt()} km/h). Prudence sur les axes matinaux.",
-                                    "Fog observed in calm air (${current.humidity}%, wind ${current.windSpeed.toInt()} km/h). Drive carefully this morning."
+                                    "Brouillard observé en air calme (${current.humidity}%, vent $windLabel). Prudence sur les axes matinaux.",
+                                    "Fog observed in calm air (${current.humidity}%, wind $windLabel). Drive carefully this morning."
                                 )
                             } else {
                                 AppStrings.tr(

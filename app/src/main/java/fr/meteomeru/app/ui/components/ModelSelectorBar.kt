@@ -566,7 +566,7 @@ private fun ModelComparisonDrawer(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "${comparison.consensusScore}% • ${comparison.consensusLabel}",
+                        text = "${comparison.consensusScore}% • ${comparison.localizedConsensusLabel()}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp

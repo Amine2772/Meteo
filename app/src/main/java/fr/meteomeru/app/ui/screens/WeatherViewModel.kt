@@ -915,8 +915,8 @@ class WeatherViewModel @JvmOverloads constructor(
                     }
                 } else {
                     val errorMsg = AppStrings.tr(
-                        "Impossible de charger les données météorologiques de ${city.name}. Vérifiez votre connexion Internet.",
-                        "Unable to load weather data for ${city.name}. Check your Internet connection."
+                        "Impossible de charger les données météorologiques de ${city.localizedDisplayName()}. Vérifiez votre connexion Internet.",
+                        "Unable to load weather data for ${city.localizedDisplayName()}. Check your Internet connection."
                     )
                     val updatedErrors = _cityErrors.value.toMutableMap()
                     updatedErrors[city.id] = errorMsg
@@ -990,10 +990,72 @@ class WeatherViewModel @JvmOverloads constructor(
         selectCityIndex(targetIdx, appCtx)
     }
 
+    @Volatile
+    private var lastResolvedIsEnglish: Boolean? = null
+
+    fun syncResolvedLanguageIfChanged(context: Context, isEnglishNow: Boolean) {
+        val prev = lastResolvedIsEnglish
+        lastResolvedIsEnglish = isEnglishNow
+        if (prev != null && prev != isEnglishNow) {
+            onLanguageChanged(context)
+        }
+    }
+
     fun onLanguageChanged(context: Context) {
+        val appCtx = context.applicationContext ?: context
         lastFetchTimes.clear()
-        val activeCity = _cities.value.getOrNull(_selectedCityIndex.value) ?: return
-        launchWeatherForCity(activeCity, forceRefresh = false, bypassCacheTtl = true)
+        repository.invalidateInMemoryReportCaches()
+        fr.meteomeru.app.data.api.NoaaSpaceWeatherService.clearCache()
+        _modelComparisons.value = emptyMap()
+        _cityErrors.value = emptyMap()
+        val targetSource = _selectedSource.value
+        val snapshotCities = _cities.value
+        val activeCity = snapshotCities.getOrNull(_selectedCityIndex.value)
+        val loadedCityIds = _cityReports.value.keys.toSet()
+
+        // Cancel any in-flight fetches built for the old language so refresh isn't dropped
+        activeFetchJobs.entries.toList().forEach { (key, job) ->
+            job.cancel()
+            if (activeFetchJobs.remove(key, job)) {
+                activeForcedFetchKeys.remove(key)
+            }
+        }
+
+        // Rebuild all loaded cities from Room DTOs immediately (works 100% offline in <50ms)
+        if (loadedCityIds.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val rebuilt = mutableMapOf<String, MeruWeatherReport>()
+                for (city in snapshotCities) {
+                    if (city.id !in loadedCityIds) continue
+                    val rebuiltReport = runCatching {
+                        repository.getCachedReportForLocation(city, targetSource)
+                    }.getOrNull()
+                    if (rebuiltReport != null) {
+                        rebuilt[city.id] = rebuiltReport
+                    }
+                }
+                if (rebuilt.isNotEmpty()) {
+                    _cityReports.value = _cityReports.value + rebuilt
+                    val current = _cities.value.getOrNull(_selectedCityIndex.value)
+                    current?.id?.let { cid ->
+                        rebuilt[cid]?.let { rep ->
+                            _uiState.value = WeatherUiState.Success(rep)
+                            runCatching {
+                                fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidget(
+                                    context = appCtx,
+                                    city = current,
+                                    report = rep
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (activeCity != null) {
+            launchWeatherForCity(activeCity, forceRefresh = false, bypassCacheTtl = true)
+        }
     }
 
     fun selectSource(source: WeatherSource) {

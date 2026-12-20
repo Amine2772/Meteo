@@ -30,6 +30,7 @@ object WeatherNotificationScheduler {
 
     suspend fun syncScheduleNow(context: Context, assumeActiveWidget: Boolean = false) {
         val appContext = context.applicationContext ?: context
+        fr.meteomeru.app.util.WeatherPreferencesManager.init(appContext)
         WeatherNotificationPrefs.init(appContext)
         val alertsEnabled = WeatherNotificationPrefs.alertsEnabledFlow.value
         val hasActiveWidgets = assumeActiveWidget || runCatching {

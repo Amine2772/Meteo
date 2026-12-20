@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.isEnglish
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -100,7 +101,8 @@ fun ModernWeatherIcon(
     val isDark = LocalExtendedColors.current.isDark
     val isCompact = size <= 34.dp
     val shouldAnimateHero = animated && size >= 56.dp
-    val weatherDescription = remember(weatherCode, isDay) {
+    val isEn = isEnglish()
+    val weatherDescription = remember(weatherCode, isDay, isEn) {
         WeatherFormatters.getWeatherDescription(weatherCode, isDay)
     }
 

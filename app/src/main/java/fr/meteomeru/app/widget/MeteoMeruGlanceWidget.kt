@@ -13,6 +13,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -81,11 +82,14 @@ class MeteoMeruGlanceWidget : GlanceAppWidget() {
             val liveSnapshot by WeatherWidgetUpdater.snapshotFlow.collectAsState()
             val units by WeatherPreferencesManager.unitsFlow.collectAsState()
             val themeMode by WeatherPreferencesManager.themeModeFlow.collectAsState()
+            val language by WeatherPreferencesManager.languageFlow.collectAsState()
+            AppStrings.currentLanguage = language
             GlanceTheme {
                 WidgetCardContent(
                     snapshot = liveSnapshot ?: initialSnapshot,
                     units = units,
-                    themeMode = themeMode
+                    themeMode = themeMode,
+                    isEn = language.resolveIsEnglish()
                 )
             }
         }
@@ -106,7 +110,8 @@ private fun adaptiveColorProvider(
 private fun WidgetCardContent(
     snapshot: WeatherWidgetSnapshot?,
     units: fr.meteomeru.app.util.WeatherUnits,
-    themeMode: AppThemeMode
+    themeMode: AppThemeMode,
+    isEn: Boolean
 ) {
     val size = LocalSize.current
     val isCompact = size.width < 220.dp
@@ -118,12 +123,24 @@ private fun WidgetCardContent(
     val textPrimary = adaptiveColorProvider(themeMode, light = Color(0xFF0F172A), dark = Color(0xFFF8FAFC))
     val textSecondary = adaptiveColorProvider(themeMode, light = Color(0xFF475569), dark = Color(0xFF94A3B8))
 
+    val openAction = if (snapshot?.cityId?.isNotBlank() == true) {
+        actionStartActivity<MainActivity>(
+            actionParametersOf(
+                androidx.glance.action.ActionParameters.Key<String>(
+                    fr.meteomeru.app.util.AppNavigationBus.EXTRA_OPEN_CITY_ID
+                ) to snapshot.cityId
+            )
+        )
+    } else {
+        actionStartActivity<MainActivity>()
+    }
+
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(22.dp)
             .background(bgPrimary)
-            .clickable(actionStartActivity<MainActivity>())
+            .clickable(openAction)
             .padding(if (isCompact) 11.dp else 14.dp)
     ) {
         if (snapshot == null) {
@@ -207,7 +224,7 @@ private fun WidgetCardContent(
                     )
                     Spacer(modifier = GlanceModifier.height(2.dp))
                     Text(
-                        text = "↓$minStr ↑$maxStr • ${snapshot.conditionLabel}",
+                        text = "↓$minStr ↑$maxStr • ${WeatherFormatters.getWeatherDescription(snapshot.weatherCode, snapshot.isDay)}",
                         style = TextStyle(
                             color = textSecondary,
                             fontSize = 10.5.sp
@@ -237,7 +254,7 @@ private fun WidgetCardContent(
                                 maxLines = 1
                             )
                             Text(
-                                text = snapshot.conditionLabel,
+                                text = WeatherFormatters.getWeatherDescription(snapshot.weatherCode, snapshot.isDay),
                                 style = TextStyle(
                                     color = accentCyan,
                                     fontSize = 11.5.sp,
@@ -251,13 +268,17 @@ private fun WidgetCardContent(
                             modifier = GlanceModifier
                                 .cornerRadius(12.dp)
                                 .background(bgChip)
-                                .semantics { contentDescription = AppStrings.tr("Actualiser la météo", "Refresh weather") }
+                                .semantics { contentDescription = if (isEn) "Refresh weather" else "Actualiser la météo" }
                                 .clickable(actionRunCallback<RefreshWeatherWidgetAction>())
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
+                            val updatedDisplay = snapshot.lastUpdated
+                                .takeIf { it.isNotBlank() }
+                                ?.let { WeatherFormatters.formatLocalizedClock(it, isEn) }
+                                ?: if (isEn) "UPD" else "MAJ"
                             Text(
-                                text = "↻ ${snapshot.lastUpdated.ifBlank { AppStrings.tr("MAJ", "UPD") }}",
+                                text = "↻ $updatedDisplay",
                                 style = TextStyle(
                                     color = accentCyan,
                                     fontSize = 10.5.sp,
@@ -325,7 +346,7 @@ private fun WidgetCardContent(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = slot.hourLabel,
+                                        text = WeatherFormatters.formatLocalizedHour(slot.hourLabel, isEn),
                                         style = TextStyle(
                                             color = textSecondary,
                                             fontSize = 10.sp,
@@ -381,7 +402,7 @@ private fun WidgetCardContent(
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = "⚠ ${snapshot.vigilanceLabel} • ${snapshot.department}",
+                                text = "⚠ ${alertLevel.localizedShortTitle()} • ${snapshot.department}",
                                 style = TextStyle(
                                     color = ColorProvider(pillColor),
                                     fontSize = 10.5.sp,

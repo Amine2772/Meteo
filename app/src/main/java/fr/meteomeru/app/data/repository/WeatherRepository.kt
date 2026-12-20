@@ -156,6 +156,13 @@ class WeatherRepository @JvmOverloads constructor(
             synchronized(lruCacheLock) { map[key] = value }
         }
 
+        fun invalidateInMemoryCaches() {
+            synchronized(lruCacheLock) {
+                aromeCycleCache.clear()
+                lastSuccessfulReportsByCityId.clear()
+            }
+        }
+
         fun getAromeRunCycleId(timestampMs: Long): Long = timestampMs / AROME_CYCLE_DURATION_MS
 
         private val PARIS_TZ: TimeZone = TimeZone.getTimeZone("Europe/Paris")
@@ -206,15 +213,15 @@ class WeatherRepository @JvmOverloads constructor(
         ): String = when (source) {
             WeatherSource.AROME_HD -> {
                 if (isMetropolitanFrance) {
-                    if (usedProbFallback || dayIndex >= 4) "Multi-Sources"
+                    if (usedProbFallback || dayIndex >= 4) AppStrings.tr("Multi-Sources", "Best Match")
                     else if (dayIndex <= 1) "AROME HD 1.3 km"
                     else "ARPEGE 10 km"
                 } else {
-                    "Multi-Sources Global"
+                    AppStrings.tr("Multi-Sources Global", "Best Match Global")
                 }
             }
-            WeatherSource.BEST_MATCH -> "Multi-Sources"
-            WeatherSource.ECMWF -> if (usedProbFallback) "Multi-Sources" else "ECMWF IFS 25 km"
+            WeatherSource.BEST_MATCH -> AppStrings.tr("Multi-Sources", "Best Match")
+            WeatherSource.ECMWF -> if (usedProbFallback) AppStrings.tr("Multi-Sources", "Best Match") else "ECMWF IFS 25 km"
         }
 
         /**
@@ -787,21 +794,28 @@ class WeatherRepository @JvmOverloads constructor(
         }
     }
 
+    override fun invalidateInMemoryReportCaches() {
+        Companion.invalidateInMemoryCaches()
+    }
+
     override suspend fun getCachedReportForLocation(
         location: CityLocation,
         source: WeatherSource
     ): MeruWeatherReport? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        if (location.isGps) return@withContext null
         val lat = round(location.latitude * 10000.0) / 10000.0
         val lon = round(location.longitude * 10000.0) / 10000.0
         val key = "${location.id}_${source.id}"
-        // Strict city.id matching ONLY — never leak another city's cached report via getAnyLatest()
-        val entity = try {
-            cacheDao?.getCacheByKey(key) ?: cacheDao?.getLatestForCity(location.id)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Exception) {
+        // Strict city.id matching ONLY — skip Room disk query for GPS (privacy), but still allow RAM fallback below
+        val entity = if (location.isGps) {
             null
+        } else {
+            try {
+                cacheDao?.getCacheByKey(key) ?: cacheDao?.getLatestForCity(location.id)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
         }
 
         val nowMs = System.currentTimeMillis()
@@ -881,8 +895,8 @@ class WeatherRepository @JvmOverloads constructor(
 
         val isFrenchCity = isMetropolitanFrance(location)
         val cityTz = resolveCityTimeZone(location, forecastDto.timezone ?: probDto?.timezone)
-        val timeColonFmt = SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = cityTz }
-        val timeHFmt = SimpleDateFormat("HH'h'mm", Locale.FRANCE).apply { timeZone = cityTz }
+        val timeColonFmt = SimpleDateFormat("HH:mm", Locale.ROOT).apply { timeZone = cityTz }
+        val timeHFmt = SimpleDateFormat(if (AppStrings.isEn) "HH:mm" else "HH'h'mm", AppStrings.locale).apply { timeZone = cityTz }
         val isoHourFmt = SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = cityTz }
 
         val liveDate = Date()
@@ -1534,10 +1548,10 @@ class WeatherRepository @JvmOverloads constructor(
         )
 
         return MeruWeatherReport(
-            cityName = location.name,
+            cityName = location.localizedDisplayName(),
             postalCode = location.postalCode,
             department = officialDeptLabel,
-            region = location.region,
+            region = location.localizedRegion(),
             latitude = lat,
             longitude = lon,
             elevationMeters = forecastDto.elevation?.toInt() ?: if (location.isDefault) 90 else 100,

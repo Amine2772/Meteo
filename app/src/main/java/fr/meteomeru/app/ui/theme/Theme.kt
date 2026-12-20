@@ -1,6 +1,7 @@
 package fr.meteomeru.app.ui.theme
 
 import android.app.Activity
+import android.content.ContextWrapper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -139,7 +140,16 @@ fun MyApplicationTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         LaunchedEffect(darkTheme) {
-            val window = (view.context as? Activity)?.window
+            var ctx = view.context
+            var activity: Activity? = null
+            while (ctx is ContextWrapper) {
+                if (ctx is Activity) {
+                    activity = ctx
+                    break
+                }
+                ctx = ctx.baseContext
+            }
+            val window = activity?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !darkTheme
@@ -147,6 +157,10 @@ fun MyApplicationTheme(
             }
         }
     }
+
+    // Keep global AppStrings synchronized with the provided Compose theme language
+    // so non-composable helpers/formatters and previews always match tr(...) output.
+    AppStrings.currentLanguage = language
 
     CompositionLocalProvider(
         LocalExtendedColors provides extendedColors,
