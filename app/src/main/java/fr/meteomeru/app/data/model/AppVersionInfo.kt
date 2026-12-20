@@ -1,6 +1,7 @@
 package fr.meteomeru.app.data.model
 
 import fr.meteomeru.app.BuildConfig
+import fr.meteomeru.app.util.AppStrings
 
 data class VersionRelease(
     val version: String,
@@ -8,8 +9,15 @@ data class VersionRelease(
     val releaseDate: String,
     val title: String,
     val isMajor: Boolean = false,
-    val changes: List<String>
-)
+    val changes: List<String>,
+    val releaseDateEn: String? = null,
+    val titleEn: String? = null,
+    val changesEn: List<String>? = null
+) {
+    fun localizedReleaseDate(): String = if (AppStrings.isEn && releaseDateEn != null) releaseDateEn else releaseDate
+    fun localizedTitle(): String = if (AppStrings.isEn && titleEn != null) titleEn else title
+    fun localizedChanges(): List<String> = if (AppStrings.isEn && changesEn != null) changesEn else changes
+}
 
 object AppVersionInfo {
     const val currentVersionName: String = BuildConfig.VERSION_NAME
@@ -21,7 +29,9 @@ object AppVersionInfo {
             version = "3.6.0",
             buildNumber = 29,
             releaseDate = "14 Décembre 2026",
+            releaseDateEn = "December 14, 2026",
             title = "Audit Complet v3 : Sécurité Frontalière & RGPD, Alertes Nocturnes, Perf 120 Hz & VIIRS IO",
+            titleEn = "Full Audit v3: Border Safety & Privacy, Night Alerts, 120 Hz Perf & VIIRS IO",
             isMajor = true,
             changes = listOf(
                 "🔴 [CRITIQUE] Sécurité, RGPD & Réseau : Saut de la persistance Room SQLite pour les positions GPS, fermeture garantie des réponses OkHttp sur annulation, filtre countryCode anti-faux-positifs frontaliers (Vigilance Météo-France) et verrouillage spinner GPS corrigé",
@@ -29,13 +39,22 @@ object AppVersionInfo {
                 "⚡ [PERFORMANCE] VIIRS IO, Radar par Lots & 120 Hz : Précalcul ARGB de la carte pollution lumineuse sur Dispatchers.IO (@Immutable), tuiles radar limitées à 6 téléchargements groupés (putAll), comparateur multi-modèles allégé et suppression du uiState redondant (pluie fluide conservée au scroll vertical)",
                 "🔵 [PRÉCISION] Radar & Carte Astro : Carte VIIRS isotrope 1:1, recentrage fluide ±0,5 tuile et dimensionnement plein écran 20:9, fournisseur GPS le plus frais et repli géo-API pour communes/codes postaux français",
                 "🟢 [ERGONOMIE] Mode Clair, Audio DSP & Backup : Liste blanche explicite Auto Backup, correctifs contrastes mode clair (.readableOnSurface), garde-fous NaN/isFinite (DSP audio, climat, pollens, activités, Beaufort) et purge/ellipsage du partage PNG"
+            ),
+            changesEn = listOf(
+                "🔴 [CRITICAL] Security, Privacy & Network: Skipped Room SQLite persistence for live GPS coordinates, guaranteed OkHttp response closure on cancellation, countryCode border guard for Météo-France warnings, and fixed GPS spinner lock",
+                "🟠 [MAJOR] Night Alerts & Lifecycle: Dedicated Aurora Borealis notification channel, strict night-only (!isDay) filtering for Astro/Aurora alerts, reliable polar/midnight math, goAsync() on Glance widget, GPS permission refresh on ON_RESUME, and race-free manager serialization",
+                "⚡ [PERFORMANCE] VIIRS IO, Batched Radar & 120 Hz: Precomputed ARGB light-pollution map on Dispatchers.IO (@Immutable), radar tiles capped at 6 batched downloads (putAll), lighter multi-model comparator, and smooth rain animation preserved while scrolling",
+                "🔵 [PRECISION] Radar & Astro Map: Isotropic 1:1 VIIRS map, smooth ±0.5 tile recentering and 20:9 fullscreen sizing, freshest GPS provider selection, and geo-API fallback for French municipalities and postal codes",
+                "🟢 [UX] Light Mode, DSP Audio & Backup: Explicit Auto Backup allowlist, light-mode contrast fixes (.readableOnSurface), NaN/isFinite guards across audio DSP/climate/pollen/activities/Beaufort, and cleaner PNG share card rendering"
             )
         ),
         VersionRelease(
             version = "3.5.0",
             buildNumber = 28,
             releaseDate = "13 Décembre 2026",
+            releaseDateEn = "December 13, 2026",
             title = "Carte Interactive « Spot Astro » VIIRS, Alertes Astro/Aurores & Standards Communauté",
+            titleEn = "Interactive VIIRS Astro Spot Map, Astro/Aurora Alerts & Community Standards",
             isMajor = true,
             changes = listOf(
                 "🟣 [ASTRO] Carte Interactive « Spot Astro » Mondiale : Visualisation satellite NOAA/Lorenz VIIRS autour de n'importe quelle ville (rayon 15 / 30 / 50 km), détection du meilleur ciel noir, sondage tactile et itinéraire GPS en un clic",
@@ -43,13 +62,22 @@ object AppVersionInfo {
                 "⚡ [PERFORMANCE] Fluide 60/120 Hz & LTPO : Rythme pluie 60 fps LTPO, polices réelles Outfit et Plus Jakarta Sans intégrées, suppression du double padding de barre de navigation et mise en cache des Stroke",
                 "🔵 [PRÉCISION] Fiabilité Données & Migration Room : Garde géographique des codes postaux, grammaire vigilance Météo-France suspendue, migration Room 1→2 sécurisée et cache atlas VIIRS borné",
                 "🟢 [ERGONOMIE] Mode Clair, 360dp & Open Source : Contraste mode clair renforcé sur l'ensemble des cartes, ajustements écrans compacts 360dp, icône notification 24dp et standards GitHub (Licence MIT, Sécurité, Contribution)"
+            ),
+            changesEn = listOf(
+                "🟣 [ASTRO] Worldwide Interactive Astro Spot Map: NOAA/Lorenz VIIRS satellite light-pollution map around any city (15 / 30 / 50 km radius), best dark-sky spot detection, tap-to-sample, and one-tap GPS directions",
+                "🟠 [MAJOR] Automatic Astro & Aurora Alerts: Local notifications when skies are clear and the Moon is favorable or the geomagnetic Kp index meets your city's latitude threshold",
+                "⚡ [PERFORMANCE] Smooth 60/120 Hz & LTPO: 60 fps LTPO rain cadence, bundled Outfit and Plus Jakarta Sans fonts, removed double navigation bar padding, and cached Stroke objects",
+                "🔵 [PRECISION] Data Reliability & Room Migration: Geographic postal-code guards, improved Météo-France warning phrasing, safe Room 1→2 migration, and bounded VIIRS atlas cache",
+                "🟢 [UX] Light Mode, 360dp & Open Source: Stronger light-mode contrast across cards, compact 360dp layout polish, 24dp notification icon, and GitHub community standards (MIT License, Security, Contributing)"
             )
         ),
         VersionRelease(
             version = "3.4.0",
             buildNumber = 27,
             releaseDate = "9 Décembre 2026",
+            releaseDateEn = "December 9, 2026",
             title = "Moteur d'Astronomie Sphérique, Atlas VIIRS Mondial & Audit Performance / Sécurité",
+            titleEn = "Spherical Astronomy Engine, Global VIIRS Atlas & Performance / Security Audit",
             isMajor = true,
             changes = listOf(
                 "🟣 [ASTRO] Moteur d'Astronomie Sphérique Réel : Calcul exact de la visibilité de la Voie lactée, positions des planètes visibles à l'œil nu, crépuscules astronomiques et rafraîchissement NOAA Kp/vent solaire au démarrage",
@@ -57,6 +85,13 @@ object AppVersionInfo {
                 "⚡ [PERFORMANCE] APK Allégé & Audio DSP Optimisé : Suppression de kotlin-reflect (-2,5 Mo), synthèse DSP 4 couches à cadence de contrôle, widget à consommation nulle (updatePeriod=0) et requêtes ERA5 parallélisées",
                 "🔴 [CRITIQUE] Audit Sécurité, Mémoire & Rafraîchissement : Actualisation manuelle 1-tap garantie sans conflit de déduplication, règles Auto Backup privées, élimination des fuites bitmaps radar et crash DST corrigé",
                 "🟢 [ERGONOMIE] Pluie 3D Continue au Scroll & Vigilances : Maintien de l'animation de pluie pendant le défilement vertical, textes d'alerte Météo-France capitalisés/nettoyés et carte Hero compacte préservée"
+            ),
+            changesEn = listOf(
+                "🟣 [ASTRO] Real Spherical Astronomy Engine: Exact Milky Way visibility, naked-eye planet positions, astronomical twilights, and startup NOAA Kp / solar wind refresh",
+                "🟣 [ASTRO] Global VIIRS Atlas for Every City: Real zenith sky brightness (SQM & Bortle class) from 5°×5° satellite tiles worldwide with zero API key required",
+                "⚡ [PERFORMANCE] Smaller APK & Optimized DSP Audio: Removed kotlin-reflect (-2.5 MB), control-rate 4-layer DSP synthesis, zero-drain widget (updatePeriod=0), and parallel ERA5 requests",
+                "🔴 [CRITICAL] Security, Memory & Refresh Audit: Reliable 1-tap manual refresh without dedup conflicts, private Auto Backup rules, eliminated radar bitmap leaks, and fixed DST crash",
+                "🟢 [UX] Continuous 3D Rain While Scrolling & Warnings: Rain animation stays live during vertical scroll, cleaned Météo-France warning capitalization, and preserved compact Hero card"
             )
         ),
         VersionRelease(

@@ -486,10 +486,11 @@ private fun ChangelogItem(
     var showAllChanges by remember { mutableStateOf(false) }
     val isCurrent = release.version == AppVersionInfo.currentVersionName
     val maxInitialChanges = if (isCurrent) 3 else 2
-    val displayedChanges = if (showAllChanges || release.changes.size <= maxInitialChanges) {
-        release.changes
+    val localizedChanges = release.localizedChanges()
+    val displayedChanges = if (showAllChanges || localizedChanges.size <= maxInitialChanges) {
+        localizedChanges
     } else {
-        release.changes.take(maxInitialChanges)
+        localizedChanges.take(maxInitialChanges)
     }
 
     val ext = LocalExtendedColors.current
@@ -537,12 +538,12 @@ private fun ChangelogItem(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = release.title,
+                        text = release.localizedTitle(),
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${release.releaseDate} • Build ${release.buildNumber}",
+                        text = "${release.localizedReleaseDate()} • Build ${release.buildNumber}",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

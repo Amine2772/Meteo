@@ -10,6 +10,7 @@ import fr.meteomeru.app.data.model.SpaceWeatherInfo
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherUnits
 import java.util.Calendar
 import java.util.Locale
@@ -278,14 +279,14 @@ object NightSkyAstronomyEngine {
     internal fun azimuthToFrenchCompass(azDeg: Double): String {
         val norm = normDeg(azDeg)
         return when {
-            norm < 22.5 || norm >= 337.5 -> "Nord"
-            norm < 67.5 -> "Nord-Est"
-            norm < 112.5 -> "Est"
-            norm < 157.5 -> "Sud-Est"
-            norm < 202.5 -> "Sud"
-            norm < 247.5 -> "Sud-Ouest"
-            norm < 292.5 -> "Ouest"
-            else -> "Nord-Ouest"
+            norm < 22.5 || norm >= 337.5 -> AppStrings.tr("Nord", "North")
+            norm < 67.5 -> AppStrings.tr("Nord-Est", "Northeast")
+            norm < 112.5 -> AppStrings.tr("Est", "East")
+            norm < 157.5 -> AppStrings.tr("Sud-Est", "Southeast")
+            norm < 202.5 -> AppStrings.tr("Sud", "South")
+            norm < 247.5 -> AppStrings.tr("Sud-Ouest", "Southwest")
+            norm < 292.5 -> AppStrings.tr("Ouest", "West")
+            else -> AppStrings.tr("Nord-Ouest", "Northwest")
         }
     }
 
@@ -453,21 +454,33 @@ object NightSkyAstronomyEngine {
 
             if (bestAlt >= 10.0) {
                 val periodLabel = when {
-                    visibleEarly && visibleMid && visibleLate -> "Toute la nuit"
-                    visibleEarly && visibleMid -> "Soirée et milieu de nuit"
-                    visibleMid && visibleLate -> "2ᵉ moitié de nuit"
-                    visibleEarly -> "En soirée"
-                    visibleLate -> "Avant l'aube"
-                    else -> "Milieu de nuit"
+                    visibleEarly && visibleMid && visibleLate -> AppStrings.tr("Toute la nuit", "All night")
+                    visibleEarly && visibleMid -> AppStrings.tr("Soirée et milieu de nuit", "Evening & midnight")
+                    visibleMid && visibleLate -> AppStrings.tr("2ᵉ moitié de nuit", "Late night")
+                    visibleEarly -> AppStrings.tr("En soirée", "Evening")
+                    visibleLate -> AppStrings.tr("Avant l'aube", "Before dawn")
+                    else -> AppStrings.tr("Milieu de nuit", "Mid-night")
+                }
+                val localizedName = when (planet.name) {
+                    "Vénus" -> AppStrings.tr("Vénus", "Venus")
+                    "Saturne" -> AppStrings.tr("Saturne", "Saturn")
+                    else -> planet.name
+                }
+                val localizedHint = when (planet.name) {
+                    "Vénus" -> AppStrings.tr("très brillante (blanc pur)", "very bright (pure white)")
+                    "Mars" -> AppStrings.tr("éclat orangé caractéristique", "distinctive orange glow")
+                    "Jupiter" -> AppStrings.tr("très brillante, facile à l'œil nu", "very bright, easy naked-eye")
+                    "Saturne" -> AppStrings.tr("éclat doré stable", "steady golden glow")
+                    else -> planet.hint
                 }
                 visible.add(
                     VisiblePlanetInfo(
-                        name = planet.name,
+                        name = localizedName,
                         periodLabel = periodLabel,
                         compassDirection = azimuthToFrenchCompass(bestAz),
                         maxAltitudeDeg = bestAlt.roundToInt(),
                         elongationDeg = elongDeg.roundToInt(),
-                        hint = planet.hint
+                        hint = localizedHint
                     )
                 )
             }
@@ -818,20 +831,35 @@ object NightSkyAstronomyEngine {
         } else 0.5f
 
         val moonPresenceSummary = when {
-            isMidnightSunTonight -> "Soleil de minuit (pas de nuit noire)"
-            moonUpSteps == 0 -> "Lune couchée toute la nuit"
-            moonUpSteps >= totalSteps -> "Lune levée toute la nuit (${moonInfo.illuminationPercent}%)"
+            isMidnightSunTonight -> AppStrings.tr("Soleil de minuit (pas de nuit noire)", "Midnight sun (no dark night)")
+            moonUpSteps == 0 -> AppStrings.tr("Lune couchée toute la nuit", "Moon down all night")
+            moonUpSteps >= totalSteps -> AppStrings.tr(
+                "Lune levée toute la nuit (${moonInfo.illuminationPercent}%)",
+                "Moon up all night (${moonInfo.illuminationPercent}%)"
+            )
             moonSetInNightMs != null && moonRiseInNightMs == null ->
-                "Lune se couche à ${formatUtcMsInTz(moonSetInNightMs, tz)}"
+                AppStrings.tr(
+                    "Lune se couche à ${formatUtcMsInTz(moonSetInNightMs, tz)}",
+                    "Moon sets at ${formatUtcMsInTz(moonSetInNightMs, tz)}"
+                )
             moonRiseInNightMs != null && moonSetInNightMs == null ->
-                "Lune se lève à ${formatUtcMsInTz(moonRiseInNightMs, tz)}"
+                AppStrings.tr(
+                    "Lune se lève à ${formatUtcMsInTz(moonRiseInNightMs, tz)}",
+                    "Moon rises at ${formatUtcMsInTz(moonRiseInNightMs, tz)}"
+                )
             moonRiseInNightMs != null && moonSetInNightMs != null ->
                 if (moonRiseInNightMs < moonSetInNightMs) {
-                    "Lune visible ${formatUtcMsInTz(moonRiseInNightMs, tz)} – ${formatUtcMsInTz(moonSetInNightMs, tz)}"
+                    AppStrings.tr(
+                        "Lune visible ${formatUtcMsInTz(moonRiseInNightMs, tz)} – ${formatUtcMsInTz(moonSetInNightMs, tz)}",
+                        "Moon visible ${formatUtcMsInTz(moonRiseInNightMs, tz)} – ${formatUtcMsInTz(moonSetInNightMs, tz)}"
+                    )
                 } else {
-                    "Lune couchée de ${formatUtcMsInTz(moonSetInNightMs, tz)} à ${formatUtcMsInTz(moonRiseInNightMs, tz)}"
+                    AppStrings.tr(
+                        "Lune couchée de ${formatUtcMsInTz(moonSetInNightMs, tz)} à ${formatUtcMsInTz(moonRiseInNightMs, tz)}",
+                        "Moon down ${formatUtcMsInTz(moonSetInNightMs, tz)} – ${formatUtcMsInTz(moonRiseInNightMs, tz)}"
+                    )
                 }
-            else -> "Lune à ${moonInfo.illuminationPercent}%"
+            else -> AppStrings.tr("Lune à ${moonInfo.illuminationPercent}%", "Moon at ${moonInfo.illuminationPercent}%")
         }
 
         val darkMoonlessMinutes = if (totalSteps > 0) {
@@ -841,10 +869,16 @@ object NightSkyAstronomyEngine {
             0
         }
         val trueDarkWindowLabel = when {
-            !hasAstroNight -> "Pas de nuit astro (Soleil > -18°)"
+            !hasAstroNight -> AppStrings.tr("Pas de nuit astro (Soleil > -18°)", "No astro night (Sun > -18°)")
             bestDarkNoMoonStartMs != null && bestDarkNoMoonEndMs != null && darkMoonlessMinutes >= 30 ->
-                "Nuit noire : ${formatUtcMsInTz(bestDarkNoMoonStartMs, tz)} – ${formatUtcMsInTz(bestDarkNoMoonEndMs, tz)}"
-            else -> "Lune présente toute la nuit (${moonInfo.illuminationPercent}%)"
+                AppStrings.tr(
+                    "Nuit noire : ${formatUtcMsInTz(bestDarkNoMoonStartMs, tz)} – ${formatUtcMsInTz(bestDarkNoMoonEndMs, tz)}",
+                    "Dark sky: ${formatUtcMsInTz(bestDarkNoMoonStartMs, tz)} – ${formatUtcMsInTz(bestDarkNoMoonEndMs, tz)}"
+                )
+            else -> AppStrings.tr(
+                "Lune présente toute la nuit (${moonInfo.illuminationPercent}%)",
+                "Moon up all night (${moonInfo.illuminationPercent}%)"
+            )
         }
 
         // 3. Nighttime Cloud Layers & Atmospheric Transparency (computed strictly on tonight's hours!)
@@ -871,18 +905,24 @@ object NightSkyAstronomyEngine {
         val isThinHighCirrusOnly = (avgHigh ?: 0) >= 35 && (avgLow ?: 0) <= 15 && (avgMid ?: 0) <= 20
         val cloudPlainSummary = when {
             avgTotal == null -> when {
-                effectiveOpacity <= 20 -> "Ciel dégagé prévu cette nuit"
-                effectiveOpacity <= 50 -> "Éclaircies et passages nuageux"
-                else -> "Ciel couvert prévu cette nuit"
+                effectiveOpacity <= 20 -> AppStrings.tr("Ciel dégagé prévu cette nuit", "Clear sky expected tonight")
+                effectiveOpacity <= 50 -> AppStrings.tr("Éclaircies et passages nuageux", "Partly cloudy with clear spells")
+                else -> AppStrings.tr("Ciel couvert prévu cette nuit", "Overcast sky expected tonight")
             }
-            avgTotal <= 12 -> "Ciel très dégagé (~$avgTotal% de nuages)"
-            isThinHighCirrusOnly -> "Voile d'altitude (~$avgTotal% • étoiles brillantes visibles)"
-            avgTotal <= 35 -> "Ciel peu nuageux (~$avgTotal% en moyenne)"
-            avgTotal <= 65 -> "Ciel partagé (~$avgTotal% • éclaircies possibles)"
-            else -> "Ciel très couvert (~$avgTotal% de nuages)"
+            avgTotal <= 12 -> AppStrings.tr("Ciel très dégagé (~$avgTotal% de nuages)", "Very clear sky (~$avgTotal% clouds)")
+            isThinHighCirrusOnly -> AppStrings.tr(
+                "Voile d'altitude (~$avgTotal% • étoiles brillantes visibles)",
+                "Thin high veil (~$avgTotal% • bright stars visible)"
+            )
+            avgTotal <= 35 -> AppStrings.tr("Ciel peu nuageux (~$avgTotal% en moyenne)", "Mostly clear (~$avgTotal% avg)")
+            avgTotal <= 65 -> AppStrings.tr("Ciel partagé (~$avgTotal% • éclaircies possibles)", "Partly cloudy (~$avgTotal% • clear breaks possible)")
+            else -> AppStrings.tr("Ciel très couvert (~$avgTotal% de nuages)", "Heavy cloud cover (~$avgTotal% clouds)")
         }
         val layersDetail = if (avgLow != null && avgMid != null && avgHigh != null) {
-            "Nuages bas $avgLow% • moyens $avgMid% • hauts $avgHigh%"
+            AppStrings.tr(
+                "Nuages bas $avgLow% • moyens $avgMid% • hauts $avgHigh%",
+                "Low clouds $avgLow% • mid $avgMid% • high $avgHigh%"
+            )
         } else null
 
         val clouds = NightCloudBreakdown(
@@ -907,32 +947,36 @@ object NightSkyAstronomyEngine {
         val nightVisKm = nightVisMeters?.div(1000.0)
         val isDewRisk = nightDewMargin <= 2.5 || nightHumidity >= 85
         val formattedDewSpread = WeatherFormatters.formatTemperatureDelta(nightDewMargin, units.temperature, decimals = 1, includeSign = false)
-        val visPart = nightVisKm?.let { "Visibilité ~${String.format(Locale.FRANCE, "%.0f", it)} km" }
+        val visPart = nightVisKm?.let { AppStrings.tr("Visibilité ~", "Visibility ~") + "${String.format(AppStrings.locale, "%.0f", it)} km" }
         val airTransparencySummary = buildString {
             if (visPart != null) append("$visPart • ")
-            append("Humidité $nightHumidity% • ")
+            append(AppStrings.tr("Humidité $nightHumidity% • ", "Humidity $nightHumidity% • "))
             if (isDewRisk) {
-                append("Risque de brume/buée (écart -$formattedDewSpread)")
+                append(AppStrings.tr("Risque de brume/buée (écart -$formattedDewSpread)", "Mist/dew risk (spread -$formattedDewSpread)"))
             } else {
-                append("Air clair sans buée (écart -$formattedDewSpread)")
+                append(AppStrings.tr("Air clair sans buée (écart -$formattedDewSpread)", "Clear dry air (spread -$formattedDewSpread)"))
             }
         }
 
         // 4. Best Clear Observation Window Label
         val bestClearWindowLabel = when {
-            isMidnightSunTonight -> "Soleil de minuit (pas de nuit)"
+            isMidnightSunTonight -> AppStrings.tr("Soleil de minuit (pas de nuit)", "Midnight sun (no night)")
             bestClearDarkStartMs != null && bestClearDarkEndMs != null && (bestClearDarkEndMs - bestClearDarkStartMs) >= 30L * 60_000L -> {
                 val startStr = formatUtcMsInTz(bestClearDarkStartMs, tz)
                 val endStr = formatUtcMsInTz(bestClearDarkEndMs, tz)
-                "Meilleur créneau : $startStr – $endStr"
+                AppStrings.tr("Meilleur créneau : $startStr – $endStr", "Best window: $startStr – $endStr")
             }
             minSlotOpacity <= 55 && upcomingNightHours.isNotEmpty() -> {
                 val bestSlot = upcomingNightHours.minByOrNull { effectiveSlotOpacity(it) + it.precipitationProbability }
                 val h = bestSlot?.let { extractHourFromSlot(it) } ?: 23
-                "Courte éclaircie possible vers ${String.format(Locale.FRANCE, "%02dh", h)}"
+                val hFmt = if (AppStrings.isEn) "%02d:00" else "%02dh"
+                AppStrings.tr(
+                    "Courte éclaircie possible vers ${String.format(AppStrings.locale, hFmt, h)}",
+                    "Brief break possible around ${String.format(AppStrings.locale, hFmt, h)}"
+                )
             }
-            upcomingNightHours.isEmpty() -> "Prévisions nocturnes non disponibles"
-            else -> "Ciel bouché toute la nuit"
+            upcomingNightHours.isEmpty() -> AppStrings.tr("Prévisions nocturnes non disponibles", "Night forecast unavailable")
+            else -> AppStrings.tr("Ciel bouché toute la nuit", "Overcast all night")
         }
 
         // 5. Real Stargazing Score (/10) using REAL night clouds, REAL Moon-free darkness, nighttime visibility & Bortle
@@ -989,38 +1033,60 @@ object NightSkyAstronomyEngine {
         // 8. Build the 4 Clear Everyday Verdicts ("Que peut-on voir cette nuit ?")
         val starsVerdict = when {
             minSlotOpacity > 65 -> NightTargetVerdict(
-                title = "Étoiles",
-                badge = "Bouché",
+                title = AppStrings.tr("Étoiles", "Stars"),
+                badge = AppStrings.tr("Bouché", "Overcast"),
                 status = ObservationStatus.UNAVAILABLE,
-                summary = "Trop de nuages cette nuit (~${avgTotal ?: effectiveOpacity}%).",
+                summary = AppStrings.tr(
+                    "Trop de nuages cette nuit (~${avgTotal ?: effectiveOpacity}%).",
+                    "Too cloudy tonight (~${avgTotal ?: effectiveOpacity}%)."
+                ),
                 color = Color(0xFFEF4444)
             )
             minSlotOpacity > 35 -> NightTargetVerdict(
-                title = "Étoiles",
-                badge = "Partiel",
+                title = AppStrings.tr("Étoiles", "Stars"),
+                badge = AppStrings.tr("Partiel", "Partial"),
                 status = ObservationStatus.FAINT_OR_PARTIAL,
-                summary = "Étoiles principales visibles lors des éclaircies.",
+                summary = AppStrings.tr(
+                    "Étoiles principales visibles lors des éclaircies.",
+                    "Main stars visible during clear breaks."
+                ),
                 color = WeatherAmber
             )
             bortle.bortleClass >= 8 -> NightTargetVerdict(
-                title = "Étoiles",
-                badge = "Étoiles vives",
+                title = AppStrings.tr("Étoiles", "Stars"),
+                badge = AppStrings.tr("Étoiles vives", "Bright only"),
                 status = ObservationStatus.FAINT_OR_PARTIAL,
-                summary = "Ciel dégagé, mais pollution urbaine : grandes constellations uniquement.",
+                summary = AppStrings.tr(
+                    "Ciel dégagé, mais pollution urbaine : grandes constellations uniquement.",
+                    "Clear sky, but urban glow: major constellations only."
+                ),
                 color = WeatherAmber
             )
             darkMoonlessMinutes >= 60 && effectiveOpacity <= 25 -> NightTargetVerdict(
-                title = "Étoiles",
-                badge = "Excellent",
+                title = AppStrings.tr("Étoiles", "Stars"),
+                badge = AppStrings.tr("Excellent", "Excellent"),
                 status = ObservationStatus.IDEAL,
-                summary = "Ciel dégagé et sombre : des centaines d'étoiles bien visibles.",
+                summary = AppStrings.tr(
+                    "Ciel dégagé et sombre : des centaines d'étoiles bien visibles.",
+                    "Clear, dark sky: hundreds of stars easily visible."
+                ),
                 color = Color(0xFF10B981)
             )
             else -> NightTargetVerdict(
-                title = "Étoiles",
-                badge = "Bien visibles",
+                title = AppStrings.tr("Étoiles", "Stars"),
+                badge = AppStrings.tr("Bien visibles", "Visible"),
                 status = ObservationStatus.GOOD,
-                summary = "Constellations nettes à l'œil nu${if (moonInfo.illuminationPercent >= 50 && moonUpSteps > 0) " malgré la Lune" else ""}.",
+                summary = if (moonInfo.illuminationPercent >= 50 && moonUpSteps > 0) {
+                    AppStrings.tr(
+                        "Constellations nettes à l'œil nu malgré la Lune.",
+                        "Clear constellations naked-eye despite the Moon."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Constellations nettes à l'œil nu.",
+                        "Clear constellations visible to the naked eye."
+                    )
+                },
                 color = Color(0xFF06B6D4)
             )
         }
@@ -1029,31 +1095,47 @@ object NightSkyAstronomyEngine {
             val planetNames = visiblePlanets.joinToString(", ") { it.name }
             when {
                 minSlotOpacity > 70 -> NightTargetVerdict(
-                    title = "Lune & Planètes",
-                    badge = "Masquées",
+                    title = AppStrings.tr("Lune & Planètes", "Moon & Planets"),
+                    badge = AppStrings.tr("Masquées", "Hidden"),
                     status = ObservationStatus.UNAVAILABLE,
-                    summary = "Couverture nuageuse trop épaisse cette nuit.",
+                    summary = AppStrings.tr(
+                        "Couverture nuageuse trop épaisse cette nuit.",
+                        "Cloud cover is too thick tonight."
+                    ),
                     color = Color(0xFFEF4444)
                 )
                 visiblePlanets.isEmpty() -> NightTargetVerdict(
-                    title = "Lune & Planètes",
-                    badge = if (moonUpSteps > 0) "Lune seule" else "Discret",
+                    title = AppStrings.tr("Lune & Planètes", "Moon & Planets"),
+                    badge = if (moonUpSteps > 0) AppStrings.tr("Lune seule", "Moon only") else AppStrings.tr("Discret", "Low"),
                     status = ObservationStatus.FAINT_OR_PARTIAL,
-                    summary = if (moonUpSteps > 0) "Lune visible (${moonInfo.illuminationPercent}%), peu de planètes hautes." else "Aucune planète brillante bien placée ce soir.",
+                    summary = if (moonUpSteps > 0) {
+                        AppStrings.tr(
+                            "Lune visible (${moonInfo.illuminationPercent}%), peu de planètes hautes.",
+                            "Moon visible (${moonInfo.illuminationPercent}%), few high planets."
+                        )
+                    } else {
+                        AppStrings.tr(
+                            "Aucune planète brillante bien placée ce soir.",
+                            "No bright planets well placed tonight."
+                        )
+                    },
                     color = WeatherAmber
                 )
                 minSlotOpacity <= 35 -> NightTargetVerdict(
-                    title = "Lune & Planètes",
-                    badge = "Très bien",
+                    title = AppStrings.tr("Lune & Planètes", "Moon & Planets"),
+                    badge = AppStrings.tr("Très bien", "Great"),
                     status = ObservationStatus.IDEAL,
-                    summary = "Visibles à l'œil nu : $planetNames.",
+                    summary = AppStrings.tr("Visibles à l'œil nu : $planetNames.", "Visible naked-eye: $planetNames."),
                     color = Color(0xFF10B981)
                 )
                 else -> NightTargetVerdict(
-                    title = "Lune & Planètes",
-                    badge = "Entre nuages",
+                    title = AppStrings.tr("Lune & Planètes", "Moon & Planets"),
+                    badge = AppStrings.tr("Entre nuages", "Partly clear"),
                     status = ObservationStatus.FAINT_OR_PARTIAL,
-                    summary = "$planetNames repérables entre les éclaircies.",
+                    summary = AppStrings.tr(
+                        "$planetNames repérables entre les éclaircies.",
+                        "$planetNames visible between clouds."
+                    ),
                     color = WeatherAmber
                 )
             }
@@ -1066,8 +1148,8 @@ object NightSkyAstronomyEngine {
             dayOverride = sampleCal.get(Calendar.DAY_OF_MONTH),
             latitude = city.latitude
         )
-        val hasActiveMeteorShower = !meteorSummary.startsWith("Aucun essaim")
-        val auroraHorizonDir = if (city.latitude >= 0.0) "Nord" else "Sud"
+        val hasActiveMeteorShower = !meteorSummary.startsWith("Aucun essaim") && !meteorSummary.startsWith("No major shower")
+        val auroraHorizonDir = if (city.latitude >= 0.0) AppStrings.tr("Nord", "North") else AppStrings.tr("Sud", "South")
         val probAuroraKp = NoaaSpaceWeatherService.requiredKpForProbableAurora(city.latitude, city.longitude)
         val photoAuroraKp = NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(city.latitude, city.longitude)
         val auroraSkyUsable = !isMidnightSunTonight && minSlotOpacity <= 65
@@ -1078,107 +1160,186 @@ object NightSkyAstronomyEngine {
 
         val eventsVerdict = when {
             isAuroraProbable -> NightTargetVerdict(
-                title = "Météores & Aurores",
-                badge = "Alerte Aurore",
+                title = AppStrings.tr("Météores & Aurores", "Meteors & Aurora"),
+                badge = AppStrings.tr("Alerte Aurore", "Aurora Alert"),
                 status = ObservationStatus.IDEAL,
-                summary = "Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)} : aurore probable au $auroraHorizonDir !",
+                summary = AppStrings.tr(
+                    "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} : aurore probable au $auroraHorizonDir !",
+                    "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)}: aurora likely to the $auroraHorizonDir!"
+                ),
                 color = Color(0xFFEC4899)
             )
             isAuroraPhoto -> NightTargetVerdict(
-                title = "Météores & Aurores",
-                badge = "Aurore photo",
+                title = AppStrings.tr("Météores & Aurores", "Meteors & Aurora"),
+                badge = AppStrings.tr("Aurore photo", "Photo aurora"),
                 status = ObservationStatus.GOOD,
-                summary = "Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)} : pose longue possible horizon $auroraHorizonDir.",
+                summary = AppStrings.tr(
+                    "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} : pose longue possible horizon $auroraHorizonDir.",
+                    "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)}: long exposure possible on the $auroraHorizonDir horizon."
+                ),
                 color = Color(0xFFEC4899)
             )
             hasActiveMeteorShower && minSlotOpacity <= 35 -> NightTargetVerdict(
-                title = "Météores & Aurores",
-                badge = "Essaim actif",
+                title = AppStrings.tr("Météores & Aurores", "Meteors & Aurora"),
+                badge = AppStrings.tr("Essaim actif", "Active shower"),
                 status = ObservationStatus.GOOD,
-                summary = "${meteorSummary.substringBefore("(").trim()} actifs cette nuit !",
+                summary = AppStrings.tr(
+                    "${meteorSummary.substringBefore("(").trim()} actifs cette nuit !",
+                    "${meteorSummary.substringBefore("(").trim()} active tonight!"
+                ),
                 color = Color(0xFF06B6D4)
             )
             hasActiveMeteorShower -> NightTargetVerdict(
-                title = "Météores & Aurores",
-                badge = "Gêné nuages",
+                title = AppStrings.tr("Météores & Aurores", "Meteors & Aurora"),
+                badge = AppStrings.tr("Gêné nuages", "Cloudy"),
                 status = ObservationStatus.FAINT_OR_PARTIAL,
-                summary = "${meteorSummary.substringBefore("(").trim()} actifs, mais ciel nuageux.",
+                summary = AppStrings.tr(
+                    "${meteorSummary.substringBefore("(").trim()} actifs, mais ciel nuageux.",
+                    "${meteorSummary.substringBefore("(").trim()} active, but cloudy sky."
+                ),
                 color = WeatherAmber
             )
             else -> NightTargetVerdict(
-                title = "Météores & Aurores",
-                badge = "Calme",
+                title = AppStrings.tr("Météores & Aurores", "Meteors & Aurora"),
+                badge = AppStrings.tr("Calme", "Quiet"),
                 status = ObservationStatus.FAINT_OR_PARTIAL,
                 summary = if (spaceWeather.isLiveData) {
-                    "Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)} calme • pas d'essaim majeur."
+                    AppStrings.tr(
+                        "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} calme • pas d'essaim majeur.",
+                        "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} quiet • no major shower."
+                    )
                 } else {
-                    "Pas d'essaim majeur • NOAA hors-ligne."
+                    AppStrings.tr(
+                        "Pas d'essaim majeur • NOAA hors-ligne.",
+                        "No major shower • NOAA offline."
+                    )
                 },
                 color = Color(0xFF94A3B8)
             )
         }
 
-        // 9. Overall Plain-French Verdict Headline
+        // 9. Overall Plain-Language Verdict Headline
         val (verdictTitle, verdictSubtitle, verdictColor) = when {
             isMidnightSunTonight -> Triple(
-                "Soleil de minuit (jour polaire)",
-                "Le Soleil ne se couche pas à ${city.name} à cette date : l'observation des étoiles ou des aurores est impossible.",
+                AppStrings.tr("Soleil de minuit (jour polaire)", "Midnight sun (polar day)"),
+                AppStrings.tr(
+                    "Le Soleil ne se couche pas à ${city.name} à cette date : l'observation des étoiles ou des aurores est impossible.",
+                    "The Sun does not set in ${city.name} on this date: stargazing and aurora viewing are impossible."
+                ),
                 WeatherAmber
             )
             minSlotOpacity > 65 -> Triple(
-                "Ciel bouché cette nuit",
-                "Les nuages empêchent l'observation des étoiles et de la Voie lactée.",
+                AppStrings.tr("Ciel bouché cette nuit", "Overcast sky tonight"),
+                AppStrings.tr(
+                    "Les nuages empêchent l'observation des étoiles et de la Voie lactée.",
+                    "Clouds block visibility of the stars and Milky Way."
+                ),
                 Color(0xFFEF4444)
             )
             bortle.bortleClass >= 8 && effectiveOpacity <= 45 -> Triple(
-                "Bon pour la Lune et les planètes",
-                "Ciel exploitable, mais la pollution lumineuse de ${city.name} (Bortle ${bortle.bortleClass}) masque la Voie lactée.",
+                AppStrings.tr("Bon pour la Lune et les planètes", "Good for Moon & planets"),
+                AppStrings.tr(
+                    "Ciel exploitable, mais la pollution lumineuse de ${city.name} (Bortle ${bortle.bortleClass}) masque la Voie lactée.",
+                    "Clear enough, but light pollution in ${city.name} (Bortle ${bortle.bortleClass}) washes out the Milky Way."
+                ),
                 WeatherAmber
             )
             finalScore >= 7.8 -> Triple(
-                "Très belle nuit pour observer le ciel",
+                AppStrings.tr("Très belle nuit pour observer le ciel", "Great night for stargazing"),
                 if (milkyWay.status == ObservationStatus.IDEAL || milkyWay.status == ObservationStatus.GOOD) {
-                    "Étoiles nettes et Voie lactée accessible ${if (bortle.bortleClass in 1..4) "à l'œil nu" else "loin des lampadaires"}."
+                    if (bortle.bortleClass in 1..4) {
+                        AppStrings.tr(
+                            "Étoiles nettes et Voie lactée accessible à l'œil nu.",
+                            "Crisp stars and the Milky Way visible to the naked eye."
+                        )
+                    } else {
+                        AppStrings.tr(
+                            "Étoiles nettes et Voie lactée accessible loin des lampadaires.",
+                            "Crisp stars and the Milky Way visible away from streetlights."
+                        )
+                    }
                 } else {
-                    "Étoiles, constellations et planètes très bien visibles ce soir."
+                    AppStrings.tr(
+                        "Étoiles, constellations et planètes très bien visibles ce soir.",
+                        "Stars, constellations, and planets are easily visible tonight."
+                    )
                 },
                 Color(0xFF10B981)
             )
             finalScore >= 5.8 -> Triple(
-                "Nuit correcte pour les étoiles et planètes",
+                AppStrings.tr("Nuit correcte pour les étoiles et planètes", "Decent night for stars & planets"),
                 if (moonInfo.illuminationPercent >= 50 && moonUpSteps > 0) {
-                    "Les constellations et planètes restent bien visibles malgré la clarté de la Lune."
+                    AppStrings.tr(
+                        "Les constellations et planètes restent bien visibles malgré la clarté de la Lune.",
+                        "Constellations and planets remain visible despite the bright Moon."
+                    )
                 } else {
-                    "Belles éclaircies pour observer les constellations et les planètes."
+                    AppStrings.tr(
+                        "Belles éclaircies pour observer les constellations et les planètes.",
+                        "Good clear spells to observe constellations and planets."
+                    )
                 },
                 Color(0xFF06B6D4)
             )
             else -> Triple(
-                "Observation limitée cette nuit",
-                "Nuages, humidité ou halo urbain réduisent fortement le contraste du ciel.",
+                AppStrings.tr("Observation limitée cette nuit", "Limited stargazing tonight"),
+                AppStrings.tr(
+                    "Nuages, humidité ou halo urbain réduisent fortement le contraste du ciel.",
+                    "Clouds, humidity, or urban glow strongly reduce sky contrast."
+                ),
                 WeatherAmber
             )
         }
 
         val bortleBaseGuide = when (bortle.bortleClass) {
-            1, 2, 3 -> "Ciel très sombre : la Voie lactée est évidente à l'œil nu dès que le ciel est dégagé et sans Lune."
-            4 -> "Campagne : la Voie lactée se distingue au-dessus de la tête par nuit claire sans Lune (léger halo à l'horizon)."
-            5 -> "Périurbain : on voit bien les constellations, mais la Voie lactée reste très pâle au zénith ; mieux vaut s'éloigner de 10–15 km des lumières."
-            6 -> "Banlieue éclairée : étoiles principales et planètes faciles, mais la Voie lactée est presque effacée à l'œil nu."
-            7 -> "Zone urbaine : halo lumineux fort ; on voit la Lune, les planètes et les étoiles les plus brillantes."
-            8, 9 -> "Centre-ville très éclairé : la Voie lactée est invisible ; concentrez-vous sur la Lune et les planètes brillantes."
+            1, 2, 3 -> AppStrings.tr(
+                "Ciel très sombre : la Voie lactée est évidente à l'œil nu dès que le ciel est dégagé et sans Lune.",
+                "Very dark sky: the Milky Way is obvious naked-eye on clear, moonless nights."
+            )
+            4 -> AppStrings.tr(
+                "Campagne : la Voie lactée se distingue au-dessus de la tête par nuit claire sans Lune (léger halo à l'horizon).",
+                "Rural sky: the Milky Way stands out overhead on clear, moonless nights (slight glow on the horizon)."
+            )
+            5 -> AppStrings.tr(
+                "Périurbain : on voit bien les constellations, mais la Voie lactée reste très pâle au zénith ; mieux vaut s'éloigner de 10–15 km des lumières.",
+                "Suburban sky: constellations are clear, but the Milky Way is very faint overhead; drive 10–15 km from lights."
+            )
+            6 -> AppStrings.tr(
+                "Banlieue éclairée : étoiles principales et planètes faciles, mais la Voie lactée est presque effacée à l'œil nu.",
+                "Bright suburb: main stars and planets are easy, but the Milky Way is nearly washed out naked-eye."
+            )
+            7 -> AppStrings.tr(
+                "Zone urbaine : halo lumineux fort ; on voit la Lune, les planètes et les étoiles les plus brillantes.",
+                "Urban sky: strong light dome; the Moon, planets, and brightest stars remain visible."
+            )
+            8, 9 -> AppStrings.tr(
+                "Centre-ville très éclairé : la Voie lactée est invisible ; concentrez-vous sur la Lune et les planètes brillantes.",
+                "Inner city: the Milky Way is invisible; focus on the Moon and bright planets."
+            )
             else -> if (bortle.source == BortleSource.PENDING) {
-                "Mesure satellite de la pollution lumineuse de ${city.name} en cours de chargement…"
+                AppStrings.tr(
+                    "Mesure satellite de la pollution lumineuse de ${city.name} en cours de chargement…",
+                    "Loading satellite light-pollution reading for ${city.name}…"
+                )
             } else {
-                "Pollution lumineuse indisponible hors connexion pour ${city.name} : éloignez-vous des lampadaires pour voir la Voie lactée."
+                AppStrings.tr(
+                    "Pollution lumineuse indisponible hors connexion pour ${city.name} : éloignez-vous des lampadaires pour voir la Voie lactée.",
+                    "Light-pollution data unavailable offline for ${city.name}: move away from streetlights to see the Milky Way."
+                )
             }
         }
         val bortlePlainGuide = bortle.lightPollutionIndex?.let { lpi ->
-            val lpiText = if (lpi < 10.0) String.format(Locale.FRANCE, "%.1f", lpi) else lpi.roundToInt().toString()
+            val lpiText = if (lpi < 10.0) String.format(AppStrings.locale, "%.1f", lpi) else lpi.roundToInt().toString()
             val ratioSentence = if (lpi < 1.0) {
-                "Mesure satellite : l'éclairage artificiel reste plus faible que la lueur naturelle du ciel (≈ ${lpiText}×)."
+                AppStrings.tr(
+                    "Mesure satellite : l'éclairage artificiel reste plus faible que la lueur naturelle du ciel (≈ ${lpiText}×).",
+                    "Satellite reading: artificial light is weaker than natural skyglow (≈ ${lpiText}×)."
+                )
             } else {
-                "Mesure satellite : le ciel est ≈ ${lpiText}× plus éclairé par les lumières artificielles que par sa lueur naturelle."
+                AppStrings.tr(
+                    "Mesure satellite : le ciel est ≈ ${lpiText}× plus éclairé par les lumières artificielles que par sa lueur naturelle.",
+                    "Satellite reading: the sky is ≈ ${lpiText}× brighter from artificial lights than natural skyglow."
+                )
             }
             "$ratioSentence $bortleBaseGuide"
         } ?: bortleBaseGuide
@@ -1187,8 +1348,11 @@ object NightSkyAstronomyEngine {
             val golden = SolarTwilightCalculator.formatMinutes(twilights.goldenHourEveningStartMins)
             val civil = SolarTwilightCalculator.formatMinutes(twilights.civilDuskMins)
             val nautical = SolarTwilightCalculator.formatMinutes(twilights.nauticalDuskMins)
-            val astro = if (hasAstroNight) formatUtcMsInTz(firstAstroDarkMs!!, tz) else "Absente (> -18°)"
-            "Heure dorée $golden • Civil $civil • Nautique $nautical • Nuit noire $astro"
+            val astro = if (hasAstroNight) formatUtcMsInTz(firstAstroDarkMs!!, tz) else AppStrings.tr("Absente (> -18°)", "None (> -18°)")
+            AppStrings.tr(
+                "Heure dorée $golden • Civil $civil • Nautique $nautical • Nuit noire $astro",
+                "Golden hour $golden • Civil $civil • Nautical $nautical • True dark $astro"
+            )
         }
 
         val timeline = RealNightTimeline(
@@ -1209,19 +1373,35 @@ object NightSkyAstronomyEngine {
 
         val moonTonightSummary = "${moonInfo.phaseName} (${moonInfo.illuminationPercent}%) • $moonPresenceSummary"
 
-        val sourcesLines = listOf(
-            "Nuages, humidité & visibilité : modèle ${activeSource.shortName} via Open-Meteo",
-            "Soleil, Lune, Voie lactée & Planètes : calcul astronomique réel (NOAA, Jean Meeus & NASA JPL J2000)",
-            "Aurores & vent solaire : NOAA SWPC en direct (${if (spaceWeather.isLiveData) "connecté" else "hors-ligne, non simulé"})",
-            "Étoiles filantes : calendrier officiel IMO (International Meteor Organization)",
-            "Pollution lumineuse : " + when (bortle.source) {
-                BortleSource.ATLAS -> "atlas mondial D. Lorenz ${bortle.atlasYear ?: ""} (satellite NOAA VIIRS, Colorado School of Mines) • luminosité au zénith, équivalent Bortle indicatif"
-                BortleSource.ESTIMATE -> "estimation locale (atlas Falchi et al., 2016) en attendant la mesure satellite"
-                BortleSource.PENDING -> "mesure satellite en cours de chargement"
-                BortleSource.UNAVAILABLE -> "atlas satellite indisponible (hors connexion)"
-                BortleSource.FICTIONAL -> "lieu fictif (easter egg)"
-            }
-        )
+        val sourcesLines = if (AppStrings.isEn) {
+            listOf(
+                "Clouds, humidity & visibility: ${activeSource.localizedShortName()} model via Open-Meteo",
+                "Sun, Moon, Milky Way & Planets: spherical astronomy (NOAA, Jean Meeus & NASA JPL J2000)",
+                "Aurora & solar wind: live NOAA SWPC (${if (spaceWeather.isLiveData) "connected" else "offline, not simulated"})",
+                "Meteor showers: official IMO calendar (International Meteor Organization)",
+                "Light pollution: " + when (bortle.source) {
+                    BortleSource.ATLAS -> "D. Lorenz world atlas ${bortle.atlasYear ?: ""} (NOAA VIIRS satellite, Colorado School of Mines) • zenith brightness, indicative Bortle"
+                    BortleSource.ESTIMATE -> "local estimate (Falchi et al., 2016) pending satellite reading"
+                    BortleSource.PENDING -> "loading satellite reading"
+                    BortleSource.UNAVAILABLE -> "satellite atlas unavailable (offline)"
+                    BortleSource.FICTIONAL -> "fictional location (easter egg)"
+                }
+            )
+        } else {
+            listOf(
+                "Nuages, humidité & visibilité : modèle ${activeSource.localizedShortName()} via Open-Meteo",
+                "Soleil, Lune, Voie lactée & Planètes : calcul astronomique réel (NOAA, Jean Meeus & NASA JPL J2000)",
+                "Aurores & vent solaire : NOAA SWPC en direct (${if (spaceWeather.isLiveData) "connecté" else "hors-ligne, non simulé"})",
+                "Étoiles filantes : calendrier officiel IMO (International Meteor Organization)",
+                "Pollution lumineuse : " + when (bortle.source) {
+                    BortleSource.ATLAS -> "atlas mondial D. Lorenz ${bortle.atlasYear ?: ""} (satellite NOAA VIIRS, Colorado School of Mines) • luminosité au zénith, équivalent Bortle indicatif"
+                    BortleSource.ESTIMATE -> "estimation locale (atlas Falchi et al., 2016) en attendant la mesure satellite"
+                    BortleSource.PENDING -> "mesure satellite en cours de chargement"
+                    BortleSource.UNAVAILABLE -> "atlas satellite indisponible (hors connexion)"
+                    BortleSource.FICTIONAL -> "lieu fictif (easter egg)"
+                }
+            )
+        }
 
         return CompleteNightSkyReport(
             score = finalScore,
@@ -1272,15 +1452,22 @@ object NightSkyAstronomyEngine {
         val amber = WeatherAmber
         val cyan = Color(0xFF06B6D4)
         val green = Color(0xFF10B981)
-        val defaultCoreDir = if (latitude >= 0.0) "Sud" else "Nord"
-        val offCoreBandDesc = if (latitude >= 0.0) "Cassiopée → Orion" else "Carène → Croix du Sud → Grand Chien"
+        val defaultCoreDir = if (latitude >= 0.0) AppStrings.tr("Sud", "South") else AppStrings.tr("Nord", "North")
+        val offCoreBandDesc = if (latitude >= 0.0) {
+            AppStrings.tr("Cassiopée → Orion", "Cassiopeia → Orion")
+        } else {
+            AppStrings.tr("Carène → Croix du Sud → Grand Chien", "Carina → Southern Cross → Canis Major")
+        }
 
         if (isMidnightSun) {
             return MilkyWayForecast(
                 status = ObservationStatus.UNAVAILABLE,
-                badge = "Jour polaire",
-                headline = "Soleil de minuit continu",
-                detail = "Le Soleil reste au-dessus de l'horizon toute la nuit à cette latitude.",
+                badge = AppStrings.tr("Jour polaire", "Polar day"),
+                headline = AppStrings.tr("Soleil de minuit continu", "Continuous midnight sun"),
+                detail = AppStrings.tr(
+                    "Le Soleil reste au-dessus de l'horizon toute la nuit à cette latitude.",
+                    "The Sun stays above the horizon all night at this latitude."
+                ),
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
                 coreWindowLabel = coreWindowLabel,
@@ -1293,9 +1480,12 @@ object NightSkyAstronomyEngine {
         if (minOpacity > 45 || avgOpacity > 65) {
             return MilkyWayForecast(
                 status = ObservationStatus.UNAVAILABLE,
-                badge = "Non (nuages)",
-                headline = "Voie lactée masquée par les nuages",
-                detail = "La nébulosité nocturne (~$avgOpacity%) bloque la faible lueur galactique.",
+                badge = AppStrings.tr("Non (nuages)", "No (clouds)"),
+                headline = AppStrings.tr("Voie lactée masquée par les nuages", "Milky Way blocked by clouds"),
+                detail = AppStrings.tr(
+                    "La nébulosité nocturne (~$avgOpacity%) bloque la faible lueur galactique.",
+                    "Nighttime cloud cover (~$avgOpacity%) blocks the faint galactic glow."
+                ),
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
                 coreWindowLabel = coreWindowLabel,
@@ -1308,9 +1498,15 @@ object NightSkyAstronomyEngine {
         if (bortle.bortleClass >= 7) {
             return MilkyWayForecast(
                 status = ObservationStatus.UNAVAILABLE,
-                badge = "Non (ville)",
-                headline = "Invisible à l'œil nu à $cityName (Bortle ${bortle.bortleClass})",
-                detail = "Le halo lumineux urbain efface complètement la Voie lactée. Il faut rejoindre un site rural sombre (Bortle ≤ 4).",
+                badge = AppStrings.tr("Non (ville)", "No (city glow)"),
+                headline = AppStrings.tr(
+                    "Invisible à l'œil nu à $cityName (Bortle ${bortle.bortleClass})",
+                    "Invisible naked-eye in $cityName (Bortle ${bortle.bortleClass})"
+                ),
+                detail = AppStrings.tr(
+                    "Le halo lumineux urbain efface complètement la Voie lactée. Il faut rejoindre un site rural sombre (Bortle ≤ 4).",
+                    "Urban light pollution completely washes out the Milky Way. Travel to a dark rural site (Bortle ≤ 4)."
+                ),
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
                 coreWindowLabel = coreWindowLabel,
@@ -1323,9 +1519,12 @@ object NightSkyAstronomyEngine {
         if (!hasAstroNight) {
             return MilkyWayForecast(
                 status = ObservationStatus.UNAVAILABLE,
-                badge = "Non (été)",
-                headline = "Ciel trop clair (pas de vraie nuit noire)",
-                detail = "Le Soleil ne descend pas sous -18° cette nuit à cette latitude : le fond de ciel reste bleuté.",
+                badge = AppStrings.tr("Non (été)", "No (summer)"),
+                headline = AppStrings.tr("Ciel trop clair (pas de vraie nuit noire)", "Sky too bright (no true darkness)"),
+                detail = AppStrings.tr(
+                    "Le Soleil ne descend pas sous -18° cette nuit à cette latitude : le fond de ciel reste bleuté.",
+                    "The Sun stays above -18° tonight at this latitude, leaving a twilight glow."
+                ),
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
                 coreWindowLabel = coreWindowLabel,
@@ -1336,9 +1535,12 @@ object NightSkyAstronomyEngine {
         if ((darkMoonlessMinutes < 30 && moonIllum >= 45) || (darkMoonlessMinutes < 60 && moonIllum >= 70)) {
             return MilkyWayForecast(
                 status = ObservationStatus.UNAVAILABLE,
-                badge = "Non (Lune)",
-                headline = "Effacée par la clarté de la Lune ($moonIllum%)",
-                detail = "La Lune reste levée durant toute la nuit astronomique et blanchit le fond du ciel.",
+                badge = AppStrings.tr("Non (Lune)", "No (Moon)"),
+                headline = AppStrings.tr("Effacée par la clarté de la Lune ($moonIllum%)", "Washed out by moonlight ($moonIllum%)"),
+                detail = AppStrings.tr(
+                    "La Lune reste levée durant toute la nuit astronomique et blanchit le fond du ciel.",
+                    "The Moon remains up through astronomical night and brightens the sky background."
+                ),
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
                 coreWindowLabel = coreWindowLabel,
@@ -1351,12 +1553,18 @@ object NightSkyAstronomyEngine {
         if (bortle.bortleClass == 6) {
             return MilkyWayForecast(
                 status = ObservationStatus.FAINT_OR_PARTIAL,
-                badge = "Très faible",
-                headline = "Quasi invisible à l'œil nu (Bortle 6)",
+                badge = AppStrings.tr("Très faible", "Very faint"),
+                headline = AppStrings.tr("Quasi invisible à l'œil nu (Bortle 6)", "Barely visible naked-eye (Bortle 6)"),
                 detail = if (isCoreSeasonTonight && coreWindowLabel != null) {
-                    "Le cœur galactique passe au ${coreDirection ?: defaultCoreDir} ($coreWindowLabel), accessible surtout en photo pose longue hors lampadaires."
+                    AppStrings.tr(
+                        "Le cœur galactique passe au ${coreDirection ?: defaultCoreDir} ($coreWindowLabel), accessible surtout en photo pose longue hors lampadaires.",
+                        "The galactic core crosses the ${coreDirection ?: defaultCoreDir} ($coreWindowLabel), best captured with long-exposure photography away from streetlights."
+                    )
                 } else {
-                    "En cette saison le cœur galactique est caché ; sous Bortle 6 seule l'astrophoto pose longue révèle l'arche ($offCoreBandDesc)."
+                    AppStrings.tr(
+                        "En cette saison le cœur galactique est caché ; sous Bortle 6 seule l'astrophoto pose longue révèle l'arche ($offCoreBandDesc).",
+                        "The galactic core is below the horizon this season; under Bortle 6 only long-exposure photos reveal the arch ($offCoreBandDesc)."
+                    )
                 },
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
@@ -1370,16 +1578,22 @@ object NightSkyAstronomyEngine {
         if (bortle.bortleClass == 0) {
             return MilkyWayForecast(
                 status = ObservationStatus.FAINT_OR_PARTIAL,
-                badge = if (bortle.source == BortleSource.PENDING) "Analyse…" else "Selon lumières",
+                badge = if (bortle.source == BortleSource.PENDING) AppStrings.tr("Analyse…", "Loading…") else AppStrings.tr("Selon lumières", "Light-dep."),
                 headline = if (bortle.source == BortleSource.PENDING) {
-                    "Analyse de la pollution lumineuse en cours"
+                    AppStrings.tr("Analyse de la pollution lumineuse en cours", "Analyzing local light pollution")
                 } else {
-                    "Voie lactée incertaine (carte lumineuse indisponible)"
+                    AppStrings.tr("Voie lactée incertaine (carte lumineuse indisponible)", "Uncertain Milky Way (atlas unavailable)")
                 },
                 detail = if (isCoreSeasonTonight && coreWindowLabel != null) {
-                    "Le cœur galactique culmine vers le ${coreDirection ?: defaultCoreDir} ($coreWindowLabel, max ${coreMaxAltDeg}°), mais visibilité non vérifiable sans données satellite locales."
+                    AppStrings.tr(
+                        "Le cœur galactique culmine vers le ${coreDirection ?: defaultCoreDir} ($coreWindowLabel, max ${coreMaxAltDeg}°), mais visibilité non vérifiable sans données satellite locales.",
+                        "The galactic core peaks toward the ${coreDirection ?: defaultCoreDir} ($coreWindowLabel, max ${coreMaxAltDeg}°), but visibility cannot be verified without local satellite data."
+                    )
                 } else {
-                    "La bande galactique ($offCoreBandDesc) culmine vers ${archMaxAltDeg}° cette nuit, mais la pollution lumineuse locale n'est pas encore mesurée."
+                    AppStrings.tr(
+                        "La bande galactique ($offCoreBandDesc) culmine vers ${archMaxAltDeg}° cette nuit, mais la pollution lumineuse locale n'est pas encore mesurée.",
+                        "The galactic band ($offCoreBandDesc) reaches ${archMaxAltDeg}° tonight, but local light pollution is not yet measured."
+                    )
                 },
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
@@ -1392,12 +1606,15 @@ object NightSkyAstronomyEngine {
             if (bortle.bortleClass == 5) {
                 MilkyWayForecast(
                     status = ObservationStatus.FAINT_OR_PARTIAL,
-                    badge = "Faible au zénith",
-                    headline = "Visible faiblement au zénith (Bortle 5)",
+                    badge = AppStrings.tr("Faible au zénith", "Faint overhead"),
+                    headline = AppStrings.tr("Visible faiblement au zénith (Bortle 5)", "Faintly visible overhead (Bortle 5)"),
                     detail = buildString {
-                        append("Cœur galactique au ${coreDirection ?: defaultCoreDir} ")
+                        append(AppStrings.tr("Cœur galactique au ${coreDirection ?: defaultCoreDir} ", "Galactic core to the ${coreDirection ?: defaultCoreDir} "))
                         if (coreWindowLabel != null) append("($coreWindowLabel, max ${coreMaxAltDeg}°) ")
-                        append("mais atténué par le halo urbain : bien plus net en campagne à 15 min.")
+                        append(AppStrings.tr(
+                            "mais atténué par le halo urbain : bien plus net en campagne à 15 min.",
+                            "but muted by suburban glow: much clearer 15 min outside town."
+                        ))
                     },
                     isCoreSeasonTonight = true,
                     coreMaxAltitudeDeg = coreMaxAltDeg,
@@ -1408,12 +1625,12 @@ object NightSkyAstronomyEngine {
             } else {
                 MilkyWayForecast(
                     status = ObservationStatus.IDEAL,
-                    badge = "Visible !",
-                    headline = "Voie lactée & Cœur galactique visibles",
+                    badge = AppStrings.tr("Visible !", "Visible!"),
+                    headline = AppStrings.tr("Voie lactée & Cœur galactique visibles", "Milky Way & Galactic Core visible"),
                     detail = buildString {
-                        append("Regardez vers le ${coreDirection ?: defaultCoreDir}")
-                        if (coreWindowLabel != null) append(" entre $coreWindowLabel")
-                        append(" (hauteur max ${coreMaxAltDeg}°, ciel noir sans Lune).")
+                        append(AppStrings.tr("Regardez vers le ${coreDirection ?: defaultCoreDir}", "Look toward the ${coreDirection ?: defaultCoreDir}"))
+                        if (coreWindowLabel != null) append(AppStrings.tr(" entre $coreWindowLabel", " between $coreWindowLabel"))
+                        append(AppStrings.tr(" (hauteur max ${coreMaxAltDeg}°, ciel noir sans Lune).", " (max altitude ${coreMaxAltDeg}°, dark moonless sky)."))
                     },
                     isCoreSeasonTonight = true,
                     coreMaxAltitudeDeg = coreMaxAltDeg,
@@ -1427,9 +1644,12 @@ object NightSkyAstronomyEngine {
             if (bortle.bortleClass == 5) {
                 MilkyWayForecast(
                     status = ObservationStatus.FAINT_OR_PARTIAL,
-                    badge = "Très discrète",
-                    headline = "Arche galactique très pâle (cœur caché)",
-                    detail = "À cette période le cœur (Sagittaire) reste bas ou sous l'horizon ; sous Bortle 5 l'arche ($offCoreBandDesc) reste à peine perceptible à l'œil nu.",
+                    badge = AppStrings.tr("Très discrète", "Very faint"),
+                    headline = AppStrings.tr("Arche galactique très pâle (cœur caché)", "Very faint galactic arch (core hidden)"),
+                    detail = AppStrings.tr(
+                        "À cette période le cœur (Sagittaire) reste bas ou sous l'horizon ; sous Bortle 5 l'arche ($offCoreBandDesc) reste à peine perceptible à l'œil nu.",
+                        "This season the galactic core (Sagittarius) stays low or below the horizon; under Bortle 5 the arch ($offCoreBandDesc) is barely perceptible naked-eye."
+                    ),
                     isCoreSeasonTonight = false,
                     coreMaxAltitudeDeg = coreMaxAltDeg,
                     coreWindowLabel = null,
@@ -1439,9 +1659,12 @@ object NightSkyAstronomyEngine {
             } else {
                 MilkyWayForecast(
                     status = ObservationStatus.GOOD,
-                    badge = "Arche visible",
-                    headline = "Arche de la Voie lactée visible au zénith",
-                    detail = "Le cœur du Sagittaire reste hors de vue cette saison, mais l'arche ($offCoreBandDesc, max ${archMaxAltDeg}°) traverse le ciel noir sans Lune.",
+                    badge = AppStrings.tr("Arche visible", "Arch visible"),
+                    headline = AppStrings.tr("Arche de la Voie lactée visible au zénith", "Milky Way arch visible overhead"),
+                    detail = AppStrings.tr(
+                        "Le cœur du Sagittaire reste hors de vue cette saison, mais l'arche ($offCoreBandDesc, max ${archMaxAltDeg}°) traverse le ciel noir sans Lune.",
+                        "The Sagittarius core is hidden this season, but the arch ($offCoreBandDesc, max ${archMaxAltDeg}°) spans the dark moonless sky."
+                    ),
                     isCoreSeasonTonight = false,
                     coreMaxAltitudeDeg = coreMaxAltDeg,
                     coreWindowLabel = null,

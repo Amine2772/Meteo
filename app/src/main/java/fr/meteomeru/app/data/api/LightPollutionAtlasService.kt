@@ -3,6 +3,7 @@ package fr.meteomeru.app.data.api
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
+import fr.meteomeru.app.util.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -526,7 +527,7 @@ object LightPollutionAtlasService {
             longitude = spotLon,
             distanceKm = distKm,
             bearingDeg = bearing,
-            compassDirection = if (distKm < 0.8) "Sur place" else compassLabelFromBearing(bearing),
+            compassDirection = if (distKm < 0.8) AppStrings.tr("Sur place", "On site") else compassLabelFromBearing(bearing),
             estimatedDriveMin = if (distKm < 0.8) 0 else estimateDriveMinutes(distKm),
             lightPollutionIndex = lpi,
             sqm = sqm,
@@ -540,14 +541,14 @@ object LightPollutionAtlasService {
         val norm = ((bearingDeg % 360.0) + 360.0) % 360.0
         val sector = ((norm + 22.5) / 45.0).toInt() % 8
         return when (sector) {
-            0 -> "Nord"
-            1 -> "Nord-Est"
-            2 -> "Est"
-            3 -> "Sud-Est"
-            4 -> "Sud"
-            5 -> "Sud-Ouest"
-            6 -> "Ouest"
-            else -> "Nord-Ouest"
+            0 -> AppStrings.tr("Nord", "North")
+            1 -> AppStrings.tr("Nord-Est", "Northeast")
+            2 -> AppStrings.tr("Est", "East")
+            3 -> AppStrings.tr("Sud-Est", "Southeast")
+            4 -> AppStrings.tr("Sud", "South")
+            5 -> AppStrings.tr("Sud-Ouest", "Southwest")
+            6 -> AppStrings.tr("Ouest", "West")
+            else -> AppStrings.tr("Nord-Ouest", "Northwest")
         }
     }
 

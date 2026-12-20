@@ -69,6 +69,8 @@ import fr.meteomeru.app.data.api.LightPollutionAtlasService
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.readableOnSurface
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.tr
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -160,7 +162,7 @@ internal fun AstroSpotMapCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     AutoResizedText(
-                        text = "Carte « Spot Astro » (VIIRS)",
+                        text = tr("Carte « Spot Astro » (VIIRS)", "Astro Spot Map (VIIRS)"),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.5.sp
@@ -171,8 +173,9 @@ internal fun AstroSpotMapCard(
                         softWrap = false
                     )
                     Text(
-                        text = localMap?.let { "Atlas satellite ${it.atlasYear} • Rayon $radiusKm km" }
-                            ?: "Pollution lumineuse autour de ${city.name}",
+                        text = localMap?.let {
+                            tr("Atlas satellite ${it.atlasYear} • Rayon $radiusKm km", "Satellite atlas ${it.atlasYear} • Radius $radiusKm km")
+                        } ?: tr("Pollution lumineuse autour de ${city.name}", "Light pollution around ${city.name}"),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                         color = ext.textSecondary,
                         maxLines = 1,
@@ -227,7 +230,10 @@ internal fun AstroSpotMapCard(
         when {
             !isWithinCoverage -> {
                 Text(
-                    text = "L'atlas satellite VIIRS couvre les latitudes 65°S à 75°N (zone polaire hors grille pour ${city.name}).",
+                    text = tr(
+                        "L'atlas satellite VIIRS couvre les latitudes 65°S à 75°N (zone polaire hors grille pour ${city.name}).",
+                        "The VIIRS satellite atlas covers latitudes 65°S to 75°N (polar zone out of grid for ${city.name})."
+                    ),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
                     color = ext.textSecondary
                 )
@@ -253,7 +259,7 @@ internal fun AstroSpotMapCard(
                             color = ext.accentCyan
                         )
                         Text(
-                            text = "Chargement de la carte VIIRS ($radiusKm km)…",
+                            text = tr("Chargement de la carte VIIRS ($radiusKm km)…", "Loading VIIRS map ($radiusKm km)…"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = Color(0xFFCBD5E1)
                         )
@@ -283,12 +289,15 @@ internal fun AstroSpotMapCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Réessayer le chargement VIIRS",
+                            contentDescription = tr("Réessayer le chargement VIIRS", "Retry loading VIIRS"),
                             tint = ext.accentCyan,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Carte Spot Astro indisponible hors ligne • Toucher pour réessayer",
+                            text = tr(
+                                "Carte Spot Astro indisponible hors ligne • Toucher pour réessayer",
+                                "Astro Spot map unavailable offline • Tap to retry"
+                            ),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.5.sp
@@ -475,7 +484,7 @@ internal fun AstroSpotMapCard(
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = if (tappedSpot != null) "Réinitialiser" else "Toucher pour sonder",
+                            text = if (tappedSpot != null) tr("Réinitialiser", "Reset") else tr("Toucher pour sonder", "Tap to sample"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -495,15 +504,15 @@ internal fun AstroSpotMapCard(
                     val distStr = if (activeSpot.distanceKm < 1.0) {
                         "${(activeSpot.distanceKm * 1000).roundToInt()} m"
                     } else {
-                        String.format(Locale.FRANCE, "%.1f km", activeSpot.distanceKm)
+                        String.format(AppStrings.locale, "%.1f km", activeSpot.distanceKm)
                     }
-                    val sqmStr = String.format(Locale.FRANCE, "%.2f", activeSpot.sqm)
+                    val sqmStr = String.format(AppStrings.locale, "%.2f", activeSpot.sqm)
                     val deltaSqm = activeSpot.sqm - map.centerSample.sqm
                     val deltaSign = if (deltaSqm >= 0.0) "+" else ""
-                    val deltaStr = "$deltaSign${String.format(Locale.FRANCE, "%.2f", deltaSqm)} mag"
+                    val deltaStr = "$deltaSign${String.format(AppStrings.locale, "%.2f", deltaSqm)} mag"
                     val cautionNote = when {
-                        activeSpot.bortleClass >= 8 -> " • Ciel très urbain (Lune/planètes)"
-                        activeSpot.bortleClass <= 4 -> " • Vérifier accès sol/littoral"
+                        activeSpot.bortleClass >= 8 -> tr(" • Ciel très urbain (Lune/planètes)", " • Very urban sky (Moon/planets)")
+                        activeSpot.bortleClass <= 4 -> tr(" • Vérifier accès sol/littoral", " • Check ground/coastal access")
                         else -> ""
                     }
 
@@ -531,9 +540,15 @@ internal fun AstroSpotMapCard(
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = if (isProbed) {
-                                        "Point sondé • ${activeSpot.compassDirection} ($distStr)"
+                                        tr(
+                                            "Point sondé • ${activeSpot.compassDirection} ($distStr)",
+                                            "Sampled point • ${activeSpot.compassDirection} ($distStr)"
+                                        )
                                     } else {
-                                        "Meilleur spot sombre • Cap ${activeSpot.compassDirection} ($distStr)"
+                                        tr(
+                                            "Meilleur spot sombre • Cap ${activeSpot.compassDirection} ($distStr)",
+                                            "Best dark spot • Bearing ${activeSpot.compassDirection} ($distStr)"
+                                        )
                                     },
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
@@ -589,13 +604,13 @@ internal fun AstroSpotMapCard(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Rounded.Navigation,
-                                    contentDescription = "Itinéraire vers ce spot astro",
+                                    contentDescription = tr("Itinéraire vers ce spot astro", "Directions to this astro spot"),
                                     tint = spotAccentReadable,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Y aller",
+                                    text = tr("Y aller", "Go"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp
@@ -626,7 +641,10 @@ internal fun AstroSpotMapCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Ciel déjà très sombre sur place à ${city.name} (Bortle $centerBortle • SQM ${String.format(Locale.FRANCE, "%.2f", map.centerSample.sqm)}) — inutile de vous déplacer !",
+                            text = tr(
+                                "Ciel déjà très sombre sur place à ${city.name} (Bortle $centerBortle • SQM ${String.format(AppStrings.locale, "%.2f", map.centerSample.sqm)}) — inutile de vous déplacer !",
+                                "Already very dark on site in ${city.name} (Bortle $centerBortle • SQM ${String.format(AppStrings.locale, "%.2f", map.centerSample.sqm)}) — no need to travel!"
+                            ),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontSize = 10.5.sp,
                                 lineHeight = 14.sp
@@ -643,11 +661,11 @@ internal fun AstroSpotMapCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    SpotLegendChip(color = Color(0xFF1D4ED8), label = "B1–3 Noir")
-                    SpotLegendChip(color = Color(0xFF10B981), label = "B4 Rural")
-                    SpotLegendChip(color = Color(0xFFEAB308), label = "B5 Périurb.")
-                    SpotLegendChip(color = Color(0xFFEA580C), label = "B6 Banl.")
-                    SpotLegendChip(color = Color(0xFFEF4444), label = "B7–9 Urbain")
+                    SpotLegendChip(color = Color(0xFF1D4ED8), label = tr("B1–3 Noir", "B1–3 Dark"))
+                    SpotLegendChip(color = Color(0xFF10B981), label = tr("B4 Rural", "B4 Rural"))
+                    SpotLegendChip(color = Color(0xFFEAB308), label = tr("B5 Périurb.", "B5 Suburb"))
+                    SpotLegendChip(color = Color(0xFFEA580C), label = tr("B6 Banl.", "B6 Bright"))
+                    SpotLegendChip(color = Color(0xFFEF4444), label = tr("B7–9 Urbain", "B7–9 Urban"))
                 }
             }
         }

@@ -3510,6 +3510,96 @@ class ExampleUnitTest {
     val canDeleteLastFixed = !meru.isGps && citiesOnlyMeruAndGps.count { !it.isGps } > 1
     assertFalse(canDeleteLastFixed)
   }
+
+  @Test
+  fun fullI18n_englishMode_coversRainBriefingVigilanceAstroAudioIconsAndViirs() {
+    val prevLang = fr.meteomeru.app.util.AppStrings.currentLanguage
+    try {
+      fr.meteomeru.app.util.AppStrings.currentLanguage = fr.meteomeru.app.util.AppLanguage.ENGLISH
+
+      // 1. RainNextHourAnalyzer
+      val drySlots = listOf(
+        fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:00", "12:00", 0, 0.0),
+        fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:15", "12:15", 15, 0.0),
+        fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:30", "12:30", 30, 0.0),
+        fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:45", "12:45", 45, 0.0)
+      )
+      val rainSummary = fr.meteomeru.app.ui.components.RainNextHourAnalyzer.analyze(drySlots)
+      assertNotNull(rainSummary)
+      assertTrue(
+        "Expected English rain summary, got: ${rainSummary!!.headline}",
+        rainSummary.headline.contains("dry", ignoreCase = true) || rainSummary.headline.contains("rain", ignoreCase = true)
+      )
+
+      // 2. MeteoFranceVigilanceService (official JSON + recommendations)
+      val sampleJson = """
+        {"results":[{"domain_id":"60","phenomenon_id":1,"color_id":3,"echeance":"J","begin_time":"2026-12-20T08:00:00Z","end_time":"2026-12-20T20:00:00Z"}]}
+      """.trimIndent()
+      val parsedAlerts = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.parseMeteoFranceOpenDataJson(
+        jsonStr = sampleJson,
+        deptCode = "60",
+        deptName = "Oise",
+        cityName = "Méru",
+        liveStormName = null,
+        nowMillis = null
+      )
+      assertEquals(1, parsedAlerts.size)
+      assertEquals("Severe Wind", parsedAlerts.first().phenomenon)
+      assertTrue(parsedAlerts.first().sourceLabel.contains("Météo-France"))
+      assertTrue(parsedAlerts.first().sourceLabel.contains("Official Warning"))
+      val recs = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.getOfficialRecommendationsForPhenomenon(
+        "Severe Wind",
+        fr.meteomeru.app.data.model.VigilanceLevel.ORANGE,
+        "Méru"
+      )
+      assertTrue(recs.isNotEmpty())
+      assertTrue(recs.first().contains("travel", ignoreCase = true))
+
+      // 3. WeatherSoundscapeManager & DynamicWeatherIconManager
+      assertEquals("Sunny sky & birdsong", fr.meteomeru.app.util.WeatherAmbianceType.SUNNY_MEADOW_BIRDS.localizedTitle())
+      assertEquals("Bright Sun", fr.meteomeru.app.util.WeatherIconType.SUNNY.localizedDisplayName())
+      val mixSummary = fr.meteomeru.app.util.SoundscapeMixProfile(
+        windSpeedKmh = 12.0,
+        precipitationMm = 1.5,
+        precipType = fr.meteomeru.app.util.PrecipitationAudioType.RAIN
+      ).activeLayersSummary()
+      assertTrue("Expected English audio summary, got: $mixSummary", mixSummary.contains("Rain"))
+      assertTrue("Expected English wind in summary, got: $mixSummary", mixSummary.contains("Wind"))
+
+      // 4. LightPollutionAtlasService compass
+      assertEquals("North", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(0.0))
+      assertEquals("West", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(270.0))
+
+      // 5. NightSkyAstronomyEngine
+      assertEquals("North", fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.azimuthToFrenchCompass(0.0))
+      assertEquals("West", fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.azimuthToFrenchCompass(270.0))
+      val nightReport = fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.analyzeTonight(
+        current = fr.meteomeru.app.data.model.CurrentConditions(
+          temperature = 8.0,
+          apparentTemperature = 7.0,
+          humidity = 60,
+          windSpeed = 5.0,
+          windGusts = 8.0,
+          windDirection = 180,
+          precipitation = 0.0,
+          weatherCode = 0,
+          surfacePressure = 1018.0,
+          isDay = false,
+          timeFormatted = "2026-12-20T22:00"
+        ),
+        hourly = emptyList(),
+        city = fr.meteomeru.app.data.model.CityLocation.MERU,
+        spaceWeather = fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
+      )
+      assertTrue(
+        "Expected English Milky Way badge, got: ${nightReport.milkyWay.badge}",
+        !nightReport.milkyWay.badge.contains("Nuages", ignoreCase = false) &&
+          !nightReport.milkyWay.badge.contains("Lune", ignoreCase = true)
+      )
+    } finally {
+      fr.meteomeru.app.util.AppStrings.currentLanguage = prevLang
+    }
+  }
 }
 
 

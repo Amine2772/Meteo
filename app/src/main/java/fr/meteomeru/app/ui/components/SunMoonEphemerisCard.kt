@@ -69,6 +69,9 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -135,21 +138,45 @@ object MoonCalculator {
 
         val (name, desc) = when {
             phaseFraction < 0.03 || phaseFraction >= 0.97 ->
-                Pair("Nouvelle Lune", "Disque quasi invisible ($illuminationPercent%) • Ciel noir optimal")
+                Pair(
+                    AppStrings.tr("Nouvelle Lune", "New Moon"),
+                    AppStrings.tr("Disque quasi invisible ($illuminationPercent%) • Ciel noir optimal", "Nearly invisible disc ($illuminationPercent%) • Optimal dark sky")
+                )
             phaseFraction < 0.22 ->
-                Pair("Premier Croissant", "Croissant lumineux visible en soirée après le coucher du Soleil")
+                Pair(
+                    AppStrings.tr("Premier Croissant", "Waxing Crescent"),
+                    AppStrings.tr("Croissant lumineux visible en soirée après le coucher du Soleil", "Bright crescent visible in the evening after sunset")
+                )
             phaseFraction < 0.28 ->
-                Pair("Premier Quartier", "Demi-lune visible l'après-midi et en première partie de nuit")
+                Pair(
+                    AppStrings.tr("Premier Quartier", "First Quarter"),
+                    AppStrings.tr("Demi-lune visible l'après-midi et en première partie de nuit", "Half moon visible in the afternoon and first half of the night")
+                )
             phaseFraction < 0.47 ->
-                Pair("Gibbeuse Croissante", "Forte clarté lunaire montante ($illuminationPercent%)")
+                Pair(
+                    AppStrings.tr("Gibbeuse Croissante", "Waxing Gibbous"),
+                    AppStrings.tr("Forte clarté lunaire montante ($illuminationPercent%)", "Growing bright moonlight ($illuminationPercent%)")
+                )
             phaseFraction < 0.53 ->
-                Pair("Pleine Lune", "Disque lunaire illuminé à $illuminationPercent% visible toute la nuit")
+                Pair(
+                    AppStrings.tr("Pleine Lune", "Full Moon"),
+                    AppStrings.tr("Disque lunaire illuminé à $illuminationPercent% visible toute la nuit", "Moon disc $illuminationPercent% lit, visible all night")
+                )
             phaseFraction < 0.72 ->
-                Pair("Gibbeuse Décroissante", "Lune lumineuse ($illuminationPercent%) se levant après le crépuscule")
+                Pair(
+                    AppStrings.tr("Gibbeuse Décroissante", "Waning Gibbous"),
+                    AppStrings.tr("Lune lumineuse ($illuminationPercent%) se levant après le crépuscule", "Bright Moon ($illuminationPercent%) rising after dusk")
+                )
             phaseFraction < 0.78 ->
-                Pair("Dernier Quartier", "Demi-lune visible en seconde partie de nuit et à l'aube")
+                Pair(
+                    AppStrings.tr("Dernier Quartier", "Last Quarter"),
+                    AppStrings.tr("Demi-lune visible en seconde partie de nuit et à l'aube", "Half moon visible late at night and at dawn")
+                )
             else ->
-                Pair("Dernier Croissant", "Fin croissant visible à l'Est avant le lever du Soleil")
+                Pair(
+                    AppStrings.tr("Dernier Croissant", "Waning Crescent"),
+                    AppStrings.tr("Fin croissant visible à l'Est avant le lever du Soleil", "Thin crescent visible in the east before sunrise")
+                )
         }
 
         return MoonPhaseInfo(
@@ -290,15 +317,15 @@ fun calculateSunTime(
 ): SunTimeCalculation {
     if (isMidnightSun) {
         return SunTimeCalculation(
-            sunriseFormatted = "Jour 24h",
-            sunsetFormatted = "Minuit",
+            sunriseFormatted = AppStrings.tr("Jour 24h", "24h Day"),
+            sunsetFormatted = AppStrings.tr("Minuit", "Midnight"),
             totalDaylightMinutes = 1440,
             totalDaylightLabel = "24h 00min",
             remainingDaylightMinutes = 1440,
-            remainingDaylightLabel = "Soleil de minuit • Jour polaire continu",
+            remainingDaylightLabel = AppStrings.tr("Soleil de minuit • Jour polaire continu", "Midnight sun • Continuous polar day"),
             sunProgressFraction = 0.5f,
             isDaytime = true,
-            statusBadge = "Jour polaire",
+            statusBadge = AppStrings.tr("Jour polaire", "Polar day"),
             nightProgressFraction = 0.0f
         )
     }
@@ -309,10 +336,10 @@ fun calculateSunTime(
             totalDaylightMinutes = 0,
             totalDaylightLabel = "0h 00min",
             remainingDaylightMinutes = 0,
-            remainingDaylightLabel = "Nuit polaire • Soleil sous l'horizon",
+            remainingDaylightLabel = AppStrings.tr("Nuit polaire • Soleil sous l'horizon", "Polar night • Sun below horizon"),
             sunProgressFraction = 0.0f,
             isDaytime = false,
-            statusBadge = "Nuit polaire",
+            statusBadge = AppStrings.tr("Nuit polaire", "Polar night"),
             nightProgressFraction = 0.5f
         )
     }
@@ -365,14 +392,28 @@ fun calculateSunTime(
             val h = tillSunrise / 60
             val m = tillSunrise % 60
             val isDawnWindow = tillSunrise <= 90
-            val labelPrefix = if (isDawnWindow) "Aube" else "Nuit"
-            Triple(totalDayMins, "$labelPrefix • Lever dans ${if (h > 0) "${h}h " else ""}${m}min", labelPrefix)
+            val labelPrefix = if (isDawnWindow) AppStrings.tr("Aube", "Dawn") else AppStrings.tr("Nuit", "Night")
+            Triple(
+                totalDayMins,
+                AppStrings.tr(
+                    "$labelPrefix • Lever dans ${if (h > 0) "${h}h " else ""}${m}min",
+                    "$labelPrefix • Sunrise in ${if (h > 0) "${h}h " else ""}${m}min"
+                ),
+                labelPrefix
+            )
         }
         isDaytime -> {
             val left = effectiveSunsetMins - effectiveCurrentMins
             val h = left / 60
             val m = left % 60
-            Triple(left, "Il reste ${if (h > 0) "${h}h " else ""}${m}min de jour", "Plein jour")
+            Triple(
+                left,
+                AppStrings.tr(
+                    "Il reste ${if (h > 0) "${h}h " else ""}${m}min de jour",
+                    "${if (h > 0) "${h}h " else ""}${m}min of daylight left"
+                ),
+                AppStrings.tr("Plein jour", "Daytime")
+            )
         }
         else -> {
             val tillNext = if (wrapsPastMidnight) {
@@ -382,7 +423,14 @@ fun calculateSunTime(
             }
             val h = tillNext / 60
             val m = tillNext % 60
-            Triple(0, "Coucher passé • Prochain lever dans ${h}h ${String.format(Locale.FRANCE, "%02d", m)}min", "Nuit")
+            Triple(
+                0,
+                AppStrings.tr(
+                    "Coucher passé • Prochain lever dans ${h}h ${String.format(AppStrings.locale, "%02d", m)}min",
+                    "After sunset • Next sunrise in ${h}h ${String.format(AppStrings.locale, "%02d", m)}min"
+                ),
+                AppStrings.tr("Nuit", "Night")
+            )
         }
     }
 
@@ -536,7 +584,7 @@ fun SunCyclesAndMoonCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.WbTwilight,
-                            contentDescription = "Éphéméride",
+                            contentDescription = tr("Éphéméride", "Ephemeris"),
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
@@ -544,7 +592,7 @@ fun SunCyclesAndMoonCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Soleil & Lune",
+                            text = tr("Soleil & Lune", "Sun & Moon"),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
@@ -554,7 +602,7 @@ fun SunCyclesAndMoonCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Cycles du soleil et de la lune",
+                            text = tr("Cycles du soleil et de la lune", "Sun and Moon cycles"),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             maxLines = 1,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -603,7 +651,10 @@ fun SunCyclesAndMoonCard(
                         .padding(12.dp)
                 ) {
                     Text(
-                        text = "🔭 Easter Egg : La Lune s'éloigne de nous de 3,8 cm par an ! Mais elle illumine toujours fidèlement le ciel de ${city.name} 🌙✨",
+                        text = tr(
+                            "🔭 Easter Egg : La Lune s'éloigne de nous de 3,8 cm par an ! Mais elle illumine toujours fidèlement le ciel de ${city.name} 🌙✨",
+                            "🔭 Easter Egg: The Moon drifts 3.8 cm away from Earth every year! Yet it still lights up the sky over ${city.name} 🌙✨"
+                        ),
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium
@@ -657,7 +708,7 @@ fun SunCyclesAndMoonCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.WbSunny,
-                                    contentDescription = "Lever du soleil",
+                                    contentDescription = tr("Lever du soleil", "Sunrise"),
                                     tint = Color(0xFFFBBF24),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -665,7 +716,7 @@ fun SunCyclesAndMoonCard(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "Lever",
+                                    text = tr("Lever", "Sunrise"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -680,7 +731,7 @@ fun SunCyclesAndMoonCard(
                         // Durée totale du jour
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "Durée du jour",
+                                text = tr("Durée du jour", "Daylight"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -697,7 +748,7 @@ fun SunCyclesAndMoonCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "Coucher",
+                                    text = tr("Coucher", "Sunset"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -717,7 +768,7 @@ fun SunCyclesAndMoonCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.WbTwilight,
-                                    contentDescription = "Coucher du soleil",
+                                    contentDescription = tr("Coucher du soleil", "Sunset"),
                                     tint = Color(0xFFFB923C),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -848,7 +899,7 @@ fun SunCyclesAndMoonCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Schedule,
-                            contentDescription = "Durée restante",
+                            contentDescription = tr("Durée restante", "Remaining daylight"),
                             tint = Color(0xFFFBBF24),
                             modifier = Modifier.size(16.dp)
                         )
@@ -901,13 +952,13 @@ fun SunCyclesAndMoonCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.NightlightRound,
-                                contentDescription = "Phase lunaire",
+                                contentDescription = tr("Phase lunaire", "Moon phase"),
                                 tint = Color(0xFF6366F1),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Lune ce soir",
+                                text = tr("Lune ce soir", "Moon tonight"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -935,7 +986,10 @@ fun SunCyclesAndMoonCard(
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Text(
-                                    text = "${moonInfo.illuminationPercent}% illuminée",
+                                    text = tr(
+                                        "${moonInfo.illuminationPercent}% illuminée",
+                                        "${moonInfo.illuminationPercent}% illuminated"
+                                    ),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
@@ -1074,6 +1128,7 @@ fun AstroNightSkyCard(
         atlasPending = false
     }
 
+    val isEn = isEnglish()
     val nightReport = remember(
         todayForecast?.dateLabel,
         current,
@@ -1086,7 +1141,8 @@ fun AstroNightSkyCard(
         activeSource,
         units.temperature,
         atlasSample,
-        atlasPending
+        atlasPending,
+        isEn
     ) {
         NightSkyAstronomyEngine.analyzeTonight(
             current = current,
@@ -1114,12 +1170,12 @@ fun AstroNightSkyCard(
         animationSpec = IosMotion.ColorSpring,
         label = "astro_border_color"
     )
-    val scoreText = remember(nightReport.score) {
-        "${String.format(Locale.FRANCE, "%.1f", nightReport.score)}/10"
+    val scoreText = remember(nightReport.score, isEn) {
+        "${String.format(AppStrings.locale, "%.1f", nightReport.score)}/10"
     }
-    val milkyWayTileVerdict = remember(nightReport.milkyWay) {
+    val milkyWayTileVerdict = remember(nightReport.milkyWay, isEn) {
         NightTargetVerdict(
-            title = "Voie lactée",
+            title = AppStrings.tr("Voie lactée", "Milky Way"),
             badge = nightReport.milkyWay.badge,
             status = nightReport.milkyWay.status,
             summary = nightReport.milkyWay.headline,
@@ -1174,7 +1230,7 @@ fun AstroNightSkyCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Observation céleste",
+                        contentDescription = tr("Observation céleste", "Stargazing"),
                         tint = if (ext.isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
                         modifier = Modifier.size(20.dp)
                     )
@@ -1184,7 +1240,7 @@ fun AstroNightSkyCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Astro & Ciel Nocturne",
+                        text = tr("Astro & Ciel Nocturne", "Astro & Night Sky"),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
@@ -1194,7 +1250,7 @@ fun AstroNightSkyCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Étoiles, Voie lactée & Planètes",
+                        text = tr("Étoiles, Voie lactée & Planètes", "Stars, Milky Way & Planets"),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = ext.textSecondary,
                         maxLines = 1,
@@ -1242,7 +1298,7 @@ fun AstroNightSkyCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = if (showAstroDetails) "Réduire" else "Ouvrir",
+                        contentDescription = if (showAstroDetails) tr("Réduire", "Collapse") else tr("Ouvrir", "Open"),
                         tint = ext.accentCyan,
                         modifier = Modifier
                             .size(18.dp)
@@ -1278,7 +1334,9 @@ fun AstroNightSkyCard(
                     color = ext.textPrimary
                 )
                 val isBlockedWindow = nightReport.bestWindowLabel.contains("bouché", ignoreCase = true) ||
-                    nightReport.bestWindowLabel.contains("indisponibles", ignoreCase = true)
+                    nightReport.bestWindowLabel.contains("indisponibles", ignoreCase = true) ||
+                    nightReport.bestWindowLabel.contains("overcast", ignoreCase = true) ||
+                    nightReport.bestWindowLabel.contains("unavailable", ignoreCase = true)
                 val windowPillBg = if (ext.isDark) Color(0xFF0C1428) else Color(0xD9FFFFFF)
                 val windowPillBorder = if (isBlockedWindow) {
                     Color(0xFFEF4444).copy(alpha = 0.35f)
@@ -1330,7 +1388,7 @@ fun AstroNightSkyCard(
                     // 3A. 2x2 Clear Everyday Verdicts ("Que peut-on voir cette nuit ?")
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "QUE VOIR CETTE NUIT ?",
+                            text = tr("QUE VOIR CETTE NUIT ?", "WHAT TO SEE TONIGHT"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
@@ -1397,7 +1455,7 @@ fun AstroNightSkyCard(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Voie lactée cette nuit",
+                                    text = tr("Voie lactée cette nuit", "Milky Way tonight"),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
@@ -1526,7 +1584,7 @@ fun AstroNightSkyCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Planètes visibles à l'œil nu",
+                                text = tr("Planètes visibles à l'œil nu", "Naked-eye planets tonight"),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp
@@ -1546,7 +1604,10 @@ fun AstroNightSkyCard(
 
                         if (nightReport.visiblePlanets.isEmpty()) {
                             Text(
-                                text = "Aucune planète brillante bien placée au-dessus de l'horizon cette nuit.",
+                                text = tr(
+                                    "Aucune planète brillante bien placée au-dessus de l'horizon cette nuit.",
+                                    "No bright planets well placed above the horizon tonight."
+                                ),
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                 color = ext.textSecondary
                             )
@@ -1618,21 +1679,21 @@ fun AstroNightSkyCard(
                         AstroConditionRow(
                             icon = Icons.Rounded.Cloud,
                             iconTint = ext.accentCyan,
-                            label = "Nuages cette nuit (${activeSource.shortName})",
+                            label = tr("Nuages cette nuit (${activeSource.localizedShortName()})", "Clouds tonight (${activeSource.localizedShortName()})"),
                             value = nightReport.clouds.plainSummary,
                             subValue = nightReport.clouds.layersDetail
                         )
                         AstroConditionRow(
                             icon = Icons.Rounded.NightlightRound,
                             iconTint = if (ext.isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
-                            label = "Lune cette nuit",
+                            label = tr("Lune cette nuit", "Moon tonight"),
                             value = nightReport.moonTonightSummary
                         )
                         val dewTint = if (nightReport.isDewRisk) WeatherAmber.readableOnSurface(ext.isDark) else ext.accentCyan
                         AstroConditionRow(
                             icon = Icons.Rounded.WaterDrop,
                             iconTint = dewTint,
-                            label = "Transparence de l'air & Buée",
+                            label = tr("Transparence de l'air & Buée", "Air transparency & Dew"),
                             value = nightReport.airTransparencySummary,
                             valueColor = if (nightReport.isDewRisk) WeatherAmber.readableOnSurface(ext.isDark) else ext.textPrimary
                         )
@@ -1659,13 +1720,13 @@ fun AstroNightSkyCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.Info,
-                                contentDescription = "Sources des données",
+                                contentDescription = tr("Sources des données", "Data sources"),
                                 tint = ext.accentCyan,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Sources vérifiées",
+                                text = tr("Sources vérifiées", "Verified sources"),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.5.sp
@@ -1820,7 +1881,7 @@ private fun AstroConditionRow(
 }
 
 private fun planetDotColor(planetName: String): Color = when {
-    planetName.contains("Vénus", ignoreCase = true) -> Color(0xFFFEF08A)
+    planetName.contains("Vénus", ignoreCase = true) || planetName.contains("Venus", ignoreCase = true) -> Color(0xFFFEF08A)
     planetName.contains("Mars", ignoreCase = true) -> Color(0xFFFB923C)
     planetName.contains("Jupiter", ignoreCase = true) -> Color(0xFFFDE68A)
     planetName.contains("Saturne", ignoreCase = true) -> Color(0xFFFBBF24)
@@ -1914,9 +1975,12 @@ internal fun resolveBortleProfile(
     return if (atlasPending) {
         BortleProfile(
             bortleClass = 0,
-            title = "Pollution lumineuse : analyse en cours…",
-            sqm = "Atlas satellite…",
-            summary = "Téléchargement de la mesure satellite de pollution lumineuse pour ${city.name}.",
+            title = AppStrings.tr("Pollution lumineuse : analyse en cours…", "Light pollution: analyzing…"),
+            sqm = AppStrings.tr("Atlas satellite…", "Satellite atlas…"),
+            summary = AppStrings.tr(
+                "Téléchargement de la mesure satellite de pollution lumineuse pour ${city.name}.",
+                "Downloading satellite light-pollution reading for ${city.name}."
+            ),
             badgeColor = Color(0xFF94A3B8),
             scorePenalty = 0.0,
             source = BortleSource.PENDING
@@ -1938,15 +2002,15 @@ private fun atlasBortleProfile(
     val zone = atlas.zone
     val bortleClass = atlas.bortleClass
     val label = when (bortleClass) {
-        1 -> "Ciel noir exceptionnel"
-        2 -> "Ciel très sombre"
-        3 -> "Ciel rural sombre"
-        4 -> "Transition rurale"
-        5 -> "Ciel périurbain"
-        6 -> "Banlieue lumineuse"
-        7 -> "Transition urbaine"
-        8 -> "Ciel urbain dense"
-        else -> "Hyper-centre urbain"
+        1 -> AppStrings.tr("Ciel noir exceptionnel", "Exceptional dark sky")
+        2 -> AppStrings.tr("Ciel très sombre", "Truly dark sky")
+        3 -> AppStrings.tr("Ciel rural sombre", "Dark rural sky")
+        4 -> AppStrings.tr("Transition rurale", "Rural transition")
+        5 -> AppStrings.tr("Ciel périurbain", "Suburban sky")
+        6 -> AppStrings.tr("Banlieue lumineuse", "Bright suburb")
+        7 -> AppStrings.tr("Transition urbaine", "Urban transition")
+        8 -> AppStrings.tr("Ciel urbain dense", "City sky")
+        else -> AppStrings.tr("Hyper-centre urbain", "Inner-city sky")
     }
     val badgeColor = when (bortleClass) {
         1, 2, 3 -> Color(0xFF10B981)
@@ -1968,15 +2032,17 @@ private fun atlasBortleProfile(
         8 -> 4.2
         else -> 5.6
     }
-    val sqmText = String.format(Locale.FRANCE, "%.2f", atlas.sqm)
+    val sqmText = String.format(AppStrings.locale, "%.2f", atlas.sqm)
     val lpi = atlas.lightPollutionIndex
-    val lpiText = if (lpi < 10.0) String.format(Locale.FRANCE, "%.1f", lpi) else lpi.roundToInt().toString()
+    val lpiText = if (lpi < 10.0) String.format(AppStrings.locale, "%.1f", lpi) else lpi.roundToInt().toString()
     return BortleProfile(
         bortleClass = bortleClass,
         title = "$label (≈ Bortle $bortleClass)",
         sqm = "SQM $sqmText • zone $zone",
-        summary = "Atlas satellite ${atlas.atlasYear} pour ${city.name} : ciel au zénith à $sqmText mag/arcsec², " +
-            "éclairage artificiel ≈ ${lpiText}× la lueur naturelle du ciel.",
+        summary = AppStrings.tr(
+            "Atlas satellite ${atlas.atlasYear} pour ${city.name} : ciel au zénith à $sqmText mag/arcsec², éclairage artificiel ≈ ${lpiText}× la lueur naturelle du ciel.",
+            "Satellite atlas ${atlas.atlasYear} for ${city.name}: zenith sky brightness $sqmText mag/arcsec², artificial light ≈ ${lpiText}× natural skyglow."
+        ),
         badgeColor = badgeColor,
         scorePenalty = scorePenalty,
         source = BortleSource.ATLAS,
@@ -2003,9 +2069,12 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
         // Easter Egg dark-sky locations
         city.id == "egg_atlantide" || city.id == "egg_poudlard" || city.id == "egg_polenord" -> BortleProfile(
             bortleClass = 1,
-            title = "Classe 1 : Ciel noir fictif (Bortle 1)",
+            title = AppStrings.tr("Classe 1 : Ciel noir fictif (Bortle 1)", "Class 1: Fictional dark sky (Bortle 1)"),
             sqm = "SQM ~21.9 mag/arcsec²",
-            summary = "Lieu imaginaire / polaire sans pollution lumineuse à ${city.name} (magn. limite ~7.6).",
+            summary = AppStrings.tr(
+                "Lieu imaginaire / polaire sans pollution lumineuse à ${city.name} (magn. limite ~7.6).",
+                "Fictional / polar location with zero light pollution in ${city.name} (limiting mag ~7.6)."
+            ),
             badgeColor = Color(0xFF10B981),
             scorePenalty = -0.4,
             source = BortleSource.FICTIONAL
@@ -2013,9 +2082,12 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
 
         city.id == "egg_meru3000" -> BortleProfile(
             bortleClass = 3,
-            title = "Classe 3 : Ciel futuriste (Bortle 3)",
+            title = AppStrings.tr("Classe 3 : Ciel futuriste (Bortle 3)", "Class 3: Futuristic sky (Bortle 3)"),
             sqm = "SQM ~21.5 mag/arcsec²",
-            summary = "Scénario futuriste zéro-halo à ${city.name}. Voie Lactée détaillée du zénith à l'horizon.",
+            summary = AppStrings.tr(
+                "Scénario futuriste zéro-halo à ${city.name}. Voie Lactée détaillée du zénith à l'horizon.",
+                "Futuristic zero-glow scenario in ${city.name}. Detailed Milky Way from zenith to horizon."
+            ),
             badgeColor = Color(0xFF10B981),
             scorePenalty = -0.2,
             source = BortleSource.FICTIONAL
@@ -2028,9 +2100,12 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
                 distParisKm <= 13.0 ||
                 matchesMappedCityName(nameLower, BORTLE_CLASS9_CITIES) -> BortleProfile(
             bortleClass = 9,
-            title = "Classe 9 : Hyper-centre urbain (Bortle 9 • est.)",
+            title = AppStrings.tr("Classe 9 : Hyper-centre urbain (Bortle 9 • est.)", "Class 9: Inner-city sky (Bortle 9 • est.)"),
             sqm = "SQM ~17.5 mag/arcsec²",
-            summary = "Voie Lactée invisible à ${city.name}. Fort dôme lumineux urbain (magn. limite ~3.8–4.0). Seuls la Lune, les planètes brillantes et les étoiles majeures restent accessibles à l'œil nu.",
+            summary = AppStrings.tr(
+                "Voie Lactée invisible à ${city.name}. Fort dôme lumineux urbain (magn. limite ~3.8–4.0). Seuls la Lune, les planètes brillantes et les étoiles majeures restent accessibles à l'œil nu.",
+                "Milky Way invisible in ${city.name}. Strong urban light dome (limiting mag ~3.8–4.0). Only the Moon, bright planets, and major stars remain visible naked-eye."
+            ),
             badgeColor = Color(0xFFEF4444),
             scorePenalty = 5.6
         )
@@ -2046,9 +2121,12 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
                     )) ||
                 distParisKm <= 23.0 -> BortleProfile(
             bortleClass = 8,
-            title = "Classe 8 : Ciel urbain dense (Bortle 8 • est.)",
+            title = AppStrings.tr("Classe 8 : Ciel urbain dense (Bortle 8 • est.)", "Class 8: City sky (Bortle 8 • est.)"),
             sqm = "SQM ~18.4 mag/arcsec²",
-            summary = "Fond de ciel fortement blanchi par l'éclairage urbain à ${city.name} (magn. limite ~4.3). Voie Lactée invisible ; observation privilégiée de la Lune, des planètes et des amas brillants au télescope.",
+            summary = AppStrings.tr(
+                "Fond de ciel fortement blanchi par l'éclairage urbain à ${city.name} (magn. limite ~4.3). Voie Lactée invisible ; observation privilégiée de la Lune, des planètes et des amas brillants au télescope.",
+                "Sky strongly washed out by city lighting in ${city.name} (limiting mag ~4.3). Milky Way invisible; best for Moon, planets, and bright clusters."
+            ),
             badgeColor = Color(0xFFF97316),
             scorePenalty = 4.2
         )
@@ -2058,9 +2136,12 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
                 (isFrenchPostal && (postal.startsWith("950") || postal == "60100" || postal.startsWith("800"))) ||
                 distParisKm <= 35.0 -> BortleProfile(
             bortleClass = 7,
-            title = "Classe 7 : Transition urbaine (Bortle 7 • est.)",
+            title = AppStrings.tr("Classe 7 : Transition urbaine (Bortle 7 • est.)", "Class 7: Urban transition (Bortle 7 • est.)"),
             sqm = "SQM ~19.2 mag/arcsec²",
-            summary = "Halo lumineux marqué sur tout l'horizon à ${city.name} (magn. limite ~4.8). Voie Lactée très faible ou indiscernable ; objets Messier brillants accessibles au télescope.",
+            summary = AppStrings.tr(
+                "Halo lumineux marqué sur tout l'horizon à ${city.name} (magn. limite ~4.8). Voie Lactée très faible ou indiscernable ; objets Messier brillants accessibles au télescope.",
+                "Strong light dome across the horizon in ${city.name} (limiting mag ~4.8). Milky Way very faint or invisible; bright Messier objects accessible by telescope."
+            ),
             badgeColor = Color(0xFFF59E0B),
             scorePenalty = 2.6
         )
@@ -2069,9 +2150,12 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
         matchesMappedCityName(nameLower, BORTLE_CLASS6_CITIES) ||
                 (isFrenchPostal && (postal == "60000" || postal == "60200" || postal == "60500")) -> BortleProfile(
             bortleClass = 6,
-            title = "Classe 6 : Banlieue lumineuse (Bortle 6 • est.)",
+            title = AppStrings.tr("Classe 6 : Banlieue lumineuse (Bortle 6 • est.)", "Class 6: Bright suburb (Bortle 6 • est.)"),
             sqm = "SQM ~19.8 mag/arcsec²",
-            summary = "Voie Lactée faiblement perceptible au zénith par nuit très transparente à ${city.name} (magn. limite ~5.3). Bon potentiel en planétaire et ciel profond brillant.",
+            summary = AppStrings.tr(
+                "Voie Lactée faiblement perceptible au zénith par nuit très transparente à ${city.name} (magn. limite ~5.3). Bon potentiel en planétaire et ciel profond brillant.",
+                "Milky Way faintly visible overhead on very clear nights in ${city.name} (limiting mag ~5.3). Good for planets and bright deep-sky targets."
+            ),
             badgeColor = Color(0xFFEAB308),
             scorePenalty = 1.4
         )
@@ -2081,12 +2165,18 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
                 (isFrenchPostal && (postal == "60110" || postal == "60300")) ||
                 distParisKm <= 48.0 -> BortleProfile(
             bortleClass = 5,
-            title = "Classe 5 : Ciel périurbain (Bortle 5 • est.)",
+            title = AppStrings.tr("Classe 5 : Ciel périurbain (Bortle 5 • est.)", "Class 5: Suburban sky (Bortle 5 • est.)"),
             sqm = "SQM ~20.4 mag/arcsec²",
             summary = if (distParisKm <= 75.0) {
-                "Estimation Falchi/VIIRS pour ${city.name} : Voie Lactée visible au zénith par nuit claire mais halo francilien présent au Sud. La campagne voisine (Vexin/Thelle) descend vers Bortle 4."
+                AppStrings.tr(
+                    "Estimation Falchi/VIIRS pour ${city.name} : Voie Lactée visible au zénith par nuit claire mais halo francilien présent au Sud. La campagne voisine (Vexin/Thelle) descend vers Bortle 4.",
+                    "Falchi/VIIRS estimate for ${city.name}: Milky Way visible overhead on clear nights with a southern Paris glow. Nearby countryside (Vexin/Thelle) reaches Bortle 4."
+                )
             } else {
-                "Estimation périurbaine pour ${city.name} : Voie Lactée perceptible au zénith par nuit transparente, halo lumineux modéré vers les agglomérations voisines."
+                AppStrings.tr(
+                    "Estimation périurbaine pour ${city.name} : Voie Lactée perceptible au zénith par nuit transparente, halo lumineux modéré vers les agglomérations voisines.",
+                    "Suburban estimate for ${city.name}: Milky Way visible overhead on clear nights, moderate light glow toward nearby towns."
+                )
             },
             badgeColor = Color(0xFF84CC16),
             scorePenalty = 0.6
@@ -2095,9 +2185,12 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
         // CLASSE 4 : Communes rurales identifiées en lisière Vexin / Thelle
         matchesMappedCityName(nameLower, BORTLE_CLASS4_TOWNS) -> BortleProfile(
             bortleClass = 4,
-            title = "Classe 4 : Transition rurale (Bortle 4 • est.)",
+            title = AppStrings.tr("Classe 4 : Transition rurale (Bortle 4 • est.)", "Class 4: Rural transition (Bortle 4 • est.)"),
             sqm = "SQM ~20.9 mag/arcsec²",
-            summary = "Secteur rural autour de ${city.name} : Voie Lactée visible au zénith par nuit sans Lune, halo modéré vers l'horizon sud (Paris/Cergy).",
+            summary = AppStrings.tr(
+                "Secteur rural autour de ${city.name} : Voie Lactée visible au zénith par nuit sans Lune, halo modéré vers l'horizon sud (Paris/Cergy).",
+                "Rural area around ${city.name}: Milky Way visible overhead on moonless nights, moderate glow toward the southern horizon."
+            ),
             badgeColor = Color(0xFF22C55E),
             scorePenalty = 0.0
         )
@@ -2105,9 +2198,12 @@ private fun resolveHeuristicBortleProfile(city: fr.meteomeru.app.data.model.City
         // INDISPONIBLE : Ne jamais inventer "Bortle 4 / Voie Lactée bien visible" pour une ville inconnue !
         else -> BortleProfile(
             bortleClass = 0,
-            title = "Pollution lumineuse : indisponible",
-            sqm = "Hors ligne",
-            summary = "Atlas satellite non téléchargé pour ${city.name} (pas de connexion ou zone hors couverture 65°S–75°N). L'indice repose uniquement sur la météo nocturne (nuages, Lune, humidité et visibilité).",
+            title = AppStrings.tr("Pollution lumineuse : indisponible", "Light pollution: unavailable"),
+            sqm = AppStrings.tr("Hors ligne", "Offline"),
+            summary = AppStrings.tr(
+                "Atlas satellite non téléchargé pour ${city.name} (pas de connexion ou zone hors couverture 65°S–75°N). L'indice repose uniquement sur la météo nocturne (nuages, Lune, humidité et visibilité).",
+                "Satellite atlas not downloaded for ${city.name} (offline or outside 65°S–75°N coverage). Score uses night weather only (clouds, Moon, humidity, visibility)."
+            ),
             badgeColor = Color(0xFF94A3B8),
             scorePenalty = 0.0,
             source = BortleSource.UNAVAILABLE
