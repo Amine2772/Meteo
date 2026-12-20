@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import fr.meteomeru.app.util.AppLanguage
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.LocalAppLanguage
 import fr.meteomeru.app.util.WeatherUnits
 

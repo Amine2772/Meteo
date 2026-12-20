@@ -538,8 +538,8 @@ internal fun AstroSpotMapCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val compassDir = activeSpot.localizedCompassDirection()
                                 Text(
-                                    val compassDir = activeSpot.localizedCompassDirection()
                                     text = if (isProbed) {
                                         tr(
                                             "Point sondé • $compassDir ($distStr)",
