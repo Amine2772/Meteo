@@ -26,6 +26,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.7.0",
+            buildNumber = 30,
+            releaseDate = "20 Décembre 2026",
+            releaseDateEn = "December 20, 2026",
+            title = "Accueil Nouveaux Utilisateurs & Expérience 100 % Bilingue Français / Anglais",
+            titleEn = "Welcome Onboarding & 100% Bilingual French / English Experience",
+            isMajor = true,
+            changes = listOf(
+                "🟢 [ACCUEIL] Assistant de bienvenue au premier lancement : choix immédiat de la langue (Français / English), sélection des villes de démarrage, unités (°C/°F et km/h/mph) et localisation GPS optionnelle",
+                "🔵 [BILINGUE] Traduction intégrale 100 % Français / Anglais sans redémarrage sur toute l'application : cartes météo, vigilances, radar pluie, qualité de l'air & pollens, planificateur d'activités, archives climatiques ERA5 et audio DSP",
+                "🟣 [ASTRO] Astronomie & ciel nocturne bilingues : visibilité de la Voie lactée, planètes visibles à l'œil nu, carte interactive Spot Astro VIIRS, boussole et météo spatiale NOAA",
+                "⚡ [SYSTÈME] Widget Glance, vignette Paramètres Rapides, notifications d'alertes, raccourcis Android, carte de partage PNG et historique des versions entièrement traduits"
+            ),
+            changesEn = listOf(
+                "🟢 [ONBOARDING] First-launch Welcome Assistant: instant language selection (Français / English), starter cities picker, units (°C/°F and km/h/mph), and optional GPS location",
+                "🔵 [BILINGUAL] 100% live French / English localization across the entire app without restarting: weather cards, warnings, rain radar, air quality & pollen, activity planner, ERA5 climate archive, and DSP audio",
+                "🟣 [ASTRO] Bilingual astronomy & night sky: Milky Way visibility, naked-eye planets, interactive VIIRS Astro Spot map, compass labels, and NOAA space weather",
+                "⚡ [SYSTEM] Glance widget, Quick Settings tile, alert notifications, Android app shortcuts, PNG share card, and release changelog fully translated"
+            )
+        ),
+        VersionRelease(
             version = "3.6.0",
             buildNumber = 29,
             releaseDate = "14 Décembre 2026",
