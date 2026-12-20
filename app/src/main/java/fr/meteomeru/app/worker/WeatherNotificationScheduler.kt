@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 
 object WeatherNotificationScheduler {
 
-    private const val UNIQUE_WORK_NAME = "meteo_meru_weather_alerts"
+    internal const val UNIQUE_WORK_NAME = "meteo_meru_weather_alerts"
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scheduleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))

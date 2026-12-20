@@ -391,12 +391,17 @@ object MeteoFranceVigilanceService {
         deptCode: String,
         deptName: String,
         cityName: String
-    ): VigilanceFetchResult = coroutineScope {
+    ): VigilanceFetchResult {
         // Run both official sources concurrently (cuts vigilance latency ~40-50% inside 4.5s timeout)
-        val openDataDeferred = async { fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null) }
-        val meteoAlarmDeferred = async { fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null) }
-        val openDataResult = openDataDeferred.await()
-        val meteoAlarmResult = meteoAlarmDeferred.await()
+        val (openDataResult, meteoAlarmResult) = kotlinx.coroutines.coroutineScope {
+            val openDataDeferred = kotlinx.coroutines.async {
+                fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null)
+            }
+            val meteoAlarmDeferred = kotlinx.coroutines.async {
+                fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null)
+            }
+            openDataDeferred.await() to meteoAlarmDeferred.await()
+        }
 
         val anySucceeded = openDataResult is VigilanceFetchResult.Success ||
             meteoAlarmResult is VigilanceFetchResult.Success
@@ -459,7 +464,7 @@ object MeteoFranceVigilanceService {
             val request = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
-                .header("User-Agent", "MeteoMeru/3.1 (Android)")
+                .header("User-Agent", "MeteoMeru/${fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName} (Android)")
                 .build()
 
             val call = NetworkClient.okHttpClient.newCall(request)

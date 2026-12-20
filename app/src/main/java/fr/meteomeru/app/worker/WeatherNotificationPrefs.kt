@@ -62,6 +62,7 @@ object WeatherNotificationPrefs {
             if (KEY_RAIN_1H !in modifiedKeysBeforeInit) _rainNextHourAlertsFlow.value = savedRain
             if (KEY_INVERSION !in modifiedKeysBeforeInit) _morningInversionAlertsFlow.value = savedInversion
             if (KEY_ASTRO_AURORA !in modifiedKeysBeforeInit) _astroAuroraAlertsFlow.value = savedAstroAurora
+            modifiedKeysBeforeInit.clear()
             isInitialized = true
         }
     }
