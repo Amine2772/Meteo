@@ -3517,18 +3517,25 @@ class ExampleUnitTest {
     try {
       fr.meteomeru.app.util.AppStrings.currentLanguage = fr.meteomeru.app.util.AppLanguage.ENGLISH
 
-      // 1. RainNextHourAnalyzer
+      // 1. RainNextHourAnalyzer (null when completely dry, English summary when rain expected)
       val drySlots = listOf(
         fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:00", "12:00", 0, 0.0),
         fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:15", "12:15", 15, 0.0),
         fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:30", "12:30", 30, 0.0),
         fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:45", "12:45", 45, 0.0)
       )
-      val rainSummary = fr.meteomeru.app.ui.components.RainNextHourAnalyzer.analyze(drySlots)
+      assertNull(fr.meteomeru.app.ui.components.RainNextHourAnalyzer.analyze(drySlots))
+      val wetSlots = listOf(
+        fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:00", "12:00", 0, 0.0),
+        fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:15", "12:15", 15, 0.5),
+        fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:30", "12:30", 30, 0.0),
+        fr.meteomeru.app.data.model.MinutelyRainSlot("2026-12-20T12:45", "12:45", 45, 0.0)
+      )
+      val rainSummary = fr.meteomeru.app.ui.components.RainNextHourAnalyzer.analyze(wetSlots)
       assertNotNull(rainSummary)
       assertTrue(
         "Expected English rain summary, got: ${rainSummary!!.headline}",
-        rainSummary.headline.contains("dry", ignoreCase = true) || rainSummary.headline.contains("rain", ignoreCase = true)
+        rainSummary.headline.contains("Rain", ignoreCase = true) && rainSummary.headline.contains("in 15 min")
       )
 
       // 2. MeteoFranceVigilanceService (official JSON + recommendations)
