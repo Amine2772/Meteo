@@ -66,14 +66,17 @@ object WeatherShareHelper {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Météo ${city.name}")
+                putExtra(Intent.EXTRA_SUBJECT, AppStrings.tr("Météo ${city.localizedDisplayName()}", "${city.localizedDisplayName()} weather"))
                 putExtra(Intent.EXTRA_TEXT, caption)
                 // Attach ClipData so Android 10+ / One UI displays the image thumbnail preview cleanly
-                clipData = ClipData.newUri(context.contentResolver, "Météo ${city.name}", uri)
+                clipData = ClipData.newUri(context.contentResolver, AppStrings.tr("Météo ${city.localizedDisplayName()}", "${city.localizedDisplayName()} weather"), uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
-            val chooser = Intent.createChooser(shareIntent, "Partager la météo de ${city.name}").apply {
+            val chooser = Intent.createChooser(
+                shareIntent,
+                AppStrings.tr("Partager la météo de ${city.localizedDisplayName()}", "Share weather for ${city.localizedDisplayName()}")
+            ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(chooser)
@@ -101,12 +104,19 @@ object WeatherShareHelper {
             " • Min ${WeatherFormatters.formatTemperature(today.tempMin, units.temperature)} / Max ${WeatherFormatters.formatTemperature(today.tempMax, units.temperature)}"
         } else ""
         val vigPart = if (report.generalVigilance != VigilanceLevel.VERT) {
-            " • Vigilance ${report.generalVigilance.label}"
+            AppStrings.tr(
+                " • Vigilance ${report.generalVigilance.localizedLabel()}",
+                " • Warning ${report.generalVigilance.localizedLabel()}"
+            )
         } else ""
         val aqiPart = if (report.airQuality.isAvailable) {
             " • Air ${report.airQuality.levelName} (EAQI ${report.airQuality.eaqi})"
         } else ""
-        return "Météo ${city.name} (${report.department}) : $tempStr — $condStr$minMax • Vent $windStr • Humidité ${current.humidity}%$aqiPart$vigPart (Modèle ${report.activeSource.shortName}, ${report.lastUpdated})."
+        return if (AppStrings.isEn) {
+            "Weather ${city.localizedDisplayName()} (${report.department}): $tempStr — $condStr$minMax • Wind $windStr • Humidity ${current.humidity}%$aqiPart$vigPart (${report.activeSource.localizedShortName()} model, ${report.lastUpdated})."
+        } else {
+            "Météo ${city.localizedDisplayName()} (${report.department}) : $tempStr — $condStr$minMax • Vent $windStr • Humidité ${current.humidity}%$aqiPart$vigPart (Modèle ${report.activeSource.localizedShortName()}, ${report.lastUpdated})."
+        }
     }
 
     private fun renderWeatherCardBitmap(
@@ -198,8 +208,8 @@ object WeatherShareHelper {
         }
 
         // 3. Header Brand, Timestamp & Air Quality Pill (non-overlapping bounded header)
-        canvas.drawText("MÉTÉO MÉRU • DIRECT", 120f, 150f, brandPaint)
-        drawEllipsizedText(canvas, "${report.activeSource.displayName} • ${report.lastUpdated}", 120f, 198f, width - 240f, subtitlePaint)
+        canvas.drawText(AppStrings.tr("MÉTÉO MÉRU • DIRECT", "METEO MERU • LIVE"), 120f, 150f, brandPaint)
+        drawEllipsizedText(canvas, "${report.activeSource.localizedDisplayName()} • ${report.lastUpdated}", 120f, 198f, width - 240f, subtitlePaint)
 
         val aqi = report.airQuality
         val aqiHex = when {
@@ -211,7 +221,7 @@ object WeatherShareHelper {
             else -> "#EF4444"
         }
         val aqiColorInt = Color.parseColor(aqiHex)
-        val aqiText = if (aqi.isAvailable) "Air ${aqi.levelName} (${aqi.eaqi})" else "Air N/D"
+        val aqiText = if (aqi.isAvailable) "Air ${aqi.levelName} (${aqi.eaqi})" else AppStrings.tr("Air N/D", "Air N/A")
         val aqiTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = aqiColorInt
             textSize = 25f
@@ -244,9 +254,9 @@ object WeatherShareHelper {
 
         val feelsStr = WeatherFormatters.formatTemperature(current.apparentTemperature, units.temperature)
         val minMaxLine = if (today != null) {
-            "Min ${WeatherFormatters.formatTemperature(today.tempMin, units.temperature)}  •  Max ${WeatherFormatters.formatTemperature(today.tempMax, units.temperature)}  •  Ressenti $feelsStr"
+            "Min ${WeatherFormatters.formatTemperature(today.tempMin, units.temperature)}  •  Max ${WeatherFormatters.formatTemperature(today.tempMax, units.temperature)}  •  ${AppStrings.tr("Ressenti", "Feels like")} $feelsStr"
         } else {
-            "Ressenti $feelsStr"
+            "${AppStrings.tr("Ressenti", "Feels like")} $feelsStr"
         }
         drawEllipsizedText(canvas, minMaxLine, 120f, 692f, width - 240f, subtitlePaint)
 
@@ -269,7 +279,10 @@ object WeatherShareHelper {
             canvas.drawRoundRect(vigRect, 22f, 22f, vigBg)
             canvas.drawRoundRect(vigRect, 22f, 22f, vigBorder)
             pillTextPaint.color = badgeColor
-            val alertSummary = report.alerts.firstOrNull()?.phenomenon ?: "Vigilance ${report.generalVigilance.label}"
+            val alertSummary = report.alerts.firstOrNull()?.phenomenon ?: AppStrings.tr(
+                "Vigilance ${report.generalVigilance.localizedLabel()}",
+                "${report.generalVigilance.localizedLabel()} Warning"
+            )
             drawEllipsizedText(canvas, "⚠ $alertSummary", 150f, 777f, width - 300f, pillTextPaint)
             gridTop = 830f
         }
@@ -279,16 +292,28 @@ object WeatherShareHelper {
         val tileW = (width - 240f - tileGap) / 2f
         val tileH = 140f
         val stats = listOf(
-            Triple("VENT & RAFALES", WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed), "Raf. ${WeatherFormatters.formatWindSpeed(current.windGusts, units.windSpeed)}"),
-            Triple("HUMIDITÉ", "${current.humidity}%", "Point rosée ${WeatherFormatters.formatTemperature(current.dewPoint, units.temperature)}"),
-            Triple("PRÉCIPITATIONS", String.format(Locale.FRANCE, "%.1f mm", current.precipitation), "Pluie 1h : ${report.hourly.firstOrNull()?.precipitationProbability ?: 0}%"),
             Triple(
-                "PRESSION / UV",
+                AppStrings.tr("VENT & RAFALES", "WIND & GUSTS"),
+                WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed),
+                AppStrings.tr("Raf. ", "Gusts ") + WeatherFormatters.formatWindSpeed(current.windGusts, units.windSpeed)
+            ),
+            Triple(
+                AppStrings.tr("HUMIDITÉ", "HUMIDITY"),
+                "${current.humidity}%",
+                AppStrings.tr("Point rosée ", "Dew point ") + WeatherFormatters.formatTemperature(current.dewPoint, units.temperature)
+            ),
+            Triple(
+                AppStrings.tr("PRÉCIPITATIONS", "PRECIPITATION"),
+                String.format(AppStrings.locale, "%.1f mm", current.precipitation),
+                AppStrings.tr("Pluie 1h : ", "Rain 1h: ") + "${report.hourly.firstOrNull()?.precipitationProbability ?: 0}%"
+            ),
+            Triple(
+                AppStrings.tr("PRESSION / UV", "PRESSURE / UV"),
                 WeatherFormatters.formatPressure(current.surfacePressure, units.pressure),
                 if (report.airQuality.isAvailable) {
-                    "Indice UV ${String.format(Locale.FRANCE, "%.1f", report.airQuality.uvIndex)}"
+                    AppStrings.tr("Indice UV ", "UV Index ") + String.format(AppStrings.locale, "%.1f", report.airQuality.uvIndex)
                 } else {
-                    "Indice UV N/D"
+                    AppStrings.tr("Indice UV N/D", "UV Index N/A")
                 }
             )
         )
@@ -341,7 +366,7 @@ object WeatherShareHelper {
                 textSize = 22f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             }
-            canvas.drawText("PROCHAINES 6 HEURES", stripRect.left + 26f, stripTop + 34f, stripTitlePaint)
+            canvas.drawText(AppStrings.tr("PROCHAINES 6 HEURES", "NEXT 6 HOURS"), stripRect.left + 26f, stripTop + 34f, stripTitlePaint)
 
             val slotCount = upcoming6h.size
             val innerWidth = stripRect.width() - 40f
@@ -376,9 +401,9 @@ object WeatherShareHelper {
                 val slotTempStr = WeatherFormatters.formatTemperature(slot.temperature, units.temperature, showUnitSymbol = false)
                 canvas.drawText(slotTempStr, cx, stripTop + 106f, slotTempPaint)
                 if (slot.precipitationProbability >= 15) {
-                    canvas.drawText("${slot.precipitationProbability}% pl.", cx, stripTop + 132f, rainPaint)
+                    canvas.drawText(AppStrings.tr("${slot.precipitationProbability}% pl.", "${slot.precipitationProbability}% rain"), cx, stripTop + 132f, rainPaint)
                 } else {
-                    canvas.drawText("Sec", cx, stripTop + 132f, dryPaint)
+                    canvas.drawText(AppStrings.tr("Sec", "Dry"), cx, stripTop + 132f, dryPaint)
                 }
             }
         }
@@ -392,9 +417,16 @@ object WeatherShareHelper {
         val footerSource = if (report.activeSource == fr.meteomeru.app.data.model.WeatherSource.AROME_HD) {
             "Météo-France / Open-Meteo"
         } else {
-            "${report.activeSource.shortName} / Open-Meteo"
+            "${report.activeSource.localizedShortName()} / Open-Meteo"
         }
-        drawEllipsizedText(canvas, "Partagé depuis Météo Méru • $footerSource", 120f, height - 96f, width - 240f, footerPaint)
+        drawEllipsizedText(
+            canvas,
+            AppStrings.tr("Partagé depuis Météo Méru • $footerSource", "Shared from Meteo Meru • $footerSource"),
+            120f,
+            height - 96f,
+            width - 240f,
+            footerPaint
+        )
 
         return bitmap
     }

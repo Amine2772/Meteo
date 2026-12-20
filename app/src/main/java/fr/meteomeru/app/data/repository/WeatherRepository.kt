@@ -1235,7 +1235,7 @@ class WeatherRepository @JvmOverloads constructor(
                 astroHourIsDay != null -> astroHourIsDay
                 rawHourIsDay != null -> rawHourIsDay == 1
                 else -> {
-                    val hNum = hourLabel.removeSuffix("h").toIntOrNull() ?: 12
+                    val hNum = hourLabel.substringBefore("h").substringBefore(":").toIntOrNull() ?: 12
                     hNum in 8..18
                 }
             }

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Immutable
 import fr.meteomeru.app.MainActivity
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.AppNavigationBus
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherUnits
 import kotlinx.coroutines.CoroutineScope
@@ -106,8 +107,8 @@ class MeteoQuickSettingsTileService : TileService() {
         ): TilePresentation {
             if (snapshot == null) {
                 return TilePresentation(
-                    label = "Météo Méru",
-                    subtitle = "Toucher pour ouvrir",
+                    label = AppStrings.appName,
+                    subtitle = AppStrings.tr("Toucher pour ouvrir", "Tap to open"),
                     isAlertOrRainActive = false
                 )
             }
@@ -117,13 +118,18 @@ class MeteoQuickSettingsTileService : TileService() {
             if (isStale) {
                 return TilePresentation(
                     label = label,
-                    subtitle = "Màj ${snapshot.lastUpdated} (ancien) • Actualiser",
+                    subtitle = AppStrings.tr(
+                        "Màj ${snapshot.lastUpdated} (ancien) • Actualiser",
+                        "Updated ${snapshot.lastUpdated} (stale) • Refresh"
+                    ),
                     isAlertOrRainActive = false
                 )
             }
             val isVigAlert = snapshot.vigilanceLevelName == "ORANGE" || snapshot.vigilanceLevelName == "ROUGE"
             val subtitle = if (isVigAlert) {
-                val vigText = snapshot.vigilanceLabel.ifBlank { "Vigilance ${snapshot.vigilanceLevelName}" }
+                val vigText = snapshot.vigilanceLabel.ifBlank {
+                    AppStrings.tr("Vigilance ${snapshot.vigilanceLevelName}", "${snapshot.vigilanceLevelName} Warning")
+                }
                 "⚠ $vigText"
             } else {
                 val windStr = WeatherFormatters.formatWindSpeed(snapshot.windSpeedKmh, units.windSpeed)

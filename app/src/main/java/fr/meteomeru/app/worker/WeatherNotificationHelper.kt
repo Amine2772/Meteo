@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import fr.meteomeru.app.MainActivity
 import fr.meteomeru.app.R
+import fr.meteomeru.app.util.AppStrings
 
 object WeatherNotificationHelper {
 
@@ -29,38 +30,53 @@ object WeatherNotificationHelper {
         val channels = listOf(
             NotificationChannel(
                 CHANNEL_VIGILANCE,
-                "Vigilance Météo-France",
+                AppStrings.tr("Vigilance Météo-France", "Météo-France Warnings"),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Alertes officielles Vigilance Orange et Rouge"
+                description = AppStrings.tr(
+                    "Alertes officielles Vigilance Orange et Rouge",
+                    "Official Orange and Red weather warnings"
+                )
             },
             NotificationChannel(
                 CHANNEL_RAIN,
-                "Pluie imminente (1h)",
+                AppStrings.tr("Pluie imminente (1h)", "Imminent Rain (1h)"),
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Notification avant l'arrivée d'une averse ou pluie"
+                description = AppStrings.tr(
+                    "Notification avant l'arrivée d'une averse ou pluie",
+                    "Alert before a shower or rain begins"
+                )
             },
             NotificationChannel(
                 CHANNEL_INVERSION,
-                "Inversion thermique matinale",
+                AppStrings.tr("Inversion thermique matinale", "Morning Thermal Inversion"),
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Alerte brouillard et risque d'inversion thermique le matin"
+                description = AppStrings.tr(
+                    "Alerte brouillard et risque d'inversion thermique le matin",
+                    "Fog and morning thermal inversion risk alerts"
+                )
             },
             NotificationChannel(
                 CHANNEL_ASTRO,
-                "Soirée Astro",
+                AppStrings.tr("Soirée Astro", "Astro Night"),
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Alerte ciel nocturne clair favorable à l'observation des étoiles"
+                description = AppStrings.tr(
+                    "Alerte ciel nocturne clair favorable à l'observation des étoiles",
+                    "Clear night sky alerts favorable for stargazing"
+                )
             },
             NotificationChannel(
                 CHANNEL_AURORA,
-                "Alerte Aurores boréales",
+                AppStrings.tr("Alerte Aurores boréales", "Aurora Borealis Alerts"),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Alerte prioritaire en cas d'orage géomagnétique NOAA (Kp) favorable"
+                description = AppStrings.tr(
+                    "Alerte prioritaire en cas d'orage géomagnétique NOAA (Kp) favorable",
+                    "Priority alert during favorable NOAA geomagnetic storms (Kp)"
+                )
             }
         )
         channels.forEach { nm.createNotificationChannel(it) }

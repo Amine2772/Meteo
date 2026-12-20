@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.tr
 import java.util.Locale
 
 @Composable
@@ -70,11 +72,14 @@ fun AirQualityDetailDialog(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Qualité de l'Air à $cityName",
+                        text = tr("Qualité de l'Air à $cityName", "Air Quality in $cityName"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "Indice Européen EEA (EAQI) • Copernicus CAMS",
+                        text = tr(
+                            "Indice Européen EEA (EAQI) • Copernicus CAMS",
+                            "European Air Quality Index (EAQI) • Copernicus CAMS"
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -100,9 +105,12 @@ fun AirQualityDetailDialog(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = if (airQuality.isAvailable) {
-                                "Indice : ${airQuality.eaqi} • ${airQuality.levelName}"
+                                tr(
+                                    "Indice : ${airQuality.eaqi} • ${airQuality.levelName}",
+                                    "Index: ${airQuality.eaqi} • ${airQuality.levelName}"
+                                )
                             } else {
-                                "Données temporairement indisponibles"
+                                tr("Données temporairement indisponibles", "Data temporarily unavailable")
                             },
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
@@ -121,7 +129,7 @@ fun AirQualityDetailDialog(
                 if (airQuality.isAvailable) {
                     // Pollutant details with verified WHO 2021 short-term guideline references
                     Text(
-                        text = "Concentrations horaires (Copernicus CAMS)",
+                        text = tr("Concentrations horaires (Copernicus CAMS)", "Hourly concentrations (Copernicus CAMS)"),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -129,82 +137,127 @@ fun AirQualityDetailDialog(
                     // Uniform WHO 2021 short-term guideline normalization:
                     // ratio 0.50 = 100% of WHO limit; Amber > 0.40 (80% WHO); Red > 0.70 (140% WHO)
                     PollutantRow(
-                        label = "Particules fines (PM2.5)",
-                        value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.pm25),
-                        reference = "Seuil OMS 2021 (24h) : < 15 µg/m³",
+                        label = tr("Particules fines (PM2.5)", "Fine particles (PM2.5)"),
+                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm25),
+                        reference = tr("Seuil OMS 2021 (24h) : < 15 µg/m³", "WHO 2021 limit (24h): < 15 µg/m³"),
                         ratio = (airQuality.pm25 / 30.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
-                        label = "Particules (PM10)",
-                        value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.pm10),
-                        reference = "Seuil OMS 2021 (24h) : < 45 µg/m³",
+                        label = tr("Particules (PM10)", "Coarse particles (PM10)"),
+                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm10),
+                        reference = tr("Seuil OMS 2021 (24h) : < 45 µg/m³", "WHO 2021 limit (24h): < 45 µg/m³"),
                         ratio = (airQuality.pm10 / 90.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
-                        label = "Dioxyde d'azote (NO₂)",
-                        value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.no2),
-                        reference = "Seuil OMS 2021 (24h) : < 25 µg/m³ • Trafic & combustion",
+                        label = tr("Dioxyde d'azote (NO₂)", "Nitrogen dioxide (NO₂)"),
+                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.no2),
+                        reference = tr(
+                            "Seuil OMS 2021 (24h) : < 25 µg/m³ • Trafic & combustion",
+                            "WHO 2021 limit (24h): < 25 µg/m³ • Traffic & combustion"
+                        ),
                         ratio = (airQuality.no2 / 50.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
-                        label = "Ozone (O₃)",
-                        value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.o3),
-                        reference = "Seuil OMS 2021 (8h) : < 100 µg/m³ • Formé sous ensoleillement",
+                        label = tr("Ozone (O₃)", "Ozone (O₃)"),
+                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.o3),
+                        reference = tr(
+                            "Seuil OMS 2021 (8h) : < 100 µg/m³ • Formé sous ensoleillement",
+                            "WHO 2021 limit (8h): < 100 µg/m³ • Forms in sunlight"
+                        ),
                         ratio = (airQuality.o3 / 200.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
-                        label = "Dioxyde de soufre (SO₂)",
-                        value = String.format(Locale.FRANCE, "%.1f µg/m³", airQuality.so2),
-                        reference = "Seuil OMS 2021 (24h) : < 40 µg/m³ • Industrie & chauffage",
+                        label = tr("Dioxyde de soufre (SO₂)", "Sulfur dioxide (SO₂)"),
+                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.so2),
+                        reference = tr(
+                            "Seuil OMS 2021 (24h) : < 40 µg/m³ • Industrie & chauffage",
+                            "WHO 2021 limit (24h): < 40 µg/m³ • Industry & heating"
+                        ),
                         ratio = (airQuality.so2 / 80.0).toFloat().coerceIn(0f, 1f)
                     )
                 }
 
                 // Recommendations section
                 Text(
-                    text = "Recommandations sanitaires",
+                    text = tr("Recommandations sanitaires", "Health recommendations"),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
                 HealthAdviceItem(
                     icon = Icons.AutoMirrored.Rounded.DirectionsRun,
-                    title = "Sport en extérieur",
+                    title = tr("Sport en extérieur", "Outdoor exercise"),
                     text = when {
-                        !airQuality.isAvailable -> "Consultez l'indice local avant un effort prolongé à $cityName."
-                        airQuality.eaqi <= 40 -> "Aucune restriction, conditions favorables pour le sport en plein air à $cityName."
-                        airQuality.eaqi <= 60 -> "Personnes sensibles : privilégiez des séances modérées loin des axes routiers."
-                        else -> "Qualité de l'air dégradée : réduisez l'intensité et la durée des efforts en extérieur."
+                        !airQuality.isAvailable -> tr(
+                            "Consultez l'indice local avant un effort prolongé à $cityName.",
+                            "Check the local index before prolonged exercise in $cityName."
+                        )
+                        airQuality.eaqi <= 40 -> tr(
+                            "Aucune restriction, conditions favorables pour le sport en plein air à $cityName.",
+                            "No restrictions — great conditions for outdoor exercise in $cityName."
+                        )
+                        airQuality.eaqi <= 60 -> tr(
+                            "Personnes sensibles : privilégiez des séances modérées loin des axes routiers.",
+                            "Sensitive groups: favor moderate sessions away from major roads."
+                        )
+                        else -> tr(
+                            "Qualité de l'air dégradée : réduisez l'intensité et la durée des efforts en extérieur.",
+                            "Poor air quality: reduce the intensity and duration of outdoor exercise."
+                        )
                     }
                 )
 
                 HealthAdviceItem(
                     icon = Icons.Rounded.Home,
-                    title = "Aération du domicile",
-                    text = "Aérez votre logement au moins 10 minutes par jour à $cityName, idéalement hors heures de pointe routière."
+                    title = tr("Aération du domicile", "Home ventilation"),
+                    text = tr(
+                        "Aérez votre logement au moins 10 minutes par jour à $cityName, idéalement hors heures de pointe routière.",
+                        "Ventilate your home for at least 10 minutes a day in $cityName, ideally outside peak traffic hours."
+                    )
                 )
 
-                val uvFormatted = String.format(Locale.FRANCE, "%.1f", airQuality.uvIndex.coerceAtLeast(0.0))
+                val uvFormatted = String.format(AppStrings.locale, "%.1f", airQuality.uvIndex.coerceAtLeast(0.0))
                 val uvAdvice = when {
-                    airQuality.uvIndex < 0.5 -> "Rayonnement UV nul (nuit ou soleil très bas)."
-                    airQuality.uvIndex < 3.0 -> "Rayonnement UV faible : aucune protection particulière requise."
-                    airQuality.uvIndex < 6.0 -> "Rayonnement UV modéré : lunettes de soleil et chapeau conseillés à la mi-journée."
-                    airQuality.uvIndex < 8.0 -> "Indice UV élevé : protection solaire (SPF 30+) recommandée entre 12h et 16h."
-                    airQuality.uvIndex < 11.0 -> "Indice UV très élevé : SPF 50+, ombre et vêtements couvrants indispensables."
-                    else -> "Indice UV extrême : évitez toute exposition directe au soleil."
+                    airQuality.uvIndex < 0.5 -> tr(
+                        "Rayonnement UV nul (nuit ou soleil très bas).",
+                        "No UV radiation (night or very low sun)."
+                    )
+                    airQuality.uvIndex < 3.0 -> tr(
+                        "Rayonnement UV faible : aucune protection particulière requise.",
+                        "Low UV radiation: no special protection required."
+                    )
+                    airQuality.uvIndex < 6.0 -> tr(
+                        "Rayonnement UV modéré : lunettes de soleil et chapeau conseillés à la mi-journée.",
+                        "Moderate UV radiation: sunglasses and a hat recommended at midday."
+                    )
+                    airQuality.uvIndex < 8.0 -> tr(
+                        "Indice UV élevé : protection solaire (SPF 30+) recommandée entre 12h et 16h.",
+                        "High UV index: sunscreen (SPF 30+) recommended between 12 PM and 4 PM."
+                    )
+                    airQuality.uvIndex < 11.0 -> tr(
+                        "Indice UV très élevé : SPF 50+, ombre et vêtements couvrants indispensables.",
+                        "Very high UV index: SPF 50+, shade, and protective clothing essential."
+                    )
+                    else -> tr(
+                        "Indice UV extrême : évitez toute exposition directe au soleil.",
+                        "Extreme UV index: avoid all direct sun exposure."
+                    )
                 }
                 HealthAdviceItem(
                     icon = Icons.Rounded.WbSunny,
-                    title = "Indice UV : $uvFormatted",
+                    title = tr("Indice UV : $uvFormatted", "UV Index: $uvFormatted"),
                     text = uvAdvice
                 )
 
                 Text(
-                    text = "Source : Modèle Copernicus CAMS via Open-Meteo • Échelle officielle EEA (EAQI) & lignes directrices OMS 2021.",
+                    text = tr(
+                        "Source : Modèle Copernicus CAMS via Open-Meteo • Échelle officielle EEA (EAQI) & lignes directrices OMS 2021.",
+                        "Source: Copernicus CAMS model via Open-Meteo • Official EEA scale (EAQI) & WHO 2021 guidelines."
+                    ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -215,7 +268,7 @@ fun AirQualityDetailDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("close_aqi_dialog")
             ) {
-                Text("Fermer", color = ext.accentCyan, fontWeight = FontWeight.Bold)
+                Text(tr("Fermer", "Close"), color = ext.accentCyan, fontWeight = FontWeight.Bold)
             }
         },
         containerColor = ext.dialogBackground,

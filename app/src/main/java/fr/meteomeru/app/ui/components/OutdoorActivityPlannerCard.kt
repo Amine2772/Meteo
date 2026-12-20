@@ -65,7 +65,10 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherUnits
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -79,7 +82,23 @@ enum class OutdoorActivityType(
     CYCLING("cycling", "Sortie Vélo", "Vélo"),
     LAUNDRY("laundry", "Séchage Linge Extérieur", "Linge"),
     GARDENING("gardening", "Jardin & Lavage Auto", "Jardin"),
-    PHOTO("photo", "Balade & Golden Hour", "Photo")
+    PHOTO("photo", "Balade & Golden Hour", "Photo");
+
+    fun localizedFullTitle(): String = when (this) {
+        RUNNING -> AppStrings.tr("Running / Sport", "Running / Sports")
+        CYCLING -> AppStrings.tr("Sortie Vélo", "Cycling")
+        LAUNDRY -> AppStrings.tr("Séchage Linge Extérieur", "Outdoor Laundry")
+        GARDENING -> AppStrings.tr("Jardin & Lavage Auto", "Garden & Car Wash")
+        PHOTO -> AppStrings.tr("Balade & Golden Hour", "Walk & Golden Hour")
+    }
+
+    fun localizedShortLabel(): String = when (this) {
+        RUNNING -> AppStrings.tr("Course", "Run")
+        CYCLING -> AppStrings.tr("Vélo", "Bike")
+        LAUNDRY -> AppStrings.tr("Linge", "Laundry")
+        GARDENING -> AppStrings.tr("Jardin", "Garden")
+        PHOTO -> AppStrings.tr("Photo", "Photo")
+    }
 }
 
 @Immutable
@@ -197,7 +216,8 @@ object OutdoorActivityPlanner {
             val startHourLabel = windowSlots.first().hourLabel
             val lastHourNum = parseHourLabel(windowSlots.last().hourLabel)
             val endHourLabel = if (lastHourNum != null) {
-                String.format(Locale.FRANCE, "%02dh", (lastHourNum + 1) % 24)
+                val hFmt = if (AppStrings.isEn) "%02d:00" else "%02dh"
+                String.format(AppStrings.locale, hFmt, (lastHourNum + 1) % 24)
             } else {
                 windowSlots.last().hourLabel
             }
@@ -205,14 +225,14 @@ object OutdoorActivityPlanner {
             val bestWindowLabel = if (finalScore >= 40) {
                 "$startHourLabel – $endHourLabel"
             } else {
-                "Peu favorable ($startHourLabel)"
+                AppStrings.tr("Peu favorable ($startHourLabel)", "Unfavorable ($startHourLabel)")
             }
 
             val verdict = when {
-                finalScore >= 80 -> "Excellent"
-                finalScore >= 62 -> "Favorable"
-                finalScore >= 42 -> "Correct"
-                else -> "Déconseillé"
+                finalScore >= 80 -> AppStrings.tr("Excellent", "Excellent")
+                finalScore >= 62 -> AppStrings.tr("Favorable", "Good")
+                finalScore >= 42 -> AppStrings.tr("Correct", "Fair")
+                else -> AppStrings.tr("Déconseillé", "Avoid")
             }
 
             val avgTemp = windowSlots.map { it.temperature }.average()
@@ -237,13 +257,28 @@ object OutdoorActivityPlanner {
                 futureRainLikely = hasRainShortlyAfter(windowSource, bestRange.last)
             )
 
-            val airLabel = if (airQuality.isAvailable) airQuality.levelName else "N/D"
+            val airLabel = if (airQuality.isAvailable) airQuality.levelName else AppStrings.tr("N/D", "N/A")
             val detailMetrics = when (type) {
-                OutdoorActivityType.RUNNING -> "$tempFmt • Pluie $maxRainProb% • Air $airLabel"
-                OutdoorActivityType.CYCLING -> "$tempFmt • Vent $windFmt (raf. $gustFmt) • Pluie $maxRainProb%"
-                OutdoorActivityType.LAUNDRY -> "Humidité $avgHumidity% • Vent $windFmt • Pluie $maxRainProb%"
-                OutdoorActivityType.GARDENING -> "$tempFmt • Pluie $maxRainProb% • Rafales $gustFmt"
-                OutdoorActivityType.PHOTO -> "$tempFmt • Vent $windFmt • Pluie $maxRainProb%"
+                OutdoorActivityType.RUNNING -> AppStrings.tr(
+                    "$tempFmt • Pluie $maxRainProb% • Air $airLabel",
+                    "$tempFmt • Rain $maxRainProb% • Air $airLabel"
+                )
+                OutdoorActivityType.CYCLING -> AppStrings.tr(
+                    "$tempFmt • Vent $windFmt (raf. $gustFmt) • Pluie $maxRainProb%",
+                    "$tempFmt • Wind $windFmt (gusts $gustFmt) • Rain $maxRainProb%"
+                )
+                OutdoorActivityType.LAUNDRY -> AppStrings.tr(
+                    "Humidité $avgHumidity% • Vent $windFmt • Pluie $maxRainProb%",
+                    "Humidity $avgHumidity% • Wind $windFmt • Rain $maxRainProb%"
+                )
+                OutdoorActivityType.GARDENING -> AppStrings.tr(
+                    "$tempFmt • Pluie $maxRainProb% • Rafales $gustFmt",
+                    "$tempFmt • Rain $maxRainProb% • Gusts $gustFmt"
+                )
+                OutdoorActivityType.PHOTO -> AppStrings.tr(
+                    "$tempFmt • Vent $windFmt • Pluie $maxRainProb%",
+                    "$tempFmt • Wind $windFmt • Rain $maxRainProb%"
+                )
             }
 
             val chartStart = (bestStart - 2).coerceIn(0, (windowSource.size - 12).coerceAtLeast(0))
@@ -442,34 +477,94 @@ object OutdoorActivityPlanner {
         futureRainLikely: Boolean
     ): String = when (type) {
         OutdoorActivityType.RUNNING -> when {
-            score >= 80 -> "Créneau optimal entre $windowLabel : température confortable, air respirable et risque de pluie très faible."
-            score >= 60 -> "Bonnes conditions vers $windowLabel malgré ${if (avgTempC < 8) "un air frais" else if (maxGustKmh >= 35) "quelques rafales" else "une météo variable"}."
-            eaqi > 60 -> "Qualité de l'air dégradée (EAQI $eaqi) : limitez l'intensité de l'effort en extérieur."
-            maxRainProb >= 50 -> "Averses probables ($maxRainProb%) : prévoyez une veste déperlante ou déplacez la séance."
-            else -> "Conditions peu clémentes sur les prochaines heures pour courir confortablement."
+            score >= 80 -> AppStrings.tr(
+                "Créneau optimal entre $windowLabel : température confortable, air respirable et risque de pluie très faible.",
+                "Optimal window between $windowLabel: comfortable temperature, clean air, and very low rain risk."
+            )
+            score >= 60 -> AppStrings.tr(
+                "Bonnes conditions vers $windowLabel malgré ${if (avgTempC < 8) "un air frais" else if (maxGustKmh >= 35) "quelques rafales" else "une météo variable"}.",
+                "Good conditions around $windowLabel despite ${if (avgTempC < 8) "cool air" else if (maxGustKmh >= 35) "a few gusts" else "changeable weather"}."
+            )
+            eaqi > 60 -> AppStrings.tr(
+                "Qualité de l'air dégradée (EAQI $eaqi) : limitez l'intensité de l'effort en extérieur.",
+                "Poor air quality (EAQI $eaqi): limit the intensity of outdoor exercise."
+            )
+            maxRainProb >= 50 -> AppStrings.tr(
+                "Averses probables ($maxRainProb%) : prévoyez une veste déperlante ou déplacez la séance.",
+                "Showers likely ($maxRainProb%): bring a water-resistant jacket or reschedule."
+            )
+            else -> AppStrings.tr(
+                "Conditions peu clémentes sur les prochaines heures pour courir confortablement.",
+                "Challenging conditions over the next few hours for a comfortable run."
+            )
         }
         OutdoorActivityType.CYCLING -> when {
-            score >= 80 -> "Fenêtre vélo idéale entre $windowLabel : chaussée sèche et vent maîtrisé."
-            score >= 60 -> "Sortie vélo envisageable vers $windowLabel ; restez attentif aux rafales latérales."
-            maxGustKmh >= 45 -> "Vent soutenu et rafales sensibles : évitez les axes exposés à vélo."
-            else -> "Risque de chaussée humide ou de visibilité réduite : prudence recommandée."
+            score >= 80 -> AppStrings.tr(
+                "Fenêtre vélo idéale entre $windowLabel : chaussée sèche et vent maîtrisé.",
+                "Ideal cycling window between $windowLabel: dry roads and light winds."
+            )
+            score >= 60 -> AppStrings.tr(
+                "Sortie vélo envisageable vers $windowLabel ; restez attentif aux rafales latérales.",
+                "Good cycling window around $windowLabel; watch for occasional crosswinds."
+            )
+            maxGustKmh >= 45 -> AppStrings.tr(
+                "Vent soutenu et rafales sensibles : évitez les axes exposés à vélo.",
+                "Strong winds and gusts: avoid exposed routes by bike."
+            )
+            else -> AppStrings.tr(
+                "Risque de chaussée humide ou de visibilité réduite : prudence recommandée.",
+                "Risk of wet roads or reduced visibility: ride with caution."
+            )
         }
         OutdoorActivityType.LAUNDRY -> when {
-            score >= 80 -> "Séchage rapide dehors entre $windowLabel : air sec ($avgHumidity% hum.) et légère brise ventilée."
-            score >= 60 -> "Séchage extérieur possible entre $windowLabel, rentrez le linge avant la tombée de l'humidité."
-            maxRainProb >= 40 -> "Risque d'averse ($maxRainProb%) : privilégiez un séchage en intérieur aujourd'hui."
-            else -> "Air trop humide ($avgHumidity%) ou frais : séchage lent dehors, préférez l'intérieur."
+            score >= 80 -> AppStrings.tr(
+                "Séchage rapide dehors entre $windowLabel : air sec ($avgHumidity% hum.) et légère brise ventilée.",
+                "Fast outdoor drying between $windowLabel: dry air ($avgHumidity% humidity) and a light breeze."
+            )
+            score >= 60 -> AppStrings.tr(
+                "Séchage extérieur possible entre $windowLabel, rentrez le linge avant la tombée de l'humidité.",
+                "Outdoor drying possible between $windowLabel; bring laundry in before evening dampness."
+            )
+            maxRainProb >= 40 -> AppStrings.tr(
+                "Risque d'averse ($maxRainProb%) : privilégiez un séchage en intérieur aujourd'hui.",
+                "Chance of showers ($maxRainProb%): dry laundry indoors today."
+            )
+            else -> AppStrings.tr(
+                "Air trop humide ($avgHumidity%) ou frais : séchage lent dehors, préférez l'intérieur.",
+                "Air too humid ($avgHumidity%) or cool: slow drying outdoors, better inside."
+            )
         }
         OutdoorActivityType.GARDENING -> when {
-            score >= 80 && !futureRainLikely -> "Fenêtre sèche durable entre $windowLabel : parfait pour le jardinage ou le lavage auto."
-            score >= 60 && futureRainLikely -> "Jardinage OK vers $windowLabel, mais pluie attendue ensuite (reportez le lavage auto)."
-            score >= 60 -> "Créneau exploitable vers $windowLabel pour les travaux extérieurs courants."
-            else -> "Conditions humides ou venteuses peu propices au jardinage et à l'entretien extérieur."
+            score >= 80 && !futureRainLikely -> AppStrings.tr(
+                "Fenêtre sèche durable entre $windowLabel : parfait pour le jardinage ou le lavage auto.",
+                "Long dry window between $windowLabel: great for gardening or washing the car."
+            )
+            score >= 60 && futureRainLikely -> AppStrings.tr(
+                "Jardinage OK vers $windowLabel, mais pluie attendue ensuite (reportez le lavage auto).",
+                "Gardening OK around $windowLabel, but rain expected later (skip the car wash)."
+            )
+            score >= 60 -> AppStrings.tr(
+                "Créneau exploitable vers $windowLabel pour les travaux extérieurs courants.",
+                "Usable window around $windowLabel for routine outdoor chores."
+            )
+            else -> AppStrings.tr(
+                "Conditions humides ou venteuses peu propices au jardinage et à l'entretien extérieur.",
+                "Wet or windy conditions are unfavorable for gardening and outdoor maintenance."
+            )
         }
         OutdoorActivityType.PHOTO -> when {
-            score >= 80 -> "Lumière et ciel très favorables vers $windowLabel pour une balade ou des clichés lumineux."
-            score >= 60 -> "Jolie fenêtre de sortie vers $windowLabel avec un ciel nuancé."
-            else -> "Ciel bouché ou précipitations limitant le contraste et la luminosité extérieure."
+            score >= 80 -> AppStrings.tr(
+                "Lumière et ciel très favorables vers $windowLabel pour une balade ou des clichés lumineux.",
+                "Great light and sky conditions around $windowLabel for a walk or photography."
+            )
+            score >= 60 -> AppStrings.tr(
+                "Jolie fenêtre de sortie vers $windowLabel avec un ciel nuancé.",
+                "Nice outing window around $windowLabel with varied skies."
+            )
+            else -> AppStrings.tr(
+                "Ciel bouché ou précipitations limitant le contraste et la luminosité extérieure.",
+                "Overcast skies or precipitation limiting contrast and natural light."
+            )
         }
     }
 }
@@ -501,7 +596,8 @@ fun OutdoorActivityPlannerCard(
     val units = LocalWeatherUnits.current
     val haptic = LocalHapticFeedback.current
 
-    val plan = remember(hourly, current, airQuality, todayForecast, units) {
+    val isEn = isEnglish()
+    val plan = remember(hourly, current, airQuality, todayForecast, units, isEn) {
         OutdoorActivityPlanner.compute(hourly, current, airQuality, todayForecast, units)
     }
 
@@ -572,7 +668,7 @@ fun OutdoorActivityPlannerCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Créneaux & Activités (12h)",
+                            text = tr("Créneaux & Activités (12h)", "Activity Windows (12h)"),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
@@ -580,7 +676,10 @@ fun OutdoorActivityPlannerCard(
                             color = ext.textPrimary
                         )
                         Text(
-                            text = "Meilleur créneau horaire calculé en temps réel",
+                            text = tr(
+                                "Meilleur créneau horaire calculé en temps réel",
+                                "Best hourly window computed in real time"
+                            ),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = ext.textSecondary
                         )
@@ -597,7 +696,7 @@ fun OutdoorActivityPlannerCard(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "Top : ${best.type.shortLabel}",
+                            text = tr("Top : ", "Top: ") + best.type.localizedShortLabel(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
@@ -644,12 +743,12 @@ fun OutdoorActivityPlannerCard(
                     ) {
                         Icon(
                             imageVector = activityIcon(rec.type),
-                            contentDescription = rec.type.fullTitle,
+                            contentDescription = rec.type.localizedFullTitle(),
                             tint = if (isSelected) chipScoreColor else ext.textSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         AutoResizedText(
-                            text = rec.type.shortLabel,
+                            text = rec.type.localizedShortLabel(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 10.sp
@@ -752,7 +851,7 @@ fun OutdoorActivityPlannerCard(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = rec.type.fullTitle,
+                                    text = rec.type.localizedFullTitle(),
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp
@@ -793,7 +892,7 @@ fun OutdoorActivityPlannerCard(
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Text(
-                                    text = "Meilleur créneau : ${rec.bestWindowLabel}",
+                                    text = tr("Meilleur créneau : ", "Best window: ") + rec.bestWindowLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp

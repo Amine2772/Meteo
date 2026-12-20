@@ -47,16 +47,16 @@ object AppShortcutsHelper {
         specs.add(
             ShortcutSpec(
                 id = "shortcut_radar",
-                shortLabel = "Radar Pluie",
-                longLabel = "Ouvrir le radar de précipitations",
+                shortLabel = AppStrings.tr("Radar Pluie", "Rain Radar"),
+                longLabel = AppStrings.tr("Ouvrir le radar de précipitations", "Open live precipitation radar"),
                 sectionKey = AppNavigationBus.SECTION_RADAR
             )
         )
         specs.add(
             ShortcutSpec(
                 id = "shortcut_astro",
-                shortLabel = "Ciel Nocturne",
-                longLabel = "Conditions Astro, Voie lactée & Bortle",
+                shortLabel = AppStrings.tr("Ciel Nocturne", "Night Sky"),
+                longLabel = AppStrings.tr("Conditions Astro, Voie lactée & Bortle", "Astro, Milky Way & Bortle conditions"),
                 sectionKey = AppNavigationBus.SECTION_ASTRO
             )
         )
@@ -68,15 +68,15 @@ object AppShortcutsHelper {
                 val tempLabel = report?.let {
                     WeatherFormatters.formatTemperature(it.current.temperature, units.temperature)
                 }
-                val shortLabel = if (tempLabel != null) "${city.name} • $tempLabel" else city.name
+                val shortLabel = if (tempLabel != null) "${city.localizedDisplayName()} • $tempLabel" else city.localizedDisplayName()
                 specs.add(
                     ShortcutSpec(
                         id = "shortcut_city_${city.id}",
                         shortLabel = shortLabel.take(24),
                         longLabel = if (tempLabel != null) {
-                            "${city.name} ($tempLabel)"
+                            "${city.localizedDisplayName()} ($tempLabel)"
                         } else {
-                            "Météo ${city.name}"
+                            AppStrings.tr("Météo ${city.localizedDisplayName()}", "${city.localizedDisplayName()} weather")
                         },
                         cityId = city.id
                     )

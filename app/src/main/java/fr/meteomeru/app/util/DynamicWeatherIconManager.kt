@@ -75,6 +75,30 @@ enum class WeatherIconType(
         emoji = "❄️"
     );
 
+    fun localizedDisplayName(): String = when (this) {
+        DEFAULT -> AppStrings.tr("Météo Signature", "Signature Weather")
+        SUNNY -> AppStrings.tr("Plein Soleil", "Bright Sun")
+        NIGHT_CLEAR -> AppStrings.tr("Nuit Claire", "Clear Night")
+        NIGHT_CLOUDY -> AppStrings.tr("Nuit Nuageuse", "Cloudy Night")
+        NIGHT_RAINY -> AppStrings.tr("Nuit Pluvieuse", "Rainy Night")
+        CLOUDY -> AppStrings.tr("Ciel Couvert", "Overcast Sky")
+        RAINY -> AppStrings.tr("Temps Pluvieux", "Rainy Weather")
+        STORMY -> AppStrings.tr("Temps Orageux", "Stormy Weather")
+        SNOWY -> AppStrings.tr("Temps Hivernal", "Winter Snow")
+    }
+
+    fun localizedDescription(): String = when (this) {
+        DEFAULT -> AppStrings.tr("Soleil satiné & nuage blanc givré", "Satin sun & frosted white cloud")
+        SUNNY -> AppStrings.tr("Soleil radieux et ciel azur pur", "Radiant sun & pure azure sky")
+        NIGHT_CLEAR -> AppStrings.tr("Croissant champagne et ciel étoilé", "Champagne crescent & starry sky")
+        NIGHT_CLOUDY -> AppStrings.tr("Lune nacrée et nuage argenté", "Pearlescent moon & silver cloud")
+        NIGHT_RAINY -> AppStrings.tr("Lune voilée et averse nocturne", "Veiled moon & night shower")
+        CLOUDY -> AppStrings.tr("Nuages argentés et atmosphère ardoise", "Silver clouds & slate atmosphere")
+        RAINY -> AppStrings.tr("Nuage d'averse et gouttes d'eau cyan", "Rain cloud & cyan droplets")
+        STORMY -> AppStrings.tr("Ciel d'orage et éclair électrique doré", "Storm sky & golden lightning bolt")
+        SNOWY -> AppStrings.tr("Nuage polaire et flocons de givre", "Polar cloud & frost snowflakes")
+    }
+
     companion object {
         fun fromWeatherCode(weatherCode: Int, isDay: Boolean = true): WeatherIconType {
             return when (weatherCode) {

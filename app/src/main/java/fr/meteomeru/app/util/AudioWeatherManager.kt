@@ -44,7 +44,16 @@ enum class AudioPlaybackStatus(val label: String) {
     DUCKED("Volume atténué (AudioFocus)"),
     PAUSED_FOCUS("En pause (AudioFocus)"),
     PAUSED_BACKGROUND("En pause (arrière-plan)"),
-    ERROR("Indisponible")
+    ERROR("Indisponible");
+
+    fun localizedLabel(): String = when (this) {
+        IDLE -> AppStrings.tr("En veille", "Standby")
+        PLAYING -> AppStrings.tr("Lecture 4 couches • 44,1 kHz", "Playing 4 layers • 44.1 kHz")
+        DUCKED -> AppStrings.tr("Volume atténué (AudioFocus)", "Ducked (AudioFocus)")
+        PAUSED_FOCUS -> AppStrings.tr("En pause (AudioFocus)", "Paused (AudioFocus)")
+        PAUSED_BACKGROUND -> AppStrings.tr("En pause (arrière-plan)", "Paused (background)")
+        ERROR -> AppStrings.tr("Indisponible", "Unavailable")
+    }
 }
 
 /**
@@ -55,7 +64,15 @@ enum class AtmosphericBedType(val label: String) {
     MILD_NIGHT_CRICKETS("Nuit douce • Grillons discrets"),
     DRY_MILD_DAY("Air extérieur apaisant"),
     FOG_MIST_HUSH("Brume ouatée"),
-    WINTER_SNOW_HUSH("Silence neigeux feutré")
+    WINTER_SNOW_HUSH("Silence neigeux feutré");
+
+    fun localizedLabel(): String = when (this) {
+        COOL_NIGHT_AIR -> AppStrings.tr("Nuit fraîche • Air calme", "Cool night • Calm air")
+        MILD_NIGHT_CRICKETS -> AppStrings.tr("Nuit douce • Grillons discrets", "Mild night • Gentle crickets")
+        DRY_MILD_DAY -> AppStrings.tr("Air extérieur apaisant", "Soothing outdoor air")
+        FOG_MIST_HUSH -> AppStrings.tr("Brume ouatée", "Muffled mist")
+        WINTER_SNOW_HUSH -> AppStrings.tr("Silence neigeux feutré", "Hushed snowy stillness")
+    }
 }
 
 /**
@@ -67,7 +84,16 @@ enum class PrecipitationAudioType(val label: String) {
     RAIN("Pluie régulière"),
     HEAVY_RAIN("Pluie battante"),
     SLEET_HAIL("Grésil / Grêle"),
-    SNOW("Neige feutrée")
+    SNOW("Neige feutrée");
+
+    fun localizedLabel(): String = when (this) {
+        NONE -> AppStrings.tr("Sec", "Dry")
+        DRIZZLE -> AppStrings.tr("Bruine fine", "Light drizzle")
+        RAIN -> AppStrings.tr("Pluie régulière", "Steady rain")
+        HEAVY_RAIN -> AppStrings.tr("Pluie battante", "Heavy rain")
+        SLEET_HAIL -> AppStrings.tr("Grésil / Grêle", "Sleet / Hail")
+        SNOW -> AppStrings.tr("Neige feutrée", "Soft snow")
+    }
 }
 
 /**
@@ -120,49 +146,58 @@ data class SoundscapeMixProfile(
 
         when (precipType) {
             PrecipitationAudioType.NONE -> {
-                parts += bedType.label
+                parts += bedType.localizedLabel()
             }
             PrecipitationAudioType.SNOW -> {
                 parts += if (precipitationMm >= 0.1) {
-                    "Neige ${formatFrenchDecimal(precipitationMm)} mm/h"
+                    AppStrings.tr(
+                        "Neige ${formatFrenchDecimal(precipitationMm)} mm/h",
+                        "Snow ${String.format(AppStrings.locale, "%.1f", precipitationMm)} mm/h"
+                    )
                 } else {
-                    precipType.label
+                    precipType.localizedLabel()
                 }
             }
             PrecipitationAudioType.SLEET_HAIL -> {
                 parts += if (precipitationMm >= 0.1) {
-                    "Grésil ${formatFrenchDecimal(precipitationMm)} mm/h"
+                    AppStrings.tr(
+                        "Grésil ${formatFrenchDecimal(precipitationMm)} mm/h",
+                        "Sleet ${String.format(AppStrings.locale, "%.1f", precipitationMm)} mm/h"
+                    )
                 } else {
-                    precipType.label
+                    precipType.localizedLabel()
                 }
             }
             PrecipitationAudioType.DRIZZLE,
             PrecipitationAudioType.RAIN,
             PrecipitationAudioType.HEAVY_RAIN -> {
                 parts += if (precipitationMm >= 0.1) {
-                    "Pluie ${formatFrenchDecimal(precipitationMm)} mm/h"
+                    AppStrings.tr(
+                        "Pluie ${formatFrenchDecimal(precipitationMm)} mm/h",
+                        "Rain ${String.format(AppStrings.locale, "%.1f", precipitationMm)} mm/h"
+                    )
                 } else {
-                    precipType.label
+                    precipType.localizedLabel()
                 }
             }
         }
 
         if (birdsEnabled) {
-            parts += "Oiseaux discrets"
+            parts += AppStrings.tr("Oiseaux discrets", "Gentle birds")
         }
 
         val windRound = windSpeedKmh.roundToInt().coerceAtLeast(0)
         val gustRound = windGustsKmh.roundToInt().coerceAtLeast(windRound)
         when {
-            gustRound >= 35 -> parts += "Rafales $gustRound km/h"
-            windRound >= 1 -> parts += "Vent $windRound km/h"
+            gustRound >= 35 -> parts += AppStrings.tr("Rafales $gustRound km/h", "Gusts $gustRound km/h")
+            windRound >= 1 -> parts += AppStrings.tr("Vent $windRound km/h", "Wind $windRound km/h")
         }
 
         if (thunderEnabled) {
-            parts += "Orage"
+            parts += AppStrings.tr("Orage", "Storm")
         }
 
-        parts += acousticsMode.label
+        parts += acousticsMode.localizedLabel()
         return parts.joinToString(" • ")
     }
 

@@ -2,6 +2,7 @@ package fr.meteomeru.app.data.api
 
 import android.content.Context
 import com.squareup.moshi.Moshi
+import fr.meteomeru.app.util.AppStrings
 import okhttp3.Cache
 import okhttp3.Call
 import okhttp3.Callback
@@ -541,7 +542,7 @@ object NoaaSpaceWeatherService {
                     solarWindSpeedKms = solarWindSpeed ?: 0,
                     geomagStatus = status,
                     auroraBortle4Alert = latestKp >= 6.0,
-                    sourceLabel = "NOAA SWPC (Direct)",
+                    sourceLabel = AppStrings.tr("NOAA SWPC (Direct)", "NOAA SWPC (Live)"),
                     isLiveData = true,
                     observedTimeUtc = observedUtc
                 )
@@ -562,14 +563,14 @@ object NoaaSpaceWeatherService {
     }
 
     fun formatGeomagStatus(kp: Double): String = when {
-        kp >= 9.0 -> "Tempête extrême (G5)"
-        kp >= 8.0 -> "Tempête sévère (G4)"
-        kp >= 7.0 -> "Tempête forte (G3)"
-        kp >= 6.0 -> "Tempête modérée (G2)"
-        kp >= 5.0 -> "Tempête mineure (G1)"
-        kp >= 4.0 -> "Activité géomagnétique (G0)"
-        kp >= 3.0 -> "Instable (G0)"
-        else -> "Calme (G0)"
+        kp >= 9.0 -> AppStrings.tr("Tempête extrême (G5)", "Extreme storm (G5)")
+        kp >= 8.0 -> AppStrings.tr("Tempête sévère (G4)", "Severe storm (G4)")
+        kp >= 7.0 -> AppStrings.tr("Tempête forte (G3)", "Strong storm (G3)")
+        kp >= 6.0 -> AppStrings.tr("Tempête modérée (G2)", "Moderate storm (G2)")
+        kp >= 5.0 -> AppStrings.tr("Tempête mineure (G1)", "Minor storm (G1)")
+        kp >= 4.0 -> AppStrings.tr("Activité géomagnétique (G0)", "Active geomagnetic (G0)")
+        kp >= 3.0 -> AppStrings.tr("Instable (G0)", "Unsettled (G0)")
+        else -> AppStrings.tr("Calme (G0)", "Quiet (G0)")
     }
 }
 

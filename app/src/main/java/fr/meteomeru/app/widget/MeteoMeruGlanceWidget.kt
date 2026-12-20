@@ -44,6 +44,7 @@ import fr.meteomeru.app.data.local.AppDatabase
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.repository.WeatherRepository
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.AppThemeMode
 import fr.meteomeru.app.util.CityFavoritesManager
 import fr.meteomeru.app.util.WeatherPreferencesManager
@@ -132,7 +133,7 @@ private fun WidgetCardContent(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Météo Méru",
+                    text = AppStrings.appName,
                     style = TextStyle(
                         color = textPrimary,
                         fontSize = 15.sp,
@@ -141,7 +142,7 @@ private fun WidgetCardContent(
                 )
                 Spacer(modifier = GlanceModifier.height(4.dp))
                 Text(
-                    text = "Ouvrir l'app pour synchroniser",
+                    text = AppStrings.tr("Ouvrir l'app pour synchroniser", "Open the app to sync"),
                     style = TextStyle(
                         color = textSecondary,
                         fontSize = 11.5.sp
@@ -179,7 +180,7 @@ private fun WidgetCardContent(
                             modifier = GlanceModifier
                                 .cornerRadius(8.dp)
                                 .background(bgChip)
-                                .semantics { contentDescription = "Actualiser la météo" }
+                                .semantics { contentDescription = AppStrings.tr("Actualiser la météo", "Refresh weather") }
                                 .clickable(actionRunCallback<RefreshWeatherWidgetAction>())
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                             contentAlignment = Alignment.Center
@@ -250,13 +251,13 @@ private fun WidgetCardContent(
                             modifier = GlanceModifier
                                 .cornerRadius(12.dp)
                                 .background(bgChip)
-                                .semantics { contentDescription = "Actualiser la météo" }
+                                .semantics { contentDescription = AppStrings.tr("Actualiser la météo", "Refresh weather") }
                                 .clickable(actionRunCallback<RefreshWeatherWidgetAction>())
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "↻ ${snapshot.lastUpdated.ifBlank { "MAJ" }}",
+                                text = "↻ ${snapshot.lastUpdated.ifBlank { AppStrings.tr("MAJ", "UPD") }}",
                                 style = TextStyle(
                                     color = accentCyan,
                                     fontSize = 10.5.sp,
@@ -295,7 +296,7 @@ private fun WidgetCardContent(
                                 maxLines = 1
                             )
                             Text(
-                                text = "Vent $windStr",
+                                text = AppStrings.tr("Vent $windStr", "Wind $windStr"),
                                 style = TextStyle(
                                     color = textSecondary,
                                     fontSize = 11.sp

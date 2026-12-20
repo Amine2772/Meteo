@@ -66,7 +66,10 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.roundedCardSurface
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherUnits
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -153,32 +156,38 @@ object PollenHealthAnalyzer {
         val taxa = listOf(
             buildTaxonReading(
                 id = "grass",
-                nameFr = "Graminées",
-                simpleCategory = "Herbes & prés",
+                nameFr = AppStrings.tr("Graminées", "Grass"),
+                simpleCategory = AppStrings.tr("Herbes & prés", "Grasses & meadows"),
                 grains = grassGrains,
                 isMeasured = airQuality.grassPollen != null,
                 lowThreshold = 4.0,
                 modThreshold = 18.0,
                 highThreshold = 50.0,
                 veryHighThreshold = 100.0,
-                simpleExplanation = "Pollen majeur du « rhume des foins » (prairies, herbes et jardins, pic mai-juillet)."
+                simpleExplanation = AppStrings.tr(
+                    "Pollen majeur du « rhume des foins » (prairies, herbes et jardins, pic mai-juillet).",
+                    "Primary cause of hay fever (meadows, lawns, and gardens; peak May–July)."
+                )
             ),
             buildTaxonReading(
                 id = "birch",
-                nameFr = "Bouleau",
-                simpleCategory = "Arbres & Parcs",
+                nameFr = AppStrings.tr("Bouleau", "Birch"),
+                simpleCategory = AppStrings.tr("Arbres & Parcs", "Trees & parks"),
                 grains = birchGrains,
                 isMeasured = airQuality.birchPollen != null,
                 lowThreshold = 8.0,
                 modThreshold = 35.0,
                 highThreshold = 90.0,
                 veryHighThreshold = 180.0,
-                simpleExplanation = "Très allergisant au printemps (mars-mai) près des parcs et zones boisées."
+                simpleExplanation = AppStrings.tr(
+                    "Très allergisant au printemps (mars-mai) près des parcs et zones boisées.",
+                    "Highly allergenic in spring (March–May) near parks and wooded areas."
+                )
             ),
             buildTaxonReading(
                 id = "ragweed",
-                nameFr = "Ambroisie",
-                simpleCategory = "Plantes d'été",
+                nameFr = AppStrings.tr("Ambroisie", "Ragweed"),
+                simpleCategory = AppStrings.tr("Plantes d'été", "Summer weeds"),
                 grains = ragweedGrains,
                 isMeasured = airQuality.ragweedPollen != null,
                 lowThreshold = 1.5,
@@ -186,15 +195,21 @@ object PollenHealthAnalyzer {
                 highThreshold = 15.0,
                 veryHighThreshold = 40.0,
                 simpleExplanation = if (isOutOfSummerHerbSeason) {
-                    "Hors saison de pollinisation (active principalement en août et septembre)."
+                    AppStrings.tr(
+                        "Hors saison de pollinisation (active principalement en août et septembre).",
+                        "Off-season (mainly active in August and September)."
+                    )
                 } else {
-                    "Très allergisant en fin d'été (août-septembre), même à faible concentration."
+                    AppStrings.tr(
+                        "Très allergisant en fin d'été (août-septembre), même à faible concentration.",
+                        "Highly allergenic in late summer (August–September), even at low levels."
+                    )
                 }
             ),
             buildTaxonReading(
                 id = "mugwort",
-                nameFr = "Armoise",
-                simpleCategory = "Herbes d'été",
+                nameFr = AppStrings.tr("Armoise", "Mugwort"),
+                simpleCategory = AppStrings.tr("Herbes d'été", "Summer herbs"),
                 grains = mugwortGrains,
                 isMeasured = airQuality.mugwortPollen != null,
                 lowThreshold = 3.0,
@@ -202,91 +217,171 @@ object PollenHealthAnalyzer {
                 highThreshold = 30.0,
                 veryHighThreshold = 60.0,
                 simpleExplanation = if (isOutOfSummerHerbSeason) {
-                    "Hors saison de pollinisation (active principalement de juillet à septembre)."
+                    AppStrings.tr(
+                        "Hors saison de pollinisation (active principalement de juillet à septembre).",
+                        "Off-season (mainly active from July to September)."
+                    )
                 } else {
-                    "Plante des chemins et bords de champs, active de juillet à septembre."
+                    AppStrings.tr(
+                        "Plante des chemins et bords de champs, active de juillet à septembre.",
+                        "Common along paths and field edges, active from July to September."
+                    )
                 }
             ),
             buildTaxonReading(
                 id = "alder",
-                nameFr = "Aulne",
-                simpleCategory = "Arbres précoces",
+                nameFr = AppStrings.tr("Aulne", "Alder"),
+                simpleCategory = AppStrings.tr("Arbres précoces", "Early trees"),
                 grains = alderGrains,
                 isMeasured = airQuality.alderPollen != null,
                 lowThreshold = 10.0,
                 modThreshold = 40.0,
                 highThreshold = 100.0,
                 veryHighThreshold = 200.0,
-                simpleExplanation = "Parmi les premiers pollens de l'année en fin d'hiver (janvier-mars)."
+                simpleExplanation = AppStrings.tr(
+                    "Parmi les premiers pollens de l'année en fin d'hiver (janvier-mars).",
+                    "Among the first pollens of the year in late winter (January–March)."
+                )
             ),
             buildTaxonReading(
                 id = "olive_ash",
-                nameFr = "Olivier",
-                simpleCategory = "Arbres méditerranéens",
+                nameFr = AppStrings.tr("Olivier", "Olive"),
+                simpleCategory = AppStrings.tr("Arbres méditerranéens", "Mediterranean trees"),
                 grains = oliveAshGrains,
                 isMeasured = airQuality.olivePollen != null,
                 lowThreshold = 10.0,
                 modThreshold = 45.0,
                 highThreshold = 110.0,
                 veryHighThreshold = 220.0,
-                simpleExplanation = "Surtout présent dans les régions méditerranéennes au printemps (avril-juin)."
+                simpleExplanation = AppStrings.tr(
+                    "Surtout présent dans les régions méditerranéennes au printemps (avril-juin).",
+                    "Mainly present in Mediterranean regions during spring (April–June)."
+                )
             )
         )
 
-        val eyesSummary = "Les Yeux : pourquoi ça pique et ça pleure ?"
-        val eyesSymptoms = listOf(
-            "Le pollen se colle sur l'humidité de l'œil : les yeux piquent, grattent, deviennent rouges ou pleurent tout seuls pour essayer de se rincer.",
-            "Conseil simple : évitez de vous frotter les yeux (ça écrase le pollen et gratte encore plus), rincez-les plutôt à l'eau claire ou au sérum."
+        val eyesSummary = AppStrings.tr(
+            "Les Yeux : pourquoi ça pique et ça pleure ?",
+            "Eyes: why do they itch and water?"
         )
-
-        val respiratorySummary = "Le Nez & la Gorge : pourquoi on éternue ?"
-        val respiratorySymptoms = listOf(
-            "Le nez sert de filtre : dès qu'il capte du pollen, il déclenche des éternuements en série, le nez qui coule clair ou qui se bouche.",
-            "Le fond de la gorge et le palais peuvent chatouiller, avec parfois une petite toux sèche quand on respire fort dehors."
-        )
-
-        val bodySummary = "Le Corps & la Forme : pourquoi ça fatigue ?"
-        val bodySymptoms = listOf(
-            "Quand le corps se défend contre les allergènes, il dépense de l'énergie : on peut ressentir un vrai « coup de barre » ou avoir la tête lourde.",
-            "Le nez bouché la nuit gêne aussi le sommeil, ce qui donne l'impression d'être moins reposé au réveil."
-        )
-
-        val bestVentilation = when {
-            isRainingNow -> "Maintenant (la pluie nettoie l'air)"
-            current.isDay -> "Tôt le matin (avant 9h) ou le soir (après 20h30)"
-            else -> "Maintenant (air nocturne calme)"
+        val eyesSymptoms = if (AppStrings.isEn) {
+            listOf(
+                "Pollen sticks to eye moisture: eyes can sting, itch, redden, or water to flush it out.",
+                "Simple tip: avoid rubbing your eyes (it spreads pollen and worsens irritation); rinse with clean water or saline drops instead."
+            )
+        } else {
+            listOf(
+                "Le pollen se colle sur l'humidité de l'œil : les yeux piquent, grattent, deviennent rouges ou pleurent tout seuls pour essayer de se rincer.",
+                "Conseil simple : évitez de vous frotter les yeux (ça écrase le pollen et gratte encore plus), rincez-les plutôt à l'eau claire ou au sérum."
+            )
         }
 
-        val simpleTips = listOf(
-            "Portez des lunettes dehors par temps venteux : elles font écran et protègent vos yeux des allergènes.",
-            "Rincez vos cheveux le soir avant de dormir en période pollinique.",
-            "Aérez la maison au bon moment : $bestVentilation.",
-            "Si vos yeux grattent, quelques gouttes de sérum physiologique frais soulagent immédiatement."
+        val respiratorySummary = AppStrings.tr(
+            "Le Nez & la Gorge : pourquoi on éternue ?",
+            "Nose & Throat: why do we sneeze?"
         )
+        val respiratorySymptoms = if (AppStrings.isEn) {
+            listOf(
+                "Your nose acts as a filter: when it traps pollen, it triggers repeated sneezing, a runny nose, or congestion.",
+                "The back of the throat and palate may tickle, sometimes with a dry cough when breathing hard outdoors."
+            )
+        } else {
+            listOf(
+                "Le nez sert de filtre : dès qu'il capte du pollen, il déclenche des éternuements en série, le nez qui coule clair ou qui se bouche.",
+                "Le fond de la gorge et le palais peuvent chatouiller, avec parfois une petite toux sèche quand on respire fort dehors."
+            )
+        }
+
+        val bodySummary = AppStrings.tr(
+            "Le Corps & la Forme : pourquoi ça fatigue ?",
+            "Body & Energy: why does it cause fatigue?"
+        )
+        val bodySymptoms = if (AppStrings.isEn) {
+            listOf(
+                "When your body reacts to allergens, it expends energy, leaving you feeling sluggish or foggy-headed.",
+                "Nasal congestion at night also disrupts sleep, making you feel less rested in the morning."
+            )
+        } else {
+            listOf(
+                "Quand le corps se défend contre les allergènes, il dépense de l'énergie : on peut ressentir un vrai « coup de barre » ou avoir la tête lourde.",
+                "Le nez bouché la nuit gêne aussi le sommeil, ce qui donne l'impression d'être moins reposé au réveil."
+            )
+        }
+
+        val bestVentilation = when {
+            isRainingNow -> AppStrings.tr("Maintenant (la pluie nettoie l'air)", "Now (rain is washing the air)")
+            current.isDay -> AppStrings.tr(
+                "Tôt le matin (avant 9h) ou le soir (après 20h30)",
+                "Early morning (before 9 AM) or evening (after 8:30 PM)"
+            )
+            else -> AppStrings.tr("Maintenant (air nocturne calme)", "Now (calm night air)")
+        }
+
+        val simpleTips = if (AppStrings.isEn) {
+            listOf(
+                "Wear sunglasses outdoors on windy days: they act as a shield to protect your eyes.",
+                "Rinse your hair in the evening before bed during pollen season.",
+                "Air out your home at the best time: $bestVentilation.",
+                "If your eyes itch, a few cool saline eye drops provide quick relief."
+            )
+        } else {
+            listOf(
+                "Portez des lunettes dehors par temps venteux : elles font écran et protègent vos yeux des allergènes.",
+                "Rincez vos cheveux le soir avant de dormir en période pollinique.",
+                "Aérez la maison au bon moment : $bestVentilation.",
+                "Si vos yeux grattent, quelques gouttes de sérum physiologique frais soulagent immédiatement."
+            )
+        }
 
         if (!hasNonNullCams) {
             val outOfCoverageTitle = if (!isInCamsEuropeZone) {
-                "Données polliniques non couvertes hors Europe (${city.name})"
+                AppStrings.tr(
+                    "Données polliniques non couvertes hors Europe (${city.name})",
+                    "Pollen data not covered outside Europe (${city.name})"
+                )
             } else {
-                "Données polliniques momentanément indisponibles pour ${city.name}"
+                AppStrings.tr(
+                    "Données polliniques momentanément indisponibles pour ${city.name}",
+                    "Pollen data temporarily unavailable for ${city.name}"
+                )
             }
             val outOfCoverageExplain = if (!isInCamsEuropeZone) {
-                "Le modèle Copernicus CAMS (Open-Meteo) ne fournit les concentrations polliniques que sur la zone européenne. Aucune valeur estimée n'est inventée pour éviter toute information erronée."
+                AppStrings.tr(
+                    "Le modèle Copernicus CAMS (Open-Meteo) ne fournit les concentrations polliniques que sur la zone européenne. Aucune valeur estimée n'est inventée pour éviter toute information erronée.",
+                    "The Copernicus CAMS model (Open-Meteo) only covers pollen concentrations within Europe. No estimated values are fabricated."
+                )
             } else {
-                "Le flux aérobiologique Copernicus CAMS (Open-Meteo) n'a pas renvoyé de mesure pour cet emplacement ou est actuellement hors saison."
+                AppStrings.tr(
+                    "Le flux aérobiologique Copernicus CAMS (Open-Meteo) n'a pas renvoyé de mesure pour cet emplacement ou est actuellement hors saison.",
+                    "The Copernicus CAMS aerobiological feed (Open-Meteo) returned no reading for this location or it is currently off-season."
+                )
             }
             return PollenSituationAssessment(
                 overallRaepIndex = 0,
-                overallRiskLabel = "Indisponible",
+                overallRiskLabel = AppStrings.tr("Indisponible", "Unavailable"),
                 overallColor = Color(0xFF94A3B8),
-                dominantAllergenName = if (!isInCamsEuropeZone) "Hors zone Europe" else "Indisponible",
+                dominantAllergenName = if (!isInCamsEuropeZone) {
+                    AppStrings.tr("Hors zone Europe", "Outside Europe")
+                } else {
+                    AppStrings.tr("Indisponible", "Unavailable")
+                },
                 dominantGrains = 0.0,
                 isLiveCamsData = false,
-                sourceName = if (!isInCamsEuropeZone) "Hors zone CAMS Europe" else "Copernicus CAMS (indisponible)",
-                sourceSubtitle = if (!isInCamsEuropeZone) {
-                    "Couverture Copernicus CAMS limitée à l'Europe (Open-Meteo)"
+                sourceName = if (!isInCamsEuropeZone) {
+                    AppStrings.tr("Hors zone CAMS Europe", "Outside CAMS Europe")
                 } else {
-                    "Modèle aérobiologique européen Copernicus CAMS via Open-Meteo"
+                    AppStrings.tr("Copernicus CAMS (indisponible)", "Copernicus CAMS (unavailable)")
+                },
+                sourceSubtitle = if (!isInCamsEuropeZone) {
+                    AppStrings.tr(
+                        "Couverture Copernicus CAMS limitée à l'Europe (Open-Meteo)",
+                        "Copernicus CAMS coverage limited to Europe (Open-Meteo)"
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Modèle aérobiologique européen Copernicus CAMS via Open-Meteo",
+                        "European Copernicus CAMS aerobiological model via Open-Meteo"
+                    )
                 },
                 taxa = taxa,
                 situationHeadline = outOfCoverageTitle,
@@ -315,39 +410,81 @@ object PollenHealthAnalyzer {
         }
 
         val (overallLabel, overallColor) = when {
-            maxTaxonRaep == 0 -> "Nul" to Color(0xFF10B981)
-            overallRaep == 1 -> "Faible" to Color(0xFF10B981)
-            overallRaep == 2 -> "Modéré" to Color(0xFF38BDF8)
-            overallRaep == 3 -> "Moyen" to Color(0xFFFBBF24)
-            overallRaep == 4 -> "Élevé" to Color(0xFFF97316)
-            else -> "Très élevé" to Color(0xFFEF4444)
+            maxTaxonRaep == 0 -> AppStrings.tr("Nul", "None") to Color(0xFF10B981)
+            overallRaep == 1 -> AppStrings.tr("Faible", "Low") to Color(0xFF10B981)
+            overallRaep == 2 -> AppStrings.tr("Modéré", "Moderate") to Color(0xFF38BDF8)
+            overallRaep == 3 -> AppStrings.tr("Moyen", "Medium") to Color(0xFFFBBF24)
+            overallRaep == 4 -> AppStrings.tr("Élevé", "High") to Color(0xFFF97316)
+            else -> AppStrings.tr("Très élevé", "Very high") to Color(0xFFEF4444)
         }
 
         val isAmplifiedByPollution = hasPollutionAmplification && rawOverallRaep in 2..4
         val situationHeadline = when {
-            isThunderstorm && maxTaxonRaep >= 2 -> "Temps orageux à ${city.name} : l'humidité fragmente le pollen en fines particules"
-            isRainingNow && maxTaxonRaep >= 1 -> "Bonne nouvelle à ${city.name} : la pluie plaque les grains de pollen au sol"
-            isAmplifiedByPollution -> "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5) : gêne amplifiée à ${city.name}"
-            overallRaep >= 4 -> "Forte concentration de pollen à ${city.name} (${dominantTaxon.nameFr})"
-            overallRaep == 3 -> "Présence notable de pollen à ${city.name} : gêne possible si vous êtes sensible"
-            overallRaep == 2 -> "Niveau de pollen modéré à ${city.name} : air plutôt calme sauf pour les personnes très allergiques"
-            isWinterOffSeason -> "Hors saison pollinique à ${city.name} : concentration mesurée nulle à très faible"
-            else -> "Très peu de pollen détecté à ${city.name} aujourd'hui"
+            isThunderstorm && maxTaxonRaep >= 2 -> AppStrings.tr(
+                "Temps orageux à ${city.name} : l'humidité fragmente le pollen en fines particules",
+                "Stormy weather in ${city.name}: humidity breaks pollen into finer particles"
+            )
+            isRainingNow && maxTaxonRaep >= 1 -> AppStrings.tr(
+                "Bonne nouvelle à ${city.name} : la pluie plaque les grains de pollen au sol",
+                "Good news in ${city.name}: rain settles pollen grains to the ground"
+            )
+            isAmplifiedByPollution -> AppStrings.tr(
+                "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5) : gêne amplifiée à ${city.name}",
+                "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5): amplified irritation in ${city.name}"
+            )
+            overallRaep >= 4 -> AppStrings.tr(
+                "Forte concentration de pollen à ${city.name} (${dominantTaxon.nameFr})",
+                "High pollen concentration in ${city.name} (${dominantTaxon.nameFr})"
+            )
+            overallRaep == 3 -> AppStrings.tr(
+                "Présence notable de pollen à ${city.name} : gêne possible si vous êtes sensible",
+                "Notable pollen levels in ${city.name}: possible discomfort if sensitive"
+            )
+            overallRaep == 2 -> AppStrings.tr(
+                "Niveau de pollen modéré à ${city.name} : air plutôt calme sauf pour les personnes très allergiques",
+                "Moderate pollen in ${city.name}: fairly calm except for very allergic people"
+            )
+            isWinterOffSeason -> AppStrings.tr(
+                "Hors saison pollinique à ${city.name} : concentration mesurée nulle à très faible",
+                "Off pollen season in ${city.name}: measured levels are zero to very low"
+            )
+            else -> AppStrings.tr(
+                "Très peu de pollen détecté à ${city.name} aujourd'hui",
+                "Very little pollen detected in ${city.name} today"
+            )
         }
 
         val isAdverseForGoingOut = hasActiveAlert || !current.isDay || current.windSpeed >= 35.0 || current.windGusts >= 40.0
         val weatherSimpleExplanation = when {
-            isThunderstorm && maxTaxonRaep >= 2 -> "Avant et pendant un orage, le vent soulève le pollen et l'humidité le fragmente en particules plus fines."
-            isRainingNow && isAdverseForGoingOut -> "La pluie alourdit les grains de pollen et les fait retomber au sol : bon moment pour aérer brièvement."
-            isRainingNow -> "La pluie plaque les grains de pollen au sol et assainit temporairement l'air extérieur."
-            hasMoldWeather && maxTaxonRaep <= 1 -> "Les concentrations polliniques CAMS sont très faibles. L'humidité automnale (${current.humidity}%) peut toutefois favoriser les spores de moisissures en sous-bois."
-            current.windSpeed >= 22.0 && maxTaxonRaep >= 2 -> "Avec ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)} de vent, les grains de pollen restent facilement en suspension dans l'air."
-            else -> "Mesure Copernicus CAMS en temps réel (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, vent ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}) : risque pollinique ${overallLabel.lowercase(Locale.FRANCE)}."
+            isThunderstorm && maxTaxonRaep >= 2 -> AppStrings.tr(
+                "Avant et pendant un orage, le vent soulève le pollen et l'humidité le fragmente en particules plus fines.",
+                "Before and during a thunderstorm, wind lifts pollen and moisture breaks it into finer particles."
+            )
+            isRainingNow && isAdverseForGoingOut -> AppStrings.tr(
+                "La pluie alourdit les grains de pollen et les fait retomber au sol : bon moment pour aérer brièvement.",
+                "Rain weighs down pollen grains and washes them out: a good time to air out briefly."
+            )
+            isRainingNow -> AppStrings.tr(
+                "La pluie plaque les grains de pollen au sol et assainit temporairement l'air extérieur.",
+                "Rain keeps pollen grains pinned to the ground and temporarily clears the outdoor air."
+            )
+            hasMoldWeather && maxTaxonRaep <= 1 -> AppStrings.tr(
+                "Les concentrations polliniques CAMS sont très faibles. L'humidité automnale (${current.humidity}%) peut toutefois favoriser les spores de moisissures en sous-bois.",
+                "CAMS pollen levels are very low. Autumn humidity (${current.humidity}%) may still encourage mold spores in wooded areas."
+            )
+            current.windSpeed >= 22.0 && maxTaxonRaep >= 2 -> AppStrings.tr(
+                "Avec ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)} de vent, les grains de pollen restent facilement en suspension dans l'air.",
+                "With ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)} winds, pollen grains stay airborne easily."
+            )
+            else -> AppStrings.tr(
+                "Mesure Copernicus CAMS en temps réel (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, vent ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}) : risque pollinique ${overallLabel.lowercase(AppStrings.locale)}.",
+                "Live Copernicus CAMS reading (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, wind ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}): ${overallLabel.lowercase(AppStrings.locale)} pollen risk."
+            )
         }
 
         val dominantDisplay = when {
-            maxTaxonRaep == 0 && isWinterOffSeason -> "Aucun (hors saison)"
-            maxTaxonRaep == 0 -> "Aucun détecté"
+            maxTaxonRaep == 0 && isWinterOffSeason -> AppStrings.tr("Aucun (hors saison)", "None (off-season)")
+            maxTaxonRaep == 0 -> AppStrings.tr("Aucun détecté", "None detected")
             else -> "${dominantTaxon.nameFr} (${formatGrains(dominantTaxon.grainsPerM3)} gr/m³)"
         }
 
@@ -359,7 +496,10 @@ object PollenHealthAnalyzer {
             dominantGrains = dominantTaxon.grainsPerM3,
             isLiveCamsData = true,
             sourceName = "Copernicus CAMS (Europe)",
-            sourceSubtitle = "Modèle aérobiologique européen Copernicus CAMS (~10 km via Open-Meteo)",
+            sourceSubtitle = AppStrings.tr(
+                "Modèle aérobiologique européen Copernicus CAMS (~10 km via Open-Meteo)",
+                "European Copernicus CAMS aerobiological model (~10 km via Open-Meteo)"
+            ),
             taxa = taxa,
             situationHeadline = situationHeadline,
             weatherSimpleExplanation = weatherSimpleExplanation,
@@ -393,14 +533,14 @@ object PollenHealthAnalyzer {
         simpleExplanation: String
     ): PollenTaxonReading {
         val (score, label, color) = if (!isMeasured) {
-            Triple(0, "Non mesuré", Color(0xFF94A3B8))
+            Triple(0, AppStrings.tr("Non mesuré", "Not measured"), Color(0xFF94A3B8))
         } else when {
-            grains < 0.3 -> Triple(0, "Aucun", Color(0xFF10B981))
-            grains < lowThreshold -> Triple(1, "Faible", Color(0xFF10B981))
-            grains < modThreshold -> Triple(2, "Modéré", Color(0xFF38BDF8))
-            grains < highThreshold -> Triple(3, "Moyen", Color(0xFFFBBF24))
-            grains < veryHighThreshold -> Triple(4, "Élevé", Color(0xFFF97316))
-            else -> Triple(5, "Fort", Color(0xFFEF4444))
+            grains < 0.3 -> Triple(0, AppStrings.tr("Aucun", "None"), Color(0xFF10B981))
+            grains < lowThreshold -> Triple(1, AppStrings.tr("Faible", "Low"), Color(0xFF10B981))
+            grains < modThreshold -> Triple(2, AppStrings.tr("Modéré", "Moderate"), Color(0xFF38BDF8))
+            grains < highThreshold -> Triple(3, AppStrings.tr("Moyen", "Medium"), Color(0xFFFBBF24))
+            grains < veryHighThreshold -> Triple(4, AppStrings.tr("Élevé", "High"), Color(0xFFF97316))
+            else -> Triple(5, AppStrings.tr("Fort", "Strong"), Color(0xFFEF4444))
         }
         return PollenTaxonReading(
             id = id,
@@ -421,7 +561,7 @@ object PollenHealthAnalyzer {
         return if (safe >= 10.0 || safe == safe.roundToInt().toDouble()) {
             safe.roundToInt().toString()
         } else {
-            String.format(Locale.FRANCE, "%.1f", safe)
+            String.format(AppStrings.locale, "%.1f", safe)
         }
     }
 }
@@ -442,7 +582,8 @@ fun PollenAllergyCard(
     val cardBorder = ext.cardBorder
     val summaryTailBg = if (ext.isDark) Color(0xFF0F1E36).copy(alpha = 0.72f) else ext.cardElevated
 
-    val assessment = remember(airQuality, current, hourly, city, hasActiveAlert, units, timezoneId) {
+    val isEn = isEnglish()
+    val assessment = remember(airQuality, current, hourly, city, hasActiveAlert, units, timezoneId, isEn) {
         PollenHealthAnalyzer.analyze(
             airQuality = airQuality,
             current = current,
@@ -497,7 +638,7 @@ fun PollenAllergyCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.LocalFlorist,
-                            contentDescription = "Pollens et Allergies",
+                            contentDescription = tr("Pollens et Allergies", "Pollen and Allergies"),
                             tint = assessment.overallColor,
                             modifier = Modifier.size(20.dp)
                         )
@@ -505,7 +646,7 @@ fun PollenAllergyCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         AutoResizedText(
-                            text = "Pollens & Allergies",
+                            text = tr("Pollens & Allergies", "Pollen & Allergies"),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp
@@ -516,7 +657,7 @@ fun PollenAllergyCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.Verified,
-                                contentDescription = "Source fiable",
+                                contentDescription = tr("Source fiable", "Verified source"),
                                 tint = ext.accentCyan,
                                 modifier = Modifier.size(12.dp)
                             )
@@ -546,7 +687,7 @@ fun PollenAllergyCard(
                     modifier = Modifier.testTag("pollen_details_button")
                 ) {
                     AutoResizedText(
-                        text = "Tous les pollens",
+                        text = tr("Tous les pollens", "All pollen"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 10.5.sp
@@ -602,7 +743,11 @@ fun PollenAllergyCard(
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = if (assessment.isLiveCamsData) "Risque ${assessment.overallRiskLabel}" else assessment.overallRiskLabel,
+                                text = if (assessment.isLiveCamsData) {
+                                    tr("Risque ${assessment.overallRiskLabel}", "${assessment.overallRiskLabel} risk")
+                                } else {
+                                    assessment.overallRiskLabel
+                                },
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
@@ -614,7 +759,7 @@ fun PollenAllergyCard(
                         }
 
                         Text(
-                            text = "Principal : ${assessment.dominantAllergenName}",
+                            text = tr("Principal : ", "Primary: ") + assessment.dominantAllergenName,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.5.sp
@@ -663,11 +808,11 @@ fun PollenAllergyCard(
                         ) {
                             AutoResizedText(
                                 text = if (isExpandedInLowSeason) {
-                                    "Mode détaillé actif • Replier"
+                                    tr("Mode détaillé actif • Replier", "Detailed mode • Collapse")
                                 } else if (!assessment.isLiveCamsData) {
-                                    "Voir les fiches allergènes & conseils généraux"
+                                    tr("Voir les fiches allergènes & conseils généraux", "View allergen guide & general tips")
                                 } else {
-                                    "Mode compact (risque faible) • Voir les 3 familles & conseils"
+                                    tr("Mode compact (risque faible) • Voir les 3 familles & conseils", "Compact mode (low risk) • View top 3 & tips")
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.5.sp,
@@ -682,7 +827,7 @@ fun PollenAllergyCard(
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = if (isExpandedInLowSeason) "Replier" else "Déplier",
+                                contentDescription = if (isExpandedInLowSeason) tr("Replier", "Collapse") else tr("Déplier", "Expand"),
                                 tint = ext.accentCyan,
                                 modifier = Modifier
                                     .size(16.dp)
@@ -782,7 +927,7 @@ fun PollenAllergyCard(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             AutoResizedText(
-                                text = "Effets possibles sur les yeux et le corps",
+                                text = tr("Effets possibles sur les yeux et le corps", "Possible effects on eyes & body"),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
@@ -810,7 +955,7 @@ fun PollenAllergyCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = if (showBodyEffects) "Réduire" else "Ouvrir",
+                                contentDescription = if (showBodyEffects) tr("Réduire", "Collapse") else tr("Ouvrir", "Open"),
                                 tint = ext.accentCyan,
                                 modifier = Modifier
                                     .size(18.dp)
@@ -921,7 +1066,7 @@ fun PollenAllergyCard(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             AutoResizedText(
-                                text = "Conseils simples pour vous protéger",
+                                text = tr("Conseils simples pour vous protéger", "Simple tips to protect yourself"),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
@@ -949,7 +1094,7 @@ fun PollenAllergyCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = if (showSimpleTips) "Réduire" else "Ouvrir",
+                                contentDescription = if (showSimpleTips) tr("Réduire", "Collapse") else tr("Ouvrir", "Open"),
                                 tint = if (showSimpleTips) Color(0xFF10B981) else ext.accentCyan,
                                 modifier = Modifier
                                     .size(18.dp)
@@ -1149,7 +1294,7 @@ fun PollenDetailDialog(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Pollens à $cityName",
+                        text = tr("Pollens à $cityName", "Pollen in $cityName"),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = ext.textPrimary
                     )
@@ -1196,7 +1341,7 @@ fun PollenDetailDialog(
                                     text = if (assessment.isLiveCamsData && taxon.isMeasured) {
                                         "${taxon.riskLabel} • ${PollenHealthAnalyzer.formatGrains(taxon.grainsPerM3)} gr/m³"
                                     } else {
-                                        "Non mesuré"
+                                        tr("Non mesuré", "Not measured")
                                     },
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                     color = if (assessment.isLiveCamsData) taxon.color.readableOnSurface(ext.isDark) else ext.textSecondary,
@@ -1234,7 +1379,7 @@ fun PollenDetailDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("close_pollen_dialog")
             ) {
-                Text("Fermer", color = ext.accentCyan, fontWeight = FontWeight.Bold)
+                Text(tr("Fermer", "Close"), color = ext.accentCyan, fontWeight = FontWeight.Bold)
             }
         },
         containerColor = ext.dialogBackground,

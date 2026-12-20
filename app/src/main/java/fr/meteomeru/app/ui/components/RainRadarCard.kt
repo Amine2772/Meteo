@@ -87,6 +87,9 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -298,20 +301,21 @@ fun RainRadarCard(
         }
     }
 
-    val frameTimeFormatter = remember(timezoneId) {
+    val isEn = isEnglish()
+    val frameTimeFormatter = remember(timezoneId, isEn) {
         val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
-        SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = tz }
+        SimpleDateFormat("HH:mm", AppStrings.locale).apply { timeZone = tz }
     }
 
-    val frameTimeLabel = remember(activeFrame, currentTimeline, frameTimeFormatter) {
+    val frameTimeLabel = remember(activeFrame, currentTimeline, frameTimeFormatter, isEn) {
         if (activeFrame == null || currentTimeline == null) {
-            "Chargement..."
+            AppStrings.tr("Chargement...", "Loading...")
         } else {
             val hhmm = frameTimeFormatter.format(Date(activeFrame.timestampSec * 1000L))
             val nowEpochSec = System.currentTimeMillis() / 1000L
             val diffFromWallClockMin = ((activeFrame.timestampSec - nowEpochSec) / 60L).toInt()
             when {
-                kotlin.math.abs(diffFromWallClockMin) <= 7 -> "$hhmm • Direct"
+                kotlin.math.abs(diffFromWallClockMin) <= 7 -> "$hhmm • ${AppStrings.tr("Direct", "Live")}"
                 diffFromWallClockMin > 0 -> "$hhmm • +${diffFromWallClockMin} min"
                 else -> "$hhmm • ${diffFromWallClockMin} min"
             }
@@ -370,7 +374,7 @@ fun RainRadarCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Radar,
-                            contentDescription = "Radar précipitations",
+                            contentDescription = tr("Radar précipitations", "Precipitation radar"),
                             tint = accentCyan,
                             modifier = Modifier.size(18.dp)
                         )
@@ -378,7 +382,7 @@ fun RainRadarCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Radar Pluie en Direct",
+                            text = tr("Radar Pluie en Direct", "Live Rain Radar"),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp
@@ -386,7 +390,7 @@ fun RainRadarCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Précipitations RainViewer • ${city.name}",
+                            text = tr("Précipitations RainViewer • ${city.name}", "RainViewer precipitation • ${city.name}"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -679,13 +683,13 @@ fun RainRadarCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Recharger le radar",
+                                contentDescription = tr("Recharger le radar", "Reload radar"),
                                 tint = accentCyan,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Radar indisponible • Toucher pour réessayer",
+                                text = tr("Radar indisponible • Toucher pour réessayer", "Radar unavailable • Tap to retry"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = ext.textPrimary
                             )
@@ -713,7 +717,11 @@ fun RainRadarCard(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (isPanned) "${city.name} • Zoom $zoom • Recentrer" else "${city.name} • Zoom $zoom",
+                        text = if (isPanned) {
+                            tr("${city.name} • Zoom $zoom • Recentrer", "${city.name} • Zoom $zoom • Recenter")
+                        } else {
+                            "${city.name} • Zoom $zoom"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
@@ -742,7 +750,7 @@ fun RainRadarCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Fullscreen,
-                        contentDescription = "Agrandir le radar en plein écran",
+                        contentDescription = tr("Agrandir le radar en plein écran", "Open radar fullscreen"),
                         tint = Color.White,
                         modifier = Modifier.size(19.dp)
                     )
@@ -775,7 +783,7 @@ fun RainRadarCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
-                            contentDescription = "Zoomer sur le radar",
+                            contentDescription = tr("Zoomer sur le radar", "Zoom in on radar"),
                             tint = if (zoom < RainViewerService.MAX_MAP_ZOOM) Color.White else Color.White.copy(alpha = 0.35f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -797,7 +805,7 @@ fun RainRadarCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Remove,
-                            contentDescription = "Dézoomer sur le radar",
+                            contentDescription = tr("Dézoomer sur le radar", "Zoom out on radar"),
                             tint = if (zoom > RainViewerService.MIN_RADAR_ZOOM) Color.White else Color.White.copy(alpha = 0.35f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -815,7 +823,7 @@ fun RainRadarCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MyLocation,
-                            contentDescription = "Recentrer sur ${city.name}",
+                            contentDescription = tr("Recentrer sur ${city.name}", "Recenter on ${city.name}"),
                             tint = if (isPanned) Color(0xFFFBBF24) else WeatherCyan,
                             modifier = Modifier.size(17.dp)
                         )
@@ -852,7 +860,11 @@ fun RainRadarCard(
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Mettre en pause le radar" else "Lire l'animation radar",
+                            contentDescription = if (isPlaying) {
+                                tr("Mettre en pause le radar", "Pause radar animation")
+                            } else {
+                                tr("Lire l'animation radar", "Play radar animation")
+                            },
                             tint = accentCyan,
                             modifier = Modifier.size(18.dp)
                         )
@@ -929,7 +941,7 @@ fun RainRadarCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Intensité :",
+                    text = tr("Intensité :", "Intensity:"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                     color = ext.textSecondary
                 )
@@ -954,7 +966,7 @@ fun RainRadarCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Faible → Orage / Neige",
+                    text = tr("Faible → Orage / Neige", "Light → Storm / Snow"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = ext.textSecondary
                 )
@@ -1385,14 +1397,14 @@ private fun FullscreenRainRadarDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Radar Plein Écran • ${city.name}",
+                                text = tr("Radar Plein Écran • ${city.name}", "Fullscreen Radar • ${city.name}"),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Zoom $fsZoom • Glissez librement",
+                                text = tr("Zoom $fsZoom • Glissez librement", "Zoom $fsZoom • Pan freely"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = Color(0xFFCBD5E1),
                                 maxLines = 1,
@@ -1437,7 +1449,7 @@ private fun FullscreenRainRadarDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Fermer le plein écran",
+                                contentDescription = tr("Fermer le plein écran", "Close fullscreen"),
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1468,7 +1480,7 @@ private fun FullscreenRainRadarDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
-                            contentDescription = "Zoomer",
+                            contentDescription = tr("Zoomer", "Zoom in"),
                             tint = if (fsZoom < RainViewerService.MAX_MAP_ZOOM) Color.White else Color.White.copy(alpha = 0.35f)
                         )
                     }
@@ -1483,7 +1495,7 @@ private fun FullscreenRainRadarDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Remove,
-                            contentDescription = "Dézoomer",
+                            contentDescription = tr("Dézoomer", "Zoom out"),
                             tint = if (fsZoom > RainViewerService.MIN_RADAR_ZOOM) Color.White else Color.White.copy(alpha = 0.35f)
                         )
                     }
@@ -1498,7 +1510,7 @@ private fun FullscreenRainRadarDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MyLocation,
-                            contentDescription = "Recentrer sur ${city.name}",
+                            contentDescription = tr("Recentrer sur ${city.name}", "Recenter on ${city.name}"),
                             tint = if (isPanned) Color(0xFFFBBF24) else WeatherCyan
                         )
                     }
@@ -1584,7 +1596,7 @@ private fun FullscreenRainRadarDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Intensité :",
+                            text = tr("Intensité :", "Intensity:"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = Color(0xFFCBD5E1)
                         )
@@ -1609,7 +1621,7 @@ private fun FullscreenRainRadarDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Faible → Orage / Neige",
+                            text = tr("Faible → Orage / Neige", "Light → Storm / Snow"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = Color(0xFFCBD5E1)
                         )

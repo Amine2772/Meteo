@@ -319,13 +319,13 @@ internal fun WeatherTopAppBar(
                                 },
                                 contentDescription = if (isSoundEnabled) {
                                     tr(
-                                        "Couper l'ambiance sonore météo (${activeSoundAmbiance.shortLabel})",
-                                        "Mute weather soundscape (${activeSoundAmbiance.shortLabel})"
+                                        "Couper l'ambiance sonore météo (${activeSoundAmbiance.localizedShortLabel()})",
+                                        "Mute weather soundscape (${activeSoundAmbiance.localizedShortLabel()})"
                                     )
                                 } else {
                                     tr(
-                                        "Activer l'ambiance sonore météo (${activeSoundAmbiance.shortLabel})",
-                                        "Enable weather soundscape (${activeSoundAmbiance.shortLabel})"
+                                        "Activer l'ambiance sonore météo (${activeSoundAmbiance.localizedShortLabel()})",
+                                        "Enable weather soundscape (${activeSoundAmbiance.localizedShortLabel()})"
                                     )
                                 },
                                 tint = if (isSoundEnabled) ext.accentAmber else ext.accentCyan.copy(alpha = 0.78f),

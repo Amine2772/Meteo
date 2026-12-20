@@ -6,6 +6,7 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.AppStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,17 +123,17 @@ object WeatherWidgetUpdater {
         val radiativeRisk = current.windSpeed <= 12.0 && current.humidity >= 84 && dewSpread <= 2.5
         val inversionActive = hasFog || measuredInversion || radiativeRisk
         val inversionHint = when {
-            city.id == CityLocation.MERU.id && hasFog -> "Brouillard d'inversion (Esches)"
-            city.id == CityLocation.MERU.id && measuredInversion -> "Inversion vallée de l'Esches"
-            city.id == CityLocation.MERU.id -> "Risque d'inversion (Esches)"
-            hasFog -> "Brouillard d'inversion actif"
-            measuredInversion -> "Inversion thermique détectée"
-            else -> "Risque d'inversion radiative"
+            city.id == CityLocation.MERU.id && hasFog -> AppStrings.tr("Brouillard d'inversion (Esches)", "Inversion fog (Esches)")
+            city.id == CityLocation.MERU.id && measuredInversion -> AppStrings.tr("Inversion vallée de l'Esches", "Esches valley inversion")
+            city.id == CityLocation.MERU.id -> AppStrings.tr("Risque d'inversion (Esches)", "Inversion risk (Esches)")
+            hasFog -> AppStrings.tr("Brouillard d'inversion actif", "Active inversion fog")
+            measuredInversion -> AppStrings.tr("Inversion thermique détectée", "Thermal inversion detected")
+            else -> AppStrings.tr("Risque d'inversion radiative", "Radiative inversion risk")
         }
         val vigilanceLabel = when (report.generalVigilance) {
-            VigilanceLevel.ROUGE -> "Vigilance Rouge"
-            VigilanceLevel.ORANGE -> "Vigilance Orange"
-            VigilanceLevel.JAUNE -> "Vigilance Jaune"
+            VigilanceLevel.ROUGE -> AppStrings.tr("Vigilance Rouge", "Red Alert")
+            VigilanceLevel.ORANGE -> AppStrings.tr("Vigilance Orange", "Orange Alert")
+            VigilanceLevel.JAUNE -> AppStrings.tr("Vigilance Jaune", "Yellow Alert")
             VigilanceLevel.VERT -> ""
         }
 
@@ -244,11 +245,11 @@ object WeatherWidgetUpdater {
                 windSpeedKmh = obj.optDouble("windSpeedKmh", 10.0),
                 weatherCode = obj.optInt("weatherCode", 1),
                 isDay = obj.optBoolean("isDay", true),
-                conditionLabel = obj.optString("conditionLabel", "Ciel dégagé"),
+                conditionLabel = obj.optString("conditionLabel", AppStrings.tr("Ciel dégagé", "Clear sky")),
                 vigilanceLevelName = obj.optString("vigilanceLevelName", VigilanceLevel.VERT.name),
                 vigilanceLabel = obj.optString("vigilanceLabel", ""),
                 isInversionActive = obj.optBoolean("isInversionActive", false),
-                inversionHint = obj.optString("inversionHint", "Inversion vallée de l'Esches"),
+                inversionHint = obj.optString("inversionHint", AppStrings.tr("Inversion vallée de l'Esches", "Esches valley inversion")),
                 lastUpdated = obj.optString("lastUpdated", ""),
                 nextHours = parsedHours,
                 savedAtMs = obj.optLong("savedAtMs", 0L)

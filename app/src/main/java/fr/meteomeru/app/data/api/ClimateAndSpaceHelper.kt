@@ -3,6 +3,7 @@ package fr.meteomeru.app.data.api
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.ClimateArchiveSummary
 import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
+import fr.meteomeru.app.util.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -120,10 +121,23 @@ object ClimateArchiveService {
         "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"
     )
 
+    private val MONTH_NAMES_EN = arrayOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
+
     private val SHORT_MONTH_FR = arrayOf(
         "janv.", "févr.", "mars", "avr.", "mai", "juin",
         "juil.", "août", "sept.", "oct.", "nov.", "déc."
     )
+
+    private val SHORT_MONTH_EN = arrayOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    )
+
+    private fun monthName(idx: Int): String = if (AppStrings.isEn) MONTH_NAMES_EN[idx] else MONTH_NAMES_FR[idx]
+    private fun shortMonth(idx: Int): String = if (AppStrings.isEn) SHORT_MONTH_EN[idx] else SHORT_MONTH_FR[idx]
 
     /**
      * Returns true ONLY when the city lies in Oise / Nord-Bassin Parisien where the
@@ -281,7 +295,11 @@ object ClimateArchiveService {
             val isoParts = iso.split('-')
             val isoMonthIdx = isoParts.getOrNull(1)?.toIntOrNull()?.minus(1)?.coerceIn(0, 11) ?: monthIdx
             val dayPart = isoParts.getOrNull(2)?.take(2)?.toIntOrNull()
-            val dayLabel = if (dayPart != null) "le $dayPart ${SHORT_MONTH_FR[isoMonthIdx]}" else iso
+            val dayLabel = if (dayPart != null) {
+                if (AppStrings.isEn) "${shortMonth(isoMonthIdx)} $dayPart" else "le $dayPart ${shortMonth(isoMonthIdx)}"
+            } else {
+                iso
+            }
             val tMax = maxTemps[i]
             val tMin = minTemps[i]
             if (tMax != null && tMax > bestHigh) {
@@ -346,19 +364,22 @@ object ClimateArchiveService {
             val era5Ref = fetchCoordinateEra5Normal(location, monthIdx, cityTimeZone)
             val hasRef = era5Ref != null && (era5Ref.first > 0.0 || era5Ref.second > 0.0)
             return@withContext ClimateArchiveSummary(
-                dayMonthLabel = "$dayOfMonth ${SHORT_MONTH_FR[monthIdx]}",
+                dayMonthLabel = if (AppStrings.isEn) "${shortMonth(monthIdx)} $dayOfMonth" else "$dayOfMonth ${shortMonth(monthIdx)}",
                 recordHighTemp = observedExtremes?.highTemp ?: 0.0,
                 recordHighYear = currentYear,
                 recordLowTemp = observedExtremes?.lowTemp ?: 0.0,
                 recordLowYear = currentYear,
-                monthName = MONTH_NAMES_FR[monthIdx],
+                monthName = monthName(monthIdx),
                 monthRainAccumulatedMm = accumulatedRainMm,
                 monthRainNormalMm = era5Ref?.first ?: 0.0,
                 monthSunshineAccumulatedHours = accumulatedSunHours,
                 monthSunshineNormalHours = era5Ref?.second ?: 0.0,
                 hasLocalNormals = hasRef,
                 hasHistoricalRecords = observedExtremes != null,
-                normalsSourceLabel = "Référence ERA5 locale (${currentYear - 1})",
+                normalsSourceLabel = AppStrings.tr(
+                    "Référence ERA5 locale (${currentYear - 1})",
+                    "Local ERA5 reference (${currentYear - 1})"
+                ),
                 observedHighDateLabel = observedExtremes?.highDateLabel,
                 observedLowDateLabel = observedExtremes?.lowDateLabel,
                 observedDaysCount = observedDaysCount,
@@ -370,18 +391,24 @@ object ClimateArchiveService {
         val isParisStation = isParisPetiteCouronne(location)
         val (normalRainMm, normalSunHours) = if (isParisStation) MONTHLY_NORMALS_PARIS[monthIdx] else MONTHLY_NORMALS_OISE[monthIdx]
         val regionalLabel = if (isParisStation) {
-            "ERA5 & Normales Météo-France 1991-2020 (Paris)"
+            AppStrings.tr(
+                "ERA5 & Normales Météo-France 1991-2020 (Paris)",
+                "ERA5 & Météo-France 1991-2020 Normals (Paris)"
+            )
         } else {
-            "ERA5 & Normales Météo-France 1991-2020 (Oise)"
+            AppStrings.tr(
+                "ERA5 & Normales Météo-France 1991-2020 (Oise)",
+                "ERA5 & Météo-France 1991-2020 Normals (Oise)"
+            )
         }
 
         ClimateArchiveSummary(
-            dayMonthLabel = "$dayOfMonth ${SHORT_MONTH_FR[monthIdx]}",
+            dayMonthLabel = if (AppStrings.isEn) "${shortMonth(monthIdx)} $dayOfMonth" else "$dayOfMonth ${shortMonth(monthIdx)}",
             recordHighTemp = observedExtremes?.highTemp ?: 0.0,
             recordHighYear = currentYear,
             recordLowTemp = observedExtremes?.lowTemp ?: 0.0,
             recordLowYear = currentYear,
-            monthName = MONTH_NAMES_FR[monthIdx],
+            monthName = monthName(monthIdx),
             monthRainAccumulatedMm = accumulatedRainMm,
             monthRainNormalMm = normalRainMm,
             monthSunshineAccumulatedHours = accumulatedSunHours,

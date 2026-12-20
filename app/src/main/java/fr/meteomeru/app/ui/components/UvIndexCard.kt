@@ -54,6 +54,9 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.isEnglish
+import fr.meteomeru.app.util.tr
 import java.util.Locale
 
 @androidx.compose.runtime.Immutable
@@ -68,75 +71,99 @@ object UvIndexHelper {
     fun getCategory(uvValue: Double, isDay: Boolean = true, isAvailable: Boolean = true): UvCategory {
         if (isDay && !isAvailable) {
             return UvCategory(
-                levelName = "Indisponible",
+                levelName = AppStrings.tr("Indisponible", "Unavailable"),
                 color = Color(0xFF94A3B8),
-                advice = "Indice UV momentanément non publié pour cette source.",
+                advice = AppStrings.tr(
+                    "Indice UV momentanément non publié pour cette source.",
+                    "UV index temporarily unavailable from this source."
+                ),
                 protectionItems = emptyList()
             )
         }
         if (!isDay) {
             return UvCategory(
-                levelName = "Nul (Nuit)",
+                levelName = AppStrings.tr("Nul (Nuit)", "None (Night)"),
                 color = Color(0xFF818CF8),
-                advice = "Le soleil est couché. Aucun rayonnement ultraviolet n'atteint la surface.",
+                advice = AppStrings.tr(
+                    "Le soleil est couché. Aucun rayonnement ultraviolet n'atteint la surface.",
+                    "The sun has set. No ultraviolet radiation reaches the surface."
+                ),
                 protectionItems = listOf(
-                    Pair(Icons.Rounded.Bedtime, "Aucun rayonnement UV (Nuit)")
+                    Pair(Icons.Rounded.Bedtime, AppStrings.tr("Aucun rayonnement UV (Nuit)", "No UV radiation (Night)"))
                 )
             )
         }
         return when {
             uvValue < 1.0 -> UvCategory(
-                levelName = "Nul à très faible",
+                levelName = AppStrings.tr("Nul à très faible", "None to very low"),
                 color = Color(0xFF10B981),
-                advice = "Rayonnement UV quasi nul. Aucune protection solaire nécessaire.",
+                advice = AppStrings.tr(
+                    "Rayonnement UV quasi nul. Aucune protection solaire nécessaire.",
+                    "Nearly zero UV radiation. No sun protection needed."
+                ),
                 protectionItems = listOf(
-                    Pair(Icons.Rounded.WbSunny, "Aucune protection requise")
+                    Pair(Icons.Rounded.WbSunny, AppStrings.tr("Aucune protection requise", "No protection needed"))
                 )
             )
             uvValue < 3.0 -> UvCategory(
-                levelName = "Faible",
+                levelName = AppStrings.tr("Faible", "Low"),
                 color = Color(0xFF10B981),
-                advice = "Risque minime. Profitez du plein air en toute sérénité.",
+                advice = AppStrings.tr(
+                    "Risque minime. Profitez du plein air en toute sérénité.",
+                    "Minimal risk. Enjoy being outdoors safely."
+                ),
                 protectionItems = listOf(
-                    Pair(Icons.Rounded.WbSunny, "Lunettes si besoin")
+                    Pair(Icons.Rounded.WbSunny, AppStrings.tr("Lunettes si besoin", "Sunglasses if needed"))
                 )
             )
             uvValue < 6.0 -> UvCategory(
-                levelName = "Modéré",
+                levelName = AppStrings.tr("Modéré", "Moderate"),
                 color = Color(0xFFF59E0B),
-                advice = "Exposition modérée. Chapeau et lunettes recommandés en milieu de journée.",
+                advice = AppStrings.tr(
+                    "Exposition modérée. Chapeau et lunettes recommandés en milieu de journée.",
+                    "Moderate exposure. Hat and sunglasses recommended around midday."
+                ),
                 protectionItems = listOf(
                     Pair(Icons.Rounded.Security, "SPF 15-30"),
-                    Pair(Icons.Rounded.WbSunny, "Chapeau & Lunettes")
+                    Pair(Icons.Rounded.WbSunny, AppStrings.tr("Chapeau & Lunettes", "Hat & Sunglasses"))
                 )
             )
             uvValue < 8.0 -> UvCategory(
-                levelName = "Élevé",
+                levelName = AppStrings.tr("Élevé", "High"),
                 color = Color(0xFFFB923C),
-                advice = "Protection nécessaire. Réduisez l'exposition entre 12h et 16h.",
+                advice = AppStrings.tr(
+                    "Protection nécessaire. Réduisez l'exposition entre 12h et 16h.",
+                    "Protection required. Limit sun exposure between 12 PM and 4 PM."
+                ),
                 protectionItems = listOf(
                     Pair(Icons.Rounded.Security, "SPF 30+"),
-                    Pair(Icons.Rounded.BeachAccess, "Rechercher l'ombre"),
-                    Pair(Icons.Rounded.Schedule, "Éviter 12h-16h")
+                    Pair(Icons.Rounded.BeachAccess, AppStrings.tr("Rechercher l'ombre", "Seek shade")),
+                    Pair(Icons.Rounded.Schedule, AppStrings.tr("Éviter 12h-16h", "Avoid 12–4 PM"))
                 )
             )
             uvValue < 11.0 -> UvCategory(
-                levelName = "Très élevé",
+                levelName = AppStrings.tr("Très élevé", "Very High"),
                 color = Color(0xFFEF4444),
-                advice = "Protection maximale obligatoire. Peau vulnérable aux coups de soleil.",
+                advice = AppStrings.tr(
+                    "Protection maximale obligatoire. Peau vulnérable aux coups de soleil.",
+                    "Maximum protection required. High risk of sunburn."
+                ),
                 protectionItems = listOf(
                     Pair(Icons.Rounded.Security, "SPF 50+"),
-                    Pair(Icons.Rounded.BeachAccess, "Ombre obligatoire"),
-                    Pair(Icons.Rounded.Schedule, "Repos en intérieur")
+                    Pair(Icons.Rounded.BeachAccess, AppStrings.tr("Ombre obligatoire", "Stay in shade")),
+                    Pair(Icons.Rounded.Schedule, AppStrings.tr("Repos en intérieur", "Stay indoors"))
                 )
             )
             else -> UvCategory(
-                levelName = "Extrême",
+                levelName = AppStrings.tr("Extrême", "Extreme"),
                 color = Color(0xFF8B5CF6),
-                advice = "Danger extrême. Évitez toute sortie au soleil direct.",
+                advice = AppStrings.tr(
+                    "Danger extrême. Évitez toute sortie au soleil direct.",
+                    "Extreme danger. Avoid direct sun exposure."
+                ),
                 protectionItems = listOf(
-                    Pair(Icons.Rounded.Security, "Protection totale"),
-                    Pair(Icons.Rounded.BeachAccess, "Rester à l'abri")
+                    Pair(Icons.Rounded.Security, AppStrings.tr("Protection totale", "Full protection")),
+                    Pair(Icons.Rounded.BeachAccess, AppStrings.tr("Rester à l'abri", "Stay sheltered"))
                 )
             )
         }
@@ -162,7 +189,8 @@ fun UvIndexCard(
     val uvValue = if (!isDay) 0.0 else airQuality.uvIndex
     val maxUvAvailable = todayForecast?.isUvMaxAvailable ?: false
     val maxUv = todayForecast?.uvIndexMax ?: 0.0
-    val category = remember(uvValue, isDay, uvAvailable) { UvIndexHelper.getCategory(uvValue, isDay, uvAvailable) }
+    val isEn = isEnglish()
+    val category = remember(uvValue, isDay, uvAvailable, isEn) { UvIndexHelper.getCategory(uvValue, isDay, uvAvailable) }
     var expandedAtNight by androidx.compose.runtime.saveable.rememberSaveable(isDay) { mutableStateOf(false) }
     val showCompactNight = !isDay && !expandedAtNight
 
@@ -219,14 +247,14 @@ fun UvIndexCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Bedtime,
-                            contentDescription = "UV Nuit",
+                            contentDescription = tr("UV Nuit", "UV Night"),
                             tint = category.color,
                             modifier = Modifier.size(14.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "UV ${String.format(Locale.FRANCE, "%.1f", uvValue)} — ${category.levelName}",
+                        text = "UV ${String.format(AppStrings.locale, "%.1f", uvValue)} — ${category.levelName}",
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
@@ -239,7 +267,7 @@ fun UvIndexCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (maxUvAvailable && maxUv > 0.0) {
                         Text(
-                            text = "Pic jour : ${String.format(Locale.FRANCE, "%.1f", maxUv)}",
+                            text = tr("Pic jour : ", "Day peak: ") + String.format(AppStrings.locale, "%.1f", maxUv),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -250,7 +278,7 @@ fun UvIndexCard(
                     }
                     Icon(
                         imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = "Déplier l'indice UV",
+                        contentDescription = tr("Déplier l'indice UV", "Expand UV index"),
                         tint = ext.textTertiary,
                         modifier = Modifier.size(16.dp)
                     )
@@ -308,14 +336,14 @@ fun UvIndexCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.WbSunny,
-                            contentDescription = "Indice UV",
+                            contentDescription = tr("Indice UV", "UV Index"),
                             tint = category.color,
                             modifier = Modifier.size(16.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     AutoResizedText(
-                        text = "Indice UV (Rayonnement)",
+                        text = tr("Indice UV (Rayonnement)", "UV Index (Radiation)"),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         minFontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -332,7 +360,7 @@ fun UvIndexCard(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         AutoResizedText(
-                            text = "Max jour : ${String.format(Locale.FRANCE, "%.1f", maxUv)}",
+                            text = tr("Max jour : ", "Day max: ") + String.format(AppStrings.locale, "%.1f", maxUv),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -346,7 +374,7 @@ fun UvIndexCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.Rounded.ExpandLess,
-                        contentDescription = "Réduire",
+                        contentDescription = tr("Réduire", "Collapse"),
                         tint = ext.textTertiary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -364,7 +392,11 @@ fun UvIndexCard(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = if (uvAvailable) "UV ${String.format(Locale.FRANCE, "%.1f", uvValue)}" else "UV N/D",
+                        text = if (uvAvailable) {
+                            "UV ${String.format(AppStrings.locale, "%.1f", uvValue)}"
+                        } else {
+                            tr("UV N/D", "UV N/A")
+                        },
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 24.sp
@@ -382,7 +414,7 @@ fun UvIndexCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Échelle OMS (0-11+)",
+                        text = tr("Échelle OMS (0-11+)", "WHO Scale (0-11+)"),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -452,22 +484,22 @@ fun UvIndexCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "0 (Nul)",
+                    text = tr("0 (Nul)", "0 (None)"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "3 (Modéré)",
+                    text = tr("3 (Modéré)", "3 (Moderate)"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "6 (Élevé)",
+                    text = tr("6 (Élevé)", "6 (High)"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "8 (Très élevé)",
+                    text = tr("8 (Très élevé)", "8 (Very High)"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

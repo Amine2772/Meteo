@@ -7,6 +7,7 @@ import fr.meteomeru.app.data.local.AppDatabase
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.repository.WeatherRepository
+import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.CityFavoritesManager
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.widget.WeatherWidgetUpdater
@@ -76,6 +77,7 @@ class WeatherAlertWorker(
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         fr.meteomeru.app.data.api.NetworkClient.initHttpCache(ctx)
+        WeatherPreferencesManager.init(ctx)
         WeatherNotificationPrefs.init(ctx)
 
         return try {
@@ -220,12 +222,21 @@ class WeatherAlertWorker(
             if (enableVigilance && isAnySevere) {
                 val topAlert = report.alerts.firstOrNull()
                 val title = if (isOfficialVig) {
-                    "Vigilance ${report.officialVigilance.label} • ${report.department}"
+                    AppStrings.tr(
+                        "Vigilance ${report.officialVigilance.localizedLabel()} • ${report.department}",
+                        "${report.officialVigilance.localizedLabel()} Warning • ${report.department}"
+                    )
                 } else {
-                    "Seuils météo élevés (${report.generalVigilance.label}) • ${report.cityName}"
+                    AppStrings.tr(
+                        "Seuils météo élevés (${report.generalVigilance.localizedLabel()}) • ${report.cityName}",
+                        "High weather thresholds (${report.generalVigilance.localizedLabel()}) • ${report.cityName}"
+                    )
                 }
                 val msg = topAlert?.let { "${it.phenomenon} — ${it.description}" }
-                    ?: "Phénomène météorologique dangereux en cours sur ${report.cityName}."
+                    ?: AppStrings.tr(
+                        "Phénomène météorologique dangereux en cours sur ${report.cityName}.",
+                        "Severe weather phenomenon currently affecting ${report.cityName}."
+                    )
                 triggers.add(WeatherAlertTrigger(AlertTriggerType.VIGILANCE, title, msg))
             }
 
@@ -234,26 +245,45 @@ class WeatherAlertWorker(
                 val wet15 = report.minutely15Rain.take(4).firstOrNull { it.precipitationMm >= 0.15 }
                 val nextHour = report.hourly.getOrNull(1) ?: report.hourly.firstOrNull()
                 if (wet15 != null) {
-                    val mmStr = String.format(Locale.FRANCE, "%.1f", wet15.precipitationMm)
-                    val timeHint = if (wet15.minutesFromNow <= 0) "imminente" else "dans ~${wet15.minutesFromNow} min"
-                    triggers.add(
-                        WeatherAlertTrigger(
-                            type = AlertTriggerType.RAIN_NEXT_HOUR,
-                            title = "Pluie $timeHint à ${report.cityName}",
-                            message = "Précipitations détectées (${mmStr} mm / 15 min) sur le créneau ${wet15.label}. Pensez au parapluie !"
-                        )
-                    )
-                } else if (nextHour != null && ((nextHour.precipitationAmount >= 0.25 && nextHour.precipitationProbability >= 35) || nextHour.precipitationProbability >= 65)) {
-                    val mmStr = String.format(Locale.FRANCE, "%.1f", nextHour.precipitationAmount)
-                    val rainMsg = if (nextHour.precipitationProbability > 0) {
-                        "Probabilité ${nextHour.precipitationProbability}% (${mmStr} mm attendus). Pensez au parapluie !"
+                    val mmStr = String.format(AppStrings.locale, "%.1f", wet15.precipitationMm)
+                    val timeHint = if (wet15.minutesFromNow <= 0) {
+                        AppStrings.tr("imminente", "imminent")
                     } else {
-                        "Précipitations estimées : ${mmStr} mm attendus. Pensez au parapluie !"
+                        AppStrings.tr("dans ~${wet15.minutesFromNow} min", "in ~${wet15.minutesFromNow} min")
                     }
                     triggers.add(
                         WeatherAlertTrigger(
                             type = AlertTriggerType.RAIN_NEXT_HOUR,
-                            title = "Pluie prévue vers ${nextHour.hourLabel} à ${report.cityName}",
+                            title = AppStrings.tr(
+                                "Pluie $timeHint à ${report.cityName}",
+                                "Rain $timeHint in ${report.cityName}"
+                            ),
+                            message = AppStrings.tr(
+                                "Précipitations détectées (${mmStr} mm / 15 min) sur le créneau ${wet15.label}. Pensez au parapluie !",
+                                "Precipitation detected (${mmStr} mm / 15 min) around ${wet15.label}. Bring an umbrella!"
+                            )
+                        )
+                    )
+                } else if (nextHour != null && ((nextHour.precipitationAmount >= 0.25 && nextHour.precipitationProbability >= 35) || nextHour.precipitationProbability >= 65)) {
+                    val mmStr = String.format(AppStrings.locale, "%.1f", nextHour.precipitationAmount)
+                    val rainMsg = if (nextHour.precipitationProbability > 0) {
+                        AppStrings.tr(
+                            "Probabilité ${nextHour.precipitationProbability}% (${mmStr} mm attendus). Pensez au parapluie !",
+                            "${nextHour.precipitationProbability}% chance (${mmStr} mm expected). Bring an umbrella!"
+                        )
+                    } else {
+                        AppStrings.tr(
+                            "Précipitations estimées : ${mmStr} mm attendus. Pensez au parapluie !",
+                            "Estimated precipitation: ${mmStr} mm expected. Bring an umbrella!"
+                        )
+                    }
+                    triggers.add(
+                        WeatherAlertTrigger(
+                            type = AlertTriggerType.RAIN_NEXT_HOUR,
+                            title = AppStrings.tr(
+                                "Pluie prévue vers ${nextHour.hourLabel} à ${report.cityName}",
+                                "Rain expected around ${nextHour.hourLabel} in ${report.cityName}"
+                            ),
                             message = rainMsg
                         )
                     )
@@ -275,14 +305,26 @@ class WeatherAlertWorker(
                         WeatherAlertTrigger(
                             type = AlertTriggerType.MORNING_INVERSION,
                             title = if (hasFog) {
-                                "Brouillard d'inversion matinal • ${report.cityName}"
+                                AppStrings.tr(
+                                    "Brouillard d'inversion matinal • ${report.cityName}",
+                                    "Morning inversion fog • ${report.cityName}"
+                                )
                             } else {
-                                "Risque d'inversion matinale • ${report.cityName}"
+                                AppStrings.tr(
+                                    "Risque d'inversion matinale • ${report.cityName}",
+                                    "Morning inversion risk • ${report.cityName}"
+                                )
                             },
                             message = if (hasFog) {
-                                "Brouillard observé en air calme (${current.humidity}%, vent ${current.windSpeed.toInt()} km/h). Prudence sur les axes matinaux."
+                                AppStrings.tr(
+                                    "Brouillard observé en air calme (${current.humidity}%, vent ${current.windSpeed.toInt()} km/h). Prudence sur les axes matinaux.",
+                                    "Fog observed in calm air (${current.humidity}%, wind ${current.windSpeed.toInt()} km/h). Drive carefully this morning."
+                                )
                             } else {
-                                "Air froid et humide piégé près du sol (${current.humidity}%, vent calme). Risque de brume ou brouillard localisé."
+                                AppStrings.tr(
+                                    "Air froid et humide piégé près du sol (${current.humidity}%, vent calme). Risque de brume ou brouillard localisé.",
+                                    "Cold, humid air trapped near the ground (${current.humidity}%, calm wind). Risk of localized mist or fog."
+                                )
                             }
                         )
                     )
@@ -305,26 +347,44 @@ class WeatherAlertWorker(
                     val evalSlots = darkSlots.take(6)
                     val avgClouds = evalSlots.map(::estimateSlotCloudCover).average().toInt()
                     if (avgClouds <= 55) {
-                        val horizonDir = if (cityLatitude >= 0.0) "Nord" else "Sud"
+                        val horizonDir = if (cityLatitude >= 0.0) AppStrings.tr("Nord", "North") else AppStrings.tr("Sud", "South")
                         val isProbable = probableKp != null && spaceWeather.kpIndex >= probableKp
-                        val kpStr = String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)
+                        val kpStr = String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)
                         val timingPhrase = if (localHourOfDay in 0..4) {
-                            "observez l'horizon $horizonDir maintenant !"
+                            AppStrings.tr(
+                                "observez l'horizon $horizonDir maintenant !",
+                                "look toward the $horizonDir horizon now!"
+                            )
                         } else {
-                            "observez l'horizon $horizonDir dès la nuit tombée !"
+                            AppStrings.tr(
+                                "observez l'horizon $horizonDir dès la nuit tombée !",
+                                "look toward the $horizonDir horizon after dark!"
+                            )
                         }
                         triggers.add(
                             WeatherAlertTrigger(
                                 type = AlertTriggerType.AURORA_ALERT,
                                 title = if (isProbable) {
-                                    "Aurore visible probable • ${report.cityName}"
+                                    AppStrings.tr(
+                                        "Aurore visible probable • ${report.cityName}",
+                                        "Likely visible aurora • ${report.cityName}"
+                                    )
                                 } else {
-                                    "Aurore photo possible • ${report.cityName}"
+                                    AppStrings.tr(
+                                        "Aurore photo possible • ${report.cityName}",
+                                        "Possible camera aurora • ${report.cityName}"
+                                    )
                                 },
                                 message = if (isProbable) {
-                                    "Activité NOAA Kp $kpStr et ciel dégagé (~$avgClouds% nuages) : $timingPhrase"
+                                    AppStrings.tr(
+                                        "Activité NOAA Kp $kpStr et ciel dégagé (~$avgClouds% nuages) : $timingPhrase",
+                                        "NOAA Kp $kpStr activity and clear skies (~$avgClouds% clouds): $timingPhrase"
+                                    )
                                 } else {
-                                    "Kp $kpStr (~$avgClouds% nuages) : aurore faible capturable en pose longue vers l'horizon $horizonDir."
+                                    AppStrings.tr(
+                                        "Kp $kpStr (~$avgClouds% nuages) : aurore faible capturable en pose longue vers l'horizon $horizonDir.",
+                                        "Kp $kpStr (~$avgClouds% clouds): faint aurora capturable in long exposure toward the $horizonDir horizon."
+                                    )
                                 }
                             )
                         )
@@ -342,8 +402,14 @@ class WeatherAlertWorker(
                     triggers.add(
                         WeatherAlertTrigger(
                             type = AlertTriggerType.ASTRO_NIGHT,
-                            title = "Soirée Astro favorable • ${report.cityName}",
-                            message = "Ciel nocturne très dégagé (~$avgCloud% nuages) et Lune à ${moonInfo.illuminationPercent}% (${moonInfo.phaseName}). Ouvrez la carte Spot Astro !"
+                            title = AppStrings.tr(
+                                "Soirée Astro favorable • ${report.cityName}",
+                                "Great Astro Night • ${report.cityName}"
+                            ),
+                            message = AppStrings.tr(
+                                "Ciel nocturne très dégagé (~$avgCloud% nuages) et Lune à ${moonInfo.illuminationPercent}% (${moonInfo.phaseName}). Ouvrez la carte Spot Astro !",
+                                "Very clear night sky (~$avgCloud% clouds) and Moon at ${moonInfo.illuminationPercent}% (${moonInfo.phaseName}). Open the Astro Spot map!"
+                            )
                         )
                     )
                 }

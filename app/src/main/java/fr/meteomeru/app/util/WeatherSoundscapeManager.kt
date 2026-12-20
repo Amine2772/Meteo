@@ -85,6 +85,75 @@ enum class WeatherAmbianceType(
         emoji = "🌙"
     );
 
+    fun localizedTitle(): String = when (this) {
+        SUNNY_MEADOW_BIRDS -> AppStrings.tr("Plein soleil & oiseaux", "Sunny sky & birdsong")
+        GENTLE_CLOUDY_BREEZE -> AppStrings.tr("Ciel nuageux & brise douce", "Cloudy sky & gentle breeze")
+        LIGHT_RAIN -> AppStrings.tr("Pluie fine / Bruine", "Light rain / Drizzle")
+        HEAVY_RAIN_ROOF -> AppStrings.tr("Pluie battante / Averses", "Heavy rain / Showers")
+        HAIL_SLEET_ICE -> AppStrings.tr("Grêle, grésil & verglas", "Hail, sleet & ice")
+        DISTANT_THUNDER -> AppStrings.tr("Orage, éclairs & tonnerre", "Thunderstorm & thunder")
+        WIND_TREES -> AppStrings.tr("Vent fort & rafales", "Strong wind & gusts")
+        FOG_VALLEY_MIST -> AppStrings.tr("Brouillard & inversion", "Fog & inversion")
+        WINTER_SNOW -> AppStrings.tr("Neige & bise d'hiver", "Snow & winter breeze")
+        QUIET_NIGHT_ASTRO -> AppStrings.tr("Ciel Nocturne / Astro", "Night sky / Astro")
+    }
+
+    fun localizedShortLabel(): String = when (this) {
+        SUNNY_MEADOW_BIRDS -> AppStrings.tr("Soleil, brise & oiseaux discrets", "Sun, breeze & gentle birds")
+        GENTLE_CLOUDY_BREEZE -> AppStrings.tr("Nuages & souffle apaisant", "Clouds & soothing breeze")
+        LIGHT_RAIN -> AppStrings.tr("Bruine & gouttes délicates", "Drizzle & soft drops")
+        HEAVY_RAIN_ROOF -> AppStrings.tr("Forte pluie & rafales", "Heavy rain & gusts")
+        HAIL_SLEET_ICE -> AppStrings.tr("Grésil & billes de glace", "Sleet & ice pellets")
+        DISTANT_THUNDER -> AppStrings.tr("Orage & roulements aléatoires", "Storm & rolling thunder")
+        WIND_TREES -> AppStrings.tr("Houle de vent & rafales", "Wind swell & gusts")
+        FOG_VALLEY_MIST -> AppStrings.tr("Brume de vallée & rosée", "Valley mist & dew")
+        WINTER_SNOW -> AppStrings.tr("Neige feutrée & vent d'hiver", "Hushed snow & winter wind")
+        QUIET_NIGHT_ASTRO -> AppStrings.tr("Nuit calme & air nocturne", "Calm night & night air")
+    }
+
+    fun localizedSubtitle(): String = when (this) {
+        SUNNY_MEADOW_BIRDS -> AppStrings.tr(
+            "Air extérieur doux sous une brise légère et chants d'oiseaux espacés au loin",
+            "Mild outdoor air with a light breeze and distant birdsong"
+        )
+        GENTLE_CLOUDY_BREEZE -> AppStrings.tr(
+            "Ondulation continue de l'air sous un ciel voilé ou variable",
+            "Soft continuous airflow under overcast or partly cloudy skies"
+        )
+        LIGHT_RAIN -> AppStrings.tr(
+            "Bruine légère et gouttelettes éparses sans boucle répétitive",
+            "Gentle drizzle and scattered droplets with zero repetitive loops"
+        )
+        HEAVY_RAIN_ROOF -> AppStrings.tr(
+            "Rideau de pluie soutenu et rafales organiques (Extérieur ou Sous abri)",
+            "Sustained rainfall and organic gusts (Outdoors or Sheltered)"
+        )
+        HAIL_SLEET_ICE -> AppStrings.tr(
+            "Impacts cristallins de grésil et rafales froides continues",
+            "Crisp sleet impacts and steady cold gusts"
+        )
+        DISTANT_THUNDER -> AppStrings.tr(
+            "Pluie d'orage enveloppante, rafales et roulements de tonnerre espacés (12–35 s)",
+            "Immersive storm rain, gusts, and spaced thunder rumbles (12–35 s)"
+        )
+        WIND_TREES -> AppStrings.tr(
+            "Vent continu modulé en temps réel balayant le plateau du Pays de Thelle",
+            "Continuous live-modulated wind sweeping across the plateau"
+        )
+        FOG_VALLEY_MIST -> AppStrings.tr(
+            "Calme ouaté de la vallée de l'Esches sous le brouillard et gouttes espacées",
+            "Muffled stillness under valley fog with spaced dew drips"
+        )
+        WINTER_SNOW -> AppStrings.tr(
+            "Silence feutré d'un manteau neigeux combiné au souffle hivernal en direct",
+            "Soft acoustic hush of snow combined with a live winter breeze"
+        )
+        QUIET_NIGHT_ASTRO -> AppStrings.tr(
+            "Air nocturne apaisant (grillons discrets uniquement par nuit douce ≥ 14 °C)",
+            "Soothing night air (subtle crickets only on mild nights ≥ 14 °C)"
+        )
+    }
+
     companion object {
         /**
          * Détermine automatiquement l'ambiance météo de référence correspondant aux conditions

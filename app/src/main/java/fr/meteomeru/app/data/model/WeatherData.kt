@@ -274,7 +274,7 @@ data class SpaceWeatherInfo(
     val kpIndex: Double = 0.0,
     val kpMax24h: Double = 0.0,
     val solarWindSpeedKms: Int = 0,
-    val geomagStatus: String = "Indisponible",
+    val geomagStatus: String = AppStrings.tr("Indisponible", "Unavailable"),
     val auroraBortle4Alert: Boolean = false,
     val sourceLabel: String = "NOAA SWPC",
     val isLiveData: Boolean = false,
@@ -285,9 +285,9 @@ data class SpaceWeatherInfo(
             kpIndex = 0.0,
             kpMax24h = 0.0,
             solarWindSpeedKms = 0,
-            geomagStatus = "Indisponible",
+            geomagStatus = AppStrings.tr("Indisponible", "Unavailable"),
             auroraBortle4Alert = false,
-            sourceLabel = "NOAA SWPC (hors-ligne)",
+            sourceLabel = AppStrings.tr("NOAA SWPC (hors-ligne)", "NOAA SWPC (offline)"),
             isLiveData = false,
             observedTimeUtc = null
         )

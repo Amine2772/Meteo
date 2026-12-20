@@ -49,6 +49,8 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.tr
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -86,9 +88,9 @@ fun ClimateArchiveCard(
         } else 0
     }
     val rainQualif = when {
-        rainDeltaPct >= 15 -> "Excédentaire à date"
-        rainDeltaPct <= -15 -> "Déficitaire à date"
-        else -> "Proche normale"
+        rainDeltaPct >= 15 -> tr("Excédentaire à date", "Above normal to date")
+        rainDeltaPct <= -15 -> tr("Déficitaire à date", "Below normal to date")
+        else -> tr("Proche normale", "Near normal")
     }
     val rainSign = if (rainDeltaPct > 0) "+" else ""
     val rainFraction = (safeRainAcc / (safeRainNorm * 1.4).coerceAtLeast(1.0))
@@ -103,9 +105,9 @@ fun ClimateArchiveCard(
         } else 0
     }
     val sunQualif = when {
-        sunDeltaPct >= 12 -> "Excédentaire à date"
-        sunDeltaPct <= -12 -> "Déficitaire à date"
-        else -> "Proche normale"
+        sunDeltaPct >= 12 -> tr("Excédentaire à date", "Above normal to date")
+        sunDeltaPct <= -12 -> tr("Déficitaire à date", "Below normal to date")
+        else -> tr("Proche normale", "Near normal")
     }
     val sunSign = if (sunDeltaPct > 0) "+" else ""
     val sunFraction = (safeSunAcc / (safeSunNorm * 1.25).coerceAtLeast(1.0))
@@ -161,7 +163,7 @@ fun ClimateArchiveCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.History,
-                            contentDescription = "Archives climatiques ERA5",
+                            contentDescription = tr("Archives climatiques ERA5", "ERA5 climate archives"),
                             tint = ext.accentAmber,
                             modifier = Modifier.size(18.dp)
                         )
@@ -169,7 +171,7 @@ fun ClimateArchiveCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Archives ERA5 & Bilan du Mois",
+                            text = tr("Archives ERA5 & Bilan du Mois", "ERA5 Archives & Monthly Balance"),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.5.sp
@@ -191,7 +193,11 @@ fun ClimateArchiveCard(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (hasProratedWindow) "ERA5 • ${observedDays}j/${totalDays}j" else "ERA5 Réel",
+                        text = if (hasProratedWindow) {
+                            tr("ERA5 • ${observedDays}j/${totalDays}j", "ERA5 • ${observedDays}d/${totalDays}d")
+                        } else {
+                            tr("ERA5 Réel", "Live ERA5")
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
@@ -228,7 +234,10 @@ fun ClimateArchiveCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Extrêmes observés en ${archive.monthName} (ERA5)",
+                        text = tr(
+                            "Extrêmes observés en ${archive.monthName} (ERA5)",
+                            "Observed extremes in ${archive.monthName} (ERA5)"
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 10.5.sp
@@ -296,19 +305,32 @@ fun ClimateArchiveCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
-                            val isSingleYearEra5Ref = archive.normalsSourceLabel.contains("Référence ERA5 locale", ignoreCase = true)
+                            val isSingleYearEra5Ref = archive.normalsSourceLabel.contains("Référence ERA5 locale", ignoreCase = true) ||
+                                archive.normalsSourceLabel.contains("Local ERA5 reference", ignoreCase = true)
                             val rainSummary = if (archive.hasLocalNormals && safeRainNorm > 0.0) {
                                 if (hasProratedWindow && observedDays < totalDays) {
                                     if (isSingleYearEra5Ref) {
-                                        "Cumul ${observedDays}j : ${safeRainAcc.roundToInt()} mm (att. ~${expectedRainToDate.roundToInt()} mm • réf. N-1)"
+                                        tr(
+                                            "Cumul ${observedDays}j : ${safeRainAcc.roundToInt()} mm (att. ~${expectedRainToDate.roundToInt()} mm • réf. N-1)",
+                                            "${observedDays}d total: ${safeRainAcc.roundToInt()} mm (exp. ~${expectedRainToDate.roundToInt()} mm • prev. yr)"
+                                        )
                                     } else {
-                                        "Cumul ${observedDays}j : ${safeRainAcc.roundToInt()} mm (att. ~${expectedRainToDate.roundToInt()} / ${safeRainNorm.roundToInt()} mm)"
+                                        tr(
+                                            "Cumul ${observedDays}j : ${safeRainAcc.roundToInt()} mm (att. ~${expectedRainToDate.roundToInt()} / ${safeRainNorm.roundToInt()} mm)",
+                                            "${observedDays}d total: ${safeRainAcc.roundToInt()} mm (exp. ~${expectedRainToDate.roundToInt()} / ${safeRainNorm.roundToInt()} mm)"
+                                        )
                                     }
                                 } else {
-                                    "Cumul ${archive.monthName} : ${safeRainAcc.roundToInt()} mm / ${safeRainNorm.roundToInt()} mm normaux"
+                                    tr(
+                                        "Cumul ${archive.monthName} : ${safeRainAcc.roundToInt()} mm / ${safeRainNorm.roundToInt()} mm normaux",
+                                        "${archive.monthName} total: ${safeRainAcc.roundToInt()} mm / ${safeRainNorm.roundToInt()} mm normal"
+                                    )
                                 }
                             } else {
-                                "Cumul ${archive.monthName} (ERA5) : ${safeRainAcc.roundToInt()} mm"
+                                tr(
+                                    "Cumul ${archive.monthName} (ERA5) : ${safeRainAcc.roundToInt()} mm",
+                                    "${archive.monthName} total (ERA5): ${safeRainAcc.roundToInt()} mm"
+                                )
                             }
                             AutoResizedText(
                                 text = rainSummary,
@@ -325,7 +347,11 @@ fun ClimateArchiveCard(
                         if (archive.hasLocalNormals && safeRainNorm > 0.0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (canJudgeMonthlyAnomaly) "${rainSign}${rainDeltaPct}% • $rainQualif" else "Début de mois (${observedDays}j)",
+                                text = if (canJudgeMonthlyAnomaly) {
+                                    "${rainSign}${rainDeltaPct}% • $rainQualif"
+                                } else {
+                                    tr("Début de mois (${observedDays}j)", "Early month (${observedDays}d)")
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
@@ -381,19 +407,32 @@ fun ClimateArchiveCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
-                            val isSingleYearEra5Ref = archive.normalsSourceLabel.contains("Référence ERA5 locale", ignoreCase = true)
+                            val isSingleYearEra5Ref = archive.normalsSourceLabel.contains("Référence ERA5 locale", ignoreCase = true) ||
+                                archive.normalsSourceLabel.contains("Local ERA5 reference", ignoreCase = true)
                             val sunSummary = if (archive.hasLocalNormals && safeSunNorm > 0.0) {
                                 if (hasProratedWindow && observedDays < totalDays) {
                                     if (isSingleYearEra5Ref) {
-                                        "Soleil ${observedDays}j : ${safeSunAcc.roundToInt()} h (att. ~${expectedSunToDate.roundToInt()} h • réf. N-1)"
+                                        tr(
+                                            "Soleil ${observedDays}j : ${safeSunAcc.roundToInt()} h (att. ~${expectedSunToDate.roundToInt()} h • réf. N-1)",
+                                            "Sun ${observedDays}d: ${safeSunAcc.roundToInt()} h (exp. ~${expectedSunToDate.roundToInt()} h • prev. yr)"
+                                        )
                                     } else {
-                                        "Soleil ${observedDays}j : ${safeSunAcc.roundToInt()} h (att. ~${expectedSunToDate.roundToInt()} / ${safeSunNorm.roundToInt()} h)"
+                                        tr(
+                                            "Soleil ${observedDays}j : ${safeSunAcc.roundToInt()} h (att. ~${expectedSunToDate.roundToInt()} / ${safeSunNorm.roundToInt()} h)",
+                                            "Sun ${observedDays}d: ${safeSunAcc.roundToInt()} h (exp. ~${expectedSunToDate.roundToInt()} / ${safeSunNorm.roundToInt()} h)"
+                                        )
                                     }
                                 } else {
-                                    "Ensoleillement ${archive.monthName} : ${safeSunAcc.roundToInt()} h / ${safeSunNorm.roundToInt()} h normales"
+                                    tr(
+                                        "Ensoleillement ${archive.monthName} : ${safeSunAcc.roundToInt()} h / ${safeSunNorm.roundToInt()} h normales",
+                                        "${archive.monthName} sunshine: ${safeSunAcc.roundToInt()} h / ${safeSunNorm.roundToInt()} h normal"
+                                    )
                                 }
                             } else {
-                                "Ensoleillement ${archive.monthName} (ERA5) : ${safeSunAcc.roundToInt()} h"
+                                tr(
+                                    "Ensoleillement ${archive.monthName} (ERA5) : ${safeSunAcc.roundToInt()} h",
+                                    "${archive.monthName} sunshine (ERA5): ${safeSunAcc.roundToInt()} h"
+                                )
                             }
                             AutoResizedText(
                                 text = sunSummary,
@@ -410,7 +449,11 @@ fun ClimateArchiveCard(
                         if (archive.hasLocalNormals && safeSunNorm > 0.0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (canJudgeMonthlyAnomaly) "${sunSign}${sunDeltaPct}% • $sunQualif" else "Début de mois (${observedDays}j)",
+                                text = if (canJudgeMonthlyAnomaly) {
+                                    "${sunSign}${sunDeltaPct}% • $sunQualif"
+                                } else {
+                                    tr("Début de mois (${observedDays}j)", "Early month (${observedDays}d)")
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
@@ -491,7 +534,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AutoResizedText(
-                    text = "Frise de la nuit (Lune & Nuages)",
+                    text = tr("Frise de la nuit (Lune & Nuages)", "Night Timeline (Moon & Clouds)"),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp
@@ -613,7 +656,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AutoResizedText(
-                    text = "Coucher ${timeline.sunsetLabel}",
+                    text = tr("Coucher ", "Sunset ") + timeline.sunsetLabel,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                     minFontSize = 7.5.sp,
                     color = ext.textSecondary,
@@ -622,9 +665,12 @@ fun DeepSkyAndSpaceWeatherPanel(
                 )
                 AutoResizedText(
                     text = if (timeline.hasAstronomicalNight) {
-                        "Nuit astro ${timeline.astroDuskLabel} – ${timeline.astroDawnLabel}"
+                        tr(
+                            "Nuit astro ${timeline.astroDuskLabel} – ${timeline.astroDawnLabel}",
+                            "Astro night ${timeline.astroDuskLabel} – ${timeline.astroDawnLabel}"
+                        )
                     } else {
-                        "Crépuscule persistant (> -18°)"
+                        tr("Crépuscule persistant (> -18°)", "Persistent twilight (> -18°)")
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Medium),
                     minFontSize = 7.5.sp,
@@ -634,7 +680,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                     modifier = Modifier.weight(1f)
                 )
                 AutoResizedText(
-                    text = "Lever ${timeline.sunriseLabel}",
+                    text = tr("Lever ", "Sunrise ") + timeline.sunriseLabel,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                     minFontSize = 7.5.sp,
                     color = ext.textSecondary,
@@ -650,18 +696,18 @@ fun DeepSkyAndSpaceWeatherPanel(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TimelineLegendDot(color = Color(0xFF1D4ED8), label = "Crépuscule")
-                    TimelineLegendDot(color = Color(0xFFFDE047), label = "Lune levée")
-                    TimelineLegendDot(color = Color(0xFF02040A), label = "Nuit noire", hasBorder = true)
+                    TimelineLegendDot(color = Color(0xFF1D4ED8), label = tr("Crépuscule", "Twilight"))
+                    TimelineLegendDot(color = Color(0xFFFDE047), label = tr("Lune levée", "Moon up"))
+                    TimelineLegendDot(color = Color(0xFF02040A), label = tr("Nuit noire", "Dark night"), hasBorder = true)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TimelineLegendDot(color = Color(0xFF10B981), label = "Ciel clair")
-                    TimelineLegendDot(color = Color(0xFF94A3B8), label = "Passages")
-                    TimelineLegendDot(color = Color(0xFFE2E8F0), label = "Couvert", hasBorder = true)
+                    TimelineLegendDot(color = Color(0xFF10B981), label = tr("Ciel clair", "Clear sky"))
+                    TimelineLegendDot(color = Color(0xFF94A3B8), label = tr("Passages", "Scattered"))
+                    TimelineLegendDot(color = Color(0xFFE2E8F0), label = tr("Couvert", "Overcast"), hasBorder = true)
                 }
             }
         }
@@ -679,7 +725,7 @@ fun DeepSkyAndSpaceWeatherPanel(
             !nightReport.timeline.sunsetLabel.equals("—") &&
             nightReport.clouds.effectiveOpacityPct <= 65 &&
             spaceWeather.kpIndex >= photoThreshold
-        val horizonDir = if (city.latitude >= 0.0) "Nord" else "Sud"
+        val horizonDir = if (city.latitude >= 0.0) tr("Nord", "North") else tr("Sud", "South")
         val latDisplay = "${kotlin.math.abs(city.latitude).roundToInt()}°${if (city.latitude >= 0.0) "N" else "S"}"
 
         val kpColor = when {
@@ -714,16 +760,19 @@ fun DeepSkyAndSpaceWeatherPanel(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Public,
-                        contentDescription = "Activité solaire NOAA",
+                        contentDescription = tr("Activité solaire NOAA", "NOAA solar activity"),
                         tint = kpColor.readableOnSurface(ext.isDark),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (spaceWeather.isLiveData) {
-                            "Aurores & NOAA : Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpIndex)} / 9"
+                            tr(
+                                "Aurores & NOAA : Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} / 9",
+                                "Aurora & NOAA: Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} / 9"
+                            )
                         } else {
-                            "Aurores & NOAA : Hors-ligne"
+                            tr("Aurores & NOAA : Hors-ligne", "Aurora & NOAA: Offline")
                         },
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = FontWeight.Bold,
@@ -741,7 +790,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                             .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "Vent ${spaceWeather.solarWindSpeedKms} km/s",
+                            text = tr("Vent ", "Wind ") + "${spaceWeather.solarWindSpeedKms} km/s",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp
@@ -782,32 +831,45 @@ fun DeepSkyAndSpaceWeatherPanel(
             val bortleClass = nightReport.bortle.bortleClass
             val bortleNote = if (bortleClass in 1..9) " (Bortle $bortleClass)" else ""
             val auroraText = when {
-                !spaceWeather.isLiveData -> {
-                    "Données NOAA SWPC momentanément inaccessibles (aucune valeur simulée). Reconnectez-vous pour l'indice Kp en direct."
-                }
-                probableThreshold == null -> {
-                    "Activité ${spaceWeather.geomagStatus} • Latitude $latDisplay trop basse pour voir des aurores (hors tempête historique)."
-                }
-                isAuroraProbableHere -> {
-                    "Alerte aurore à $latDisplay : activité forte (${spaceWeather.geomagStatus}) ! Regardez vers l'horizon $horizonDir sous ciel dégagé$bortleNote."
-                }
-                isAuroraPhotoHere -> {
-                    "Activité élevée (${spaceWeather.geomagStatus}) : faible aurore potentiellement visible en photo pose longue vers le $horizonDir ($latDisplay)."
-                }
+                !spaceWeather.isLiveData -> tr(
+                    "Données NOAA SWPC momentanément inaccessibles (aucune valeur simulée). Reconnectez-vous pour l'indice Kp en direct.",
+                    "NOAA SWPC data temporarily unreachable (no simulated values). Reconnect for live Kp index."
+                )
+                probableThreshold == null -> tr(
+                    "Activité ${spaceWeather.geomagStatus} • Latitude $latDisplay trop basse pour voir des aurores (hors tempête historique).",
+                    "Activity ${spaceWeather.geomagStatus} • Latitude $latDisplay is too low for aurora visibility (outside historic storms)."
+                )
+                isAuroraProbableHere -> tr(
+                    "Alerte aurore à $latDisplay : activité forte (${spaceWeather.geomagStatus}) ! Regardez vers l'horizon $horizonDir sous ciel dégagé$bortleNote.",
+                    "Aurora alert at $latDisplay: strong activity (${spaceWeather.geomagStatus})! Look toward the $horizonDir horizon under clear skies$bortleNote."
+                )
+                isAuroraPhotoHere -> tr(
+                    "Activité élevée (${spaceWeather.geomagStatus}) : faible aurore potentiellement visible en photo pose longue vers le $horizonDir ($latDisplay).",
+                    "Elevated activity (${spaceWeather.geomagStatus}): faint aurora may be visible in long-exposure photos toward $horizonDir ($latDisplay)."
+                )
                 else -> {
                     fun fmtKp(v: Double): String = if (v % 1.0 == 0.0) {
-                        String.format(Locale.FRANCE, "%.0f", v)
+                        String.format(AppStrings.locale, "%.0f", v)
                     } else {
-                        String.format(Locale.FRANCE, "%.1f", v)
+                        String.format(AppStrings.locale, "%.1f", v)
                     }
                     val pStr = fmtKp(probableThreshold)
                     val phStr = fmtKp(photoThreshold ?: probableThreshold)
                     val thresholdDetail = if (photoThreshold != null && photoThreshold < probableThreshold) {
-                        "À $latDisplay, il faut Kp ≥ $pStr à l'œil nu (ou Kp ≥ $phStr en photo au $horizonDir)."
+                        tr(
+                            "À $latDisplay, il faut Kp ≥ $pStr à l'œil nu (ou Kp ≥ $phStr en photo au $horizonDir).",
+                            "At $latDisplay, Kp ≥ $pStr is needed naked-eye (or Kp ≥ $phStr on camera toward $horizonDir)."
+                        )
                     } else {
-                        "À $latDisplay, il faut Kp ≥ $pStr vers l'horizon $horizonDir."
+                        tr(
+                            "À $latDisplay, il faut Kp ≥ $pStr vers l'horizon $horizonDir.",
+                            "At $latDisplay, Kp ≥ $pStr is needed toward the $horizonDir horizon."
+                        )
                     }
-                    "Magnétosphère ${spaceWeather.geomagStatus} (max 24h : Kp ${String.format(Locale.FRANCE, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail"
+                    tr(
+                        "Magnétosphère ${spaceWeather.geomagStatus} (max 24h : Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail",
+                        "Magnetosphere ${spaceWeather.geomagStatus} (24h max: Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail"
+                    )
                 }
             }
             Text(
@@ -844,7 +906,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.WbTwilight,
-                        contentDescription = "Crépuscules solaires",
+                        contentDescription = tr("Crépuscules solaires", "Solar twilights"),
                         tint = ext.accentCyan,
                         modifier = Modifier.size(15.dp)
                     )
@@ -852,7 +914,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Crépuscules & Heure dorée",
+                        text = tr("Crépuscules & Heure dorée", "Twilights & Golden Hour"),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = ext.textSecondary
                     )
@@ -878,7 +940,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Étoiles filantes",
+                        contentDescription = tr("Étoiles filantes", "Meteor showers"),
                         tint = ext.accentAmber,
                         modifier = Modifier.size(15.dp)
                     )
@@ -886,7 +948,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Étoiles filantes (Calendrier IMO)",
+                        text = tr("Étoiles filantes (Calendrier IMO)", "Meteor Showers (IMO Calendar)"),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = ext.textSecondary
                     )
@@ -952,39 +1014,112 @@ internal fun computeActiveMeteorShower(
     fun isRadiantReachable(decDeg: Double): Boolean = (90.0 - kotlin.math.abs(latitude - decDeg)) >= 12.0
 
     if ((month == 12 && day >= 28) || (month == 1 && day <= 12)) {
-        active += ShowerSpec("Quadrantides (actif 28 déc.–12 janv. • pic 3–4 janv., ZHR ~80–120/h)", 49.0, if (month == 1 && day in 2..5) 10 else 6)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Quadrantides (actif 28 déc.–12 janv. • pic 3–4 janv., ZHR ~80–120/h)",
+                "Quadrantids (active Dec 28–Jan 12 • peak Jan 3–4, ZHR ~80–120/h)"
+            ),
+            49.0,
+            if (month == 1 && day in 2..5) 10 else 6
+        )
     }
     if (month == 4 && day in 16..25) {
-        active += ShowerSpec("Lyrides (actif 16–25 avr. • pic 22 avr., ZHR ~18/h)", 34.0, if (day in 21..23) 9 else 5)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Lyrides (actif 16–25 avr. • pic 22 avr., ZHR ~18/h)",
+                "Lyrids (active Apr 16–25 • peak Apr 22, ZHR ~18/h)"
+            ),
+            34.0,
+            if (day in 21..23) 9 else 5
+        )
     }
     if ((month == 4 && day >= 19) || (month == 5 && day <= 28)) {
-        active += ShowerSpec("Êta Aquarides (actif 19 avr.–28 mai • pic 5–6 mai, ZHR ~40–50/h à l'aube)", -1.0, if (month == 5 && day in 4..8) 9 else 5)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Êta Aquarides (actif 19 avr.–28 mai • pic 5–6 mai, ZHR ~40–50/h à l'aube)",
+                "Eta Aquariids (active Apr 19–May 28 • peak May 5–6, ZHR ~40–50/h at dawn)"
+            ),
+            -1.0,
+            if (month == 5 && day in 4..8) 9 else 5
+        )
     }
     if ((month == 7 && day >= 17) || (month == 8 && day <= 24)) {
-        active += ShowerSpec("Perséides (actif 17 juil.–24 août • pic 12–13 août, ZHR ~100/h)", 58.0, if (month == 8 && day in 10..15) 10 else 6)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Perséides (actif 17 juil.–24 août • pic 12–13 août, ZHR ~100/h)",
+                "Perseids (active Jul 17–Aug 24 • peak Aug 12–13, ZHR ~100/h)"
+            ),
+            58.0,
+            if (month == 8 && day in 10..15) 10 else 6
+        )
     }
     if ((month == 7 && day >= 12) || (month == 8 && day <= 23)) {
-        active += ShowerSpec("Delta Aquarides Sud (actif 12 juil.–23 août • pic 29–30 juil., ZHR ~25/h)", -16.0, if (month == 7 && day in 28..31) 11 else 4)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Delta Aquarides Sud (actif 12 juil.–23 août • pic 29–30 juil., ZHR ~25/h)",
+                "Southern Delta Aquariids (active Jul 12–Aug 23 • peak Jul 29–30, ZHR ~25/h)"
+            ),
+            -16.0,
+            if (month == 7 && day in 28..31) 11 else 4
+        )
     }
     if (month == 10 && day in 6..10) {
-        active += ShowerSpec("Draconides (actif 6–10 oct. • pic 8–9 oct., ZHR ~10/h)", 54.0, 7)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Draconides (actif 6–10 oct. • pic 8–9 oct., ZHR ~10/h)",
+                "Draconids (active Oct 6–10 • peak Oct 8–9, ZHR ~10/h)"
+            ),
+            54.0,
+            7
+        )
     }
     if ((month == 10 && day >= 2) || (month == 11 && day <= 7)) {
-        active += ShowerSpec("Orionides (actif 2 oct.–7 nov. • pic 21–22 oct., ZHR ~20/h)", 16.0, if (month == 10 && day in 20..23) 9 else 5)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Orionides (actif 2 oct.–7 nov. • pic 21–22 oct., ZHR ~20/h)",
+                "Orionids (active Oct 2–Nov 7 • peak Oct 21–22, ZHR ~20/h)"
+            ),
+            16.0,
+            if (month == 10 && day in 20..23) 9 else 5
+        )
     }
     if (month == 11 && day in 6..30) {
-        active += ShowerSpec("Léonides (actif 6–30 nov. • pic 17–18 nov., ZHR ~15/h)", 22.0, if (day in 16..19) 9 else 5)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Léonides (actif 6–30 nov. • pic 17–18 nov., ZHR ~15/h)",
+                "Leonids (active Nov 6–30 • peak Nov 17–18, ZHR ~15/h)"
+            ),
+            22.0,
+            if (day in 16..19) 9 else 5
+        )
     }
     if (month == 12 && day in 4..17) {
-        active += ShowerSpec("Géminides (actif 4–17 déc. • pic 13–14 déc., ZHR ~120–150/h)", 33.0, if (day in 12..15) 10 else 6)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Géminides (actif 4–17 déc. • pic 13–14 déc., ZHR ~120–150/h)",
+                "Geminids (active Dec 4–17 • peak Dec 13–14, ZHR ~120–150/h)"
+            ),
+            33.0,
+            if (day in 12..15) 10 else 6
+        )
     }
     if (month == 12 && day in 17..26) {
-        active += ShowerSpec("Ursides (actif 17–26 déc. • pic 22–23 déc., ZHR ~10/h)", 76.0, if (day in 21..23) 8 else 4)
+        active += ShowerSpec(
+            AppStrings.tr(
+                "Ursides (actif 17–26 déc. • pic 22–23 déc., ZHR ~10/h)",
+                "Ursids (active Dec 17–26 • peak Dec 22–23, ZHR ~10/h)"
+            ),
+            76.0,
+            if (day in 21..23) 8 else 4
+        )
     }
 
     val reachable = active.filter { isRadiantReachable(it.radiantDecDeg) }.sortedByDescending { it.peakScore }
     return when {
-        reachable.isEmpty() -> "Aucun essaim majeur actif • Météores sporadiques (~5 à 10/h sous ciel noir)"
+        reachable.isEmpty() -> AppStrings.tr(
+            "Aucun essaim majeur actif • Météores sporadiques (~5 à 10/h sous ciel noir)",
+            "No major shower active • Sporadic meteors (~5–10/h under dark skies)"
+        )
         reachable.size == 1 -> reachable.first().label
         else -> "${reachable[0].label} + ${reachable[1].label.substringBefore("(").trim()}"
     }

@@ -118,7 +118,7 @@ internal fun SettingsDynamicIconCard(
                                 "$liveConditionName • Badge live (icône d'accueil stable)",
                                 "$liveConditionName • Live badge (static home icon)"
                             )
-                            else -> "${dynamicIcon.displayName} • ${dynamicIcon.description}"
+                            else -> "${dynamicIcon.localizedDisplayName()} • ${dynamicIcon.localizedDescription()}"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = accentCyan
@@ -221,7 +221,7 @@ internal fun SettingsDynamicIconCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = iconType.displayName,
+                                text = iconType.localizedDisplayName(),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                     fontSize = 11.sp
@@ -307,7 +307,7 @@ internal fun SettingsSoundscapeCard() {
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${activeAmbiance.emoji} ${playbackStatus.label}",
+                            text = "${activeAmbiance.emoji} ${playbackStatus.localizedLabel()}",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = if (isSoundEnabled) accentAmber else accentCyan
                         )
@@ -561,7 +561,7 @@ internal fun SettingsSoundscapeCard() {
                             Text(text = ambType.emoji, fontSize = 14.sp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = ambType.title,
+                                text = ambType.localizedTitle(),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                     fontSize = 11.sp

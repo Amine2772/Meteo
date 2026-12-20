@@ -696,8 +696,8 @@ fun WeatherScreen(
                 val volPct = (soundVolume * 100).toInt()
                 easterEggToast = if (nowEnabled) {
                     AppStrings.tr(
-                        "🔊 ${activeSoundAmbiance.emoji} Ambiance : ${activeSoundAmbiance.shortLabel} ($volPct%)",
-                        "🔊 ${activeSoundAmbiance.emoji} Soundscape: ${activeSoundAmbiance.shortLabel} ($volPct%)"
+                        "🔊 ${activeSoundAmbiance.emoji} Ambiance : ${activeSoundAmbiance.localizedShortLabel()} ($volPct%)",
+                        "🔊 ${activeSoundAmbiance.emoji} Soundscape: ${activeSoundAmbiance.localizedShortLabel()} ($volPct%)"
                     )
                 } else {
                     AppStrings.tr(
