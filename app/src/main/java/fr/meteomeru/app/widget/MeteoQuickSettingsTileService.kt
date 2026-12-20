@@ -132,7 +132,12 @@ class MeteoQuickSettingsTileService : TileService() {
             val isVigAlert = alertLevel == fr.meteomeru.app.data.model.VigilanceLevel.ORANGE ||
                 alertLevel == fr.meteomeru.app.data.model.VigilanceLevel.ROUGE
             val subtitle = if (isVigAlert) {
-                "⚠ ${alertLevel.localizedShortTitle()}"
+                val base = alertLevel.localizedShortTitle()
+                if (snapshot.vigilanceLabel.isNotBlank() && !snapshot.vigilanceLabel.equals(base, ignoreCase = true)) {
+                    "⚠ $base • ${snapshot.vigilanceLabel}"
+                } else {
+                    "⚠ $base"
+                }
             } else {
                 val windStr = WeatherFormatters.formatWindSpeed(snapshot.windSpeedKmh, units.windSpeed)
                 val cond = WeatherFormatters.getWeatherDescription(snapshot.weatherCode, snapshot.isDay)
