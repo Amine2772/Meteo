@@ -3538,22 +3538,34 @@ class ExampleUnitTest {
         rainSummary.headline.contains("Rain", ignoreCase = true) && rainSummary.headline.contains("in 15 min")
       )
 
-      // 2. MeteoFranceVigilanceService (official JSON + recommendations)
-      val sampleJson = """
-        {"results":[{"domain_id":"60","phenomenon_id":1,"color_id":3,"echeance":"J","begin_time":"2026-12-20T08:00:00Z","end_time":"2026-12-20T20:00:00Z"}]}
-      """.trimIndent()
-      val parsedAlerts = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.parseMeteoFranceOpenDataJson(
-        jsonStr = sampleJson,
-        deptCode = "60",
-        deptName = "Oise",
-        cityName = "Méru",
-        liveStormName = null,
-        nowMillis = null
+      // 2. MeteoFranceVigilanceService (pure-Kotlin physical threshold alerts + bilingual recommendations)
+      val physicalAlerts = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.evaluateOfficialAndPhysicalAlertsSync(
+        location = fr.meteomeru.app.data.model.CityLocation.MERU,
+        current = fr.meteomeru.app.data.model.CurrentConditions(
+          temperature = 10.0,
+          apparentTemperature = 6.0,
+          humidity = 75,
+          windSpeed = 55.0,
+          windGusts = 105.0,
+          windDirection = 270,
+          precipitation = 0.0,
+          weatherCode = 2,
+          surfacePressure = 992.0,
+          isDay = true,
+          timeFormatted = "2026-12-20T12:00"
+        ),
+        hourly = emptyList(),
+        aqi = fr.meteomeru.app.data.model.AirQuality.unavailable(),
+        remoteOfficialAlerts = emptyList()
       )
-      assertEquals(1, parsedAlerts.size)
-      assertEquals("Severe Wind", parsedAlerts.first().phenomenon)
-      assertTrue(parsedAlerts.first().sourceLabel.contains("Météo-France"))
-      assertTrue(parsedAlerts.first().sourceLabel.contains("Official Warning"))
+      assertTrue(
+        "Expected English Severe Wind alert with Gusts badge, got: $physicalAlerts",
+        physicalAlerts.any {
+          it.phenomenon == "Severe Wind" &&
+            it.sourceLabel.contains("Forecast threshold analysis") &&
+            it.metricBadge?.contains("Gusts") == true
+        }
+      )
       val recs = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.getOfficialRecommendationsForPhenomenon(
         "Severe Wind",
         fr.meteomeru.app.data.model.VigilanceLevel.ORANGE,
@@ -3573,9 +3585,12 @@ class ExampleUnitTest {
       assertTrue("Expected English audio summary, got: $mixSummary", mixSummary.contains("Rain"))
       assertTrue("Expected English wind in summary, got: $mixSummary", mixSummary.contains("Wind"))
 
-      // 4. LightPollutionAtlasService compass
+      // 4. LightPollutionAtlasService compass & AppVersionInfo English changelog
       assertEquals("North", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(0.0))
       assertEquals("West", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(270.0))
+      assertTrue(
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory.first().localizedTitle().contains("Full Audit v3")
+      )
 
       // 5. NightSkyAstronomyEngine
       assertEquals("North", fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.azimuthToFrenchCompass(0.0))
