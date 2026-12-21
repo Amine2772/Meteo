@@ -43,10 +43,6 @@ class MainActivity : ComponentActivity() {
       consumeDeepLinkIntent(intent)
     }
     val appContext = applicationContext
-    // Register HTTP disk cache directory on IO before any network request
-    lifecycleScope.launch(Dispatchers.IO) {
-      runCatching { fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appContext) }
-    }
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)

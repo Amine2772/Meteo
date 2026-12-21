@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">Météo Méru</string>
-    <string name="widget_description">Météo en direct, vigilance et inversion thermique de la vallée de l\'Esches</string>
+    <string name="widget_description">Météo en direct, vigilances officielles et inversion thermique</string>
     <string name="qs_tile_label">Météo Méru</string>
 </resources>

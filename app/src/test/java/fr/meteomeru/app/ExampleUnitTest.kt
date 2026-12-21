@@ -3644,6 +3644,11 @@ class ExampleUnitTest {
       )
       val nanFeels = fr.meteomeru.app.ui.components.computeMovingFeelsLikeAt25Kmh(Double.NaN, 10.0, 0.0, 0.0)
       assertTrue("computeMovingFeelsLikeAt25Kmh must not crash on NaN", nanFeels.isNaN())
+      assertTrue(fr.meteomeru.app.util.AppUpdateChecker.isNewerVersion("v3.8.0", "3.7.1"))
+      assertTrue(fr.meteomeru.app.util.AppUpdateChecker.isNewerVersion("v3.7.10", "3.7.2"))
+      assertFalse(fr.meteomeru.app.util.AppUpdateChecker.isNewerVersion("v3.7.1", "3.7.1"))
+      assertFalse(fr.meteomeru.app.util.AppUpdateChecker.isNewerVersion("v3.6.0", "3.7.1"))
+      assertFalse(fr.meteomeru.app.util.AppUpdateChecker.isNewerVersion("invalid-tag", "3.7.1"))
     } finally {
       fr.meteomeru.app.util.AppStrings.currentLanguage = prevLang
     }

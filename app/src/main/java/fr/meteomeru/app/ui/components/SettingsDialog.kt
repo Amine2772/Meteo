@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -112,9 +113,9 @@ fun SettingsDialog(
 
     var activeTab by rememberSaveable { mutableStateOf(SettingsTab.DISPLAY) }
     var showCacheConfirmation by remember { mutableStateOf(false) }
-    var expandedVersion by remember { mutableStateOf<String?>(AppVersionInfo.currentVersionName) }
-    var showAllReleases by remember { mutableStateOf(false) }
-    var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
+    var expandedVersion by rememberSaveable { mutableStateOf<String?>(AppVersionInfo.currentVersionName) }
+    var showAllReleases by rememberSaveable { mutableStateOf(false) }
+    var showPrivacyPolicyDialog by rememberSaveable { mutableStateOf(false) }
     var easterEggDevTaps by remember { mutableIntStateOf(0) }
     var showDevEasterEggDialog by remember { mutableStateOf(false) }
 
@@ -130,6 +131,7 @@ fun SettingsDialog(
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.88f)
                 .systemBarsPadding()
+                .displayCutoutPadding()
                 .imePadding()
                 .padding(vertical = 8.dp)
                 .clip(RoundedCornerShape(26.dp))
@@ -468,6 +470,9 @@ fun SettingsDialog(
                                         }
                                     }
                                 }
+
+                                // Lightweight GitHub Releases Update Checker
+                                SettingsUpdateCheckerRow()
 
                                 // Privacy Policy
                                 Box(

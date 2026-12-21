@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Ultra-reliable Network Connectivity Monitor:
@@ -35,7 +36,7 @@ object NetworkConnectivityHelper {
     @Volatile
     private var isMonitoringStarted = false
     private var activeCallback: ConnectivityManager.NetworkCallback? = null
-    private var pendingLostJob: Job? = null
+    private val pendingLostJob = AtomicReference<Job?>(null)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val monitorControlScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -143,28 +144,28 @@ object NetworkConnectivityHelper {
                             if (hasInternet && !isCaptivePortal && isValidated) {
                                 synchronized(monitorLock) {
                                     if (!isMonitoringStarted || activeCallback !== cb) return
-                                    pendingLostJob?.cancel()
-                                    pendingLostJob = null
                                 }
+                                pendingLostJob.getAndSet(null)?.cancel()
                                 _isOnline.value = true
                             } else {
                                 // Wi-Fi router lost upstream connectivity or entered a captive portal: debounce before offline
                                 synchronized(monitorLock) {
                                     if (!isMonitoringStarted || activeCallback !== cb) return
-                                    pendingLostJob?.cancel()
-                                    pendingLostJob = scope.launch {
-                                        delay(1500)
-                                        if (!checkIsOnline(appContext)) {
-                                            val curJob = this.coroutineContext[Job]
-                                            synchronized(monitorLock) {
-                                                if (isMonitoringStarted && activeCallback === cb && pendingLostJob === curJob) {
-                                                    Log.d(TAG, "Network capabilities lost internet after debounce -> OFFLINE")
-                                                    _isOnline.value = false
-                                                }
-                                            }
+                                }
+                                val newJob = scope.launch {
+                                    delay(1500)
+                                    if (!checkIsOnline(appContext)) {
+                                        val curJob = this.coroutineContext[Job]
+                                        val stillValid = synchronized(monitorLock) {
+                                            isMonitoringStarted && activeCallback === cb && pendingLostJob.get() === curJob
+                                        }
+                                        if (stillValid) {
+                                            Log.d(TAG, "Network capabilities lost internet after debounce -> OFFLINE")
+                                            _isOnline.value = false
                                         }
                                     }
                                 }
+                                pendingLostJob.getAndSet(newJob)?.cancel()
                             }
                         }
                     }
@@ -188,15 +189,12 @@ object NetworkConnectivityHelper {
     fun stopMonitoring(context: Context) {
         val appContext = context.applicationContext ?: context
         shouldMonitor = false
-        synchronized(monitorLock) {
-            pendingLostJob?.cancel()
-            pendingLostJob = null
-        }
+        // Lock-free cancel so MainActivity.onStop() never blocks on ConnectivityManager IPC
+        pendingLostJob.getAndSet(null)?.cancel()
         monitorControlScope.launch {
+            pendingLostJob.getAndSet(null)?.cancel()
             synchronized(monitorLock) {
                 if (shouldMonitor) return@synchronized
-                pendingLostJob?.cancel()
-                pendingLostJob = null
                 val callback = activeCallback ?: run {
                     isMonitoringStarted = false
                     return@synchronized

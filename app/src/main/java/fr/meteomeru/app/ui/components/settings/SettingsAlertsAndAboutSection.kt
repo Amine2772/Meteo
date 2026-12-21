@@ -33,9 +33,11 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -46,6 +48,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,9 +72,11 @@ import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.AppUpdateChecker
 import fr.meteomeru.app.util.tr
 import fr.meteomeru.app.worker.WeatherNotificationPrefs
 import fr.meteomeru.app.worker.WeatherNotificationScheduler
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SettingsWidgetCityCard(
@@ -183,7 +189,27 @@ internal fun SettingsAlertsNotificationCard() {
     val rainEnabled by WeatherNotificationPrefs.rainNextHourAlertsFlow.collectAsStateWithLifecycle()
     val inversionEnabled by WeatherNotificationPrefs.morningInversionAlertsFlow.collectAsStateWithLifecycle()
     val astroAuroraEnabled by WeatherNotificationPrefs.astroAuroraAlertsFlow.collectAsStateWithLifecycle()
-    var permissionDeniedNote by remember { mutableStateOf(false) }
+    var permissionDeniedNote by rememberSaveable { mutableStateOf(false) }
+
+    fun checkSystemNotifsAllowed(): Boolean {
+        val appEnabled = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val permGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        return appEnabled && permGranted
+    }
+
+    var systemNotifsAllowed by remember { mutableStateOf(checkSystemNotifsAllowed()) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                systemNotifsAllowed = checkSystemNotifsAllowed()
+                if (systemNotifsAllowed) permissionDeniedNote = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -293,16 +319,43 @@ internal fun SettingsAlertsNotificationCard() {
                 )
             }
 
-            if (permissionDeniedNote) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = tr(
-                        "Autorisation de notifications refusée par Android. Activez-la dans les paramètres système de l'app.",
-                        "Notification permission denied by Android. Enable it in system app settings."
-                    ),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = accentAmber
-                )
+            val showBlockedNotifBanner = permissionDeniedNote || (alertsEnabled && !systemNotifsAllowed)
+            if (showBlockedNotifBanner) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accentAmber.copy(alpha = 0.14f))
+                        .border(1.dp, accentAmber.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = tr(
+                            "Notifications bloquées par Android. Activez-les dans les paramètres système de l'application pour recevoir les alertes.",
+                            "Notifications are blocked by Android. Enable them in system app settings to receive alerts."
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = accentAmber
+                    )
+                    Text(
+                        text = tr("Ouvrir les paramètres de notifications →", "Open notification settings →"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = accentCyan,
+                        modifier = Modifier
+                            .clickable {
+                                val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }
+                            .padding(vertical = 2.dp)
+                    )
+                }
             }
 
             AnimatedVisibility(
@@ -486,7 +539,7 @@ private fun ChangelogItem(
     isExpanded: Boolean,
     onToggle: () -> Unit
 ) {
-    var showAllChanges by remember { mutableStateOf(false) }
+    var showAllChanges by rememberSaveable { mutableStateOf(false) }
     val isCurrent = release.version == AppVersionInfo.currentVersionName
     val maxInitialChanges = if (isCurrent) 3 else 2
     val localizedChanges = release.localizedChanges()
@@ -797,6 +850,142 @@ private fun PrivacySectionBlock(
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.5.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+internal fun SettingsUpdateCheckerRow() {
+    val context = LocalContext.current
+    val ext = LocalExtendedColors.current
+    val scope = rememberCoroutineScope()
+    var isChecking by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<AppUpdateChecker.UpdateCheckResult?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ext.subtleSurface)
+            .border(1.dp, ext.subtleBorder, RoundedCornerShape(14.dp))
+            .padding(14.dp)
+            .testTag("settings_update_checker_row"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(ext.accentCyan.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = ext.accentCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = tr("Mises à jour (GitHub)", "App updates (GitHub)"),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val statusText = when (val r = result) {
+                        null -> tr(
+                            "Version actuelle : v${AppVersionInfo.currentVersionName} (Build ${AppVersionInfo.currentBuildNumber})",
+                            "Current version: v${AppVersionInfo.currentVersionName} (Build ${AppVersionInfo.currentBuildNumber})"
+                        )
+                        is AppUpdateChecker.UpdateCheckResult.UpToDate -> tr(
+                            "À jour (${r.latestTag})",
+                            "Up to date (${r.latestTag})"
+                        )
+                        is AppUpdateChecker.UpdateCheckResult.UpdateAvailable -> tr(
+                            "Version ${r.latestTag} disponible",
+                            "Version ${r.latestTag} available"
+                        )
+                        AppUpdateChecker.UpdateCheckResult.Error -> tr(
+                            "Vérification impossible",
+                            "Could not check for updates"
+                        )
+                    }
+                    val statusColor = when (result) {
+                        is AppUpdateChecker.UpdateCheckResult.UpToDate -> Color(0xFF10B981).readableOnSurface(ext.isDark)
+                        is AppUpdateChecker.UpdateCheckResult.UpdateAvailable -> ext.accentCyan
+                        AppUpdateChecker.UpdateCheckResult.Error -> Color(0xFFF59E0B).readableOnSurface(ext.isDark)
+                        null -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = statusColor
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+            TextButton(
+                onClick = {
+                    if (!isChecking) {
+                        isChecking = true
+                        scope.launch {
+                            result = AppUpdateChecker.checkLatestRelease()
+                            isChecking = false
+                        }
+                    }
+                },
+                enabled = !isChecking,
+                modifier = Modifier.testTag("settings_check_updates_button")
+            ) {
+                if (isChecking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = ext.accentCyan
+                    )
+                } else {
+                    Text(
+                        text = tr("Vérifier", "Check"),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = ext.accentCyan
+                    )
+                }
+            }
+        }
+
+        val available = result as? AppUpdateChecker.UpdateCheckResult.UpdateAvailable
+        if (available != null) {
+            Button(
+                onClick = {
+                    val targetUrl = available.apkDownloadUrl ?: available.releaseUrl
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().bounceClick(),
+                colors = ButtonDefaults.buttonColors(containerColor = ext.accentCyan),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(
+                    text = tr("Télécharger ${available.latestTag}", "Download ${available.latestTag}"),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }
 

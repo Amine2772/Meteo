@@ -508,7 +508,7 @@ fun WeatherScreen(
         )
     }
 
-    var hasReportedFullyDrawn by rememberSaveable { mutableStateOf(false) }
+    var hasReportedFullyDrawn by remember { mutableStateOf(false) }
     LaunchedEffect(isCitiesInitialized, currentReport != null, cityErrors[activeCity.id] != null) {
         if (!hasReportedFullyDrawn && isCitiesInitialized && (currentReport != null || cityErrors[activeCity.id] != null)) {
             hasReportedFullyDrawn = true

@@ -418,6 +418,16 @@ object WeatherPreferencesManager {
         AppStrings.currentLanguage = language
         _languageFlow.value = language
         val appContext = context.applicationContext ?: context
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                val lm = appContext.getSystemService(android.app.LocaleManager::class.java)
+                lm?.applicationLocales = when (language) {
+                    AppLanguage.FRENCH -> android.os.LocaleList.forLanguageTags("fr")
+                    AppLanguage.ENGLISH -> android.os.LocaleList.forLanguageTags("en")
+                    AppLanguage.SYSTEM -> android.os.LocaleList.getEmptyLocaleList()
+                }
+            }
+        }
         ioScope.launch {
             init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {

@@ -1,8 +1,10 @@
 package fr.meteomeru.app.data.model
 
+import androidx.compose.runtime.Immutable
 import fr.meteomeru.app.BuildConfig
 import fr.meteomeru.app.util.AppStrings
 
+@Immutable
 data class VersionRelease(
     val version: String,
     val buildNumber: Int,
