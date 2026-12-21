@@ -125,7 +125,7 @@ fun ModernWeatherIcon(
                         isCompact = isCompact
                     )
                     onDrawBehind {
-                        drawCachedWeatherScene(scene, cloudOffsetY = 0f, celestialScale = 1f, precipShiftY = 0f)
+                        drawCachedWeatherScene(scene, elapsedSec = 0f, isAnimated = false)
                     }
                 }
         )
@@ -181,22 +181,17 @@ private fun AnimatedModernWeatherIcon(
         }
     }
 
-    val phaseState = remember { mutableFloatStateOf(0f) }
-    val clockRadiansRef = remember { FloatArray(1) }
+    val elapsedSecState = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(enableSubtleMotion, isMotionAllowed, freezeMotion) {
         if (!enableSubtleMotion || !isMotionAllowed || freezeMotion) return@LaunchedEffect
         var lastFrameNanos = 0L
-        var clockRadians = clockRadiansRef[0]
-        val omega = (2.0 * PI / 8.4).toFloat() // 8.4s full breath cycle (matches 4.2s reverse tween)
         while (true) {
             delay(30L)
             withFrameNanos { frameNanos ->
                 if (lastFrameNanos != 0L) {
                     val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.064f)
-                    clockRadians = (clockRadians + dtSec * omega) % (2f * PI.toFloat())
-                    clockRadiansRef[0] = clockRadians
-                    phaseState.floatValue = sin(clockRadians)
+                    elapsedSecState.floatValue = (elapsedSecState.floatValue + dtSec) % 3600f
                 }
                 lastFrameNanos = frameNanos
             }
@@ -228,16 +223,11 @@ private fun AnimatedModernWeatherIcon(
                     isDark = isDark,
                     isCompact = false
                 )
-                val maxCloudDrift = this.size.height * 0.018f
-                val maxPrecipDrift = this.size.height * 0.022f
-
                 onDrawBehind {
-                    val phase = if (enableSubtleMotion) phaseState.floatValue else 0f
                     drawCachedWeatherScene(
                         scene = scene,
-                        cloudOffsetY = phase * maxCloudDrift,
-                        celestialScale = 1f + phase * 0.025f,
-                        precipShiftY = -phase * maxPrecipDrift
+                        elapsedSec = if (enableSubtleMotion) elapsedSecState.floatValue else 0f,
+                        isAnimated = enableSubtleMotion
                     )
                 }
             }

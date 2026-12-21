@@ -1,481 +1,320 @@
 package fr.meteomeru.app.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.roundToInt
 import kotlin.math.sin
-
-// Pre-allocated scene geometry constants (0 array allocations per draw pass)
-private val FLARE_POSITIONS = floatArrayOf(0.26f, 0.44f, 0.66f, 0.88f, 1.12f)
-private val FLARE_RADII_DP = floatArrayOf(9f, 17f, 7f, 22f, 12f)
-private val FOG_BANK_HEIGHTS = floatArrayOf(0.27f, 0.44f, 0.61f, 0.78f)
-private val FOG_BANK_SPEEDS = floatArrayOf(0.18f, -0.24f, 0.32f, -0.20f)
-private val FOG_BANK_ALPHAS = floatArrayOf(0.55f, 0.72f, 0.86f, 1.0f)
-
-// Pre-built unit-radius cumulus silhouettes (scaled/translated via Canvas transform: 0 Bézier rebuilds per frame!)
-private val UNIT_CLOUD_BODY_PATH = Path().apply {
-    moveTo(-1.45f, 0.30f)
-    cubicTo(-1.62f, -0.18f, -1.04f, -0.58f, -0.54f, -0.32f)
-    cubicTo(-0.34f, -1.02f, 0.40f, -1.02f, 0.58f, -0.30f)
-    cubicTo(1.08f, -0.52f, 1.60f, -0.12f, 1.42f, 0.30f)
-    cubicTo(0.86f, 0.52f, -0.86f, 0.52f, -1.45f, 0.30f)
-    close()
-}
-
-private val UNIT_CLOUD_RIM_PATH = Path().apply {
-    moveTo(-0.96f, -0.14f)
-    cubicTo(-0.74f, -0.50f, -0.36f, -0.86f, 0.04f, -0.82f)
-    cubicTo(0.46f, -0.78f, 0.88f, -0.42f, 0.96f, -0.12f)
-    cubicTo(0.44f, -0.34f, -0.42f, -0.36f, -0.96f, -0.14f)
-    close()
-}
+import kotlin.math.sqrt
 
 // =========================================================================
-// SHARED VOLUMETRIC 3D DRIFTING CLOUDS
-// Unified unit cubic-Bézier silhouettes: 0 Venn-diagram seams, 0 allocations, 0 per-frame Path rebuilds!
+// PRE-CACHED GAUSSIAN SPRITE GENERATORS (Called ONCE in remember / drawWithCache)
+// Guarantees silky feathered bokeh & clouds with ZERO BlurMaskFilter overhead.
 // =========================================================================
 
-internal fun DrawScope.drawVolumetricDriftingClouds(
-    width: Float,
-    height: Float,
-    elapsed: Float,
-    clouds: VolumetricCloudClusterPool,
-    windSpeedKmh: Double,
-    maxClusters: Int,
-    bodyColor: Color,
-    shadowColor: Color,
-    rimColor: Color,
-    opacityScale: Float
-) {
-    val d = density.coerceIn(0.75f, 5.0f)
-    val minDim = minOf(width, height)
-    val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 12f
-    val windMul = 0.55f + (safeWind / 22f).coerceIn(0f, 1.8f)
-    val activeCount = maxClusters.coerceAtMost(clouds.count)
-    val wrapSpan = width * 1.56f
-
-    for (i in 0 until activeCount) {
-        val layer = clouds.depthLayer[i]
-        val layerAlpha = when (layer) {
-            0 -> 0.50f
-            1 -> 0.72f
-            else -> 0.90f
-        } * opacityScale
-        if (layerAlpha <= 0.02f) continue
-
-        val driftX = elapsed * clouds.speed[i] * width * windMul
-        val cx = ((clouds.baseX[i] * wrapSpan + driftX) % wrapSpan) - width * 0.28f
-        val bobY = sin(elapsed * 0.28f + clouds.phase[i]) * (2.2f + layer * 1.4f) * d
-        val cy = clouds.baseY[i] * height + bobY
-
-        val r = minDim * 0.12f * clouds.scale[i]
-        val lobeShadowA = (layerAlpha * 0.44f).coerceIn(0f, 0.72f)
-        val lobeBodyA = (layerAlpha * 0.68f).coerceIn(0f, 0.86f)
-        val lobeRimA = (layerAlpha * 0.40f).coerceIn(0f, 0.65f)
-
-        // 1. Soft underside depth shadow
-        drawOval(
-            color = shadowColor.copy(alpha = lobeShadowA),
-            topLeft = Offset(cx - r * 1.44f, cy - r * 0.06f),
-            size = Size(r * 2.88f, r * 0.74f)
-        )
-
-        // 2 & 3. Render cached unit-radius cumulus silhouette & sunlit crest via GPU matrix transform
-        withTransform({
-            translate(left = cx, top = cy)
-            scale(scaleX = r, scaleY = r, pivot = Offset.Zero)
-        }) {
-            drawPath(path = UNIT_CLOUD_BODY_PATH, color = bodyColor.copy(alpha = lobeBodyA))
-            drawPath(path = UNIT_CLOUD_RIM_PATH, color = rimColor.copy(alpha = lobeRimA))
+/**
+ * Smooth Gaussian radial bokeh sprite for depth-of-field snow, micro-condensation beads,
+ * and delicate sunlit dust motes.
+ */
+internal fun createSoftBokehSprite(sizePx: Int = 32): ImageBitmap {
+    val safeSize = sizePx.coerceIn(16, 128)
+    val pixels = IntArray(safeSize * safeSize)
+    val center = (safeSize - 1) * 0.5f
+    val invR = 1f / center.coerceAtLeast(1f)
+    for (y in 0 until safeSize) {
+        val dy = (y - center) * invR
+        for (x in 0 until safeSize) {
+            val dx = (x - center) * invR
+            val d2 = dx * dx + dy * dy
+            if (d2 < 1f) {
+                // Soft crisp core + smooth Gaussian halo falloff
+                val edgeFade = (1f - d2) * (1f - d2)
+                val core = exp(-d2 * 4.2f)
+                val a = (core * 0.85f + edgeFade * 0.15f).coerceIn(0f, 1f)
+                val alphaByte = (a * 255f).roundToInt().coerceIn(0, 255)
+                // White premultiplied-safe ARGB (tinted via ColorFilter or alpha)
+                pixels[y * safeSize + x] = (alphaByte shl 24) or 0x00FFFFFF
+            }
         }
     }
+    return Bitmap.createBitmap(pixels, safeSize, safeSize, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/**
+ * Soft asymmetrical feathered cloud/fog puff sprite for API 24–32 / software fallback rendering.
+ * Replaces hard vector Bézier clipart with smooth photographic atmospheric layers.
+ */
+internal fun createSoftCloudPuffSprite(sizePx: Int = 64): ImageBitmap {
+    val safeSize = sizePx.coerceIn(32, 128)
+    val pixels = IntArray(safeSize * safeSize)
+    val cx = (safeSize - 1) * 0.5f
+    val cy = (safeSize - 1) * 0.5f
+    val invRx = 1f / cx.coerceAtLeast(1f)
+    val invRy = 1f / cy.coerceAtLeast(1f)
+
+    // 3 overlapping soft lobes for natural cloud silhouette with zero sharp edges
+    val lobeX = floatArrayOf(-0.28f, 0.04f, 0.30f)
+    val lobeY = floatArrayOf(0.08f, -0.10f, 0.06f)
+    val lobeR = floatArrayOf(0.62f, 0.72f, 0.58f)
+
+    for (y in 0 until safeSize) {
+        val ny = (y - cy) * invRy
+        for (x in 0 until safeSize) {
+            val nx = (x - cx) * invRx
+            var density = 0f
+            for (l in 0 until 3) {
+                val dx = (nx - lobeX[l]) / lobeR[l]
+                val dy = (ny - lobeY[l]) / lobeR[l]
+                val d2 = dx * dx + dy * dy
+                if (d2 < 1f) {
+                    val w = 1f - d2
+                    density += w * w * 0.56f
+                }
+            }
+            if (density > 0.004f) {
+                // Soft elliptical edge clamp so puff never touches bitmap border
+                val borderDist = sqrt(nx * nx + ny * ny)
+                val borderFade = ((1f - borderDist) / 0.25f).coerceIn(0f, 1f)
+                val a = (density.coerceAtMost(1f) * borderFade * borderFade).coerceIn(0f, 1f)
+                val alphaByte = (a * 255f).roundToInt().coerceIn(0, 255)
+                pixels[y * safeSize + x] = (alphaByte shl 24) or 0x00FFFFFF
+            }
+        }
+    }
+    return Bitmap.createBitmap(pixels, safeSize, safeSize, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 // =========================================================================
-// 1 & 2. SUNNY DAY & GOLDEN HOUR (Cached Radial Corona + God-Rays + Optical Flare)
+// FALLBACK ATMOSPHERIC SKY RENDERER (API 24–32 / Software / Robolectric)
+// Soft feathered sprites & physical radial blooms — ZERO hard clipart paths!
 // =========================================================================
 
-internal fun DrawScope.drawXiaomiSunScene(
+internal fun DrawScope.drawFallbackAtmosphericSky(
     width: Float,
     height: Float,
     elapsed: Float,
-    sunCenter: Offset,
-    sunCoronaBrush: Brush,
-    strokes: AtmosphereStrokeCache,
-    godRayPath: Path,
-    bokehPool: AtmosphericBokehPool,
-    clouds: VolumetricCloudClusterPool,
-    windSpeedKmh: Double,
-    isGoldenHour: Boolean,
-    isLightTheme: Boolean
-) {
-    val d = density.coerceIn(0.75f, 5.0f)
-    val minDim = minOf(width, height)
-    val haloScale = if (isLightTheme) 1.0f else 0.80f
-    val breath = 1f + sin(elapsed * 0.65f) * 0.04f
-
-    val outerGlowColor = if (isGoldenHour) Color(0xFFFB923C) else Color(0xFF7DD3FC)
-    val midGlowColor = if (isGoldenHour) Color(0xFFFDE047) else Color(0xFFFEF08A)
-    val coreColor = if (isGoldenHour) Color(0xFFFFF7ED) else Color.White
-
-    // 1. Photorealistic cached radial solar corona + luminous solar disc
-    drawCircle(
-        brush = sunCoronaBrush,
-        radius = minDim * 0.82f * breath,
-        center = sunCenter,
-        alpha = haloScale
-    )
-    drawCircle(
-        color = coreColor.copy(alpha = if (isLightTheme) 0.98f else 0.94f),
-        radius = (if (isGoldenHour) 16.5f else 13.5f) * d,
-        center = sunCenter
-    )
-
-    // 2. 7 gently swaying volumetric crepuscular sunbeams (God-Rays)
-    val rayCount = 7
-    val baseAngleStart = if (isGoldenHour) 128f else 112f
-    val rayLen = maxOf(width, height) * 1.15f
-    for (i in 0 until rayCount) {
-        val baseAngle = (baseAngleStart + i * 15.5f) * (ATMOSPHERE_PI / 180f)
-        val sway = sin(elapsed * 0.42f + i * 1.05f) * 0.04f
-        val angle = baseAngle + sway
-        val spread = 0.082f + sin(elapsed * 0.28f + i * 0.9f) * 0.020f
-
-        val x1 = sunCenter.x + cos(angle - spread) * rayLen
-        val y1 = sunCenter.y + sin(angle - spread) * rayLen
-        val x2 = sunCenter.x + cos(angle + spread) * rayLen
-        val y2 = sunCenter.y + sin(angle + spread) * rayLen
-
-        godRayPath.rewind()
-        godRayPath.moveTo(sunCenter.x, sunCenter.y)
-        godRayPath.lineTo(x1, y1)
-        godRayPath.lineTo(x2, y2)
-        godRayPath.close()
-
-        val pulseA = (0.042f + sin(elapsed * 0.72f + i * 1.3f) * 0.020f).coerceIn(0.015f, 0.080f) * haloScale
-        drawPath(path = godRayPath, color = midGlowColor.copy(alpha = pulseA))
-    }
-
-    // 3. Signature Xiaomi Optical Camera Lens Flare Chain along the sun-to-lower-left axis
-    val axisDx = (width * 0.20f) - sunCenter.x
-    val axisDy = (height * 0.70f) - sunCenter.y
-    val flareDrift = sin(elapsed * 0.55f) * 0.018f
-    for (i in FLARE_POSITIONS.indices) {
-        val t = FLARE_POSITIONS[i] + flareDrift * (i + 1)
-        val fx = sunCenter.x + axisDx * t
-        val fy = sunCenter.y + axisDy * t
-        val r = FLARE_RADII_DP[i] * d
-        val flareColor = if (i % 2 == 0) midGlowColor else outerGlowColor
-        val fa = (0.075f + sin(elapsed * 0.8f + i) * 0.025f).coerceIn(0.03f, 0.13f) * haloScale
-        drawCircle(color = flareColor.copy(alpha = fa), radius = r, center = Offset(fx, fy))
-        drawCircle(color = coreColor.copy(alpha = fa * 1.4f), radius = r, center = Offset(fx, fy), style = strokes.flareRing)
-    }
-
-    // Anamorphic horizontal solar lens glint + soft corona halo ring
-    val flareW = minDim * 0.76f
-    drawLine(
-        color = midGlowColor.copy(alpha = 0.34f * haloScale),
-        start = Offset(sunCenter.x - flareW * 0.58f, sunCenter.y),
-        end = Offset(sunCenter.x + flareW * 0.34f, sunCenter.y),
-        strokeWidth = 1.25f * d,
-        cap = StrokeCap.Round
-    )
-    drawCircle(
-        color = midGlowColor.copy(alpha = 0.06f * haloScale),
-        radius = minDim * 0.34f * breath,
-        center = sunCenter,
-        style = strokes.sunRing
-    )
-
-    // 4. Delicate drifting sun-lit air motes
-    for (i in 0 until 10) {
-        val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.8f) % width + width) % width
-        val my = bokehPool.y[i] * height * 0.78f + sin(elapsed * 0.7f + bokehPool.phase[i]) * 5f * d
-        val mr = (1.8f + (i % 4) * 1.1f) * d
-        val ma = (0.10f + sin(elapsed * bokehPool.pulseFreq[i] + bokehPool.phase[i]) * 0.06f).coerceIn(0.03f, 0.20f) * haloScale
-        drawCircle(color = coreColor.copy(alpha = ma), radius = mr, center = Offset(mx, my))
-    }
-
-    // 5. Golden hour warm backlit high-altitude wisps + horizon glow
-    if (isGoldenHour) {
-        drawVolumetricDriftingClouds(
-            width = width,
-            height = height,
-            elapsed = elapsed,
-            clouds = clouds,
-            windSpeedKmh = windSpeedKmh,
-            maxClusters = 5,
-            bodyColor = if (isLightTheme) Color(0xFFFED7AA) else Color(0xFF7C2D12),
-            shadowColor = if (isLightTheme) Color(0xFFFDBA74) else Color(0xFF431407),
-            rimColor = Color(0xFFFDE68A),
-            opacityScale = 0.56f
-        )
-        drawRect(
-            color = Color(0xFFFB923C).copy(alpha = if (isLightTheme) 0.14f else 0.12f),
-            topLeft = Offset(0f, height * 0.72f),
-            size = Size(width, height * 0.28f)
-        )
-    }
-}
-
-// =========================================================================
-// 3 & 4. PARTLY CLOUDY & OVERCAST DAY (3-Depth Unified Volumetric Clouds)
-// =========================================================================
-
-internal fun DrawScope.drawXiaomiCloudyDayScene(
-    width: Float,
-    height: Float,
-    elapsed: Float,
-    sunCenter: Offset,
+    lightPos: Offset,
     sunCoronaBrush: Brush?,
-    godRayPath: Path,
+    fogOrbBrush: Brush?,
+    fogBankBrush: Brush?,
+    cloudPuffSprite: ImageBitmap,
     clouds: VolumetricCloudClusterPool,
-    windSpeedKmh: Double,
-    isOvercast: Boolean,
-    isLightTheme: Boolean
-) {
-    val minDim = minOf(width, height)
-
-    // Peeking radial sun glow & rays behind clouds when partly cloudy
-    if (!isOvercast) {
-        val scale = if (isLightTheme) 0.88f else 0.64f
-        if (sunCoronaBrush != null) {
-            drawCircle(brush = sunCoronaBrush, radius = minDim * 0.52f, center = sunCenter, alpha = scale)
-        }
-        val len = maxOf(width, height) * 0.95f
-        for (i in 0 until 4) {
-            val angle = (122f + i * 18f) * (ATMOSPHERE_PI / 180f) + sin(elapsed * 0.35f + i) * 0.03f
-            godRayPath.rewind()
-            godRayPath.moveTo(sunCenter.x, sunCenter.y)
-            godRayPath.lineTo(sunCenter.x + cos(angle - 0.08f) * len, sunCenter.y + sin(angle - 0.08f) * len)
-            godRayPath.lineTo(sunCenter.x + cos(angle + 0.08f) * len, sunCenter.y + sin(angle + 0.08f) * len)
-            godRayPath.close()
-            drawPath(path = godRayPath, color = Color(0xFFFEF9C3).copy(alpha = 0.038f * scale))
-        }
-    }
-
-    val bodyColor = when {
-        isLightTheme && isOvercast -> Color(0xFFCBD5E1)
-        isLightTheme -> Color.White
-        isOvercast -> Color(0xFF273850)
-        else -> Color(0xFF33527A)
-    }
-    val shadowColor = when {
-        isLightTheme && isOvercast -> Color(0xFF94A3B8)
-        isLightTheme -> Color(0xFFCBD5E1)
-        isOvercast -> Color(0xFF142133)
-        else -> Color(0xFF162C4A)
-    }
-    val rimColor = when {
-        isLightTheme -> Color.White
-        isOvercast -> Color(0xFF94A3B8)
-        else -> Color(0xFFBAE6FD)
-    }
-
-    drawVolumetricDriftingClouds(
-        width = width,
-        height = height,
-        elapsed = elapsed,
-        clouds = clouds,
-        windSpeedKmh = windSpeedKmh,
-        maxClusters = if (isOvercast) 9 else 6,
-        bodyColor = bodyColor,
-        shadowColor = shadowColor,
-        rimColor = rimColor,
-        opacityScale = if (isOvercast) 0.94f else 0.80f
-    )
-
-    // Soft atmospheric depth veil near horizon
-    drawRect(
-        color = (if (isLightTheme) Color(0xFFE2E8F0) else Color(0xFF0F172A)).copy(alpha = if (isOvercast) 0.15f else 0.07f),
-        topLeft = Offset(0f, height * 0.68f),
-        size = Size(width, height * 0.32f)
-    )
-}
-
-// =========================================================================
-// 5. MIST & FOG / FREEZING FOG (4-Layer Feathered Gradient Fog Banks + Aerosols)
-// =========================================================================
-
-internal fun DrawScope.drawXiaomiFogMistScene(
-    width: Float,
-    height: Float,
-    elapsed: Float,
-    fogOrbCenter: Offset,
-    fogOrbBrush: Brush,
-    fogBankBrush: Brush,
-    fogPath: Path,
     bokehPool: AtmosphericBokehPool,
     windSpeedKmh: Double,
-    isDay: Boolean,
-    isFreezingFog: Boolean,
-    isDenseFog: Boolean,
-    isLightTheme: Boolean
+    params: AtmosphereAgslShader.SceneShaderParams,
+    flashState: StormFlashState?
 ) {
-    val d = density.coerceIn(0.75f, 5.0f)
-    val minDim = minOf(width, height)
-    val densityScale = if (isDenseFog) 1.0f else 0.72f
+    val minDim = minOf(width, height).coerceAtLeast(1f)
+    val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 10f
+    val windMul = 0.55f + (safeWind / 26f).coerceIn(0f, 1.5f)
 
-    // 1. Diffused radial celestial light softly penetrating the upper fog canopy
-    drawCircle(
-        brush = fogOrbBrush,
-        radius = minDim * 0.44f,
-        center = fogOrbCenter,
-        alpha = if (isLightTheme) 0.90f else 0.65f
-    )
-
-    // 2. Four rolling parallax fog banks rendered with cached vertical gradient feathering
-    val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 8f
-    val windFactor = 0.45f + (safeWind / 24f).coerceIn(0f, 1.3f)
-    val pad = 24f * d
-
-    for (b in FOG_BANK_HEIGHTS.indices) {
-        val baseY = height * FOG_BANK_HEIGHTS[b]
-        val phaseShift = elapsed * FOG_BANK_SPEEDS[b] * windFactor + b * 1.7f
-        val amp = height * (0.030f + b * 0.008f)
-
-        fogPath.rewind()
-        fogPath.moveTo(-pad, height + pad)
-        val steps = 8
-        for (s in 0..steps) {
-            val frac = s.toFloat() / steps
-            val px = -pad + frac * (width + pad * 2f)
-            val py = baseY +
-                sin(frac * 5.2f + phaseShift) * amp +
-                cos(frac * 9.0f - phaseShift * 0.7f) * (amp * 0.45f)
-            fogPath.lineTo(px, py)
+    // 1. Soft Milky Way diagonal haze on clear dark nights (zero hard ovals)
+    if (params.milkyWay > 0.01f) {
+        rotate(degrees = -24f, pivot = Offset(width * 0.46f, height * 0.36f)) {
+            val mwTint = if (params.isLightTheme > 0.5f) Color(0xFF94A3B8) else Color(0xFF64748B)
+            drawImage(
+                image = cloudPuffSprite,
+                dstOffset = IntOffset((-width * 0.14f).roundToInt(), (height * 0.22f).roundToInt()),
+                dstSize = IntSize((width * 1.28f).roundToInt(), (height * 0.28f).roundToInt()),
+                alpha = params.milkyWay * (if (params.isLightTheme > 0.5f) 0.08f else 0.14f),
+                colorFilter = ColorFilter.tint(mwTint)
+            )
         }
-        fogPath.lineTo(width + pad, height + pad)
-        fogPath.close()
+    }
 
-        drawPath(
-            path = fogPath,
-            brush = fogBankBrush,
-            alpha = (FOG_BANK_ALPHAS[b] * densityScale).coerceIn(0.18f, 1.0f)
+    // 2. Soft Mie solar bloom / fog orb
+    if (sunCoronaBrush != null && params.sunIntensity > 0.01f) {
+        val breath = 1f + sin(elapsed * 0.48f) * 0.025f
+        drawCircle(
+            brush = sunCoronaBrush,
+            radius = minDim * 0.78f * breath,
+            center = lightPos,
+            alpha = (params.sunIntensity * (if (params.isLightTheme > 0.5f) 0.85f else 0.90f)).coerceIn(0f, 1f)
+        )
+    } else if (fogOrbBrush != null && params.fogDensity > 0.01f) {
+        drawCircle(
+            brush = fogOrbBrush,
+            radius = minDim * 0.48f,
+            center = lightPos,
+            alpha = if (params.isLightTheme > 0.5f) 0.75f else 0.60f
         )
     }
 
-    // 3. Soft drifting suspended mist clouds & micro-aerosol bokeh
-    val aerosolColor = when {
-        isFreezingFog && isLightTheme -> Color(0xFFDBEAFE)
-        isFreezingFog -> Color(0xFF93C5FD)
-        isLightTheme -> Color(0xFFF8FAFC)
-        isDay -> Color(0xFF94A3B8)
-        else -> Color(0xFF64748B)
+    // 3. Feathered atmospheric cloud puffs (zero hard Bézier silhouettes)
+    if (params.cloudCover > 0.08f) {
+        val activeClouds = ((params.cloudCover * clouds.count).roundToInt()).coerceIn(2, clouds.count)
+        val wrapSpan = width * 1.65f
+        val litTint = ColorFilter.tint(params.cloudLit)
+        val shadowTint = ColorFilter.tint(params.cloudShadow)
+
+        for (i in 0 until activeClouds) {
+            val layer = clouds.depthLayer[i]
+            val driftX = elapsed * clouds.speed[i] * width * windMul
+            val cx = ((clouds.baseX[i] * wrapSpan + driftX) % wrapSpan) - width * 0.32f
+            val cy = clouds.baseY[i] * height + sin(elapsed * 0.22f + clouds.phase[i]) * minDim * 0.012f
+            val pw = (minDim * 0.48f * clouds.scale[i]).roundToInt().coerceAtLeast(32)
+            val ph = (pw * 0.52f).roundToInt().coerceAtLeast(24)
+            val baseA = ((0.16f + layer * 0.08f) * params.cloudCover).coerceIn(0.06f, 0.42f)
+
+            drawImage(
+                image = cloudPuffSprite,
+                dstOffset = IntOffset((cx - pw * 0.5f).roundToInt(), (cy - ph * 0.44f).roundToInt()),
+                dstSize = IntSize(pw, ph),
+                alpha = baseA * 0.85f,
+                colorFilter = shadowTint
+            )
+            drawImage(
+                image = cloudPuffSprite,
+                dstOffset = IntOffset((cx - pw * 0.5f).roundToInt(), (cy - ph * 0.54f).roundToInt()),
+                dstSize = IntSize(pw, ph),
+                alpha = baseA * 0.72f,
+                colorFilter = litTint
+            )
+        }
     }
-    val spanPad = 48f * d
-    for (i in 0 until 12.coerceAtMost(bokehPool.count)) {
-        val drift = elapsed * bokehPool.driftSpeed[i] * width * windFactor * 1.35f
-        val mx = ((bokehPool.x[i] * width + drift) % (width + spanPad * 2f)) - spanPad
-        val my = bokehPool.y[i] * height + sin(elapsed * 0.45f + bokehPool.phase[i]) * 7f * d
-        val mr = minDim * bokehPool.radiusFrac[i] * 1.30f
-        val ma = (bokehPool.baseAlpha[i] * densityScale *
-            (0.75f + 0.25f * sin(elapsed * bokehPool.pulseFreq[i] + bokehPool.phase[i])))
-            .coerceIn(0.02f, 0.14f)
-        drawOval(
-            color = aerosolColor.copy(alpha = ma),
-            topLeft = Offset(mx - mr * 1.5f, my - mr * 0.65f),
-            size = Size(mr * 3.0f, mr * 1.3f)
+
+    // 4. Feathered rolling fog / valley mist veil
+    if (params.fogDensity > 0.01f) {
+        if (fogBankBrush != null) {
+            drawRect(brush = fogBankBrush, size = Size(width, height), alpha = (params.fogDensity * 0.72f).coerceIn(0f, 0.85f))
+        }
+        val fogFilter = ColorFilter.tint(params.cloudLit)
+        val driftCount = 6.coerceAtMost(bokehPool.count)
+        for (i in 0 until driftCount) {
+            val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.9f) % (width * 1.4f)) - width * 0.2f
+            val my = bokehPool.y[i] * height
+            val mw = (minDim * 0.55f * (0.7f + (i % 3) * 0.25f)).roundToInt().coerceAtLeast(32)
+            val mh = (mw * 0.42f).roundToInt().coerceAtLeast(24)
+            drawImage(
+                image = cloudPuffSprite,
+                dstOffset = IntOffset((mx - mw * 0.5f).roundToInt(), (my - mh * 0.5f).roundToInt()),
+                dstSize = IntSize(mw, mh),
+                alpha = (params.fogDensity * 0.20f).coerceIn(0.03f, 0.26f),
+                colorFilter = fogFilter
+            )
+        }
+    }
+
+    // 5. Fallback intra-cloud lightning glow
+    if (flashState != null && flashState.sheetGlow > 0.01f) {
+        val fx = width * flashState.originXFrac
+        val fy = height * 0.23f
+        val r = (minDim * 0.58f).roundToInt().coerceAtLeast(32)
+        drawImage(
+            image = cloudPuffSprite,
+            dstOffset = IntOffset((fx - r).roundToInt(), (fy - r * 0.6f).roundToInt()),
+            dstSize = IntSize(r * 2, (r * 1.2f).roundToInt()),
+            alpha = (flashState.sheetGlow * 0.65f).coerceIn(0f, 0.55f),
+            colorFilter = ColorFilter.tint(Color(0xFFD6E0FF))
         )
     }
 }
 
 // =========================================================================
-// 6 & 7. XIAOMI 3D RAIN & FREEZING RAIN / HAIL
-// (3-Depth Parallax Rain + Bokeh + DPI-Scaled 3D Glass Refraction Beads + Splashes)
+// 1 & 2. SUNNY / GOLDEN HOUR OVERLAY (Delicate sunlit dust motes only)
 // =========================================================================
 
-internal fun DrawScope.drawXiaomiRain3DScene(
+internal fun DrawScope.drawCinematicSunOverlay(
     width: Float,
     height: Float,
     elapsed: Float,
-    strokes: AtmosphereStrokeCache,
+    bokehSprite: ImageBitmap,
+    bokehPool: AtmosphericBokehPool,
+    isGoldenHour: Boolean,
+    isLightTheme: Boolean,
+    horizonGlowBrush: Brush?
+) {
+    val d = density.coerceIn(0.75f, 5.0f)
+    val moteTint = ColorFilter.tint(if (isGoldenHour) Color(0xFFFFE4B5) else Color(0xFFFFFBF0))
+    val alphaScale = if (isLightTheme) 0.42f else 0.72f
+
+    for (i in 0 until 10.coerceAtMost(bokehPool.count)) {
+        val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.55f) % width + width) % width
+        val my = bokehPool.y[i] * height * 0.78f + sin(elapsed * 0.52f + bokehPool.phase[i]) * 5f * d
+        val sz = ((3.4f + (i % 3) * 1.8f) * d).roundToInt().coerceAtLeast(4)
+        val pulse = 0.45f + 0.55f * sin(elapsed * bokehPool.pulseFreq[i] + bokehPool.phase[i])
+        val ma = (0.04f + 0.10f * pulse) * alphaScale
+        drawImage(
+            image = bokehSprite,
+            dstOffset = IntOffset((mx - sz * 0.5f).roundToInt(), (my - sz * 0.5f).roundToInt()),
+            dstSize = IntSize(sz, sz),
+            alpha = ma.coerceIn(0.01f, 0.22f),
+            colorFilter = moteTint
+        )
+    }
+
+    if (isGoldenHour && horizonGlowBrush != null) {
+        drawRect(brush = horizonGlowBrush, size = Size(width, height))
+    }
+}
+
+// =========================================================================
+// 3 & 4. CINEMATIC RAIN & FREEZING RAIN / HAIL
+// (3-Plane Parallax Curtain + Tapered Streaks + Subtle Stick-Slip Micro-Drops)
+// =========================================================================
+
+internal fun DrawScope.drawCinematicRainScene(
+    width: Float,
+    height: Float,
+    elapsed: Float,
     particles: AtmosphereParticlePool,
     glassDrops: GlassRefractionDrops,
-    splashes: SplashRipplePool,
-    bokehPool: AtmosphericBokehPool,
-    clouds: VolumetricCloudClusterPool,
+    bokehSprite: ImageBitmap,
+    horizonMistBrush: Brush,
     windSpeedKmh: Double,
     windDirectionDegrees: Int,
     intensityTier: Int, // 0 = light/drizzle, 1 = moderate, 2 = heavy/storm
     includeHailPellets: Boolean,
-    isDay: Boolean,
     isLightTheme: Boolean,
     lightningBoost: Float = 0f
 ) {
     val d = density.coerceIn(0.75f, 5.0f)
-    val minDim = minOf(width, height)
-
-    // 1. Overhead rain-laden unified volumetric clouds (6 max clusters -> -77% cloud GPU calls!)
-    drawVolumetricDriftingClouds(
-        width = width,
-        height = height,
-        elapsed = elapsed,
-        clouds = clouds,
-        windSpeedKmh = windSpeedKmh.coerceAtLeast(14.0),
-        maxClusters = if (intensityTier >= 2) 6 else 5,
-        bodyColor = if (isLightTheme) Color(0xFF94A3B8) else Color(0xFF17253B),
-        shadowColor = if (isLightTheme) Color(0xFF64748B) else Color(0xFF0A1324),
-        rimColor = if (isLightTheme) Color(0xFFE2E8F0) else Color(0xFF475569),
-        opacityScale = if (intensityTier >= 2) 0.90f else 0.72f
-    )
-
-    // 2. Soft cinematic out-of-focus bokeh orbs behind the wet glass pane
-    val bokehCount = if (isDay) 7 else 11
-    for (i in 0 until bokehCount.coerceAtMost(bokehPool.count)) {
-        val bx = bokehPool.x[i] * width + sin(elapsed * 0.25f + bokehPool.phase[i]) * 6f * d
-        val by = bokehPool.y[i] * height
-        val br = minDim * bokehPool.radiusFrac[i]
-        val pulse = 0.65f + 0.35f * sin(elapsed * bokehPool.pulseFreq[i] + bokehPool.phase[i])
-        val bColor = when {
-            includeHailPellets -> Color(0xFFBAE6FD)
-            !isDay && bokehPool.warmTint[i] > 0.5f -> Color(0xFFFDE68A)
-            isLightTheme -> Color(0xFF60A5FA)
-            else -> Color(0xFF38BDF8)
-        }
-        val ba = (bokehPool.baseAlpha[i] * pulse * (if (isDay) 0.70f else 1.12f) + lightningBoost * 0.10f)
-            .coerceIn(0.02f, 0.20f)
-        drawCircle(color = bColor.copy(alpha = ba), radius = br, center = Offset(bx, by))
-        drawCircle(color = Color.White.copy(alpha = ba * 0.42f), radius = br * 0.68f, center = Offset(bx, by))
-    }
-
-    // 3. 3-Depth Parallax Falling Rain Streaks (+ Ice Pellets when hail/freezing rain)
     val activeStreaks = when (intensityTier) {
         2 -> particles.capacity
-        1 -> 60
-        else -> 38
+        1 -> 64
+        else -> 40
     }.coerceAtMost(particles.capacity)
 
     val speedScale = when (intensityTier) {
-        2 -> 1.48f
-        1 -> 1.15f
-        else -> 0.88f
+        2 -> 1.46f
+        1 -> 1.12f
+        else -> 0.84f
     }
     val lenScale = when (intensityTier) {
-        2 -> 1.24f
+        2 -> 1.26f
         1 -> 1.00f
-        else -> 0.80f
+        else -> 0.78f
     }
 
     val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh else 12.0
+    val gustMod = 1.0f + sin(elapsed * 0.46f) * 0.14f + sin(elapsed * 1.12f) * 0.06f
     val eastWestPush = -sin(windDirectionDegrees * (ATMOSPHERE_PI / 180f))
-    val directionSign = if (abs(eastWestPush) < 0.22f) 0.42f else eastWestPush
-    val slantFactor = ((safeWind / 26.0).toFloat().coerceIn(0f, 1.65f)) * 0.38f * directionSign
-    val slantPixels = slantFactor * height * 0.34f
-    val slantRatio = slantPixels / height
+    val directionSign = if (abs(eastWestPush) < 0.22f) 0.36f else eastWestPush
+    val slantFactor = ((safeWind / 28.0).toFloat().coerceIn(0f, 1.55f)) * 0.34f * directionSign * gustMod
+    val slantPixels = slantFactor * height * 0.32f
+    val slantRatio = slantPixels / height.coerceAtLeast(1f)
     val elapsedHeight = elapsed * height * speedScale
-    val baseRainColor = if (isLightTheme) Color(0xFF2563EB) else Color(0xFFE0F2FE)
-    val hailColor = if (isLightTheme) Color(0xFF475569) else Color(0xFFF8FAFC)
 
+    val baseRainColor = if (isLightTheme) Color(0xFF33557A) else Color(0xFFDCEBF8)
+    val hailTint = if (isLightTheme) Color(0xFF475569) else Color(0xFFF1F5F9)
+    val beadFilter = ColorFilter.tint(if (isLightTheme) Color(0xFF6488AC) else Color(0xFFE2EFFB))
+
+    // 1. 3-plane parallax rain streaks (far curtain -> mid crisp -> rare fast foreground lens streaks)
     for (i in 0 until activeStreaks) {
         val zi = particles.z[i]
         val fallSpeed = particles.rainFallSpeed[i]
@@ -490,476 +329,263 @@ internal fun DrawScope.drawXiaomiRain3DScene(
 
         val endX = px + streakLen * slantRatio
         val endY = py + streakLen
-        val dropAlpha = (particles.rainStreakAlpha[i] + lightningBoost * 0.25f).coerceIn(0.10f, 0.94f)
+        val dropAlpha = (particles.rainStreakAlpha[i] + lightningBoost * 0.22f).coerceIn(0.08f, 0.85f)
 
-        if (includeHailPellets && (i % 4 == 0)) {
-            val pelletR = (1.1f + zi * 1.55f) * d
-            drawCircle(color = hailColor.copy(alpha = dropAlpha), radius = pelletR, center = Offset(endX, endY))
-            drawCircle(
-                color = Color.White.copy(alpha = dropAlpha * 0.9f),
-                radius = pelletR * 0.44f,
-                center = Offset(endX - pelletR * 0.25f, endY - pelletR * 0.25f)
-            )
+        if (includeHailPellets && (i % 5 == 0)) {
+            val pelletR = (1.0f + zi * 1.35f) * d
             drawLine(
-                color = Color(0xFFBAE6FD).copy(alpha = dropAlpha * 0.55f),
-                start = Offset(px + (endX - px) * 0.42f, py + streakLen * 0.42f),
+                color = baseRainColor.copy(alpha = dropAlpha * 0.36f),
+                start = Offset(px + (endX - px) * 0.48f, py + streakLen * 0.48f),
                 end = Offset(endX, endY),
-                strokeWidth = pelletR * 0.78f,
+                strokeWidth = pelletR * 0.7f,
                 cap = StrokeCap.Round
             )
-        } else if (zi < 0.45f) {
-            // Distant background plane: single crisp streak (saves ~32 drawLine calls/frame)
+            drawCircle(color = hailTint.copy(alpha = dropAlpha * 0.92f), radius = pelletR, center = Offset(endX, endY))
+        } else if (zi < 0.42f) {
+            // Far atmospheric rain curtain: ultra-fine soft streak
+            drawLine(
+                color = baseRainColor.copy(alpha = dropAlpha * 0.48f),
+                start = Offset(px, py),
+                end = Offset(endX, endY),
+                strokeWidth = strokeW * 0.65f,
+                cap = StrokeCap.Round
+            )
+        } else if (zi < 0.86f) {
+            // Mid tapered rain streak (2-segment subtle brightness gradient toward leading tip)
+            val midX = px + (endX - px) * 0.56f
+            val midY = py + streakLen * 0.56f
+            drawLine(
+                color = baseRainColor.copy(alpha = dropAlpha * 0.28f),
+                start = Offset(px, py),
+                end = Offset(midX, midY),
+                strokeWidth = strokeW * 0.62f,
+                cap = StrokeCap.Round
+            )
             drawLine(
                 color = baseRainColor.copy(alpha = dropAlpha * 0.78f),
-                start = Offset(px, py),
-                end = Offset(endX, endY),
-                strokeWidth = strokeW * 0.85f,
-                cap = StrokeCap.Round
-            )
-        } else {
-            // Mid/Foreground 3D tapered rain streak + specular head glint on closest drops
-            drawLine(
-                color = baseRainColor.copy(alpha = dropAlpha * 0.52f),
-                start = Offset(px, py),
-                end = Offset(endX, endY),
-                strokeWidth = strokeW * 0.76f,
-                cap = StrokeCap.Round
-            )
-            val midX = px + (endX - px) * 0.52f
-            val midY = py + streakLen * 0.52f
-            drawLine(
-                color = baseRainColor.copy(alpha = dropAlpha),
                 start = Offset(midX, midY),
                 end = Offset(endX, endY),
-                strokeWidth = strokeW,
+                strokeWidth = strokeW * 0.88f,
                 cap = StrokeCap.Round
             )
-            if (zi > 0.74f) {
-                drawCircle(
-                    color = Color.White.copy(alpha = dropAlpha * 0.85f),
-                    radius = strokeW * 0.72f,
-                    center = Offset(endX, endY)
-                )
-            }
-        }
-    }
-
-    // 4. Lower horizon splash ripples & bounce micro-droplets
-    val activeSplashes = when (intensityTier) {
-        2 -> splashes.count
-        1 -> 10
-        else -> 6
-    }.coerceAtMost(splashes.count)
-
-    for (i in 0 until activeSplashes) {
-        val p = (elapsed * splashes.rate[i] + splashes.phase[i]) % 1.0f
-        val rx = splashes.maxRadiusDp[i] * d * p
-        val ry = rx * 0.34f
-        val sa = (1f - p) * (if (intensityTier == 2) 0.38f else 0.24f)
-        if (sa > 0.02f) {
-            val cx = splashes.x[i] * width
-            val cy = splashes.yBand[i] * height
-            drawOval(
-                color = baseRainColor.copy(alpha = sa),
-                topLeft = Offset(cx - rx, cy - ry),
-                size = Size(rx * 2f, ry * 2f),
-                style = strokes.splash
-            )
-            if (p < 0.52f) {
-                val bounceY = cy - sin(p * ATMOSPHERE_PI * 1.9f) * (3.5f + intensityTier * 1.8f) * d
-                drawCircle(
-                    color = Color.White.copy(alpha = sa * 0.9f),
-                    radius = 0.85f * d,
-                    center = Offset(cx + (if (i % 2 == 0) 1.6f else -1.6f) * d * p * 3f, bounceY)
-                )
-            }
-        }
-    }
-
-    // 5. XIAOMI SIGNATURE 3D SCULPTED GLASS REFRACTION WATER DROPS ON SCREEN (DPI-scaled!)
-    val activeGlassDrops = when (intensityTier) {
-        2 -> 14
-        1 -> 12
-        else -> 9
-    }.coerceAtMost(glassDrops.count)
-
-    val dropShadowColor = if (isLightTheme) Color(0xFF1E3A5F) else Color(0xFF020617)
-    val dropBodyTint = if (isLightTheme) Color(0xFF60A5FA) else Color(0xFFBAE6FD)
-    val dropCausticTint = if (isLightTheme) Color(0xFFDBEAFE) else Color(0xFFE0F2FE)
-    val topVisibleEdge = height * 0.16f
-    val padSpan = 40f * d
-
-    for (i in 0 until activeGlassDrops) {
-        val isTrickle = glassDrops.trickleSpeedDp[i] > 0f
-        val rx = glassDrops.radiusDp[i] * d
-        val ry = rx * glassDrops.elongation[i]
-        val baseA = glassDrops.alpha[i]
-
-        val gy: Float
-        val gx: Float
-        val curA: Float
-        if (isTrickle) {
-            val totalSpan = height + padSpan * 2f
-            val rawDist = glassDrops.y[i] * totalSpan +
-                elapsed * glassDrops.trickleSpeedDp[i] * d * speedScale +
-                sin(elapsed * 1.3f + glassDrops.wobblePhase[i]) * 3.2f * d
-            val dropY = ((rawDist % totalSpan) + totalSpan) % totalSpan - padSpan
-            val edgeFade = when {
-                dropY < topVisibleEdge -> ((dropY - (topVisibleEdge - 28f * d)) / (28f * d)).coerceIn(0f, 1f)
-                dropY > height - 32f * d -> ((height - dropY) / (32f * d)).coerceIn(0f, 1f)
-                else -> 1f
-            }
-            gy = dropY
-            gx = glassDrops.x[i] * width + sin(dropY / (30f * d) + glassDrops.wobblePhase[i]) * 1.6f * d
-            curA = (baseA * edgeFade).coerceIn(0f, 0.96f)
         } else {
-            gx = glassDrops.x[i] * width
-            gy = glassDrops.y[i] * height
-            curA = baseA
-        }
-
-        if (curA <= 0.02f || gy < topVisibleEdge - 24f * d || gy > height + 20f * d) continue
-
-        // 5a. Glistening wet micro-trail behind sliding drops (strictly above drop!)
-        val trailEndY = gy - ry * 0.42f
-        if (isTrickle && glassDrops.trailLengthDp[i] > 0f && trailEndY > topVisibleEdge) {
-            val tLen = glassDrops.trailLengthDp[i] * d
-            val trailStartY = (gy - tLen).coerceAtLeast(topVisibleEdge)
-            if (trailEndY > trailStartY) {
-                drawLine(
-                    color = dropBodyTint.copy(alpha = curA * 0.16f),
-                    start = Offset(gx, trailStartY),
-                    end = Offset(gx, trailEndY),
-                    strokeWidth = rx * 0.52f,
-                    cap = StrokeCap.Round
-                )
-            }
-            val bead1Y = gy - tLen * 0.42f
-            if (bead1Y > topVisibleEdge) {
-                drawCircle(
-                    color = Color.White.copy(alpha = curA * 0.34f),
-                    radius = (rx * 0.22f).coerceAtLeast(0.6f * d),
-                    center = Offset(gx - 0.3f * d, bead1Y)
-                )
-            }
-            val bead2Y = gy - tLen * 0.78f
-            if (bead2Y > topVisibleEdge) {
-                drawCircle(
-                    color = Color.White.copy(alpha = curA * 0.22f),
-                    radius = (rx * 0.16f).coerceAtLeast(0.5f * d),
-                    center = Offset(gx + 0.3f * d, bead2Y)
-                )
-            }
-        }
-
-        // 5b. Sculpted 3D drop cast shadow (tactile raised glass relief)
-        drawOval(
-            color = dropShadowColor.copy(alpha = curA * (if (isLightTheme) 0.22f else 0.44f)),
-            topLeft = Offset(gx - rx + 0.75f * d, gy - ry + 1.25f * d),
-            size = Size(rx * 2.08f, ry * 2.08f)
-        )
-
-        // 5c. Convex translucent water lens body
-        drawOval(
-            color = dropBodyTint.copy(alpha = curA * (if (isLightTheme) 0.24f else 0.30f)),
-            topLeft = Offset(gx - rx, gy - ry),
-            size = Size(rx * 2f, ry * 2f)
-        )
-
-        // 5c-bis. Inverted optical dark refraction crescent along upper inner meniscus (capped for 120Hz budget)
-        if (i < 6 && glassDrops.radiusDp[i] >= 2.8f) {
-            drawArc(
-                color = dropShadowColor.copy(alpha = curA * (if (isLightTheme) 0.20f else 0.34f)),
-                startAngle = 212f,
-                sweepAngle = 116f,
-                useCenter = false,
-                topLeft = Offset(gx - rx * 0.84f, gy - ry * 0.84f),
-                size = Size(rx * 1.68f, ry * 1.68f),
-                style = strokes.dropInnerRim
-            )
-        }
-
-        // 5d. Bottom internal caustic refraction arc (real optical light concentration in a 3D droplet!)
-        drawArc(
-            color = dropCausticTint.copy(alpha = (curA * 0.76f + lightningBoost * 0.22f).coerceAtMost(0.95f)),
-            startAngle = 24f,
-            sweepAngle = 132f,
-            useCenter = false,
-            topLeft = Offset(gx - rx * 0.82f, gy - ry * 0.82f),
-            size = Size(rx * 1.64f, ry * 1.64f),
-            style = strokes.dropCaustic
-        )
-
-        // 5e. Crisp top-left curved specular glass dome highlight
-        val specR = (rx * 0.28f).coerceAtLeast(0.7f * d)
-        drawCircle(
-            color = Color.White.copy(alpha = (curA * 0.94f + lightningBoost * 0.15f).coerceAtMost(1f)),
-            radius = specR,
-            center = Offset(gx - rx * 0.30f, gy - ry * 0.32f)
-        )
-        if (glassDrops.radiusDp[i] >= 3.2f) {
-            drawCircle(
-                color = Color.White.copy(alpha = curA * 0.54f),
-                radius = specR * 0.45f,
-                center = Offset(gx + rx * 0.24f, gy + ry * 0.34f)
+            // Rare close out-of-focus foreground streak (adds true cinema depth)
+            drawLine(
+                color = baseRainColor.copy(alpha = dropAlpha * 0.36f),
+                start = Offset(px, py),
+                end = Offset(endX, endY),
+                strokeWidth = strokeW * 1.65f,
+                cap = StrokeCap.Round
             )
         }
     }
 
-    // 6. Subtle horizon rain-mist spray
-    val mistH = height * 0.11f
-    drawRect(
-        color = (if (isLightTheme) Color(0xFF94A3B8) else Color(0xFF64748B)).copy(alpha = if (intensityTier == 2) 0.11f else 0.06f),
-        topLeft = Offset(0f, height - mistH),
-        size = Size(width, mistH)
-    )
+    // 2. Restrained glass micro-condensation beads (1.2..2.8 dp) with natural stick-slip motion
+    val visibleBeads = when (intensityTier) {
+        2 -> glassDrops.count
+        1 -> 7
+        else -> 5
+    }.coerceAtMost(glassDrops.count)
+    val topEdge = height * 0.16f
+
+    for (i in 0 until visibleBeads) {
+        val speed = glassDrops.trickleSpeedDp[i]
+        val yFrac = if (speed > 0f) {
+            computeStickSlipPosition(glassDrops.y[i], elapsed, speed * (0.75f + intensityTier * 0.22f), glassDrops.wobblePhase[i])
+        } else {
+            glassDrops.y[i]
+        }
+        val gy = yFrac * height
+        if (gy < topEdge || gy > height) continue
+        val gx = glassDrops.x[i] * width + if (speed > 0f) sin(yFrac * 18f + glassDrops.wobblePhase[i]) * 1.1f * d else 0f
+        val rPx = glassDrops.radiusDp[i] * d
+        val edgeFade = ((gy - topEdge) / (28f * d)).coerceIn(0f, 1f) * ((height - gy) / (28f * d)).coerceIn(0f, 1f)
+        val a = (glassDrops.alpha[i] * edgeFade + lightningBoost * 0.12f).coerceIn(0f, 0.55f)
+        if (a <= 0.02f) continue
+
+        val sz = (rPx * 2.2f).roundToInt().coerceAtLeast(3)
+        drawImage(
+            image = bokehSprite,
+            dstOffset = IntOffset((gx - sz * 0.5f).roundToInt(), (gy - sz * 0.5f).roundToInt()),
+            dstSize = IntSize(sz, sz),
+            alpha = a,
+            colorFilter = beadFilter
+        )
+    }
+
+    // 3. Soft feathered horizon rain-mist gradient (zero hard rectangle!)
+    drawRect(brush = horizonMistBrush, size = Size(width, height))
 }
 
 // =========================================================================
-// 8. THUNDERSTORM 3D (Supercell + Visible Intra-Cloud Glow + Multi-Fork Lightning)
+// 5. CINEMATIC THUNDERSTORM (Aperiodic Fractal Midpoint-Displacement Bolts)
 // =========================================================================
 
-internal fun DrawScope.drawXiaomiThunderstorm3DScene(
+internal fun DrawScope.drawCinematicThunderstormScene(
     width: Float,
     height: Float,
     elapsed: Float,
     strokes: AtmosphereStrokeCache,
     particles: AtmosphereParticlePool,
     glassDrops: GlassRefractionDrops,
-    splashes: SplashRipplePool,
-    bokehPool: AtmosphericBokehPool,
-    clouds: VolumetricCloudClusterPool,
+    bokehSprite: ImageBitmap,
+    horizonMistBrush: Brush,
+    lightningPool: FractalLightningPool,
     lightningPath: Path,
+    flashState: StormFlashState,
     windSpeedKmh: Double,
     windDirectionDegrees: Int,
     includeHail: Boolean,
-    isDay: Boolean,
     isLightTheme: Boolean
 ) {
-    val d = density.coerceIn(0.75f, 5.0f)
-    val minDim = minOf(width, height)
-
-    val cycleDuration = 6.4f
-    val cycle = elapsed % cycleDuration
-    val isPrimaryStrike = cycle in 1.05f..1.42f
-    val isSecondaryFlicker = cycle in 1.56f..1.84f
-    val isSheetGlow = cycle in 3.80f..4.25f
-
-    val flashIntensity = when {
-        isPrimaryStrike -> {
-            val p = (cycle - 1.05f) / 0.37f
-            (1f - abs(p - 0.45f) * 2f).coerceIn(0f, 1f) * 0.54f
-        }
-        isSecondaryFlicker -> {
-            val p = (cycle - 1.56f) / 0.28f
-            (1f - abs(p - 0.5f) * 2f).coerceIn(0f, 1f) * 0.28f
-        }
-        isSheetGlow -> {
-            val p = (cycle - 3.80f) / 0.45f
-            sin(p * ATMOSPHERE_PI).coerceIn(0f, 1f) * 0.18f
-        }
-        else -> 0f
-    }
-
-    drawXiaomiRain3DScene(
+    drawCinematicRainScene(
         width = width,
         height = height,
         elapsed = elapsed,
-        strokes = strokes,
         particles = particles,
         glassDrops = glassDrops,
-        splashes = splashes,
-        bokehPool = bokehPool,
-        clouds = clouds,
-        windSpeedKmh = (windSpeedKmh * 1.42).coerceAtLeast(28.0),
+        bokehSprite = bokehSprite,
+        horizonMistBrush = horizonMistBrush,
+        windSpeedKmh = (windSpeedKmh * 1.40).coerceAtLeast(26.0),
         windDirectionDegrees = windDirectionDegrees,
         intensityTier = 2,
         includeHailPellets = includeHail,
-        isDay = isDay,
         isLightTheme = isLightTheme,
-        lightningBoost = flashIntensity
+        lightningBoost = flashState.intensity
     )
 
-    if (flashIntensity > 0.01f) {
-        val strikeIdx = (elapsed / cycleDuration).toInt() % 3
-        val startX = width * when (strikeIdx) {
-            0 -> 0.64f
-            1 -> 0.32f
-            else -> 0.76f
+    if (flashState.intensity <= 0.01f) return
+
+    // Soft full-sky atmospheric glare synchronized with strike envelope
+    drawRect(
+        color = Color(0xFFDCE4FF).copy(alpha = (flashState.intensity * 0.24f).coerceAtMost(0.28f)),
+        size = Size(width, height)
+    )
+
+    if (flashState.showBolt) {
+        val minDim = minOf(width, height)
+        val originX = width * flashState.originXFrac
+        val spreadX = minDim * 0.26f
+        val v = flashState.boltVariant % lightningPool.variantCount
+        val mainPts = lightningPool.mainSegCount + 1
+        val mBase = v * mainPts
+
+        // Build main jagged fractal leader path (reused Path object, 0 allocations)
+        lightningPath.rewind()
+        lightningPath.moveTo(originX + lightningPool.mainDx[mBase] * spreadX, height * lightningPool.mainY[mBase])
+        for (i in 1 until mainPts) {
+            lightningPath.lineTo(
+                originX + lightningPool.mainDx[mBase + i] * spreadX,
+                height * lightningPool.mainY[mBase + i]
+            )
         }
 
-        // Intra-cloud glowing electric canopy bloom positioned cleanly below TopAppBar
-        drawCircle(
-            color = Color(0xFFC7D2FE).copy(alpha = (flashIntensity * 0.85f).coerceAtMost(0.42f)),
-            radius = minDim * 0.46f,
-            center = Offset(startX, height * 0.23f)
+        val alphaNorm = flashState.intensity.coerceIn(0f, 1f)
+        drawPath(
+            path = lightningPath,
+            color = Color(0xFF93A8FF).copy(alpha = (alphaNorm * 0.42f).coerceAtMost(0.45f)),
+            style = strokes.lightningAura
+        )
+        drawPath(
+            path = lightningPath,
+            color = Color(0xFFDCE6FF).copy(alpha = (alphaNorm * 0.85f).coerceAtMost(0.90f)),
+            style = strokes.lightningOuter
+        )
+        drawPath(
+            path = lightningPath,
+            color = Color.White.copy(alpha = (alphaNorm * 1.0f).coerceAtMost(1.0f)),
+            style = strokes.lightningCore
         )
 
-        // Full-sky atmospheric glare
-        drawRect(
-            color = Color(0xFFE0E7FF).copy(alpha = (flashIntensity * 0.70f).coerceAtMost(0.36f)),
-            size = Size(width, height)
-        )
-
-        // DPI-scaled procedural branched electric bolt starting from the visible storm cloud deck
-        if (isPrimaryStrike) {
-            val startY = height * 0.20f
+        // Crooked tapered fractal sub-branches
+        val brPts = lightningPool.branchSegCount + 1
+        for (b in 0 until lightningPool.branchCount) {
+            val bBase = (v * lightningPool.branchCount + b) * brPts
             lightningPath.rewind()
-            lightningPath.moveTo(startX, startY)
-            lightningPath.lineTo(startX - 14f * d, startY + height * 0.08f)
-            lightningPath.lineTo(startX + 12f * d, startY + height * 0.16f)
-            lightningPath.lineTo(startX - 10f * d, startY + height * 0.25f)
-            lightningPath.lineTo(startX + 16f * d, startY + height * 0.35f)
-            lightningPath.lineTo(startX - 8f * d, startY + height * 0.45f)
-            lightningPath.lineTo(startX + 10f * d, startY + height * 0.56f)
-
+            lightningPath.moveTo(
+                originX + lightningPool.branchDx[bBase] * spreadX,
+                height * lightningPool.branchY[bBase]
+            )
+            for (s in 1 until brPts) {
+                lightningPath.lineTo(
+                    originX + lightningPool.branchDx[bBase + s] * spreadX,
+                    height * lightningPool.branchY[bBase + s]
+                )
+            }
             drawPath(
                 path = lightningPath,
-                color = Color(0xFF818CF8).copy(alpha = (flashIntensity * 0.95f).coerceAtMost(0.45f)),
-                style = strokes.lightningAura
-            )
-            drawPath(
-                path = lightningPath,
-                color = Color(0xFFC7D2FE).copy(alpha = (flashIntensity * 1.8f).coerceAtMost(0.95f)),
-                style = strokes.lightningOuter
-            )
-            drawPath(
-                path = lightningPath,
-                color = Color.White.copy(alpha = (flashIntensity * 2.2f).coerceAtMost(1.0f)),
-                style = strokes.lightningCore
-            )
-            // Secondary jagged branches
-            drawLine(
-                color = Color.White.copy(alpha = (flashIntensity * 1.6f).coerceAtMost(0.88f)),
-                start = Offset(startX + 12f * d, startY + height * 0.16f),
-                end = Offset(startX + 34f * d, startY + height * 0.28f),
-                strokeWidth = 0.95f * d,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color(0xFFC7D2FE).copy(alpha = (flashIntensity * 1.4f).coerceAtMost(0.82f)),
-                start = Offset(startX - 10f * d, startY + height * 0.25f),
-                end = Offset(startX - 30f * d, startY + height * 0.36f),
-                strokeWidth = 0.85f * d,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color(0xFFC7D2FE).copy(alpha = (flashIntensity * 1.1f).coerceAtMost(0.70f)),
-                start = Offset(startX + 16f * d, startY + height * 0.35f),
-                end = Offset(startX + 34f * d, startY + height * 0.44f),
-                strokeWidth = 0.75f * d,
-                cap = StrokeCap.Round
+                color = Color(0xFFE0EAFF).copy(alpha = (alphaNorm * 0.62f).coerceAtMost(0.75f)),
+                style = strokes.lightningBranch
             )
         }
     }
 }
 
 // =========================================================================
-// 9. SNOW 3D (3-Depth Swirling Flakes + Trig-Rotated Crystalline Bokeh — 0 Matrix Push/Pop!)
+// 6. CINEMATIC SNOW (Depth-of-Field Soft Bokeh Sprites + Dual-Harmonic Flutter)
+// Zero cartoon `+` crosses!
 // =========================================================================
 
-internal fun DrawScope.drawXiaomiSnow3DScene(
+internal fun DrawScope.drawCinematicSnowScene(
     width: Float,
     height: Float,
     elapsed: Float,
     particles: AtmosphereParticlePool,
-    clouds: VolumetricCloudClusterPool,
+    bokehSprite: ImageBitmap,
+    horizonFrostBrush: Brush,
     windSpeedKmh: Double,
     windDirectionDegrees: Int,
     heavySnow: Boolean,
     isLightTheme: Boolean
 ) {
     val d = density.coerceIn(0.75f, 5.0f)
-
-    // Soft pale winter snow clouds overhead
-    drawVolumetricDriftingClouds(
-        width = width,
-        height = height,
-        elapsed = elapsed,
-        clouds = clouds,
-        windSpeedKmh = windSpeedKmh,
-        maxClusters = 5,
-        bodyColor = if (isLightTheme) Color(0xFFE2E8F0) else Color(0xFF283D58),
-        shadowColor = if (isLightTheme) Color(0xFFCBD5E1) else Color(0xFF16253A),
-        rimColor = Color(0xFFE0F2FE),
-        opacityScale = 0.65f
-    )
-
-    val count = (if (heavySnow) 72 else 52).coerceAtMost(particles.capacity)
+    val count = (if (heavySnow) 78 else 56).coerceAtMost(particles.capacity)
     val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 8f
     val eastWestPush = -sin(windDirectionDegrees * (ATMOSPHERE_PI / 180f))
-    val windDriftRate = (safeWind.coerceIn(0f, 45f) * 0.42f * d) * eastWestPush
-    val flakeTint = if (isLightTheme) Color(0xFF60A5FA) else Color.White
-    val padY = 14f * d
+    val windDriftRate = (safeWind.coerceIn(0f, 45f) * 0.45f * d) * eastWestPush
+    val flakeFilter = if (isLightTheme) ColorFilter.tint(Color(0xFF93B8DC)) else null
+    val padY = 18f * d
+    val totalSpan = height + padY * 2f
 
     for (i in 0 until count) {
         val zi = particles.z[i]
-        val phase = particles.phase[i]
-
-        val fallSpeed = particles.speed[i] * (0.068f + zi * 0.115f) * height * (if (heavySnow) 1.24f else 1.0f)
-        val totalSpan = height + padY * 2f
+        val fallSpeed = particles.speed[i] * (0.056f + zi * 0.105f) * height * (if (heavySnow) 1.24f else 1.0f)
         val py = ((particles.y[i] * totalSpan + elapsed * fallSpeed) % totalSpan) - padY
-        val sway = sin(elapsed * (1.25f + zi * 0.5f) + phase) * (9f + zi * 7f) * d + elapsed * windDriftRate * zi
+
+        // Dual-harmonic organic flutter (avoids robotic sine waves)
+        val sway = sin(elapsed * (0.85f + zi * 0.42f) + particles.phase[i]) * (8f + zi * 7f) * d +
+            sin(elapsed * particles.flutterFreq2[i] + particles.flutterPhase2[i]) * (3.2f + zi * 2.5f) * d +
+            elapsed * windDriftRate * zi
         val px = ((particles.x[i] * width + sway) % width + width) % width
 
-        val r = (0.85f + zi * 2.25f) * d
-        val a = (particles.alpha[i] * (0.45f + zi * 0.55f)).coerceIn(0.20f, 0.94f)
+        // Depth-of-field sizing: far pinpoint specks, mid soft flakes, rare large blurred foreground bokeh
+        val rDp = when {
+            zi > 0.88f -> 4.6f + (zi - 0.88f) * 28f
+            zi > 0.50f -> 1.8f + (zi - 0.50f) * 5.2f
+            else -> 0.85f + zi * 1.8f
+        }
+        val sz = (rDp * 2f * d).roundToInt().coerceAtLeast(3)
+        val depthAlpha = if (zi > 0.88f) 0.42f else (0.34f + zi * 0.56f)
+        val a = (particles.alpha[i] * depthAlpha).coerceIn(0.14f, 0.88f)
 
-        // Foreground bokeh glow + direct cos/sin crystalline sparkle (0 Canvas save/restore!)
-        if (zi > 0.72f) {
-            drawCircle(
-                color = flakeTint.copy(alpha = a * 0.24f),
-                radius = r * 2.1f,
-                center = Offset(px, py)
-            )
-            val spinRad = elapsed * 0.52f + phase
-            val arm = r * 1.15f
-            val dx = cos(spinRad) * arm
-            val dy = sin(spinRad) * arm
-            val armW = 0.72f * d
-            drawLine(
-                color = Color.White.copy(alpha = a * 0.85f),
-                start = Offset(px - dx, py - dy),
-                end = Offset(px + dx, py + dy),
-                strokeWidth = armW,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color.White.copy(alpha = a * 0.85f),
-                start = Offset(px + dy, py - dx),
-                end = Offset(px - dy, py + dx),
-                strokeWidth = armW,
-                cap = StrokeCap.Round
-            )
-        }
-        if (isLightTheme) {
-            drawCircle(
-                color = Color(0xFF93C5FD).copy(alpha = a * 0.45f),
-                radius = r * 1.12f,
-                center = Offset(px + 0.4f * d, py + 0.5f * d)
-            )
-        }
-        drawCircle(
-            color = Color.White.copy(alpha = a),
-            radius = r,
-            center = Offset(px, py)
+        drawImage(
+            image = bokehSprite,
+            dstOffset = IntOffset((px - sz * 0.5f).roundToInt(), (py - sz * 0.5f).roundToInt()),
+            dstSize = IntSize(sz, sz),
+            alpha = a,
+            colorFilter = flakeFilter
         )
     }
 
-    // Delicate frosty ambient winter edge veil at bottom
-    drawRect(
-        color = Color(0xFFBAE6FD).copy(alpha = if (isLightTheme) 0.14f else 0.08f),
-        topLeft = Offset(0f, height * 0.88f),
-        size = Size(width, height * 0.12f)
-    )
+    // Soft feathered frosty bottom veil (zero hard rectangle!)
+    drawRect(brush = horizonFrostBrush, size = Size(width, height))
 }
 
 // =========================================================================
-// 10 & 11. CLEAR STARRY NIGHT & CLOUDY MOONLIT NIGHT
-// (Milky Way + Clipped Live Moon Phase + Twinkling Stars + Meteors + Backlit Clouds)
+// 7 & 8. CINEMATIC NIGHT SKY (Power-Law Stars + Realistic Moon + Meteors)
 // =========================================================================
 
-internal fun DrawScope.drawXiaomiNightScene(
+internal fun DrawScope.drawCinematicNightScene(
     width: Float,
     height: Float,
     elapsed: Float,
@@ -968,9 +594,8 @@ internal fun DrawScope.drawXiaomiNightScene(
     moonGlowBrush: Brush,
     moonClipPath: Path,
     moonSkyColor: Color,
+    bokehSprite: ImageBitmap,
     stars: CosmosStarfield,
-    clouds: VolumetricCloudClusterPool,
-    windSpeedKmh: Double,
     moonPhaseFraction: Float,
     isCloudyNight: Boolean,
     isDenseOvercastNight: Boolean,
@@ -979,76 +604,75 @@ internal fun DrawScope.drawXiaomiNightScene(
     val d = density.coerceIn(0.75f, 5.0f)
     val minDim = minOf(width, height)
 
-    // 1. Subtle diagonal Milky Way stardust veil on clear nights (positioned cleanly below TopAppBar)
-    if (!isCloudyNight) {
-        rotate(degrees = -24f, pivot = Offset(width * 0.46f, height * 0.38f)) {
-            drawOval(
-                color = Color(0xFF6366F1).copy(alpha = if (isLightTheme) 0.08f else 0.07f),
-                topLeft = Offset(-width * 0.18f, height * 0.26f),
-                size = Size(width * 1.36f, height * 0.20f)
-            )
-            drawOval(
-                color = (if (isLightTheme) Color.White else Color(0xFFBAE6FD)).copy(alpha = if (isLightTheme) 0.16f else 0.05f),
-                topLeft = Offset(-width * 0.10f, height * 0.31f),
-                size = Size(width * 1.20f, height * 0.10f)
-            )
-        }
-    }
-
-    // 2. Twinkling multi-temperature starfield (unboxed tint lookup, DPI-scaled!)
+    // 1. Power-law magnitude starfield with authentic B/A/G/K temperatures & non-synchronous scintillation
     val starLimit = when {
-        isDenseOvercastNight -> 10
-        isCloudyNight -> 30
+        isDenseOvercastNight -> 8
+        isCloudyNight -> 28
         else -> stars.count
     }.coerceAtMost(stars.count)
-    val starDim = (if (isCloudyNight) 0.55f else 1.0f) * (if (isLightTheme) 0.52f else 1.0f)
+    val starDim = (if (isCloudyNight) 0.52f else 1.0f) * (if (isLightTheme) 0.42f else 1.0f)
 
     for (i in 0 until starLimit) {
         val px = stars.x[i] * width
         val py = stars.y[i] * height
         val sz = stars.sizeDp[i] * d
-        val twinkle = 0.38f + sin(elapsed * stars.twinkleFreq[i] + stars.phase[i]) * 0.45f
-        val a = (stars.baseAlpha[i] * twinkle * starDim).coerceIn(0.06f, 0.98f)
+        val twinkle = 0.58f + sin(elapsed * stars.twinkleFreq[i] + stars.phase[i]) * 0.30f +
+            sin(elapsed * stars.twinkleFreq[i] * 2.17f + stars.phase[i] * 1.3f) * 0.12f
+        val a = (stars.baseAlpha[i] * twinkle * starDim).coerceIn(0.05f, 0.96f)
         val starCol = if (isLightTheme) Color(0xFF475569) else stars.resolveColor(i)
-        drawCircle(color = starCol.copy(alpha = a), radius = sz, center = Offset(px, py))
-        if (!isCloudyNight && stars.sizeDp[i] > 1.15f && twinkle > 0.72f) {
-            val glint = sz * 2.3f
-            drawLine(starCol.copy(alpha = a * 0.45f), Offset(px - glint, py), Offset(px + glint, py), strokeWidth = 0.48f * d)
-            drawLine(starCol.copy(alpha = a * 0.45f), Offset(px, py - glint), Offset(px, py + glint), strokeWidth = 0.48f * d)
+
+        if (i < 5 && !isCloudyNight) {
+            val haloSz = (sz * 7.5f).roundToInt().coerceAtLeast(6)
+            drawImage(
+                image = bokehSprite,
+                dstOffset = IntOffset((px - haloSz * 0.5f).roundToInt(), (py - haloSz * 0.5f).roundToInt()),
+                dstSize = IntSize(haloSz, haloSz),
+                alpha = a * 0.36f,
+                colorFilter = ColorFilter.tint(starCol)
+            )
+            val glint = sz * 2.8f
+            drawLine(starCol.copy(alpha = a * 0.32f), Offset(px - glint, py), Offset(px + glint, py), strokeWidth = 0.45f * d)
+            drawLine(starCol.copy(alpha = a * 0.32f), Offset(px, py - glint), Offset(px, py + glint), strokeWidth = 0.45f * d)
         }
+        drawCircle(color = starCol.copy(alpha = a), radius = sz, center = Offset(px, py))
     }
 
-    // 3. Photorealistic Moon with cached radial glow & cleanly clipped live synodic phase!
-    val haloBreath = 1f + sin(elapsed * 0.5f) * 0.035f
-    val moonHaloAlpha = if (isDenseOvercastNight) 0.50f else 1.0f
+    // 2. Realistic Moon with soft limb halo, multi-tone maria, earthshine & exact astronomical terminator
+    val haloBreath = 1f + sin(elapsed * 0.42f) * 0.025f
     drawCircle(
         brush = moonGlowBrush,
-        radius = minDim * 0.38f * haloBreath,
+        radius = minDim * 0.36f * haloBreath,
         center = moonCenter,
-        alpha = moonHaloAlpha
+        alpha = if (isDenseOvercastNight) 0.45f else 0.92f
     )
 
     if (!isDenseOvercastNight) {
-        // Clip lunar craters and phase shadow strictly inside the lunar disc -> ZERO dark cutout in halo!
         clipPath(moonClipPath) {
-            drawCircle(color = Color(0xFFF8FAFC).copy(alpha = 0.96f), radius = moonRadiusPx, center = moonCenter)
+            val litDisc = Color(0xFFF6F7F9).copy(alpha = 0.96f)
+            drawCircle(color = litDisc, radius = moonRadiusPx, center = moonCenter)
+            // Subtle multi-tone lunar maria (real visual texture without cartoon craters)
             drawCircle(
-                color = Color(0xFFCBD5E1).copy(alpha = 0.42f),
-                radius = moonRadiusPx * 0.40f,
-                center = Offset(moonCenter.x - moonRadiusPx * 0.22f, moonCenter.y - moonRadiusPx * 0.16f)
+                color = Color(0xFFCBD5E1).copy(alpha = 0.34f),
+                radius = moonRadiusPx * 0.44f,
+                center = Offset(moonCenter.x - moonRadiusPx * 0.24f, moonCenter.y - moonRadiusPx * 0.14f)
             )
             drawCircle(
-                color = Color(0xFF94A3B8).copy(alpha = 0.34f),
-                radius = moonRadiusPx * 0.28f,
-                center = Offset(moonCenter.x + moonRadiusPx * 0.24f, moonCenter.y + moonRadiusPx * 0.22f)
+                color = Color(0xFF94A3B8).copy(alpha = 0.26f),
+                radius = moonRadiusPx * 0.30f,
+                center = Offset(moonCenter.x + moonRadiusPx * 0.22f, moonCenter.y + moonRadiusPx * 0.24f)
+            )
+            drawCircle(
+                color = Color(0xFFCBD5E1).copy(alpha = 0.22f),
+                radius = moonRadiusPx * 0.22f,
+                center = Offset(moonCenter.x + moonRadiusPx * 0.18f, moonCenter.y - moonRadiusPx * 0.32f)
             )
 
-            val phaseCos = kotlin.math.cos(moonPhaseFraction * 2f * kotlin.math.PI.toFloat())
+            // Exact zero-alloc astronomical terminator + subtle crescent earthshine
+            val phaseCos = cos(moonPhaseFraction * ATMOSPHERE_TWO_PI)
             val isWaxing = moonPhaseFraction < 0.5f
             val isNearFull = abs(moonPhaseFraction - 0.5f) < 0.04f
             if (!isNearFull) {
-                val shadowColor = moonSkyColor.copy(alpha = 0.94f)
-                val litDiscColor = Color(0xFFF8FAFC).copy(alpha = 0.96f)
+                val shadowColor = moonSkyColor.copy(alpha = if (isLightTheme) 0.88f else 0.86f)
                 val discTopLeft = Offset(moonCenter.x - moonRadiusPx, moonCenter.y - moonRadiusPx)
                 val discSize = Size(moonRadiusPx * 2f, moonRadiusPx * 2f)
                 drawArc(
@@ -1062,7 +686,7 @@ internal fun DrawScope.drawXiaomiNightScene(
                 val termRx = abs(phaseCos) * moonRadiusPx
                 if (termRx > 0.5f) {
                     drawOval(
-                        color = if (phaseCos >= 0f) shadowColor else litDiscColor,
+                        color = if (phaseCos >= 0f) shadowColor else litDisc,
                         topLeft = Offset(moonCenter.x - termRx, moonCenter.y - moonRadiusPx),
                         size = Size(termRx * 2f, moonRadiusPx * 2f)
                     )
@@ -1071,65 +695,39 @@ internal fun DrawScope.drawXiaomiNightScene(
         }
     }
 
-    // 4. Periodic Shooting Star in visible open sky below TopAppBar (zero allocations)
+    // 3. Rare, organic shooting star with varied entry angles
     if (!isCloudyNight) {
-        val meteorCycle = 8.2f
+        val meteorCycle = 12.6f
         val meteorPhase = elapsed % meteorCycle
-        if (meteorPhase in 0.7f..1.48f) {
-            val t = (meteorPhase - 0.7f) / 0.78f
-            val meteorIdx = (elapsed / meteorCycle).toInt() % 3
-            val startX = width * when (meteorIdx) {
-                0 -> 0.12f
-                1 -> 0.50f
-                else -> 0.26f
-            }
-            val startY = height * when (meteorIdx) {
-                0 -> 0.24f
-                1 -> 0.22f
-                else -> 0.30f
-            }
-            val travelX = width * 0.36f
-            val travelY = height * 0.11f
+        if (meteorPhase in 1.2f..1.85f) {
+            val t = (meteorPhase - 1.2f) / 0.65f
+            val idx = (elapsed / meteorCycle).toInt() % 4
+            val startX = width * when (idx) { 0 -> 0.18f; 1 -> 0.56f; 2 -> 0.30f; else -> 0.68f }
+            val startY = height * when (idx) { 0 -> 0.22f; 1 -> 0.20f; 2 -> 0.29f; else -> 0.24f }
+            val travelX = width * when (idx) { 0 -> 0.34f; 1 -> -0.30f; 2 -> 0.38f; else -> -0.26f }
+            val travelY = height * when (idx) { 0 -> 0.11f; 1 -> 0.14f; 2 -> 0.09f; else -> 0.12f }
             val headX = startX + travelX * t
             val headY = startY + travelY * t
-            val tailFrac = (t - 0.26f).coerceAtLeast(0f)
+            val tailFrac = (t - 0.28f).coerceAtLeast(0f)
             val tailX = startX + travelX * tailFrac
             val tailY = startY + travelY * tailFrac
-            val envAlpha = sin(t * ATMOSPHERE_PI).coerceIn(0f, 1f) * (if (isLightTheme) 0.58f else 0.86f)
-            val meteorColor = if (isLightTheme) Color(0xFF4F46E5) else Color(0xFFBAE6FD)
-            val meteorCore = if (isLightTheme) Color(0xFF334155) else Color.White
+            val envAlpha = sin(t * ATMOSPHERE_PI).coerceIn(0f, 1f) * (if (isLightTheme) 0.45f else 0.78f)
+            val meteorTint = if (isLightTheme) Color(0xFF475569) else Color(0xFFD6EAFF)
 
             drawLine(
-                color = meteorColor.copy(alpha = envAlpha * 0.45f),
+                color = meteorTint.copy(alpha = envAlpha * 0.32f),
                 start = Offset(tailX, tailY),
                 end = Offset(headX, headY),
-                strokeWidth = 1.6f * d,
+                strokeWidth = 1.5f * d,
                 cap = StrokeCap.Round
             )
             drawLine(
-                color = meteorCore.copy(alpha = envAlpha),
-                start = Offset((tailX + headX) * 0.5f, (tailY + headY) * 0.5f),
+                color = (if (isLightTheme) meteorTint else Color.White).copy(alpha = envAlpha),
+                start = Offset((tailX + headX) * 0.55f, (tailY + headY) * 0.55f),
                 end = Offset(headX, headY),
-                strokeWidth = 0.85f * d,
+                strokeWidth = 0.75f * d,
                 cap = StrokeCap.Round
             )
-            drawCircle(color = meteorCore.copy(alpha = envAlpha), radius = 1.35f * d, center = Offset(headX, headY))
         }
-    }
-
-    // 5. Backlit Silver-Lined Drifting Night Clouds on cloudy/overcast nights
-    if (isCloudyNight) {
-        drawVolumetricDriftingClouds(
-            width = width,
-            height = height,
-            elapsed = elapsed,
-            clouds = clouds,
-            windSpeedKmh = windSpeedKmh,
-            maxClusters = if (isDenseOvercastNight) 8 else 6,
-            bodyColor = if (isLightTheme) Color(0xFFB8C7DC) else Color(0xFF15243D),
-            shadowColor = if (isLightTheme) Color(0xFF94A3B8) else Color(0xFF070E1C),
-            rimColor = if (isLightTheme) Color.White else Color(0xFF93C5FD),
-            opacityScale = if (isDenseOvercastNight) 0.94f else 0.78f
-        )
     }
 }

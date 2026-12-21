@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import kotlin.math.PI
+import kotlin.math.sin
 
 // =========================================================================
 // PURE GPU DRAW PASS (Zero Allocations per Frame) & APP BRAND LOGO BADGE
@@ -31,10 +33,13 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 
 internal fun DrawScope.drawCachedWeatherScene(
     scene: CachedWeatherScene,
-    cloudOffsetY: Float,
-    celestialScale: Float,
-    precipShiftY: Float
+    elapsedSec: Float = 0f,
+    isAnimated: Boolean = false
 ) {
+    val cloudOffsetY = if (isAnimated) sin(elapsedSec * 0.92f) * (size.height * 0.016f) else 0f
+    val backCloudOffsetY = if (isAnimated) sin(elapsedSec * 0.68f + 1.4f) * (size.height * 0.012f) else 0f
+    val celestialScale = if (isAnimated) 1f + sin(elapsedSec * 0.85f) * 0.032f else 1f
+
     // 1. Sun or Moon behind clouds
     scene.sun?.let { sun ->
         scale(scale = celestialScale, pivot = sun.center) {
@@ -55,23 +60,28 @@ internal fun DrawScope.drawCachedWeatherScene(
         drawPath(path = moon.crescentPath, brush = moon.rimBrush, style = moon.rimStroke)
         for (i in moon.stars.indices) {
             val st = moon.stars[i]
-            drawCircle(brush = st.glowBrush, radius = st.glowRadius, center = st.center)
-            drawPath(path = st.path, color = st.fillColor, style = Fill)
+            val twinkle = if (isAnimated) {
+                (0.55f + 0.45f * sin(elapsedSec * (1.8f + i * 0.7f) + i * 2.1f)).coerceIn(0.25f, 1f)
+            } else 1f
+            drawCircle(brush = st.glowBrush, radius = st.glowRadius, center = st.center, alpha = twinkle)
+            drawPath(path = st.path, color = st.fillColor, alpha = twinkle, style = Fill)
         }
     }
 
-    // 2. Rear secondary cloud (Overcast)
+    // 2. Rear secondary cloud (Overcast — gentle out-of-phase parallax)
     scene.backCloud?.let { cloud ->
-        translate(top = -cloudOffsetY * 0.5f) {
+        translate(top = backCloudOffsetY) {
             drawCachedCloud(cloud)
         }
     }
 
-    // 3. Raindrops & Snowflakes
+    // 3. Raindrops & Snowflakes (continuous downward fall with smooth fade-in/out when animated!)
     if (scene.drops.isNotEmpty()) {
-        translate(top = precipShiftY) {
-            for (i in scene.drops.indices) {
-                val d = scene.drops[i]
+        val travel = size.height * 0.14f
+        val tiltX = -0.2679f // tan(-15°) so drops fall straight along their slant axis
+        for (i in scene.drops.indices) {
+            val d = scene.drops[i]
+            if (!isAnimated) {
                 rotate(degrees = -15f, pivot = d.pivot) {
                     drawPath(path = d.path, brush = d.brush, style = Fill)
                     drawLine(
@@ -82,14 +92,48 @@ internal fun DrawScope.drawCachedWeatherScene(
                         cap = StrokeCap.Round
                     )
                 }
+            } else {
+                val t = (elapsedSec * 1.05f + i * 0.34f) % 1f
+                val alphaEnv = when {
+                    t < 0.22f -> t / 0.22f
+                    t > 0.70f -> (1f - t) / 0.30f
+                    else -> 1f
+                }.coerceIn(0f, 1f)
+                val dy = (t - 0.18f) * travel
+                val dx = -dy * tiltX
+                translate(left = dx, top = dy) {
+                    rotate(degrees = -15f, pivot = d.pivot) {
+                        drawPath(path = d.path, brush = d.brush, alpha = alphaEnv, style = Fill)
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.65f * alphaEnv),
+                            start = d.highlightStart,
+                            end = d.highlightEnd,
+                            strokeWidth = d.highlightStroke.width,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
             }
         }
     }
 
     if (scene.flakes.isNotEmpty()) {
-        translate(top = precipShiftY * 0.7f) {
-            for (i in scene.flakes.indices) {
+        val travel = size.height * 0.15f
+        for (i in scene.flakes.indices) {
+            if (!isAnimated) {
                 drawCachedSnowflake(scene.flakes[i])
+            } else {
+                val t = (elapsedSec * 0.40f + i * 0.33f) % 1f
+                val alphaEnv = when {
+                    t < 0.20f -> t / 0.20f
+                    t > 0.72f -> (1f - t) / 0.28f
+                    else -> 1f
+                }.coerceIn(0f, 1f)
+                val dy = (t - 0.18f) * travel
+                val swayX = sin(t * 2f * PI.toFloat() + i * 2.1f) * (size.width * 0.025f)
+                translate(left = swayX, top = dy) {
+                    drawCachedSnowflake(scene.flakes[i], alpha = alphaEnv)
+                }
             }
         }
     }
@@ -101,17 +145,28 @@ internal fun DrawScope.drawCachedWeatherScene(
         }
     }
 
-    // 5. Lightning Bolt
+    // 5. Lightning Bolt (calm rest state + natural double-flash pulse every 4.6s)
     scene.bolt?.let { bolt ->
-        drawPath(path = bolt.path, color = bolt.glowColor, style = bolt.glowStroke)
+        val boltGlowAlpha = if (isAnimated) {
+            val c = elapsedSec % 4.6f
+            when {
+                c in 0.40f..0.56f -> 0.55f + 0.45f * sin((c - 0.40f) / 0.16f * PI.toFloat())
+                c in 0.64f..0.76f -> 0.45f + 0.45f * sin((c - 0.64f) / 0.12f * PI.toFloat())
+                else -> 0.38f
+            }
+        } else 1f
+        drawPath(path = bolt.path, color = bolt.glowColor.copy(alpha = bolt.glowColor.alpha * boltGlowAlpha), style = bolt.glowStroke)
         drawPath(path = bolt.path, brush = bolt.bodyBrush, style = Fill)
     }
 
-    // 6. Translucent Fog / Mist Ribbons
+    // 6. Translucent Fog / Mist Ribbons (opposing calm horizontal drift)
     if (scene.mistRibbons.isNotEmpty()) {
         for (i in scene.mistRibbons.indices) {
             val r = scene.mistRibbons[i]
-            val horizontalDrift = if (i % 2 == 0) cloudOffsetY * 0.9f else -cloudOffsetY * 0.9f
+            val horizontalDrift = if (isAnimated) {
+                val amp = size.width * 0.035f
+                if (i % 2 == 0) sin(elapsedSec * 0.65f + i) * amp else -sin(elapsedSec * 0.55f + i * 1.4f) * amp
+            } else 0f
             translate(left = horizontalDrift) {
                 drawLine(
                     brush = r.brush,
@@ -143,17 +198,19 @@ private fun DrawScope.drawCachedCloud(cloud: CachedCloud) {
     }
 }
 
-private fun DrawScope.drawCachedSnowflake(flake: CachedSnowflake) {
+private fun DrawScope.drawCachedSnowflake(flake: CachedSnowflake, alpha: Float = 1f) {
     val cx = flake.cx
     val cy = flake.cy
     val r = flake.radius
     val sw = flake.strokeWidth
+    val col = flake.color.copy(alpha = flake.color.alpha * alpha)
+    val subCol = flake.color.copy(alpha = flake.color.alpha * 0.85f * alpha)
 
     for (i in 0 until 3) {
         val dx = r * FLAKE_COS[i]
         val dy = r * FLAKE_SIN[i]
         drawLine(
-            color = flake.color,
+            color = col,
             start = Offset(cx - dx, cy - dy),
             end = Offset(cx + dx, cy + dy),
             strokeWidth = sw,
@@ -165,28 +222,28 @@ private fun DrawScope.drawCachedSnowflake(flake: CachedSnowflake) {
             val px = -dy * 0.24f
             val py = dx * 0.24f
             drawLine(
-                color = flake.color.copy(alpha = 0.85f),
+                color = subCol,
                 start = Offset(cx + bx + px, cy + by + py),
                 end = Offset(cx + dx * 0.84f, cy + dy * 0.84f),
                 strokeWidth = sw * 0.72f,
                 cap = StrokeCap.Round
             )
             drawLine(
-                color = flake.color.copy(alpha = 0.85f),
+                color = subCol,
                 start = Offset(cx + bx - px, cy + by - py),
                 end = Offset(cx + dx * 0.84f, cy + dy * 0.84f),
                 strokeWidth = sw * 0.72f,
                 cap = StrokeCap.Round
             )
             drawLine(
-                color = flake.color.copy(alpha = 0.85f),
+                color = subCol,
                 start = Offset(cx - bx + px, cy - by + py),
                 end = Offset(cx - dx * 0.84f, cy - dy * 0.84f),
                 strokeWidth = sw * 0.72f,
                 cap = StrokeCap.Round
             )
             drawLine(
-                color = flake.color.copy(alpha = 0.85f),
+                color = subCol,
                 start = Offset(cx - bx - px, cy - by - py),
                 end = Offset(cx - dx * 0.84f, cy - dy * 0.84f),
                 strokeWidth = sw * 0.72f,
@@ -194,7 +251,7 @@ private fun DrawScope.drawCachedSnowflake(flake: CachedSnowflake) {
             )
         }
     }
-    drawCircle(color = flake.coreColor, radius = r * 0.24f, center = Offset(cx, cy))
+    drawCircle(color = flake.coreColor.copy(alpha = flake.coreColor.alpha * alpha), radius = r * 0.24f, center = Offset(cx, cy))
 }
 
 /**

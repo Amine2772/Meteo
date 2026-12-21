@@ -5,15 +5,19 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.random.Random
 
 internal const val ATMOSPHERE_PI = 3.14159265f
 internal const val ATMOSPHERE_TWO_PI = 6.2831853f
 
-// Star color temperature palette (unboxed lookup by Int tintIndex in CosmosStarfield)
-internal val STAR_COLOR_WARM = Color(0xFFFEF3C7)
-internal val STAR_COLOR_COOL = Color(0xFFBAE6FD)
-internal val STAR_COLOR_WHITE = Color.White
+// Authentic stellar B / A / G / K color temperature palette (unboxed Int lookup)
+internal val STAR_COLOR_B = Color(0xFFBFDFFF)
+internal val STAR_COLOR_A = Color(0xFFF6F8FF)
+internal val STAR_COLOR_G = Color(0xFFFFF3DC)
+internal val STAR_COLOR_K = Color(0xFFFFD9B3)
 
 /**
  * Density-scaled Stroke cache created ONCE per layout/density change inside `drawWithCache`.
@@ -21,19 +25,15 @@ internal val STAR_COLOR_WHITE = Color.White
  */
 internal class AtmosphereStrokeCache(density: Float) {
     private val d = density.coerceIn(0.75f, 5.0f)
-    val splash = Stroke(width = 0.75f * d)
-    val sunRing = Stroke(width = 1.35f * d)
-    val flareRing = Stroke(width = 0.85f * d)
-    val lightningAura = Stroke(width = 5.4f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val lightningOuter = Stroke(width = 2.3f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val lightningAura = Stroke(width = 6.2f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val lightningOuter = Stroke(width = 2.4f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val lightningCore = Stroke(width = 1.05f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val dropCaustic = Stroke(width = 0.85f * d, cap = StrokeCap.Round)
-    val dropInnerRim = Stroke(width = 0.65f * d, cap = StrokeCap.Round)
+    val lightningBranch = Stroke(width = 0.85f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
 }
 
 /**
- * 11 distinct Xiaomi HyperOS–inspired atmospheric weather scenes resolved purely
- * from live WMO code, day/night flag, precipitation intensity, local dawn/dusk window, and visibility.
+ * 11 distinct atmospheric weather scenes resolved purely from live WMO code, day/night flag,
+ * precipitation intensity, local dawn/dusk window, and visibility.
  */
 enum class WeatherAtmosphereScene(val requiresHighFps: Boolean) {
     SUNNY_DAY(requiresHighFps = false),
@@ -125,16 +125,18 @@ enum class WeatherAtmosphereScene(val requiresHighFps: Boolean) {
 }
 
 /**
- * Pre-allocated 3D particle pool for multi-plane rain streaks, hail pellets, and depth-of-field snowflakes.
- * Lengths and widths are stored in DPI-independent `dp` units; 100% flat primitive FloatArrays (0 GC/frame).
+ * Pre-allocated 3-plane parallax particle pool for rain curtains, wind-driven streaks,
+ * ice pellets, and dual-harmonic depth-of-field snowflakes (0 GC allocations per frame).
  */
-internal class AtmosphereParticlePool(val capacity: Int = 84, seed: Long = 42L) {
+internal class AtmosphereParticlePool(val capacity: Int = 96, seed: Long = 42L) {
     val x = FloatArray(capacity)
     val y = FloatArray(capacity)
-    val z = FloatArray(capacity) // 0.18 (far) .. 1.0 (near foreground)
+    val z = FloatArray(capacity) // 0.16 (far) .. 1.0 (near foreground)
     val speed = FloatArray(capacity)
     val alpha = FloatArray(capacity)
     val phase = FloatArray(capacity)
+    val flutterFreq2 = FloatArray(capacity)
+    val flutterPhase2 = FloatArray(capacity)
     val rainFallSpeed = FloatArray(capacity)
     val rainStreakLenDp = FloatArray(capacity)
     val rainStrokeWidthDp = FloatArray(capacity)
@@ -145,59 +147,212 @@ internal class AtmosphereParticlePool(val capacity: Int = 84, seed: Long = 42L) 
         for (i in 0 until capacity) {
             x[i] = rand.nextFloat()
             y[i] = rand.nextFloat()
-            val zi = 0.18f + rand.nextFloat() * 0.82f
+            // Bias slightly toward far/mid planes for realistic depth density
+            val zi = 0.16f + rand.nextFloat().pow(1.25f) * 0.84f
             z[i] = zi
-            val sp = 0.65f + rand.nextFloat() * 0.95f
+            val sp = 0.68f + rand.nextFloat() * 0.90f
             speed[i] = sp
-            val lenDp = 10f + rand.nextFloat() * 18f
-            val al = 0.38f + rand.nextFloat() * 0.56f
+            val lenDp = 11f + rand.nextFloat() * 20f
+            val al = 0.34f + rand.nextFloat() * 0.56f
             alpha[i] = al
             phase[i] = rand.nextFloat() * ATMOSPHERE_TWO_PI
+            flutterFreq2[i] = 1.65f + rand.nextFloat() * 1.40f
+            flutterPhase2[i] = rand.nextFloat() * ATMOSPHERE_TWO_PI
 
-            rainFallSpeed[i] = sp * (0.90f + zi * 1.35f)
-            rainStreakLenDp[i] = lenDp * (0.88f + zi * 1.25f)
-            rainStrokeWidthDp[i] = 0.48f + zi * 0.92f
-            rainStreakAlpha[i] = (al * zi * 0.78f).coerceIn(0.12f, 0.82f)
+            rainFallSpeed[i] = sp * (0.85f + zi * 1.48f)
+            rainStreakLenDp[i] = lenDp * (0.85f + zi * 1.42f)
+            rainStrokeWidthDp[i] = 0.42f + zi * 0.88f
+            rainStreakAlpha[i] = (al * (0.28f + zi * 0.62f)).coerceIn(0.10f, 0.72f)
         }
     }
 }
 
 /**
- * Xiaomi HyperOS signature 3D convex glass raindrops clinging to and trickling down the display glass.
- * All physical droplet sizes, trickle speeds, and wet trails are stored in `dp` units so droplets look
- * genuinely tactile and 3D on both mdpi tablets and 4K/WQHD+ flagship OLED displays.
+ * Restrained micro-condensation droplets on the glass pane (1.2..2.8 dp) with natural
+ * stick-slip downward movement. Never looks like cartoon cyan bubbles.
  */
-internal class GlassRefractionDrops(val count: Int = 22, seed: Long = 137L) {
+internal class GlassRefractionDrops(val count: Int = 10, seed: Long = 137L) {
     val x = FloatArray(count)
     val y = FloatArray(count)
     val radiusDp = FloatArray(count)
-    val elongation = FloatArray(count)
     val trickleSpeedDp = FloatArray(count)
     val wobblePhase = FloatArray(count)
     val alpha = FloatArray(count)
-    val trailLengthDp = FloatArray(count)
 
     init {
         val rand = Random(seed)
         for (i in 0 until count) {
-            x[i] = 0.04f + rand.nextFloat() * 0.92f
-            y[i] = 0.16f + rand.nextFloat() * 0.84f
-            // Mix of crisp tiny condensation micro-beads and prominent 3D refractive hero drops
-            val isHeroDrop = i < 9
-            radiusDp[i] = if (isHeroDrop) 3.1f + rand.nextFloat() * 3.3f else 1.4f + rand.nextFloat() * 1.6f
-            val isTrickling = isHeroDrop || rand.nextFloat() > 0.55f
-            elongation[i] = if (isTrickling) 1.22f + rand.nextFloat() * 0.24f else 1.06f + rand.nextFloat() * 0.08f
-            trickleSpeedDp[i] = if (isTrickling) (14f + rand.nextFloat() * 32f) else 0f
+            x[i] = 0.06f + rand.nextFloat() * 0.88f
+            y[i] = 0.18f + rand.nextFloat() * 0.80f
+            val isHero = i < 4
+            radiusDp[i] = if (isHero) 2.0f + rand.nextFloat() * 0.8f else 1.2f + rand.nextFloat() * 0.8f
+            trickleSpeedDp[i] = if (isHero) 0.032f + rand.nextFloat() * 0.028f else 0.0f
             wobblePhase[i] = rand.nextFloat() * ATMOSPHERE_TWO_PI
-            trailLengthDp[i] = if (isTrickling) (16f + rand.nextFloat() * 36f) else 0f
-            alpha[i] = if (isHeroDrop) (0.66f + rand.nextFloat() * 0.28f) else (0.42f + rand.nextFloat() * 0.34f)
+            alpha[i] = if (isHero) 0.28f + rand.nextFloat() * 0.16f else 0.18f + rand.nextFloat() * 0.14f
         }
     }
 }
 
 /**
- * Pre-allocated out-of-focus cinematic bokeh light blooms for rainy windows, sunny dust motes,
- * and drifting mist aerosols (radius relative to min(width, height)).
+ * Monotonic stick-slip progression helper in normalized [0, 1) screen height:
+ * pauses briefly under surface tension, then accelerates downward smoothly.
+ */
+internal fun computeStickSlipPosition(
+    baseY: Float,
+    elapsed: Float,
+    speed: Float,
+    phase: Float
+): Float {
+    if (!elapsed.isFinite() || !speed.isFinite() || speed <= 0f) return ((baseY % 1f) + 1f) % 1f
+    val raw = baseY + elapsed * speed + sin(elapsed * speed * 12f + phase) * 0.0085f
+    return ((raw % 1f) + 1f) % 1f
+}
+
+/**
+ * Aperiodic organic lightning scheduler state for thunderstorms.
+ */
+internal data class StormFlashState(
+    val intensity: Float,
+    val sheetGlow: Float,
+    val showBolt: Boolean,
+    val boltVariant: Int,
+    val originXFrac: Float
+)
+
+private val STORM_CYCLE_DURATIONS = floatArrayOf(5.8f, 4.2f, 7.6f, 5.1f, 9.3f, 4.7f, 6.9f)
+private val STORM_TOTAL_PERIOD: Float = STORM_CYCLE_DURATIONS.sum()
+private val STORM_ORIGIN_X = floatArrayOf(0.64f, 0.28f, 0.74f, 0.42f, 0.56f, 0.22f, 0.80f, 0.48f)
+
+internal fun evaluateStormFlash(elapsed: Float): StormFlashState {
+    if (!elapsed.isFinite()) return StormFlashState(0f, 0f, false, 0, 0.5f)
+    val safeElapsed = if (elapsed >= 0f) elapsed else 0f
+    val epoch = floor(safeElapsed / STORM_TOTAL_PERIOD).toInt()
+    var local = safeElapsed - epoch * STORM_TOTAL_PERIOD
+    var cycleIdx = 0
+    while (cycleIdx < STORM_CYCLE_DURATIONS.lastIndex && local >= STORM_CYCLE_DURATIONS[cycleIdx]) {
+        local -= STORM_CYCLE_DURATIONS[cycleIdx]
+        cycleIdx++
+    }
+    val dur = STORM_CYCLE_DURATIONS[cycleIdx]
+    val variant = (epoch * 7 + cycleIdx) and 7
+    val originX = STORM_ORIGIN_X[variant]
+
+    // Primary return stroke with realistic 55–85 ms secondary flicker
+    val strikeStart = 0.85f
+    val strikeEnd = 1.24f
+    val flickerStart = 1.32f
+    val flickerEnd = 1.50f
+    val sheetStart = dur * 0.58f
+    val sheetEnd = sheetStart + 0.56f
+
+    return when {
+        local in strikeStart..strikeEnd -> {
+            val p = (local - strikeStart) / (strikeEnd - strikeStart)
+            val env = (if (p < 0.14f) p / 0.14f else (1f - (p - 0.14f) / 0.86f).pow(1.6f)).coerceIn(0f, 1f)
+            StormFlashState(
+                intensity = env * 0.92f,
+                sheetGlow = env * 0.65f,
+                showBolt = env > 0.10f,
+                boltVariant = variant,
+                originXFrac = originX
+            )
+        }
+        local in flickerStart..flickerEnd -> {
+            val p = (local - flickerStart) / (flickerEnd - flickerStart)
+            val env = sin(p * ATMOSPHERE_PI).coerceIn(0f, 1f)
+            StormFlashState(
+                intensity = env * 0.44f,
+                sheetGlow = env * 0.34f,
+                showBolt = env > 0.25f,
+                boltVariant = variant,
+                originXFrac = originX
+            )
+        }
+        local in sheetStart..sheetEnd -> {
+            val p = (local - sheetStart) / (sheetEnd - sheetStart)
+            val glow = sin(p * ATMOSPHERE_PI).coerceIn(0f, 1f) * 0.24f
+            StormFlashState(
+                intensity = glow,
+                sheetGlow = glow,
+                showBolt = false,
+                boltVariant = variant,
+                originXFrac = STORM_ORIGIN_X[(variant + 3) and 7]
+            )
+        }
+        else -> StormFlashState(0f, 0f, false, variant, originX)
+    }
+}
+
+/**
+ * Pre-computed fractal midpoint-displacement lightning bolts stored in flat primitive FloatArrays.
+ * 8 distinct variants, 18 main leader segments + 3 crooked sub-branches per bolt (0 GC per frame).
+ */
+internal class FractalLightningPool(val variantCount: Int = 8, seed: Long = 9001L) {
+    val mainSegCount = 16
+    val branchCount = 3
+    val branchSegCount = 4
+
+    // Normalized relative X offsets (scaled by minDim * 0.18) and absolute Y fractions [0.16..0.68]
+    val mainDx = FloatArray(variantCount * (mainSegCount + 1))
+    val mainY = FloatArray(variantCount * (mainSegCount + 1))
+    val branchDx = FloatArray(variantCount * branchCount * (branchSegCount + 1))
+    val branchY = FloatArray(variantCount * branchCount * (branchSegCount + 1))
+
+    init {
+        val rand = Random(seed)
+        val mainPts = mainSegCount + 1
+        val brPts = branchSegCount + 1
+
+        for (v in 0 until variantCount) {
+            val mBase = v * mainPts
+            mainDx[mBase] = 0f
+            mainY[mBase] = 0.16f
+            mainDx[mBase + mainSegCount] = (rand.nextFloat() - 0.5f) * 0.34f
+            mainY[mBase + mainSegCount] = 0.58f + rand.nextFloat() * 0.12f
+
+            // Iterative midpoint displacement (4 subdivisions: 1 -> 2 -> 4 -> 8 -> 16)
+            var step = mainSegCount
+            var amp = 0.42f
+            while (step > 1) {
+                val half = step / 2
+                var i = 0
+                while (i < mainSegCount) {
+                    val left = mBase + i
+                    val right = mBase + i + step
+                    val mid = mBase + i + half
+                    mainDx[mid] = (mainDx[left] + mainDx[right]) * 0.5f + (rand.nextFloat() - 0.5f) * amp
+                    mainY[mid] = (mainY[left] + mainY[right]) * 0.5f + (rand.nextFloat() - 0.5f) * 0.012f
+                    i += step
+                }
+                step = half
+                amp *= 0.54f
+            }
+
+            // 3 forked sub-branches springing from distinct leader nodes
+            val anchorIndices = intArrayOf(3 + (v % 2), 7 + (v % 3), 10 + (v % 2))
+            for (b in 0 until branchCount) {
+                val anchorIdx = anchorIndices[b].coerceIn(2, mainSegCount - 2)
+                val startDx = mainDx[mBase + anchorIdx]
+                val startY = mainY[mBase + anchorIdx]
+                val sign = if ((b + v) % 2 == 0) 1f else -1f
+                val bBase = (v * branchCount + b) * brPts
+                var curDx = startDx
+                var curY = startY
+                branchDx[bBase] = curDx
+                branchY[bBase] = curY
+                for (s in 1..branchSegCount) {
+                    curDx += sign * (0.09f + rand.nextFloat() * 0.11f) + (rand.nextFloat() - 0.5f) * 0.08f
+                    curY += 0.032f + rand.nextFloat() * 0.028f
+                    branchDx[bBase + s] = curDx
+                    branchY[bBase + s] = curY
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pre-allocated atmospheric bokeh / soft mist aerosol pool for fallback fog clouds and sun motes.
  */
 internal class AtmosphericBokehPool(val count: Int = 18, seed: Long = 808L) {
     val x = FloatArray(count)
@@ -207,26 +362,23 @@ internal class AtmosphericBokehPool(val count: Int = 18, seed: Long = 808L) {
     val pulseFreq = FloatArray(count)
     val phase = FloatArray(count)
     val baseAlpha = FloatArray(count)
-    val warmTint = FloatArray(count) // 0 = cool cyan/blue, 1 = warm gold/amber
 
     init {
         val rand = Random(seed)
         for (i in 0 until count) {
             x[i] = rand.nextFloat()
-            y[i] = 0.18f + rand.nextFloat() * 0.74f
-            radiusFrac[i] = 0.030f + rand.nextFloat() * 0.068f
-            driftSpeed[i] = 0.008f + rand.nextFloat() * 0.018f
-            pulseFreq[i] = 0.55f + rand.nextFloat() * 1.15f
+            y[i] = 0.18f + rand.nextFloat() * 0.72f
+            radiusFrac[i] = 0.045f + rand.nextFloat() * 0.075f
+            driftSpeed[i] = 0.008f + rand.nextFloat() * 0.016f
+            pulseFreq[i] = 0.45f + rand.nextFloat() * 0.95f
             phase[i] = rand.nextFloat() * ATMOSPHERE_TWO_PI
-            baseAlpha[i] = 0.05f + rand.nextFloat() * 0.09f
-            warmTint[i] = if (i % 3 == 0) 1f else 0f
+            baseAlpha[i] = 0.05f + rand.nextFloat() * 0.08f
         }
     }
 }
 
 /**
- * Pre-allocated 3D volumetric drifting cloud clusters (far / mid / near depth planes),
- * anchored cleanly below the opaque WeatherTopAppBar chrome (21%..45% screen height).
+ * Pre-allocated drifting soft cloud layer positions for API 24–32 / software fallback rendering.
  */
 internal class VolumetricCloudClusterPool(val count: Int = 11, seed: Long = 314L) {
     val baseX = FloatArray(count)
@@ -247,19 +399,19 @@ internal class VolumetricCloudClusterPool(val count: Int = 11, seed: Long = 314L
             depthLayer[i] = layer
             baseX[i] = (i.toFloat() / count) + rand.nextFloat() * 0.14f
             baseY[i] = when (layer) {
-                0 -> 0.21f + rand.nextFloat() * 0.10f
-                1 -> 0.25f + rand.nextFloat() * 0.13f
-                else -> 0.30f + rand.nextFloat() * 0.14f
+                0 -> 0.20f + rand.nextFloat() * 0.11f
+                1 -> 0.26f + rand.nextFloat() * 0.14f
+                else -> 0.34f + rand.nextFloat() * 0.16f
             }
             scale[i] = when (layer) {
-                0 -> 0.72f + rand.nextFloat() * 0.32f
-                1 -> 0.94f + rand.nextFloat() * 0.38f
-                else -> 1.14f + rand.nextFloat() * 0.42f
+                0 -> 0.85f + rand.nextFloat() * 0.35f
+                1 -> 1.05f + rand.nextFloat() * 0.42f
+                else -> 1.25f + rand.nextFloat() * 0.48f
             }
             speed[i] = when (layer) {
-                0 -> 0.008f + rand.nextFloat() * 0.005f
-                1 -> 0.015f + rand.nextFloat() * 0.009f
-                else -> 0.024f + rand.nextFloat() * 0.012f
+                0 -> 0.007f + rand.nextFloat() * 0.004f
+                1 -> 0.012f + rand.nextFloat() * 0.007f
+                else -> 0.018f + rand.nextFloat() * 0.010f
             }
             phase[i] = rand.nextFloat() * ATMOSPHERE_TWO_PI
         }
@@ -267,32 +419,10 @@ internal class VolumetricCloudClusterPool(val count: Int = 11, seed: Long = 314L
 }
 
 /**
- * Pre-allocated raindrop splash ripples along the lower screen mist plane (radii in `dp`).
+ * Realistic power-law magnitude starfield with 4 authentic B/A/G/K stellar color temperatures,
+ * anchored cleanly below the WeatherTopAppBar chrome.
  */
-internal class SplashRipplePool(val count: Int = 16, seed: Long = 509L) {
-    val x = FloatArray(count)
-    val yBand = FloatArray(count)
-    val rate = FloatArray(count)
-    val phase = FloatArray(count)
-    val maxRadiusDp = FloatArray(count)
-
-    init {
-        val rand = Random(seed)
-        for (i in 0 until count) {
-            x[i] = 0.04f + rand.nextFloat() * 0.92f
-            yBand[i] = 0.87f + rand.nextFloat() * 0.11f
-            rate[i] = 1.05f + rand.nextFloat() * 1.25f
-            phase[i] = rand.nextFloat()
-            maxRadiusDp[i] = 5.0f + rand.nextFloat() * 9.0f
-        }
-    }
-}
-
-/**
- * Pre-allocated pinpoint starfield with unboxed stellar color-temperature indices (0 = warm, 1 = cool, 2 = white),
- * distributed cleanly below the opaque TopAppBar chrome.
- */
-internal class CosmosStarfield(val count: Int = 65, seed: Long = 2026L) {
+internal class CosmosStarfield(val count: Int = 85, seed: Long = 2026L) {
     val x = FloatArray(count)
     val y = FloatArray(count)
     val sizeDp = FloatArray(count)
@@ -305,22 +435,37 @@ internal class CosmosStarfield(val count: Int = 65, seed: Long = 2026L) {
         val rand = Random(seed)
         for (i in 0 until count) {
             x[i] = rand.nextFloat()
-            y[i] = 0.17f + rand.nextFloat() * 0.65f
-            sizeDp[i] = 0.45f + rand.nextFloat() * 0.95f
-            baseAlpha[i] = 0.30f + rand.nextFloat() * 0.68f
-            twinkleFreq[i] = 1.4f + rand.nextFloat() * 3.8f
+            y[i] = 0.16f + rand.nextFloat() * 0.66f
+            // Power-law brightness: mostly delicate pinpoint stars, 12 medium, 5 bright hero stars
+            when {
+                i < 5 -> {
+                    sizeDp[i] = 1.25f + rand.nextFloat() * 0.45f
+                    baseAlpha[i] = 0.80f + rand.nextFloat() * 0.18f
+                }
+                i < 17 -> {
+                    sizeDp[i] = 0.80f + rand.nextFloat() * 0.35f
+                    baseAlpha[i] = 0.54f + rand.nextFloat() * 0.26f
+                }
+                else -> {
+                    sizeDp[i] = 0.38f + rand.nextFloat() * 0.34f
+                    baseAlpha[i] = 0.22f + rand.nextFloat() * 0.36f
+                }
+            }
+            twinkleFreq[i] = 0.9f + rand.nextFloat() * 2.8f
             phase[i] = rand.nextFloat() * ATMOSPHERE_TWO_PI
-            tintIndex[i] = when (i % 7) {
-                0 -> 0
-                1, 2 -> 1
-                else -> 2
+            tintIndex[i] = when (i % 10) {
+                0, 1 -> 0 // B (blue-white)
+                2, 3, 4, 5 -> 1 // A (crisp white)
+                6, 7, 8 -> 2 // G (warm white)
+                else -> 3 // K (soft amber)
             }
         }
     }
 
     fun resolveColor(index: Int): Color = when (tintIndex[index]) {
-        0 -> STAR_COLOR_WARM
-        1 -> STAR_COLOR_COOL
-        else -> STAR_COLOR_WHITE
+        0 -> STAR_COLOR_B
+        1 -> STAR_COLOR_A
+        2 -> STAR_COLOR_G
+        else -> STAR_COLOR_K
     }
 }

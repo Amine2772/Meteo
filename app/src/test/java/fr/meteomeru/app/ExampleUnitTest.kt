@@ -3675,6 +3675,67 @@ class ExampleUnitTest {
       fr.meteomeru.app.util.AppStrings.currentLanguage = prevLang
     }
   }
+
+  @Test
+  fun atmosphereRedesign_agslShaderAndSceneParamsAreValid() {
+    val src = fr.meteomeru.app.ui.components.AtmosphereAgslShader.ATMOSPHERE_AGSL_SOURCE
+    assertTrue(src.contains("half4 main(float2 fragCoord)"))
+    assertTrue(src.contains("uniform float2 uResolution"))
+    assertTrue(src.contains("uniform float uCloudCover"))
+    assertTrue(src.contains("uniform float uFlashIntensity"))
+    assertTrue(src.contains("uniform float uMilkyWay"))
+
+    for (scene in fr.meteomeru.app.ui.components.WeatherAtmosphereScene.entries) {
+      for (isLight in listOf(false, true)) {
+        val params = fr.meteomeru.app.ui.components.AtmosphereAgslShader.computeSceneShaderParams(
+          scene = scene,
+          isDay = scene != fr.meteomeru.app.ui.components.WeatherAtmosphereScene.CLEAR_NIGHT &&
+            scene != fr.meteomeru.app.ui.components.WeatherAtmosphereScene.CLOUDY_NIGHT,
+          isLightTheme = isLight
+        )
+        assertTrue(params.cloudCover in 0f..1f)
+        assertTrue(params.cloudDarkness in 0f..1f)
+        assertTrue(params.fogDensity in 0f..1f)
+        assertTrue(params.sunIntensity in 0f..1f)
+        assertTrue(params.milkyWay in 0f..1f)
+        assertTrue(params.cloudCover.isFinite())
+      }
+    }
+  }
+
+  @Test
+  fun atmosphereRedesign_stormSchedulerFractalLightningAndStickSlip() {
+    var strikeCount = 0
+    val seenVariants = mutableSetOf<Int>()
+    var t = 0f
+    while (t <= 60f) {
+      val state = fr.meteomeru.app.ui.components.evaluateStormFlash(t)
+      assertTrue(state.intensity.isFinite() && state.intensity in 0f..1f)
+      assertTrue(state.sheetGlow.isFinite() && state.sheetGlow in 0f..1f)
+      assertTrue(state.originXFrac in 0f..1f)
+      if (state.showBolt) {
+        strikeCount++
+        seenVariants.add(state.boltVariant)
+      }
+      t += 0.08f
+    }
+    assertTrue("Expected storm bolts within 60s", strikeCount > 0)
+    assertTrue("Expected multiple distinct fractal bolt variants", seenVariants.size >= 3)
+
+    val pool = fr.meteomeru.app.ui.components.FractalLightningPool(variantCount = 8)
+    assertTrue(pool.mainDx.all { it.isFinite() })
+    assertTrue(pool.mainY.all { it.isFinite() && it in 0f..1f })
+    assertTrue(pool.branchDx.all { it.isFinite() })
+    assertTrue(pool.branchY.all { it.isFinite() })
+
+    val p0 = fr.meteomeru.app.ui.components.computeStickSlipPosition(0.2f, 0f, 0.05f, 0.5f)
+    val p1 = fr.meteomeru.app.ui.components.computeStickSlipPosition(0.2f, 1.5f, 0.05f, 0.5f)
+    val p2 = fr.meteomeru.app.ui.components.computeStickSlipPosition(0.2f, 3.0f, 0.05f, 0.5f)
+    assertTrue(p0.isFinite() && p0 in 0f..1f)
+    assertTrue(p1.isFinite() && p1 in 0f..1f)
+    assertTrue(p2.isFinite() && p2 in 0f..1f)
+    assertTrue(p1 > p0 && p2 > p1)
+  }
 }
 
 
