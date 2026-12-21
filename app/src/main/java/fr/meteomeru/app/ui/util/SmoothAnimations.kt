@@ -140,7 +140,7 @@ object IosMotion {
 
     /** Flagship critically smooth vertical size spring for iOS-style accordions and expandable cards. */
     val AccordionSizeSpring: SpringSpec<IntSize> = spring(
-        dampingRatio = 0.84f,
+        dampingRatio = 0.86f,
         stiffness = 410f
     )
 
@@ -255,10 +255,9 @@ object IosMotion {
         if (!currentPos.isFinite() || !targetPos.isFinite()) return 0f
         val dist = abs(targetPos - currentPos)
         if (dist <= 0.002f) return 0f
-        // Smooth bell curve peaking around mid-flight (dist ≈ 0.5)
-        val normalized = (dist.coerceIn(0f, 1.5f) / 0.5f)
-        val bell = (2f * normalized - normalized * normalized * 0.72f).coerceIn(0f, 1f)
-        return (bell * 0.34f).coerceIn(0f, 0.34f)
+        val t = (dist / 0.5f).coerceIn(0f, 1f)
+        val easeOut = 2f * t - t * t
+        return (easeOut * 0.34f).coerceIn(0f, 0.34f)
     }
 
     /**
