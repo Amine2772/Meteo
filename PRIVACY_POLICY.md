@@ -1,7 +1,7 @@
 # Politique de Confidentialité — Météo Méru
 
 - **Dernière mise à jour :** 21 décembre 2026
-- **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v3.8.0)
+- **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v3.9.0)
 - **Éditeur / Développeur :** Amine
 - **Contact :** [amineaboudrar48@gmail.com](mailto:amineaboudrar48@gmail.com)
 

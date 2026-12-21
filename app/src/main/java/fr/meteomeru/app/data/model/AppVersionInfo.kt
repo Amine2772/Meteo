@@ -28,6 +28,31 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.9.0",
+            buildNumber = 33,
+            releaseDate = "21 Décembre 2026",
+            releaseDateEn = "December 21, 2026",
+            title = "Animations Météo Cinéma AGSL & Système de Mouvement iOS 26 Liquid Glass",
+            titleEn = "Cinematic AGSL Weather Engine & iOS 26 Liquid Glass Motion",
+            isMajor = true,
+            changes = listOf(
+                "🔵 [SHADER GPU AGSL] Nouveau moteur ciel & nuages volumétriques Android 13+ (fBm 4 octaves, auto-ombrage Beer-Lambert, diffusion solaire de Mie, brouillard volumétrique, Voie lactée organique, flash intra-nuageux et dithering OLED 8 bits).",
+                "🟣 [PARTICULES CINÉMA] Fallback doux à sprites gaussiens pré-cachés (API 24–32), pluie 3 plans + micro-condensation stick-slip, neige bokeh en profondeur de champ, 8 éclairs fractals apériodiques et étoiles B/A/G/K.",
+                "🟢 [ICÔNES HÉRO] Pluie et neige à chute continue vers le bas (fondu entrée/sortie), parallaxe nuageuse opposée, respiration coronale et double flash d'éclair.",
+                "⚡ [FUSION LIQUIDE] Au scroll, les boutons Synthèse / Graphiques / Mobilité / Air / Astro fusionnent fluidement en une capsule Liquid Glass unifiée (0 recomposition, 100 % GPU).",
+                "🟠 [MODALES iOS 26] Nouveaux wrappers IosLiquidModal & IosLiquidAlertDialog à ressort (ouverture & fermeture fluides) déployés sur Réglages, Villes, Qualité de l'Air, Pollens, Modèles, Radar plein écran, Confidentialité et Onboarding.",
+                "✨ [CONTRÔLES FLUIDES] Étirement élastique liquide sur les pilules segmentées (Modèles, Courbes, Réglages), transitions directionnelles d'onglets, voile spéculaire tactile bounceClick et animateItem sur les villes favorites."
+            ),
+            changesEn = listOf(
+                "🔵 [AGSL GPU SHADER] New Android 13+ volumetric sky & cloud engine (4-octave rotated fBm, Beer-Lambert self-shadowing, Mie solar scattering, volumetric fog, organic Milky Way, intra-cloud storm glow, and 8-bit OLED anti-banding dither).",
+                "🟣 [CINEMATIC PARTICLES] Soft Gaussian sprite fallback (API 24–32), 3-plane parallax rain + stick-slip micro-condensation, depth-of-field bokeh snow, 8 aperiodic fractal lightning bolts, and B/A/G/K stars.",
+                "🟢 [HERO ICONS] Continuous downward rain/snow fall with smooth fade-in/out, opposing cloud parallax, corona breathing, and natural double-flash lightning.",
+                "⚡ [LIQUID FUSION] As you scroll, the Overview / Charts / Mobility / Air / Astro buttons smoothly fuse into a single unified Liquid Glass capsule (0 recompositions, 100% GPU).",
+                "🟠 [iOS 26 MODALS] New spring-driven IosLiquidModal & IosLiquidAlertDialog (fluid open & close) deployed across Settings, Cities, Air Quality, Pollen, Models, Fullscreen Radar, Privacy Policy, and Onboarding.",
+                "✨ [FLUID CONTROLS] Elastic liquid stretch on segmented pills (Models, Charts, Settings), directional tab slide transitions, tactile specular bounceClick sheen, and animateItem on favorite cities."
+            )
+        ),
+        VersionRelease(
             version = "3.8.0",
             buildNumber = 32,
             releaseDate = "21 Décembre 2026",
