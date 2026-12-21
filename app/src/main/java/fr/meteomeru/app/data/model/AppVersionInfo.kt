@@ -28,6 +28,23 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.9.1",
+            buildNumber = 34,
+            releaseDate = "21 Décembre 2026",
+            releaseDateEn = "December 21, 2026",
+            title = "Pluie 120 Hz Sans Freeze & Fusion Liquid Glass Directe",
+            titleEn = "Zero-Freeze 120Hz Rain & Direct Liquid Glass Merge",
+            isMajor = false,
+            changes = listOf(
+                "⚡ [PLUIE 120 HZ] Suppression du gel à l'arrêt du scroll : boucle withFrameNanos continue sans delay(8ms) sur vrai appareil, retrait de isPagerScrolling et du délai mort de 150 ms à la reprise.",
+                "✨ [LIQUID GLASS DIRECT] Remplacement du tube externe par une fusion metaball concave directe entre les deux boutons adjacents (Synthèse / Graphiques / Mobilité / Air / Astro), pilotée en continu par le scroll à 0 recomposition."
+            ),
+            changesEn = listOf(
+                "⚡ [120HZ RAIN] Eliminated freeze when stopping scroll: continuous withFrameNanos loop with zero delay(8ms) on real devices, removed isPagerScrolling pause and the 150 ms resume hangover.",
+                "✨ [DIRECT LIQUID GLASS] Replaced the outer tube with a true concave metaball merge directly between the two adjacent buttons (Overview / Charts / Mobility / Air / Astro), continuously scroll-linked with 0 recompositions."
+            )
+        ),
+        VersionRelease(
             version = "3.9.0",
             buildNumber = 33,
             releaseDate = "21 Décembre 2026",

@@ -134,18 +134,18 @@ class ExampleUnitTest {
   fun testVersionSystem() {
     val version = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName
     val buildCode = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionCode
-    assertEquals("3.9.0", version)
-    assertEquals(33, buildCode)
+    assertEquals("3.9.1", version)
+    assertEquals(34, buildCode)
     assertEquals(BuildConfig.VERSION_NAME, version)
     assertEquals(BuildConfig.VERSION_CODE, buildCode)
     val releases = fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory
     assertNotNull(releases)
-    assertEquals(33, releases.size)
-    assertEquals("3.9.0", releases.first().version)
-    assertEquals(33, releases.first().buildNumber)
-    // Verify builds are strictly sequential from 33 down to 1
+    assertEquals(34, releases.size)
+    assertEquals("3.9.1", releases.first().version)
+    assertEquals(34, releases.first().buildNumber)
+    // Verify builds are strictly sequential from 34 down to 1
     releases.forEachIndexed { index, release ->
-      assertEquals(33 - index, release.buildNumber)
+      assertEquals(34 - index, release.buildNumber)
       assertTrue(release.changes.isNotEmpty())
     }
   }
@@ -3589,13 +3589,13 @@ class ExampleUnitTest {
       assertEquals("North", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(0.0))
       assertEquals("West", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(270.0))
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory.first().localizedTitle().contains("Cinematic AGSL")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory.first().localizedTitle().contains("Zero-Freeze 120Hz")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Android 15–17 Platform")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Cinematic AGSL")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Full Audit v4")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Android 15–17 Platform")
       )
 
       // 5. NightSkyAstronomyEngine
