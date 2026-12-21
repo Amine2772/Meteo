@@ -1,7 +1,7 @@
 # Politique de Confidentialité — Météo Méru
 
-- **Dernière mise à jour :** 20 décembre 2026
-- **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v3.7.1)
+- **Dernière mise à jour :** 21 décembre 2026
+- **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v3.8.0)
 - **Éditeur / Développeur :** Amine
 - **Contact :** [amineaboudrar48@gmail.com](mailto:amineaboudrar48@gmail.com)
 
@@ -45,6 +45,7 @@ Pour afficher des bulletins météorologiques scientifiques et un radar en direc
 | **API Géo (Gouvernement Français)** | `geo.api.gouv.fr` | Nom de commune, code postal ou coordonnées GPS arrondies (~110 m) pour le géocodage inverse en France | Recherche et identification des 35 000 communes françaises |
 | **NOAA SWPC** | `services.swpc.noaa.gov` | Aucune coordonnée personnelle (flux global planétaire) | Indice géomagnétique planétaire Kp et vitesse du vent solaire |
 | **World Atlas VIIRS (D. Lorenz / GitHub Pages)** | `djlorenz.github.io` | Indice de tuile statique 5°×5° (aucune coordonnée GPS exacte ni identifiant ; non persisté pour la position GPS) | Luminosité artificielle du ciel nocturne (SQM / échelle de Bortle) |
+| **GitHub Releases (optionnel, manuel)** | `api.github.com` | Aucune donnée personnelle (en-tête `User-Agent` générique de version uniquement) | Vérification manuelle d'une nouvelle version APK **uniquement** sur appui explicite du bouton « Vérifier » dans les paramètres |
 
 Comme pour toute connexion Internet, ces serveurs tiers reçoivent techniquement votre adresse IP afin de renvoyer la réponse réseau, conformément à leurs politiques de confidentialité respectives.
 

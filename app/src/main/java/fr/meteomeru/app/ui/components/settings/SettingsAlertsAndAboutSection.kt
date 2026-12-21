@@ -755,8 +755,8 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                 )
                 Text(
                     text = tr(
-                        "Mise à jour : 20 décembre 2026 • v${AppVersionInfo.currentVersionName}",
-                        "Updated: December 20, 2026 • v${AppVersionInfo.currentVersionName}"
+                        "Mise à jour : 21 décembre 2026 • v${AppVersionInfo.currentVersionName}",
+                        "Updated: December 21, 2026 • v${AppVersionInfo.currentVersionName}"
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant

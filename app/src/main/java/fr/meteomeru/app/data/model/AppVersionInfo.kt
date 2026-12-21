@@ -28,6 +28,33 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.8.0",
+            buildNumber = 32,
+            releaseDate = "21 Décembre 2026",
+            releaseDateEn = "December 21, 2026",
+            title = "Plateforme Android 15–17, Per-App Language, Vérificateur MAJ & Perf 120 Hz",
+            titleEn = "Android 15–17 Platform, Per-App Language, Update Checker & 120Hz Perf",
+            isMajor = true,
+            changes = listOf(
+                "🔵 [PLATEFORME] Ajout de MeteoApplication (initialisation cache HTTP et préférences dès le démarrage), migration de backup_rules/data_extraction_rules et découpe écran displayCutoutPadding dans les réglages.",
+                "🟣 [LANGUE] Support natif Android 13+ Per-App Language (locales_config.xml + synchronisation LocaleManager) et relocalisation temps réel complète de ClimateArchiveSummary (mois et sources ERA5).",
+                "🟢 [MISE À JOUR] Nouveau vérificateur manuel de mises à jour GitHub Releases (api.github.com/repos/Amine2772/Meteo/releases/latest) sans suivi ni tâche en arrière-plan.",
+                "🟠 [NOTIFICATIONS] Bandeau d'alerte ambre avec lien direct vers les paramètres système Android lorsque les notifications sont bloquées (actualisé à chaque retour ON_RESUME).",
+                "⚡ [PERF 120 HZ] Radar pluie zéro-allocation (tuiles 3×3/5×5 précalculées + cache de recadrage), CityTabBar et WeatherCurvesCard optimisés (drawWithCache, garde NaN, alignement axe X) et WeatherShareHelper factorisé.",
+                "🎧 [AUDIO DSP] Correctif du bug gouttes fantômes en mode Neige + Sous abri, enveloppes control-rate pour grillons/tonnerre/oiseaux et suppression des appels requestAudioFocus redondants.",
+                "🌙 [ASTRO & UV] Terminateur lunaire 3D astronomiquement exact sans allocation, critères d'aurores boréales unifiés entre la carte et le moteur, et jauge UV pondérée sur l'échelle OMS."
+            ),
+            changesEn = listOf(
+                "🔵 [PLATFORM] Added MeteoApplication (immediate HTTP cache and preferences init at startup), updated backup_rules/data_extraction_rules, and added displayCutoutPadding in settings.",
+                "🟣 [LANGUAGE] Native Android 13+ Per-App Language support (locales_config.xml + LocaleManager sync) and full live FR/EN re-localization of ClimateArchiveSummary (months and ERA5 sources).",
+                "🟢 [UPDATES] New manual GitHub Releases update checker (api.github.com/repos/Amine2772/Meteo/releases/latest) with zero tracking or background polling.",
+                "🟠 [NOTIFICATIONS] Amber warning banner with a direct link to Android app notification settings when notifications are blocked (refreshed on every ON_RESUME).",
+                "⚡ [120HZ PERF] Zero-alloc Rain Radar (precomputed 3×3/5×5 tile specs + crop cache), optimized CityTabBar and WeatherCurvesCard (drawWithCache, NaN guards, aligned X-axis ticks), and refactored WeatherShareHelper.",
+                "🎧 [DSP AUDIO] Fixed phantom raindrop ticks in Snow + Sheltered mode, control-rate envelopes for crickets/thunder/birds, and skipped redundant requestAudioFocus calls.",
+                "🌙 [ASTRO & UV] Zero-alloc astronomically accurate 3D Moon terminator, unified Aurora criteria between UI and engine, and WHO-weighted UV spectrum gradient."
+            )
+        ),
+        VersionRelease(
             version = "3.7.1",
             buildNumber = 31,
             releaseDate = "20 Décembre 2026",
