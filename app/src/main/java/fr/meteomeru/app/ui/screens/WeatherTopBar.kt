@@ -65,9 +65,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -112,7 +114,7 @@ internal fun WeatherTopAppBar(
     isSoundEnabled: Boolean,
     activeSoundAmbiance: WeatherAmbianceType,
     activePageSectionIndexProvider: () -> Int,
-    scrollCollapseProvider: () -> Float = { 0f },
+    continuousSectionPosProvider: () -> Float? = { null },
     activeIsNightLayout: Boolean,
     showAstroSection: Boolean = true,
     effects3DEnabled: Boolean = true,
@@ -430,7 +432,7 @@ internal fun WeatherTopAppBar(
 
         QuickJumpAnchorBar(
             activeSectionProvider = activePageSectionIndexProvider,
-            scrollCollapseProvider = scrollCollapseProvider,
+            continuousSectionPosProvider = continuousSectionPosProvider,
             isNightLayout = activeIsNightLayout,
             showAstroSection = showAstroSection,
             onSelectSection = onSelectSection,
@@ -512,16 +514,7 @@ internal fun AtmosphereBackgroundLayer(
     isScrollOrSwipeActiveProvider: () -> Boolean
 ) {
     val isScrollOrSwipeActive = isScrollOrSwipeActiveProvider()
-    var isAtmospherePaused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isScrollOrSwipeActive) {
-        if (isScrollOrSwipeActive) {
-            isAtmospherePaused = true
-        } else {
-            kotlinx.coroutines.delay(150)
-            isAtmospherePaused = false
-        }
-    }
+    val isAtmospherePaused = isScrollOrSwipeActive
 
     if (displayReport != null) {
         FullScreenWeatherAtmosphereView(
@@ -558,7 +551,7 @@ internal fun AtmosphereBackgroundLayer(
 @Composable
 internal fun QuickJumpAnchorBar(
     activeSectionProvider: () -> Int,
-    scrollCollapseProvider: () -> Float = { 0f },
+    continuousSectionPosProvider: () -> Float? = { null },
     isNightLayout: Boolean = false,
     showAstroSection: Boolean = true,
     onSelectSection: (Int) -> Unit,
@@ -590,11 +583,10 @@ internal fun QuickJumpAnchorBar(
 
     val idleBgColor = ext.pillBackground
     val idleBorderColor = ext.cardBorder
-    val mergedBgColor = if (ext.isDark) Color(0xCC0E223B) else Color(0xDCEAF3FC)
-    val mergedBorderColor = if (ext.isDark) Color.White.copy(alpha = 0.22f) else ext.accentCyan.copy(alpha = 0.34f)
     val activeBgColor = if (ext.isDark) Color(0xF21A4064) else ext.accentCyan.copy(alpha = 0.18f)
     val activeBorderColor = ext.accentCyan.copy(alpha = 0.86f)
-    val specularColor = Color.White.copy(alpha = if (ext.isDark) 0.22f else 0.55f)
+    val specularColor = Color.White.copy(alpha = if (ext.isDark) 0.24f else 0.58f)
+    val liquidMergePath = remember { Path() }
 
     Row(
         modifier = modifier
@@ -604,104 +596,141 @@ internal fun QuickJumpAnchorBar(
                 val count = sections.size.coerceAtLeast(1)
                 val pillW = ((size.width - (count - 1) * gapPx) / count).coerceAtLeast(1f)
                 val pillH = size.height
-                val corner = CornerRadius(pillH / 2f, pillH / 2f)
+                val pillR = pillH / 2f
+                val corner = CornerRadius(pillR, pillR)
                 val strokeW = 1.dp.toPx()
                 val halfStroke = strokeW / 2f
                 val borderStroke = Stroke(width = strokeW)
-                val maxCondenseY = 2.dp.toPx()
 
                 onDrawBehind {
-                    val collapse = scrollCollapseProvider().coerceIn(0f, 1f)
-                    val condenseY = maxCondenseY * collapse
-                    val drawH = (pillH - condenseY * 2f).coerceAtLeast(1f)
-                    val drawCorner = CornerRadius(drawH / 2f, drawH / 2f)
+                    val livePos = continuousSectionPosProvider()
+                    val pos = (livePos ?: animatedSectionPos.value).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+                    val leftIdx = kotlin.math.floor(pos).toInt().coerceIn(0, (count - 1).coerceAtLeast(0))
+                    val rightIdx = (leftIdx + 1).coerceAtMost((count - 1).coerceAtLeast(0))
+                    val frac = (pos - leftIdx).coerceIn(0f, 1f)
+                    val isMerging = leftIdx != rightIdx && frac > 0.015f && frac < 0.985f
 
-                    // Liquid Fusion Phase 1: individual pills expand across gaps and fade their separate borders
-                    val individualAlpha = (1f - collapse * 1.35f).coerceIn(0f, 1f)
-                    if (individualAlpha > 0.01f) {
-                        val halfBridge = gapPx * 0.5f * collapse
-                        for (i in 0 until count) {
-                            val sx = (i * (pillW + gapPx) - halfBridge).coerceAtLeast(0f)
-                            val right = (i * (pillW + gapPx) + pillW + halfBridge).coerceAtMost(size.width)
-                            val w = (right - sx).coerceAtLeast(0f)
-                            drawRoundRect(
-                                color = idleBgColor.copy(alpha = idleBgColor.alpha * individualAlpha),
-                                topLeft = Offset(sx, condenseY),
-                                size = Size(w, drawH),
-                                cornerRadius = drawCorner
-                            )
-                            drawRoundRect(
-                                color = idleBorderColor.copy(alpha = idleBorderColor.alpha * individualAlpha),
-                                topLeft = Offset(sx + halfStroke, condenseY + halfStroke),
-                                size = Size((w - strokeW).coerceAtLeast(0f), (drawH - strokeW).coerceAtLeast(0f)),
-                                cornerRadius = drawCorner,
-                                style = borderStroke
-                            )
-                        }
-                    }
-
-                    // Liquid Fusion Phase 2: unified Liquid Glass capsule dissolves smoothly into view
-                    val mergedAlpha = ((collapse - 0.12f) / 0.88f).coerceIn(0f, 1f)
-                    if (mergedAlpha > 0.01f) {
+                    // 1. Draw crisp individual idle pills for all buttons (ZERO outer tube!)
+                    for (i in 0 until count) {
+                        val sx = i * (pillW + gapPx)
                         drawRoundRect(
-                            color = mergedBgColor.copy(alpha = mergedBgColor.alpha * mergedAlpha),
-                            topLeft = Offset(0f, condenseY),
-                            size = Size(size.width, drawH),
-                            cornerRadius = drawCorner
+                            color = idleBgColor,
+                            topLeft = Offset(sx, 0f),
+                            size = Size(pillW, pillH),
+                            cornerRadius = corner
                         )
                         drawRoundRect(
-                            color = mergedBorderColor.copy(alpha = mergedBorderColor.alpha * mergedAlpha),
-                            topLeft = Offset(halfStroke, condenseY + halfStroke),
-                            size = Size((size.width - strokeW).coerceAtLeast(0f), (drawH - strokeW).coerceAtLeast(0f)),
-                            cornerRadius = drawCorner,
+                            color = idleBorderColor,
+                            topLeft = Offset(sx + halfStroke, halfStroke),
+                            size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = corner,
                             style = borderStroke
                         )
-                        // Subtle top specular glass glint across the unified capsule
-                        drawLine(
-                            color = specularColor.copy(alpha = specularColor.alpha * mergedAlpha * 0.65f),
-                            start = Offset(drawH * 0.5f, condenseY + 1.2f * strokeW),
-                            end = Offset((size.width - drawH * 0.5f).coerceAtLeast(drawH * 0.5f), condenseY + 1.2f * strokeW),
-                            strokeWidth = strokeW * 0.8f
-                        )
                     }
 
-                    // Elastic liquid active indicator pill (stretches mid-flight like a liquid drop)
-                    val curPos = animatedSectionPos.value
-                    val stretch = IosMotion.computeLiquidStretchFactor(curPos, activeSection.toFloat())
-                    val activePadX = (3.dp.toPx() * collapse)
-                    val slotW = ((size.width - activePadX * 2f - (count - 1) * gapPx) / count).coerceAtLeast(1f)
-                    val (activeX, activeW) = IosMotion.computeLiquidPillLeftAndWidth(
-                        currentPos = curPos,
-                        targetPos = activeSection.toFloat(),
-                        slotWidth = slotW,
-                        gap = gapPx,
-                        pad = activePadX,
-                        totalWidth = size.width
-                    )
-                    val activeInsetY = condenseY + (2.dp.toPx() * collapse)
-                    val activeH = (pillH - activeInsetY * 2f).coerceAtLeast(1f)
-                    val activeCorner = CornerRadius(activeH / 2f, activeH / 2f)
+                    if (isMerging) {
+                        // 2. True Apple Liquid Glass concave metaball merge directly between the 2 adjacent buttons
+                        val bridge = kotlin.math.sin(frac * Math.PI.toFloat()).coerceIn(0f, 1f)
+                        val lStart = leftIdx * (pillW + gapPx)
+                        val lEnd = lStart + pillW
+                        val rStart = rightIdx * (pillW + gapPx)
+                        val rEnd = rStart + pillW
+                        val waistInset = pillH * (0.36f - 0.28f * bridge)
+                        val midGapX = (lEnd + rStart) * 0.5f
+                        val lShoulderX = lEnd - pillR * 0.65f
+                        val rShoulderX = rStart + pillR * 0.65f
 
-                    drawRoundRect(
-                        color = activeBgColor,
-                        topLeft = Offset(activeX, activeInsetY),
-                        size = Size(activeW, activeH),
-                        cornerRadius = activeCorner
-                    )
-                    drawRoundRect(
-                        color = activeBorderColor.copy(alpha = (activeBorderColor.alpha * (1f - stretch * 0.4f)).coerceIn(0.4f, 1f)),
-                        topLeft = Offset(activeX + halfStroke, activeInsetY + halfStroke),
-                        size = Size((activeW - strokeW).coerceAtLeast(0f), (activeH - strokeW).coerceAtLeast(0f)),
-                        cornerRadius = activeCorner,
-                        style = borderStroke
-                    )
-                    // Specular top crest on active liquid pill
-                    drawLine(
-                        color = specularColor.copy(alpha = specularColor.alpha * 0.72f),
-                        start = Offset(activeX + activeH * 0.45f, activeInsetY + strokeW * 1.1f),
-                        end = Offset((activeX + activeW - activeH * 0.45f).coerceAtLeast(activeX + activeH * 0.45f), activeInsetY + strokeW * 1.1f),
-                        strokeWidth = strokeW * 0.85f
-                    )
+                        liquidMergePath.rewind()
+                        liquidMergePath.arcTo(
+                            rect = Rect(lStart, 0f, lStart + pillH, pillH),
+                            startAngleDegrees = 90f,
+                            sweepAngleDegrees = 180f,
+                            forceMoveTo = false
+                        )
+                        liquidMergePath.lineTo(lShoulderX, 0f)
+                        liquidMergePath.cubicTo(
+                            lEnd, 0f,
+                            midGapX - gapPx * 0.35f, waistInset,
+                            midGapX, waistInset
+                        )
+                        liquidMergePath.cubicTo(
+                            midGapX + gapPx * 0.35f, waistInset,
+                            rStart, 0f,
+                            rShoulderX, 0f
+                        )
+                        liquidMergePath.arcTo(
+                            rect = Rect(rEnd - pillH, 0f, rEnd, pillH),
+                            startAngleDegrees = -90f,
+                            sweepAngleDegrees = 180f,
+                            forceMoveTo = false
+                        )
+                        liquidMergePath.lineTo(rShoulderX, pillH)
+                        liquidMergePath.cubicTo(
+                            rStart, pillH,
+                            midGapX + gapPx * 0.35f, pillH - waistInset,
+                            midGapX, pillH - waistInset
+                        )
+                        liquidMergePath.cubicTo(
+                            midGapX - gapPx * 0.35f, pillH - waistInset,
+                            lEnd, pillH,
+                            lShoulderX, pillH
+                        )
+                        liquidMergePath.close()
+
+                        drawPath(
+                            path = liquidMergePath,
+                            color = activeBgColor.copy(alpha = (0.32f + 0.34f * bridge).coerceIn(0f, 0.72f))
+                        )
+                        drawPath(
+                            path = liquidMergePath,
+                            color = activeBorderColor.copy(alpha = (0.28f + 0.62f * bridge).coerceIn(0f, 0.90f)),
+                            style = borderStroke
+                        )
+
+                        // Flowing bright glass core pill gliding smoothly between the two merged buttons
+                        val activeX = pos * (pillW + gapPx)
+                        drawRoundRect(
+                            color = activeBgColor,
+                            topLeft = Offset(activeX, 0f),
+                            size = Size(pillW, pillH),
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = activeBorderColor.copy(alpha = 0.85f),
+                            topLeft = Offset(activeX + halfStroke, halfStroke),
+                            size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = corner,
+                            style = borderStroke
+                        )
+                        drawLine(
+                            color = specularColor.copy(alpha = specularColor.alpha * 0.82f),
+                            start = Offset(activeX + pillR * 0.85f, strokeW * 1.15f),
+                            end = Offset((activeX + pillW - pillR * 0.85f).coerceAtLeast(activeX + pillR * 0.85f), strokeW * 1.15f),
+                            strokeWidth = strokeW * 0.85f
+                        )
+                    } else {
+                        // 3. Settled crisp single Liquid Glass pill
+                        val activeX = pos * (pillW + gapPx)
+                        drawRoundRect(
+                            color = activeBgColor,
+                            topLeft = Offset(activeX, 0f),
+                            size = Size(pillW, pillH),
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = activeBorderColor,
+                            topLeft = Offset(activeX + halfStroke, halfStroke),
+                            size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = corner,
+                            style = borderStroke
+                        )
+                        drawLine(
+                            color = specularColor.copy(alpha = specularColor.alpha * 0.72f),
+                            start = Offset(activeX + pillR * 0.85f, strokeW * 1.15f),
+                            end = Offset((activeX + pillW - pillR * 0.85f).coerceAtLeast(activeX + pillR * 0.85f), strokeW * 1.15f),
+                            strokeWidth = strokeW * 0.85f
+                        )
+                    }
                 }
             }
             .then(if (enableTestTags) Modifier.testTag("quick_jump_anchor_bar") else Modifier),

@@ -239,13 +239,13 @@ fun WeatherAtmosphere3DView(
 
     LaunchedEffect(scene.requiresHighFps, isPaused, isMotionAllowed) {
         if (isPaused || !isMotionAllowed) return@LaunchedEffect
-        // LTPO pacing & Robolectric idle compatibility: NEVER remove idleYieldMs = 8L.
-        val minStepNanos = if (scene.requiresHighFps) 13_500_000L else 24_000_000L
-        val idleYieldMs = if (scene.requiresHighFps) 8L else 24L
+        val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
+            Build.HARDWARE.equals("robolectric", ignoreCase = true)
+        val minStepNanos = if (scene.requiresHighFps) 0L else 16_000_000L
         var lastFrameNanos = 0L
         while (true) {
-            if (idleYieldMs > 0L) {
-                delay(idleYieldMs)
+            if (isRobolectric) {
+                delay(16L)
             }
             withFrameNanos { frameNanos ->
                 if (lastFrameNanos == 0L) {

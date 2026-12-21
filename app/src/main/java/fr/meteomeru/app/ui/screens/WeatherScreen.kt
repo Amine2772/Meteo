@@ -266,7 +266,7 @@ fun WeatherScreen(
 
     var activePageSectionIndex by remember { mutableIntStateOf(0) }
     var activePageHeroVisible by remember { mutableStateOf(true) }
-    val activePageScrollCollapseState = remember { mutableFloatStateOf(0f) }
+    val activePageSectionPosReader = remember { mutableStateOf<(() -> Float?)?>(null) }
     var isNestedGestureActive by remember { mutableStateOf(false) }
     // Plain non-state refs so switching cities never triggers extra root WeatherScreen recompositions!
     val activePageSelectSectionRef = remember { arrayOf<(Int) -> Unit>({}) }
@@ -578,8 +578,7 @@ fun WeatherScreen(
             displayReport = settledBackgroundReport,
             effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
             isScrollOrSwipeActiveProvider = {
-                isPagerScrolling ||
-                    showSettingsDialog ||
+                showSettingsDialog ||
                     showCityFavoritesDialog ||
                     showAirQualityDetails ||
                     showOnboarding
@@ -721,7 +720,7 @@ fun WeatherScreen(
                     isSoundEnabled = isSoundEnabled,
                     activeSoundAmbiance = activeSoundAmbiance,
                     activePageSectionIndexProvider = { activePageSectionIndex },
-                    scrollCollapseProvider = { activePageScrollCollapseState.floatValue },
+                    continuousSectionPosProvider = { activePageSectionPosReader.value?.invoke() },
                     activeIsNightLayout = activeIsNightLayout,
                     showAstroSection = dashboardModules.showAstroSpace,
                     effects3DEnabled = effects3DEnabled,
@@ -885,23 +884,16 @@ fun WeatherScreen(
                                     } else {
                                         sectionLayout.resolveSectionForItem(listState.firstVisibleItemIndex)
                                     }
-                                        val heroVis = pageReport == null || listState.firstVisibleItemIndex <= baseOffset
-                                        val collapse = if (listState.firstVisibleItemIndex >= 1) {
-                                            1f
-                                        } else {
-                                            (listState.firstVisibleItemScrollOffset / 220f).coerceIn(0f, 1f)
-                                        }
-                                        Pair(Triple(isCurrent, sec, heroVis), collapse)
-                                    }
+                                    val heroVis = pageReport == null || listState.firstVisibleItemIndex <= baseOffset
+                                    Triple(isCurrent, sec, heroVis)
+                                }
                                     .distinctUntilChanged()
-                                    .collect { (tuple, collapse) ->
-                                        val (isCurrent, sec, heroVis) = tuple
+                                    .collect { (isCurrent, sec, heroVis) ->
                                         pageSectionIdx = sec
                                         isPageHeroVisible = heroVis
                                         if (isCurrent) {
                                             activePageSectionIndex = sec
                                             activePageHeroVisible = heroVis
-                                            activePageScrollCollapseState.floatValue = collapse
                                         }
                                     }
                             }
@@ -958,13 +950,29 @@ fun WeatherScreen(
                                 { handleSelectSection(0) }
                             }
 
-                            LaunchedEffect(pageIndex, pagerState, handleSelectSection, handleScrollToTop) {
+                            val continuousSectionReader: () -> Float? = remember(listState, sectionLayout) {
+                                {
+                                    if (programmaticTargetSection != null) {
+                                        null
+                                    } else {
+                                        sectionLayout.resolveContinuousSection(
+                                            firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                                            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                                            firstItemSizePx = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 320,
+                                            canScrollForward = listState.canScrollForward,
+                                            canScrollBackward = listState.canScrollBackward
+                                        )
+                                    }
+                                }
+                            }
+                            LaunchedEffect(pageIndex, pagerState, handleSelectSection, handleScrollToTop, continuousSectionReader) {
                                 snapshotFlow { pageIndex == pagerState.currentPage }
                                     .distinctUntilChanged()
                                     .collect { isCurrent ->
                                         if (isCurrent) {
                                             activePageSelectSectionRef[0] = handleSelectSection
                                             activePageScrollToTopRef[0] = handleScrollToTop
+                                            activePageSectionPosReader.value = continuousSectionReader
                                         }
                                     }
                             }

@@ -3758,6 +3758,42 @@ class ExampleUnitTest {
     val tLeft = fr.meteomeru.app.ui.util.IosMotion.directionalTabTransition(false)
     assertTrue(tRight !== tLeft)
   }
+
+  @Test
+  fun dashboardSectionLayout_resolveContinuousSectionIsSeamlessAndBounded() {
+    val layout = fr.meteomeru.app.ui.screens.DashboardSectionLayout.compute(
+      hasGpsBanner = false,
+      showOfflineCacheBanner = false,
+      isWideLayout = false,
+      isNightLayout = false,
+      hasRainNextHour = false,
+      hasClimateArchive = true,
+      modules = fr.meteomeru.app.util.DashboardModulesConfig()
+    )
+    assertEquals(
+      0f,
+      layout.resolveContinuousSection(0, 0, 400, canScrollForward = true, canScrollBackward = false),
+      0.0001f
+    )
+    val midApproach = layout.resolveContinuousSection(
+      firstVisibleItemIndex = layout.graphsIndex - 1,
+      firstVisibleItemScrollOffset = 200,
+      firstItemSizePx = 400,
+      canScrollForward = true,
+      canScrollBackward = true
+    )
+    assertTrue("Expected smooth (0, 1) merge value, got $midApproach", midApproach > 0.1f && midApproach < 1f)
+    assertEquals(
+      1f,
+      layout.resolveContinuousSection(layout.graphsIndex, 0, 400, canScrollForward = true, canScrollBackward = true),
+      0.0001f
+    )
+    assertEquals(
+      layout.maxSectionIndex.toFloat(),
+      layout.resolveContinuousSection(layout.totalItemCount - 1, 0, 400, canScrollForward = false, canScrollBackward = true),
+      0.0001f
+    )
+  }
 }
 
 

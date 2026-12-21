@@ -39,6 +39,35 @@ data class DashboardSectionLayout(
         }
     }
 
+    /**
+     * Pure continuous section coordinate in `[0f, maxSectionIndex]` for seamless scroll-linked
+     * Liquid Glass merging directly between adjacent section pills.
+     */
+    fun resolveContinuousSection(
+        firstVisibleItemIndex: Int,
+        firstVisibleItemScrollOffset: Int,
+        firstItemSizePx: Int,
+        canScrollForward: Boolean,
+        canScrollBackward: Boolean
+    ): Float {
+        if (!canScrollForward && canScrollBackward) {
+            return maxSectionIndex.toFloat()
+        }
+        val safeItemSize = firstItemSizePx.coerceAtLeast(1)
+        val itemFrac = (firstVisibleItemScrollOffset.toFloat() / safeItemSize).coerceIn(0f, 1f)
+        val itemPos = firstVisibleItemIndex + itemFrac
+        val s = resolveSectionForItem(firstVisibleItemIndex)
+        if (s >= maxSectionIndex) return maxSectionIndex.toFloat()
+        val startItem = targetItemForSection(s)
+        val nextStartItem = targetItemForSection(s + 1)
+        val span = (nextStartItem - startItem).coerceAtLeast(1)
+        val progress = ((itemPos - startItem) / span).coerceIn(0f, 1f)
+        // Smooth transition ramp as user approaches the next section
+        val t = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+        val eased = t * t * (3f - 2f * t)
+        return (s + eased).coerceIn(0f, maxSectionIndex.toFloat())
+    }
+
     companion object {
         fun compute(
             hasGpsBanner: Boolean,
