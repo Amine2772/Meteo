@@ -68,6 +68,7 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.VersionRelease
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.readableOnSurface
+import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.WeatherPreferencesManager
@@ -745,7 +746,7 @@ private fun parseChangelogEntry(change: String): Triple<String?, Color?, String>
 internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
     val ext = LocalExtendedColors.current
     val context = LocalContext.current
-    AlertDialog(
+    IosLiquidAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -992,7 +993,7 @@ internal fun SettingsUpdateCheckerRow() {
 @Composable
 internal fun DevEasterEggAlertDialog(onDismiss: () -> Unit) {
     val ext = LocalExtendedColors.current
-    AlertDialog(
+    IosLiquidAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(

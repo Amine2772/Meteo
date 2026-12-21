@@ -63,6 +63,7 @@ import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.roundedCardSurface
@@ -1287,7 +1288,7 @@ fun PollenDetailDialog(
     onDismiss: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
-    AlertDialog(
+    IosLiquidAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {

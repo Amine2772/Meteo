@@ -265,6 +265,7 @@ fun WeatherScreen(
 
     var activePageSectionIndex by remember { mutableIntStateOf(0) }
     var activePageHeroVisible by remember { mutableStateOf(true) }
+    val activePageScrollCollapseState = remember { mutableFloatStateOf(0f) }
     var isNestedGestureActive by remember { mutableStateOf(false) }
     // Plain non-state refs so switching cities never triggers extra root WeatherScreen recompositions!
     val activePageSelectSectionRef = remember { arrayOf<(Int) -> Unit>({}) }
@@ -586,8 +587,12 @@ fun WeatherScreen(
 
         AnimatedVisibility(
             visible = easterEggToast != null,
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
+            enter = fadeIn(animationSpec = tween(180)) +
+                scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
+                slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { -it / 2 },
+            exit = fadeOut(animationSpec = tween(130)) +
+                scaleOut(targetScale = 0.90f, animationSpec = tween(130)) +
+                slideOutVertically { -it / 2 },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
@@ -715,6 +720,7 @@ fun WeatherScreen(
                     isSoundEnabled = isSoundEnabled,
                     activeSoundAmbiance = activeSoundAmbiance,
                     activePageSectionIndexProvider = { activePageSectionIndex },
+                    scrollCollapseProvider = { activePageScrollCollapseState.floatValue },
                     activeIsNightLayout = activeIsNightLayout,
                     showAstroSection = dashboardModules.showAstroSpace,
                     effects3DEnabled = effects3DEnabled,
@@ -878,16 +884,23 @@ fun WeatherScreen(
                                     } else {
                                         sectionLayout.resolveSectionForItem(listState.firstVisibleItemIndex)
                                     }
-                                    val heroVis = pageReport == null || listState.firstVisibleItemIndex <= baseOffset
-                                    Triple(isCurrent, sec, heroVis)
-                                }
+                                        val heroVis = pageReport == null || listState.firstVisibleItemIndex <= baseOffset
+                                        val collapse = if (listState.firstVisibleItemIndex >= 1) {
+                                            1f
+                                        } else {
+                                            (listState.firstVisibleItemScrollOffset / 220f).coerceIn(0f, 1f)
+                                        }
+                                        Pair(Triple(isCurrent, sec, heroVis), collapse)
+                                    }
                                     .distinctUntilChanged()
-                                    .collect { (isCurrent, sec, heroVis) ->
+                                    .collect { (tuple, collapse) ->
+                                        val (isCurrent, sec, heroVis) = tuple
                                         pageSectionIdx = sec
                                         isPageHeroVisible = heroVis
                                         if (isCurrent) {
                                             activePageSectionIndex = sec
                                             activePageHeroVisible = heroVis
+                                            activePageScrollCollapseState.floatValue = collapse
                                         }
                                     }
                             }
@@ -1186,14 +1199,18 @@ private fun BackToTopFab(
     val fabHaptic = LocalHapticFeedback.current
     AnimatedVisibility(
         visible = isVisibleProvider(),
-        enter = fadeIn(animationSpec = tween(180)) + scaleIn(
-            initialScale = 0.82f,
-            animationSpec = IosMotion.SnappyFloatSpring
-        ),
-        exit = fadeOut(animationSpec = tween(140)) + scaleOut(
-            targetScale = 0.82f,
-            animationSpec = IosMotion.SnappyFloatSpring
-        ),
+        enter = fadeIn(animationSpec = tween(180)) +
+            scaleIn(
+                initialScale = 0.78f,
+                animationSpec = IosMotion.LiquidMorphSpring
+            ) +
+            slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { it / 2 },
+        exit = fadeOut(animationSpec = tween(130)) +
+            scaleOut(
+                targetScale = 0.78f,
+                animationSpec = tween(130)
+            ) +
+            slideOutVertically { it / 2 },
         modifier = modifier
     ) {
         Surface(

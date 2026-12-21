@@ -16,12 +16,38 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -32,20 +58,27 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * Shared iOS / Cupertino-inspired spring physics constants (pre-allocated once, zero GC churn).
@@ -64,21 +97,33 @@ object IosMotion {
         stiffness = 360f
     )
 
-    /** Snappy iOS micro-interaction spring for segmented pills, tabs, and chevrons. */
-    val SnappyFloatSpring: SpringSpec<Float> = spring(
+    /** Fluid iOS 26 liquid morphing spring for pills, capsules & elastic indicators. */
+    val LiquidMorphSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.78f,
+        stiffness = 420f
+    )
+
+    /** Crisp iOS 26 spring-bloom presentation for modals, menus & dialogs. */
+    val ModalSpring: SpringSpec<Float> = spring(
         dampingRatio = 0.82f,
         stiffness = 460f
     )
 
+    /** Snappy iOS micro-interaction spring for segmented pills, tabs, and chevrons. */
+    val SnappyFloatSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.80f,
+        stiffness = 480f
+    )
+
     /** Responsive iOS press-in / press-release spring that smoothly inherits velocity. */
     val PressInSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.92f,
-        stiffness = 780f
+        dampingRatio = 0.90f,
+        stiffness = 820f
     )
 
     val PressReleaseSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.80f,
-        stiffness = 440f
+        dampingRatio = 0.74f,
+        stiffness = 420f
     )
 
     /** Smooth integer spring for Hero temperature transitions. */
@@ -95,8 +140,8 @@ object IosMotion {
 
     /** Flagship critically smooth vertical size spring for iOS-style accordions and expandable cards. */
     val AccordionSizeSpring: SpringSpec<IntSize> = spring(
-        dampingRatio = 0.88f,
-        stiffness = 390f
+        dampingRatio = 0.84f,
+        stiffness = 410f
     )
 
     /** Snappy flagship offset spring for directional rolling numbers & headers. */
@@ -108,13 +153,13 @@ object IosMotion {
     /** Top-anchored optical pivot so accordions bloom naturally downward without jitter. */
     private val TopAnchorOrigin = TransformOrigin(0.5f, 0f)
 
-    /** Pre-allocated flagship vertical accordion enter transition (spring unfold + optical scale + fade). */
+    /** Pre-allocated flagship vertical accordion enter transition (spring unfold + liquid scale + fade). */
     val AccordionEnter: EnterTransition =
         fadeIn(animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)) +
             scaleIn(
-                initialScale = 0.985f,
+                initialScale = 0.980f,
                 transformOrigin = TopAnchorOrigin,
-                animationSpec = SnappyFloatSpring
+                animationSpec = LiquidMorphSpring
             ) +
             expandVertically(
                 animationSpec = AccordionSizeSpring,
@@ -125,7 +170,7 @@ object IosMotion {
     val AccordionExit: ExitTransition =
         fadeOut(animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing)) +
             scaleOut(
-                targetScale = 0.985f,
+                targetScale = 0.980f,
                 transformOrigin = TopAnchorOrigin,
                 animationSpec = tween(durationMillis = 130)
             ) +
@@ -175,6 +220,72 @@ object IosMotion {
                 slideOutVertically(animationSpec = tween(durationMillis = 110)) { h -> -(h * 0.18f).toInt() },
             sizeTransform = SizeTransform(clip = false)
         )
+
+    /**
+     * Fresh-per-call iOS 26 directional tab slide + subtle depth scale + crossfade.
+     * `sizeTransform = null` prevents layout feedback loops during rapid tab taps.
+     */
+    fun directionalTabTransition(goingRight: Boolean): ContentTransform = if (goingRight) {
+        ContentTransform(
+            targetContentEnter = slideInHorizontally(animationSpec = SlideOffsetSpring) { w -> (w * 0.14f).toInt() } +
+                scaleIn(initialScale = 0.975f, animationSpec = LiquidMorphSpring) +
+                fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+            initialContentExit = slideOutHorizontally(animationSpec = SlideOffsetSpring) { w -> -(w * 0.10f).toInt() } +
+                scaleOut(targetScale = 0.985f, animationSpec = tween(durationMillis = 120)) +
+                fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)),
+            sizeTransform = null
+        )
+    } else {
+        ContentTransform(
+            targetContentEnter = slideInHorizontally(animationSpec = SlideOffsetSpring) { w -> -(w * 0.14f).toInt() } +
+                scaleIn(initialScale = 0.975f, animationSpec = LiquidMorphSpring) +
+                fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+            initialContentExit = slideOutHorizontally(animationSpec = SlideOffsetSpring) { w -> (w * 0.10f).toInt() } +
+                scaleOut(targetScale = 0.985f, animationSpec = tween(durationMillis = 120)) +
+                fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)),
+            sizeTransform = null
+        )
+    }
+
+    /**
+     * Zero-alloc primitive helper computing elastic liquid stretch (0..0.34) for a sliding pill
+     * based on its distance from the target slot.
+     */
+    fun computeLiquidStretchFactor(currentPos: Float, targetPos: Float): Float {
+        if (!currentPos.isFinite() || !targetPos.isFinite()) return 0f
+        val dist = abs(targetPos - currentPos)
+        if (dist <= 0.002f) return 0f
+        // Smooth bell curve peaking around mid-flight (dist ≈ 0.5)
+        val normalized = (dist.coerceIn(0f, 1.5f) / 0.5f)
+        val bell = (2f * normalized - normalized * normalized * 0.72f).coerceIn(0f, 1f)
+        return (bell * 0.34f).coerceIn(0f, 0.34f)
+    }
+
+    /**
+     * Computes left X and width for a liquid-stretching sliding capsule strictly clamped
+     * within `[pad, totalWidth - pad]`.
+     */
+    fun computeLiquidPillLeftAndWidth(
+        currentPos: Float,
+        targetPos: Float,
+        slotWidth: Float,
+        gap: Float,
+        pad: Float,
+        totalWidth: Float
+    ): Pair<Float, Float> {
+        val safeTotal = totalWidth.coerceAtLeast(pad * 2f + 1f)
+        val safeSlotW = slotWidth.coerceAtLeast(1f)
+        val safePos = if (currentPos.isFinite()) currentPos else 0f
+        val stretch = computeLiquidStretchFactor(safePos, targetPos)
+        val extraW = safeSlotW * stretch
+        val baseLeft = pad + safePos * (safeSlotW + gap)
+        val minLeft = pad
+        val maxRight = (safeTotal - pad).coerceAtLeast(minLeft + 1f)
+        val rawLeft = baseLeft - extraW * 0.5f
+        val rawWidth = (safeSlotW + extraW).coerceAtMost(maxRight - minLeft)
+        val clampedLeft = rawLeft.coerceIn(minLeft, (maxRight - rawWidth).coerceAtLeast(minLeft))
+        return clampedLeft to rawWidth
+    }
 
     /**
      * Computes the cumulative compass angle closest to [currentAngle] for [targetDegrees] (0..359),
@@ -286,22 +397,28 @@ private class BounceScaleNode(
 
     override fun ContentDrawScope.draw() {
         val s = scaleAnim.value
-        if (s == 1f) {
+        if (s >= 0.998f) {
             drawContent()
         } else {
             scale(scaleX = s, scaleY = s, pivot = center) {
                 this@draw.drawContent()
+                val sheenAlpha = ((1f - s) * 1.4f).coerceIn(0f, 0.10f)
+                if (sheenAlpha > 0.005f) {
+                    drawRect(color = Color.White.copy(alpha = sheenAlpha))
+                }
             }
         }
     }
 }
 
+private val BOUNCE_88 = BounceScaleIndication(0.88f)
 private val BOUNCE_94 = BounceScaleIndication(0.94f)
 private val BOUNCE_95 = BounceScaleIndication(0.95f)
 private val BOUNCE_96 = BounceScaleIndication(0.96f)
 private val BOUNCE_DEFAULT = BounceScaleIndication(0.965f)
 
 private fun bounceIndicationFor(pressedScale: Float): BounceScaleIndication = when (pressedScale) {
+    0.88f -> BOUNCE_88
     0.94f -> BOUNCE_94
     0.95f -> BOUNCE_95
     0.96f -> BOUNCE_96
@@ -310,7 +427,7 @@ private fun bounceIndicationFor(pressedScale: Float): BounceScaleIndication = wh
 }
 
 /**
- * Stateless, zero-allocation tactile spring press scale + click handler.
+ * Stateless, zero-allocation tactile spring press scale + specular sheen + click handler.
  * Uses Compose 1.7 `Modifier.Node` (`IndicationNodeFactory`) instead of `Modifier.composed`,
  * completely eliminating persistent `graphicsLayer` RenderNodes and state allocations per item.
  */
@@ -326,3 +443,172 @@ fun Modifier.bounceClick(
     role = role,
     onClick = onClick
 )
+
+/**
+ * Universal iOS 26 Liquid Glass modal presentation wrapper.
+ * Drives an animated scrim fade + GPU-only spring bloom (`scale 0.91 -> 1.0`, gentle upward slide,
+ * alpha fade) on enter and a crisp smooth exit before invoking [onDismissRequest].
+ * Safe under Robolectric & Power Save Mode (respects [rememberAreAnimationsAllowed]).
+ */
+@Composable
+fun IosLiquidModal(
+    onDismissRequest: () -> Unit,
+    dismissOnBackPress: Boolean = true,
+    dismissOnClickOutside: Boolean = true,
+    scrimMaxAlpha: Float = 0.56f,
+    content: @Composable (requestDismiss: () -> Unit) -> Unit
+) {
+    val animationsAllowed = rememberAreAnimationsAllowed()
+    val progress = remember { Animatable(if (animationsAllowed) 0f else 1f) }
+    val scope = rememberCoroutineScope()
+    var isDismissing by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val slideOffsetPx = with(density) { 26.dp.toPx() }
+
+    LaunchedEffect(animationsAllowed) {
+        if (!animationsAllowed) {
+            progress.snapTo(1f)
+        } else if (progress.value < 0.999f && !isDismissing) {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = IosMotion.ModalSpring
+            )
+        }
+    }
+
+    val requestDismiss: () -> Unit = remember(onDismissRequest, animationsAllowed) {
+        {
+            if (!isDismissing) {
+                isDismissing = true
+                if (!animationsAllowed) {
+                    onDismissRequest()
+                } else {
+                    scope.launch {
+                        try {
+                            progress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 165, easing = FastOutSlowInEasing)
+                            )
+                        } finally {
+                            onDismissRequest()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { if (dismissOnBackPress) requestDismiss() },
+        properties = DialogProperties(
+            dismissOnBackPress = dismissOnBackPress,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        val outsideInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = (progress.value * scrimMaxAlpha).coerceIn(0f, scrimMaxAlpha)
+                    }
+                    .background(Color.Black)
+                    .then(
+                        if (dismissOnClickOutside) {
+                            Modifier.clickable(
+                                interactionSource = outsideInteraction,
+                                indication = null,
+                                onClick = requestDismiss
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+            )
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1.08f)
+                    val s = 0.91f + 0.09f * p
+                    scaleX = s
+                    scaleY = s
+                    translationY = (1f - p) * slideOffsetPx
+                    alpha = (p * 1.25f).coerceIn(0f, 1f)
+                },
+                contentAlignment = Alignment.Center
+            ) {
+                content(requestDismiss)
+            }
+        }
+    }
+}
+
+/**
+ * Drop-in iOS 26 Liquid Glass replacement for stock Material `AlertDialog`.
+ * Provides fluid spring bloom open/close on every info/detail popup menu in the app.
+ */
+@Composable
+fun IosLiquidAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    containerColor: Color,
+    shape: Shape = RoundedCornerShape(24.dp),
+    borderColor: Color = Color.White.copy(alpha = 0.14f)
+) {
+    IosLiquidModal(
+        onDismissRequest = onDismissRequest,
+        dismissOnBackPress = true,
+        dismissOnClickOutside = true
+    ) { _ ->
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .systemBarsPadding()
+                .displayCutoutPadding()
+                .imePadding()
+                .padding(vertical = 12.dp),
+            shape = shape,
+            color = containerColor,
+            tonalElevation = 6.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 20.dp)
+            ) {
+                if (title != null) {
+                    title()
+                    if (text != null) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+                }
+                if (text != null) {
+                    Box(modifier = Modifier.weight(1f, fill = false)) {
+                        text()
+                    }
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (dismissButton != null) {
+                        dismissButton()
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    confirmButton()
+                }
+            }
+        }
+    }
+}

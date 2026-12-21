@@ -57,6 +57,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherCyanLight
 import fr.meteomeru.app.ui.theme.readableOnSurface
+import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
@@ -95,7 +96,7 @@ fun ModelSelectorBar(
     // Smooth sliding iOS spring indicator index read strictly inside onDrawBehind (0 layout passes!)
     val animatedSegmentIndex = animateFloatAsState(
         targetValue = currentSource.ordinal.toFloat(),
-        animationSpec = IosMotion.SnappyFloatSpring,
+        animationSpec = IosMotion.LiquidMorphSpring,
         label = "model_sliding_pill"
     )
 
@@ -255,20 +256,34 @@ fun ModelSelectorBar(
                             )
                         }
 
-                        // Sliding luminous active segment pill
-                        val slidingX = padPx + animatedSegmentIndex.value * (segWidth + gapPx)
+                        // Sliding luminous liquid-stretch active segment pill
+                        val curSegPos = animatedSegmentIndex.value
+                        val (slidingX, slidingW) = IosMotion.computeLiquidPillLeftAndWidth(
+                            currentPos = curSegPos,
+                            targetPos = currentSource.ordinal.toFloat(),
+                            slotWidth = segWidth,
+                            gap = gapPx,
+                            pad = padPx,
+                            totalWidth = size.width
+                        )
                         drawRoundRect(
                             brush = activeBrush,
                             topLeft = Offset(slidingX, padPx),
-                            size = Size(segWidth, segHeight),
+                            size = Size(slidingW, segHeight),
                             cornerRadius = segRadius
                         )
                         drawRoundRect(
                             color = segSelectedBorder,
                             topLeft = Offset(slidingX + halfStroke, padPx + halfStroke),
-                            size = Size(segWidth - strokeW, segHeight - strokeW),
+                            size = Size((slidingW - strokeW).coerceAtLeast(0f), segHeight - strokeW),
                             cornerRadius = segRadius,
                             style = stroke
+                        )
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.24f),
+                            start = Offset(slidingX + 12.dp.toPx(), padPx + strokeW * 1.15f),
+                            end = Offset((slidingX + slidingW - 12.dp.toPx()).coerceAtLeast(slidingX + 12.dp.toPx()), padPx + strokeW * 1.15f),
+                            strokeWidth = strokeW * 0.8f
                         )
                     }
                 }
@@ -353,7 +368,7 @@ fun ModelSelectorBar(
     }
 
     if (showExplanationDialog) {
-        AlertDialog(
+        IosLiquidAlertDialog(
             onDismissRequest = { showExplanationDialog = false },
             title = {
                 Text(

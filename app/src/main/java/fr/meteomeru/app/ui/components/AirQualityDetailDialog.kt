@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.tr
 import java.util.Locale
@@ -51,7 +52,7 @@ fun AirQualityDetailDialog(
 ) {
     val ext = LocalExtendedColors.current
     val aqiColor = airQuality.readableBadgeColor(ext.isDark)
-    AlertDialog(
+    IosLiquidAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {

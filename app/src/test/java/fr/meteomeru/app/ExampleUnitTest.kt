@@ -3736,6 +3736,28 @@ class ExampleUnitTest {
     assertTrue(p2.isFinite() && p2 in 0f..1f)
     assertTrue(p1 > p0 && p2 > p1)
   }
+
+  @Test
+  fun ios26Motion_liquidStretchAndPillClamping() {
+    val restStretch = fr.meteomeru.app.ui.util.IosMotion.computeLiquidStretchFactor(2f, 2f)
+    assertEquals(0f, restStretch, 0.0001f)
+    val midStretch = fr.meteomeru.app.ui.util.IosMotion.computeLiquidStretchFactor(1.5f, 2f)
+    assertTrue("Expected positive mid-flight stretch, got $midStretch", midStretch > 0.1f && midStretch <= 0.34f)
+    assertEquals(0f, fr.meteomeru.app.ui.util.IosMotion.computeLiquidStretchFactor(Float.NaN, 1f), 0.0001f)
+
+    val (left0, width0) = fr.meteomeru.app.ui.util.IosMotion.computeLiquidPillLeftAndWidth(
+      currentPos = 0f, targetPos = 0f, slotWidth = 70f, gap = 6f, pad = 4f, totalWidth = 382f
+    )
+    assertTrue(left0 >= 4f && left0 + width0 <= 378f)
+    val (leftMid, widthMid) = fr.meteomeru.app.ui.util.IosMotion.computeLiquidPillLeftAndWidth(
+      currentPos = 1.5f, targetPos = 3f, slotWidth = 70f, gap = 6f, pad = 4f, totalWidth = 382f
+    )
+    assertTrue(leftMid >= 4f && leftMid + widthMid <= 378f && widthMid > 70f)
+
+    val tRight = fr.meteomeru.app.ui.util.IosMotion.directionalTabTransition(true)
+    val tLeft = fr.meteomeru.app.ui.util.IosMotion.directionalTabTransition(false)
+    assertTrue(tRight !== tLeft)
+  }
 }
 
 

@@ -1,6 +1,11 @@
 package fr.meteomeru.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -107,6 +112,7 @@ internal fun WeatherTopAppBar(
     isSoundEnabled: Boolean,
     activeSoundAmbiance: WeatherAmbianceType,
     activePageSectionIndexProvider: () -> Int,
+    scrollCollapseProvider: () -> Float = { 0f },
     activeIsNightLayout: Boolean,
     showAstroSection: Boolean = true,
     effects3DEnabled: Boolean = true,
@@ -167,7 +173,7 @@ internal fun WeatherTopAppBar(
                             .semantics {
                                 contentDescription = logoSettingsDesc
                             }
-                            .clickable(onClick = onLogoTap)
+                            .bounceClick(pressedScale = 0.88f, onClick = onLogoTap)
                     )
                     Spacer(modifier = Modifier.width(9.dp))
                     Column(
@@ -269,6 +275,7 @@ internal fun WeatherTopAppBar(
                             .width(40.dp)
                             .height(48.dp)
                             .clip(CircleShape)
+                            .bounceClick(pressedScale = 0.88f, onClick = onOpenCityManager)
                             .testTag("manage_cities_top_button")
                     ) {
                         Icon(
@@ -287,6 +294,7 @@ internal fun WeatherTopAppBar(
                             .width(40.dp)
                             .height(48.dp)
                             .clip(CircleShape)
+                            .bounceClick(pressedScale = 0.88f, enabled = displayReport != null, onClick = onShareWeather)
                             .testTag("share_weather_button")
                     ) {
                         Icon(
@@ -312,26 +320,40 @@ internal fun WeatherTopAppBar(
                             .testTag("sound_toggle_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isSoundEnabled) {
-                                    Icons.AutoMirrored.Rounded.VolumeUp
-                                } else {
-                                    Icons.AutoMirrored.Rounded.VolumeOff
-                                },
-                                contentDescription = if (isSoundEnabled) {
-                                    tr(
-                                        "Couper l'ambiance sonore météo (${activeSoundAmbiance.localizedShortLabel()})",
-                                        "Mute weather soundscape (${activeSoundAmbiance.localizedShortLabel()})"
-                                    )
-                                } else {
-                                    tr(
-                                        "Activer l'ambiance sonore météo (${activeSoundAmbiance.localizedShortLabel()})",
-                                        "Enable weather soundscape (${activeSoundAmbiance.localizedShortLabel()})"
+                            AnimatedContent(
+                                targetState = isSoundEnabled,
+                                transitionSpec = {
+                                    ContentTransform(
+                                        targetContentEnter = scaleIn(initialScale = 0.72f, animationSpec = IosMotion.LiquidMorphSpring) +
+                                            fadeIn(animationSpec = tween(160)),
+                                        initialContentExit = scaleOut(targetScale = 0.72f, animationSpec = tween(110)) +
+                                            fadeOut(animationSpec = tween(110)),
+                                        sizeTransform = null
                                     )
                                 },
-                                tint = if (isSoundEnabled) ext.accentAmber else ext.accentCyan.copy(alpha = 0.78f),
-                                modifier = Modifier.size(18.dp)
-                            )
+                                label = "sound_icon_morph"
+                            ) { soundOn ->
+                                Icon(
+                                    imageVector = if (soundOn) {
+                                        Icons.AutoMirrored.Rounded.VolumeUp
+                                    } else {
+                                        Icons.AutoMirrored.Rounded.VolumeOff
+                                    },
+                                    contentDescription = if (soundOn) {
+                                        tr(
+                                            "Couper l'ambiance sonore météo (${activeSoundAmbiance.localizedShortLabel()})",
+                                            "Mute weather soundscape (${activeSoundAmbiance.localizedShortLabel()})"
+                                        )
+                                    } else {
+                                        tr(
+                                            "Activer l'ambiance sonore météo (${activeSoundAmbiance.localizedShortLabel()})",
+                                            "Enable weather soundscape (${activeSoundAmbiance.localizedShortLabel()})"
+                                        )
+                                    },
+                                    tint = if (soundOn) ext.accentAmber else ext.accentCyan.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             if (isSoundEnabled) {
                                 val soundAnimAllowed = rememberAreAnimationsAllowed() && effects3DEnabled
                                 val pulseState = remember { mutableFloatStateOf(1f) }
@@ -364,20 +386,35 @@ internal fun WeatherTopAppBar(
                         }
                     }
 
+                    var settingsGearRotationTarget by remember { mutableFloatStateOf(0f) }
+                    val settingsGearRotation by animateFloatAsState(
+                        targetValue = settingsGearRotationTarget,
+                        animationSpec = IosMotion.LiquidMorphSpring,
+                        label = "settings_gear_nudge"
+                    )
                     IconButton(
-                        onClick = onOpenSettings,
+                        onClick = {
+                            settingsGearRotationTarget += 45f
+                            onOpenSettings()
+                        },
                         colors = pillButtonColors,
                         modifier = Modifier
                             .width(40.dp)
                             .height(48.dp)
                             .clip(CircleShape)
+                            .bounceClick(pressedScale = 0.88f) {
+                                settingsGearRotationTarget += 45f
+                                onOpenSettings()
+                            }
                             .testTag("settings_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = tr("Paramètres de l'application", "App settings"),
                             tint = ext.accentCyan,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer { rotationZ = settingsGearRotation }
                         )
                     }
                 }
@@ -393,6 +430,7 @@ internal fun WeatherTopAppBar(
 
         QuickJumpAnchorBar(
             activeSectionProvider = activePageSectionIndexProvider,
+            scrollCollapseProvider = scrollCollapseProvider,
             isNightLayout = activeIsNightLayout,
             showAstroSection = showAstroSection,
             onSelectSection = onSelectSection,
@@ -520,6 +558,7 @@ internal fun AtmosphereBackgroundLayer(
 @Composable
 internal fun QuickJumpAnchorBar(
     activeSectionProvider: () -> Int,
+    scrollCollapseProvider: () -> Float = { 0f },
     isNightLayout: Boolean = false,
     showAstroSection: Boolean = true,
     onSelectSection: (Int) -> Unit,
@@ -545,14 +584,17 @@ internal fun QuickJumpAnchorBar(
 
     val animatedSectionPos = animateFloatAsState(
         targetValue = activeSection.toFloat(),
-        animationSpec = IosMotion.SnappyFloatSpring,
+        animationSpec = IosMotion.LiquidMorphSpring,
         label = "quick_jump_sliding_pill"
     )
 
     val idleBgColor = ext.pillBackground
     val idleBorderColor = ext.cardBorder
-    val activeBgColor = if (ext.isDark) Color(0xF2153656) else ext.accentCyan.copy(alpha = 0.16f)
-    val activeBorderColor = ext.accentCyan.copy(alpha = 0.82f)
+    val mergedBgColor = if (ext.isDark) Color(0xCC0E223B) else Color(0xDCEAF3FC)
+    val mergedBorderColor = if (ext.isDark) Color.White.copy(alpha = 0.22f) else ext.accentCyan.copy(alpha = 0.34f)
+    val activeBgColor = if (ext.isDark) Color(0xF21A4064) else ext.accentCyan.copy(alpha = 0.18f)
+    val activeBorderColor = ext.accentCyan.copy(alpha = 0.86f)
+    val specularColor = Color.White.copy(alpha = if (ext.isDark) 0.22f else 0.55f)
 
     Row(
         modifier = modifier
@@ -566,39 +608,99 @@ internal fun QuickJumpAnchorBar(
                 val strokeW = 1.dp.toPx()
                 val halfStroke = strokeW / 2f
                 val borderStroke = Stroke(width = strokeW)
+                val maxCondenseY = 2.dp.toPx()
 
                 onDrawBehind {
-                    for (i in 0 until count) {
-                        val sx = i * (pillW + gapPx)
+                    val collapse = scrollCollapseProvider().coerceIn(0f, 1f)
+                    val condenseY = maxCondenseY * collapse
+                    val drawH = (pillH - condenseY * 2f).coerceAtLeast(1f)
+                    val drawCorner = CornerRadius(drawH / 2f, drawH / 2f)
+
+                    // Liquid Fusion Phase 1: individual pills expand across gaps and fade their separate borders
+                    val individualAlpha = (1f - collapse * 1.35f).coerceIn(0f, 1f)
+                    if (individualAlpha > 0.01f) {
+                        val halfBridge = gapPx * 0.5f * collapse
+                        for (i in 0 until count) {
+                            val sx = (i * (pillW + gapPx) - halfBridge).coerceAtLeast(0f)
+                            val right = (i * (pillW + gapPx) + pillW + halfBridge).coerceAtMost(size.width)
+                            val w = (right - sx).coerceAtLeast(0f)
+                            drawRoundRect(
+                                color = idleBgColor.copy(alpha = idleBgColor.alpha * individualAlpha),
+                                topLeft = Offset(sx, condenseY),
+                                size = Size(w, drawH),
+                                cornerRadius = drawCorner
+                            )
+                            drawRoundRect(
+                                color = idleBorderColor.copy(alpha = idleBorderColor.alpha * individualAlpha),
+                                topLeft = Offset(sx + halfStroke, condenseY + halfStroke),
+                                size = Size((w - strokeW).coerceAtLeast(0f), (drawH - strokeW).coerceAtLeast(0f)),
+                                cornerRadius = drawCorner,
+                                style = borderStroke
+                            )
+                        }
+                    }
+
+                    // Liquid Fusion Phase 2: unified Liquid Glass capsule dissolves smoothly into view
+                    val mergedAlpha = ((collapse - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                    if (mergedAlpha > 0.01f) {
                         drawRoundRect(
-                            color = idleBgColor,
-                            topLeft = Offset(sx, 0f),
-                            size = Size(pillW, pillH),
-                            cornerRadius = corner
+                            color = mergedBgColor.copy(alpha = mergedBgColor.alpha * mergedAlpha),
+                            topLeft = Offset(0f, condenseY),
+                            size = Size(size.width, drawH),
+                            cornerRadius = drawCorner
                         )
                         drawRoundRect(
-                            color = idleBorderColor,
-                            topLeft = Offset(sx + halfStroke, halfStroke),
-                            size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
-                            cornerRadius = corner,
+                            color = mergedBorderColor.copy(alpha = mergedBorderColor.alpha * mergedAlpha),
+                            topLeft = Offset(halfStroke, condenseY + halfStroke),
+                            size = Size((size.width - strokeW).coerceAtLeast(0f), (drawH - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = drawCorner,
                             style = borderStroke
+                        )
+                        // Subtle top specular glass glint across the unified capsule
+                        drawLine(
+                            color = specularColor.copy(alpha = specularColor.alpha * mergedAlpha * 0.65f),
+                            start = Offset(drawH * 0.5f, condenseY + 1.2f * strokeW),
+                            end = Offset((size.width - drawH * 0.5f).coerceAtLeast(drawH * 0.5f), condenseY + 1.2f * strokeW),
+                            strokeWidth = strokeW * 0.8f
                         )
                     }
 
-                    val maxActiveX = ((count - 1) * (pillW + gapPx)).coerceAtLeast(0f)
-                    val activeX = (animatedSectionPos.value * (pillW + gapPx)).coerceIn(0f, maxActiveX)
+                    // Elastic liquid active indicator pill (stretches mid-flight like a liquid drop)
+                    val curPos = animatedSectionPos.value
+                    val stretch = IosMotion.computeLiquidStretchFactor(curPos, activeSection.toFloat())
+                    val activePadX = (3.dp.toPx() * collapse)
+                    val slotW = ((size.width - activePadX * 2f - (count - 1) * gapPx) / count).coerceAtLeast(1f)
+                    val (activeX, activeW) = IosMotion.computeLiquidPillLeftAndWidth(
+                        currentPos = curPos,
+                        targetPos = activeSection.toFloat(),
+                        slotWidth = slotW,
+                        gap = gapPx,
+                        pad = activePadX,
+                        totalWidth = size.width
+                    )
+                    val activeInsetY = condenseY + (2.dp.toPx() * collapse)
+                    val activeH = (pillH - activeInsetY * 2f).coerceAtLeast(1f)
+                    val activeCorner = CornerRadius(activeH / 2f, activeH / 2f)
+
                     drawRoundRect(
                         color = activeBgColor,
-                        topLeft = Offset(activeX, 0f),
-                        size = Size(pillW, pillH),
-                        cornerRadius = corner
+                        topLeft = Offset(activeX, activeInsetY),
+                        size = Size(activeW, activeH),
+                        cornerRadius = activeCorner
                     )
                     drawRoundRect(
-                        color = activeBorderColor,
-                        topLeft = Offset(activeX + halfStroke, halfStroke),
-                        size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
-                        cornerRadius = corner,
+                        color = activeBorderColor.copy(alpha = (activeBorderColor.alpha * (1f - stretch * 0.4f)).coerceIn(0.4f, 1f)),
+                        topLeft = Offset(activeX + halfStroke, activeInsetY + halfStroke),
+                        size = Size((activeW - strokeW).coerceAtLeast(0f), (activeH - strokeW).coerceAtLeast(0f)),
+                        cornerRadius = activeCorner,
                         style = borderStroke
+                    )
+                    // Specular top crest on active liquid pill
+                    drawLine(
+                        color = specularColor.copy(alpha = specularColor.alpha * 0.72f),
+                        start = Offset(activeX + activeH * 0.45f, activeInsetY + strokeW * 1.1f),
+                        end = Offset((activeX + activeW - activeH * 0.45f).coerceAtLeast(activeX + activeH * 0.45f), activeInsetY + strokeW * 1.1f),
+                        strokeWidth = strokeW * 0.85f
                     )
                 }
             }

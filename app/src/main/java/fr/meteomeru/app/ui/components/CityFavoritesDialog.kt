@@ -69,6 +69,7 @@ import fr.meteomeru.app.data.api.NetworkClient
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.CityFavoritesManager
@@ -532,13 +533,11 @@ fun CityFavoritesDialog(
     val accentAmber = ext.accentAmber
     val isActivelySearching = searchQuery.isNotBlank()
 
-    Dialog(
+    IosLiquidModal(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
+        dismissOnBackPress = true,
+        dismissOnClickOutside = true
+    ) { requestDismiss ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
@@ -600,7 +599,7 @@ fun CityFavoritesDialog(
                     }
 
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = requestDismiss,
                         modifier = Modifier.testTag("close_city_favorites_dialog")
                     ) {
                         Icon(
@@ -755,6 +754,11 @@ fun CityFavoritesDialog(
 
                             Row(
                                 modifier = Modifier
+                                    .animateItem(
+                                        fadeInSpec = androidx.compose.animation.core.tween(180),
+                                        fadeOutSpec = androidx.compose.animation.core.tween(130),
+                                        placementSpec = fr.meteomeru.app.ui.util.IosMotion.SlideOffsetSpring
+                                    )
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
@@ -954,6 +958,11 @@ fun CityFavoritesDialog(
                             }
                             Row(
                                 modifier = Modifier
+                                    .animateItem(
+                                        fadeInSpec = androidx.compose.animation.core.tween(180),
+                                        fadeOutSpec = androidx.compose.animation.core.tween(130),
+                                        placementSpec = fr.meteomeru.app.ui.util.IosMotion.SlideOffsetSpring
+                                    )
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (isSelected) accentCyan.copy(alpha = 0.16f) else ext.subtleSurface)

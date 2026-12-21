@@ -76,6 +76,7 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.readableOnSurface
+import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.DashboardModulesConfig
@@ -119,13 +120,11 @@ fun SettingsDialog(
     var easterEggDevTaps by remember { mutableIntStateOf(0) }
     var showDevEasterEggDialog by remember { mutableStateOf(false) }
 
-    Dialog(
+    IosLiquidModal(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
+        dismissOnBackPress = true,
+        dismissOnClickOutside = true
+    ) { requestDismiss ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
@@ -188,7 +187,7 @@ fun SettingsDialog(
                     }
 
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = requestDismiss,
                         modifier = Modifier.testTag("close_settings_button")
                     ) {
                         Icon(
@@ -205,7 +204,7 @@ fun SettingsDialog(
                 val tabs = remember { SettingsTab.entries }
                 val animatedTabIdx = animateFloatAsState(
                     targetValue = activeTab.ordinal.toFloat(),
-                    animationSpec = IosMotion.SnappyFloatSpring,
+                    animationSpec = IosMotion.LiquidMorphSpring,
                     label = "settings_tab_slide"
                 )
                 val tabTrackBg = ext.subtleSurface
@@ -232,19 +231,33 @@ fun SettingsDialog(
                                     cornerRadius = outerCr,
                                     style = stroke
                                 )
-                                val activeX = pad + animatedTabIdx.value * (slotW + gap)
+                                val curIdx = animatedTabIdx.value
+                                val (activeX, activeW) = IosMotion.computeLiquidPillLeftAndWidth(
+                                    currentPos = curIdx,
+                                    targetPos = activeTab.ordinal.toFloat(),
+                                    slotWidth = slotW,
+                                    gap = gap,
+                                    pad = pad,
+                                    totalWidth = size.width
+                                )
                                 drawRoundRect(
                                     color = accentCyan.copy(alpha = 0.22f),
                                     topLeft = Offset(activeX, pad),
-                                    size = Size(slotW, slotH),
+                                    size = Size(activeW, slotH),
                                     cornerRadius = innerCr
                                 )
                                 drawRoundRect(
                                     color = accentCyan.copy(alpha = 0.65f),
                                     topLeft = Offset(activeX + strokeW / 2f, pad + strokeW / 2f),
-                                    size = Size(slotW - strokeW, slotH - strokeW),
+                                    size = Size((activeW - strokeW).coerceAtLeast(0f), slotH - strokeW),
                                     cornerRadius = innerCr,
                                     style = stroke
+                                )
+                                drawLine(
+                                    color = Color.White.copy(alpha = if (ext.isDark) 0.24f else 0.55f),
+                                    start = Offset(activeX + 10.dp.toPx(), pad + strokeW * 1.15f),
+                                    end = Offset((activeX + activeW - 10.dp.toPx()).coerceAtLeast(activeX + 10.dp.toPx()), pad + strokeW * 1.15f),
+                                    strokeWidth = strokeW * 0.85f
                                 )
                             }
                         }
@@ -287,10 +300,12 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Scrollable Tab Body with flagship subtle scale + fade depth transition
+                // Scrollable Tab Body with iOS 26 directional horizontal slide + depth scale
                 AnimatedContent(
                     targetState = activeTab,
-                    transitionSpec = { IosMotion.ContentSwapTransition },
+                    transitionSpec = {
+                        IosMotion.directionalTabTransition(goingRight = targetState.ordinal >= initialState.ordinal)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),

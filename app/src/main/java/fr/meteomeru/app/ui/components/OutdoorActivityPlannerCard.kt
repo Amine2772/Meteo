@@ -837,7 +837,11 @@ fun OutdoorActivityPlannerCard(
                     AnimatedContent(
                         targetState = selectedRec,
                         contentKey = { it.type.id },
-                        transitionSpec = { IosMotion.ContentSwapTransition },
+                        transitionSpec = {
+                            IosMotion.directionalTabTransition(
+                                goingRight = targetState.type.ordinal >= initialState.type.ordinal
+                            )
+                        },
                         modifier = Modifier.weight(1f),
                         label = "activity_detail_text"
                     ) { rec ->

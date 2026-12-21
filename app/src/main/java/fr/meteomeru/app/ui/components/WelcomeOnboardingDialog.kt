@@ -68,6 +68,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.CityFavoritesManager
 import fr.meteomeru.app.util.TemperatureUnit
@@ -201,15 +202,11 @@ fun WelcomeOnboardingDialog(
         }
     }
 
-    Dialog(
+    IosLiquidModal(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false
+    ) { _ ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)

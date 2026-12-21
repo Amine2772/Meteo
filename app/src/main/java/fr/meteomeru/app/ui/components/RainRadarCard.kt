@@ -88,6 +88,7 @@ import fr.meteomeru.app.data.api.RainViewerService
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.WeatherCyan
+import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
@@ -1176,13 +1177,11 @@ private fun FullscreenRainRadarDialog(
         }
     }
 
-    Dialog(
+    IosLiquidModal(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
+        dismissOnBackPress = true,
+        dismissOnClickOutside = false
+    ) { requestDismiss ->
         Surface(
             modifier = Modifier
                 .fillMaxSize()
@@ -1508,7 +1507,7 @@ private fun FullscreenRainRadarDialog(
                                 .clip(CircleShape)
                                 .background(Color(0xCC091426))
                                 .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                                .bounceClick(pressedScale = 0.94f) { onDismiss() }
+                                .bounceClick(pressedScale = 0.88f) { requestDismiss() }
                                 .testTag("radar_fullscreen_close_button"),
                             contentAlignment = Alignment.Center
                         ) {

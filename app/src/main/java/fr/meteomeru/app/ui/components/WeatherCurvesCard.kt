@@ -451,18 +451,26 @@ fun WeatherCurvesCard(
                                 )
                             }
 
-                            val activeX = animatedModeIndex.value * (slotW + gapPx)
+                            val curModePos = animatedModeIndex.value
+                            val (activeX, activeW) = IosMotion.computeLiquidPillLeftAndWidth(
+                                currentPos = curModePos,
+                                targetPos = selectedMode.ordinal.toFloat(),
+                                slotWidth = slotW,
+                                gap = gapPx,
+                                pad = 0f,
+                                totalWidth = size.width
+                            )
                             val accent = animatedModeColor.value
                             drawRoundRect(
                                 color = accent.copy(alpha = 0.22f),
                                 topLeft = Offset(activeX, 0f),
-                                size = Size(slotW, slotH),
+                                size = Size(activeW, slotH),
                                 cornerRadius = corner
                             )
                             drawRoundRect(
                                 color = accent,
                                 topLeft = Offset(activeX + activeStrokeW / 2f, activeStrokeW / 2f),
-                                size = Size(slotW - activeStrokeW, slotH - activeStrokeW),
+                                size = Size((activeW - activeStrokeW).coerceAtLeast(0f), slotH - activeStrokeW),
                                 cornerRadius = corner,
                                 style = activeStroke
                             )
