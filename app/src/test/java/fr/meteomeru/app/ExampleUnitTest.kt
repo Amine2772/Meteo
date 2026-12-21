@@ -3649,6 +3649,28 @@ class ExampleUnitTest {
       assertFalse(fr.meteomeru.app.util.AppUpdateChecker.isNewerVersion("v3.7.1", "3.7.1"))
       assertFalse(fr.meteomeru.app.util.AppUpdateChecker.isNewerVersion("v3.6.0", "3.7.1"))
       assertFalse(fr.meteomeru.app.util.AppUpdateChecker.isNewerVersion("invalid-tag", "3.7.1"))
+
+      // 7. ClimateArchiveSummary live FR/EN re-localization
+      val archiveSample = fr.meteomeru.app.data.model.ClimateArchiveSummary(
+        dayMonthLabel = "21 Dec",
+        recordHighTemp = 12.0,
+        recordHighYear = 2026,
+        recordLowTemp = -2.0,
+        recordLowYear = 2026,
+        monthName = "décembre",
+        monthRainAccumulatedMm = 45.0,
+        monthRainNormalMm = 68.0,
+        monthSunshineAccumulatedHours = 40.0,
+        monthSunshineNormalHours = 55.0,
+        normalsSourceLabel = "ERA5 & Normales Météo-France 1991-2020 (Oise)",
+        monthIndex = 11
+      )
+      fr.meteomeru.app.util.AppStrings.currentLanguage = fr.meteomeru.app.util.AppLanguage.ENGLISH
+      assertEquals("December", archiveSample.localizedMonthName())
+      assertEquals("ERA5 & Météo-France 1991-2020 Normals (Oise)", archiveSample.localizedNormalsSourceLabel())
+      fr.meteomeru.app.util.AppStrings.currentLanguage = fr.meteomeru.app.util.AppLanguage.FRENCH
+      assertEquals("décembre", archiveSample.localizedMonthName())
+      assertEquals("ERA5 & Normales Météo-France 1991-2020 (Oise)", archiveSample.localizedNormalsSourceLabel())
     } finally {
       fr.meteomeru.app.util.AppStrings.currentLanguage = prevLang
     }

@@ -578,9 +578,9 @@ internal fun DrawScope.drawXiaomiRain3DScene(
 
     // 5. XIAOMI SIGNATURE 3D SCULPTED GLASS REFRACTION WATER DROPS ON SCREEN (DPI-scaled!)
     val activeGlassDrops = when (intensityTier) {
-        2 -> glassDrops.count
-        1 -> 16
-        else -> 11
+        2 -> 14
+        1 -> 12
+        else -> 9
     }.coerceAtMost(glassDrops.count)
 
     val dropShadowColor = if (isLightTheme) Color(0xFF1E3A5F) else Color(0xFF020617)
@@ -666,8 +666,8 @@ internal fun DrawScope.drawXiaomiRain3DScene(
             size = Size(rx * 2f, ry * 2f)
         )
 
-        // 5c-bis. Inverted optical dark refraction crescent along upper inner meniscus
-        if (glassDrops.radiusDp[i] >= 2.8f) {
+        // 5c-bis. Inverted optical dark refraction crescent along upper inner meniscus (capped for 120Hz budget)
+        if (i < 6 && glassDrops.radiusDp[i] >= 2.8f) {
             drawArc(
                 color = dropShadowColor.copy(alpha = curA * (if (isLightTheme) 0.20f else 0.34f)),
                 startAngle = 212f,
@@ -1043,14 +1043,30 @@ internal fun DrawScope.drawXiaomiNightScene(
                 center = Offset(moonCenter.x + moonRadiusPx * 0.24f, moonCenter.y + moonRadiusPx * 0.22f)
             )
 
-            val fullness = 1f - abs(moonPhaseFraction - 0.5f) * 2f // 0 = new, 1 = full
-            if (fullness < 0.88f) {
-                val shadowShiftX = (if (moonPhaseFraction < 0.5f) -1f else 1f) * moonRadiusPx * (0.28f + fullness * 1.25f)
-                drawCircle(
-                    color = moonSkyColor.copy(alpha = 0.94f),
-                    radius = moonRadiusPx * 1.04f,
-                    center = Offset(moonCenter.x + shadowShiftX, moonCenter.y - moonRadiusPx * 0.05f)
+            val phaseCos = kotlin.math.cos(moonPhaseFraction * 2f * kotlin.math.PI.toFloat())
+            val isWaxing = moonPhaseFraction < 0.5f
+            val isNearFull = abs(moonPhaseFraction - 0.5f) < 0.04f
+            if (!isNearFull) {
+                val shadowColor = moonSkyColor.copy(alpha = 0.94f)
+                val litDiscColor = Color(0xFFF8FAFC).copy(alpha = 0.96f)
+                val discTopLeft = Offset(moonCenter.x - moonRadiusPx, moonCenter.y - moonRadiusPx)
+                val discSize = Size(moonRadiusPx * 2f, moonRadiusPx * 2f)
+                drawArc(
+                    color = shadowColor,
+                    startAngle = if (isWaxing) 90f else -90f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = discTopLeft,
+                    size = discSize
                 )
+                val termRx = abs(phaseCos) * moonRadiusPx
+                if (termRx > 0.5f) {
+                    drawOval(
+                        color = if (phaseCos >= 0f) shadowColor else litDiscColor,
+                        topLeft = Offset(moonCenter.x - termRx, moonCenter.y - moonRadiusPx),
+                        size = Size(termRx * 2f, moonRadiusPx * 2f)
+                    )
+                }
             }
         }
     }

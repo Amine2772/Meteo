@@ -386,8 +386,56 @@ data class ClimateArchiveSummary(
     val observedHighDateLabel: String? = null,
     val observedLowDateLabel: String? = null,
     val observedDaysCount: Int = 0,
-    val daysInMonth: Int = 30
-)
+    val daysInMonth: Int = 30,
+    val monthIndex: Int = -1
+) {
+    fun localizedMonthName(): String {
+        val idx = monthIndex
+        if (idx !in 0..11) return monthName
+        return if (fr.meteomeru.app.util.AppStrings.isEn) {
+            EN_MONTH_NAMES[idx]
+        } else {
+            FR_MONTH_NAMES[idx]
+        }
+    }
+
+    fun localizedNormalsSourceLabel(): String {
+        val raw = normalsSourceLabel
+        val isEn = fr.meteomeru.app.util.AppStrings.isEn
+        return when {
+            raw.contains("(Paris)") -> if (isEn) {
+                "ERA5 & Météo-France 1991-2020 Normals (Paris)"
+            } else {
+                "ERA5 & Normales Météo-France 1991-2020 (Paris)"
+            }
+            raw.contains("(Oise)") -> if (isEn) {
+                "ERA5 & Météo-France 1991-2020 Normals (Oise)"
+            } else {
+                "ERA5 & Normales Météo-France 1991-2020 (Oise)"
+            }
+            raw.contains("Référence ERA5 locale") || raw.contains("Local ERA5 reference") -> {
+                val year = raw.substringAfter("(", "").substringBefore(")", "")
+                if (year.isNotEmpty()) {
+                    if (isEn) "Local ERA5 reference ($year)" else "Référence ERA5 locale ($year)"
+                } else {
+                    if (isEn) "Local ERA5 reference" else "Référence ERA5 locale"
+                }
+            }
+            else -> raw
+        }
+    }
+
+    companion object {
+        private val FR_MONTH_NAMES = arrayOf(
+            "janvier", "février", "mars", "avril", "mai", "juin",
+            "juillet", "août", "septembre", "octobre", "novembre", "décembre"
+        )
+        private val EN_MONTH_NAMES = arrayOf(
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+        )
+    }
+}
 
 @Immutable
 data class HourlyForecast(

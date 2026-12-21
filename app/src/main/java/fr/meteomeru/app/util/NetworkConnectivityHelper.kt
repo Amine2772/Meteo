@@ -65,10 +65,7 @@ object NetworkConnectivityHelper {
      * If live weather data is successfully downloaded, internet is 100% operational.
      */
     fun markOnline() {
-        synchronized(monitorLock) {
-            pendingLostJob?.cancel()
-            pendingLostJob = null
-        }
+        pendingLostJob.getAndSet(null)?.cancel()
         if (!_isOnline.value) {
             Log.d(TAG, "Network confirmed ONLINE via successful live API response")
             _isOnline.value = true
@@ -106,9 +103,8 @@ object NetworkConnectivityHelper {
                             if (validNow) {
                                 synchronized(monitorLock) {
                                     if (!isMonitoringStarted || activeCallback !== this) return
-                                    pendingLostJob?.cancel()
-                                    pendingLostJob = null
                                 }
+                                pendingLostJob.getAndSet(null)?.cancel()
                                 _isOnline.value = true
                                 Log.d(TAG, "Network onAvailable -> ONLINE")
                             }
@@ -119,21 +115,22 @@ object NetworkConnectivityHelper {
                             // Debounce offline declaration to allow Wi-Fi <-> Cellular handover (typically 500-1200ms)
                             synchronized(monitorLock) {
                                 if (!isMonitoringStarted || activeCallback !== cb) return
-                                pendingLostJob?.cancel()
-                                pendingLostJob = scope.launch {
-                                    delay(1500)
-                                    val stillOnline = checkIsOnline(appContext)
-                                    if (!stillOnline) {
-                                        val curJob = this.coroutineContext[Job]
-                                        synchronized(monitorLock) {
-                                            if (isMonitoringStarted && activeCallback === cb && pendingLostJob === curJob) {
-                                                Log.d(TAG, "Network onLost confirmed after debounce -> OFFLINE")
-                                                _isOnline.value = false
-                                            }
-                                        }
+                            }
+                            val newJob = scope.launch {
+                                delay(1500)
+                                val stillOnline = checkIsOnline(appContext)
+                                if (!stillOnline) {
+                                    val curJob = this.coroutineContext[Job]
+                                    val stillValid = synchronized(monitorLock) {
+                                        isMonitoringStarted && activeCallback === cb && pendingLostJob.get() === curJob
+                                    }
+                                    if (stillValid) {
+                                        Log.d(TAG, "Network onLost confirmed after debounce -> OFFLINE")
+                                        _isOnline.value = false
                                     }
                                 }
                             }
+                            pendingLostJob.getAndSet(newJob)?.cancel()
                         }
 
                         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {

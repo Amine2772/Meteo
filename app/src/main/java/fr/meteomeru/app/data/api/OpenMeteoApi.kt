@@ -33,7 +33,7 @@ interface OpenMeteoApi {
 
     /**
      * Météo-France model endpoint (AROME HD 1.3 km and ARPEGE)
-     * Uses forecast_hours=48 and past_hours=0 to avoid downloading unnecessary historical/distant hourly payloads.
+     * Uses forecast_hours/past_hours parameters configured by the caller to fetch only the required window.
      */
     @GET("v1/meteofrance")
     suspend fun getMeteoFranceForecast(
@@ -296,6 +296,7 @@ object NetworkClient {
             .baseUrl("https://geocoding-api.open-meteo.com/")
             .client(okHttpClient)
             .addConverterFactory(moshiConverterFactory)
+            .validateEagerly(fr.meteomeru.app.BuildConfig.DEBUG)
             .build()
             .create(OpenMeteoGeocodingApi::class.java)
     }

@@ -383,7 +383,8 @@ object ClimateArchiveService {
                 observedHighDateLabel = observedExtremes?.highDateLabel,
                 observedLowDateLabel = observedExtremes?.lowDateLabel,
                 observedDaysCount = observedDaysCount,
-                daysInMonth = daysInMonth
+                daysInMonth = daysInMonth,
+                monthIndex = monthIdx
             )
         }
 
@@ -419,7 +420,8 @@ object ClimateArchiveService {
             observedHighDateLabel = observedExtremes?.highDateLabel,
             observedLowDateLabel = observedExtremes?.lowDateLabel,
             observedDaysCount = observedDaysCount,
-            daysInMonth = daysInMonth
+            daysInMonth = daysInMonth,
+            monthIndex = monthIdx
         )
     }
 

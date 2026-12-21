@@ -355,35 +355,35 @@ fun CityTabBar(
                         val capsuleStrokeW = 0.75.dp.toPx()
                         val capsuleStroke = Stroke(width = capsuleStrokeW)
                         val count = cities.size
+                        val totalW = if (count > 0) (count - 1) * gap + count * baseDotW + activeExtraW else 0f
+                        val topY = (size.height - dotH) / 2f
+                        val capsuleW = totalW + capsulePadH * 2f
+                        val capsuleH = dotH + capsulePadV * 2f
+                        val capsuleX = (size.width - totalW) / 2f - capsulePadH
+                        val capsuleY = (size.height - capsuleH) / 2f
+                        val capsuleCorner = CornerRadius(capsuleH / 2f, capsuleH / 2f)
+                        val capsuleTopLeft = Offset(capsuleX, capsuleY)
+                        val capsuleSize = Size(capsuleW, capsuleH)
+                        val capsuleBorderTopLeft = Offset(capsuleX + capsuleStrokeW / 2f, capsuleY + capsuleStrokeW / 2f)
+                        val capsuleBorderSize = Size(capsuleW - capsuleStrokeW, capsuleH - capsuleStrokeW)
 
                         onDrawBehind {
                             if (count <= 0) return@onDrawBehind
                             val currentPos = (livePageOffsetProvider?.invoke() ?: animatedSelectedPage?.value ?: selectedCityIndex.toFloat())
                                 .coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
-                            var totalW = (count - 1) * gap
-                            for (i in 0 until count) {
-                                val closeness = (1f - abs(currentPos - i)).coerceIn(0f, 1f)
-                                totalW += baseDotW + activeExtraW * closeness
-                            }
                             var cursorX = (size.width - totalW) / 2f
-                            val topY = (size.height - dotH) / 2f
 
                             // Subtle translucent capsule backing guarantees legibility over any sky (day/night, light/dark)
-                            val capsuleW = totalW + capsulePadH * 2f
-                            val capsuleH = dotH + capsulePadV * 2f
-                            val capsuleX = cursorX - capsulePadH
-                            val capsuleY = (size.height - capsuleH) / 2f
-                            val capsuleCorner = CornerRadius(capsuleH / 2f, capsuleH / 2f)
                             drawRoundRect(
                                 color = dotsCapsuleBg,
-                                topLeft = Offset(capsuleX, capsuleY),
-                                size = Size(capsuleW, capsuleH),
+                                topLeft = capsuleTopLeft,
+                                size = capsuleSize,
                                 cornerRadius = capsuleCorner
                             )
                             drawRoundRect(
                                 color = dotsCapsuleBorder,
-                                topLeft = Offset(capsuleX + capsuleStrokeW / 2f, capsuleY + capsuleStrokeW / 2f),
-                                size = Size(capsuleW - capsuleStrokeW, capsuleH - capsuleStrokeW),
+                                topLeft = capsuleBorderTopLeft,
+                                size = capsuleBorderSize,
                                 cornerRadius = capsuleCorner,
                                 style = capsuleStroke
                             )

@@ -11,77 +11,66 @@ enum class WeatherAmbianceType(
     val title: String,
     val shortLabel: String,
     val subtitle: String,
-    val freesoundKeywords: String,
     val emoji: String
 ) {
     SUNNY_MEADOW_BIRDS(
         title = "Plein soleil & oiseaux",
         shortLabel = "Soleil, brise & oiseaux discrets",
         subtitle = "Air extérieur doux sous une brise légère et chants d'oiseaux espacés au loin",
-        freesoundKeywords = "sunny meadow birdsong, blackbird robin garden, gentle spring breeze",
         emoji = "☀️"
     ),
     GENTLE_CLOUDY_BREEZE(
         title = "Ciel nuageux & brise douce",
         shortLabel = "Nuages & souffle apaisant",
         subtitle = "Ondulation continue de l'air sous un ciel voilé ou variable",
-        freesoundKeywords = "soft breeze poplars, calm overcast air, gentle foliage rustle",
         emoji = "⛅"
     ),
     LIGHT_RAIN(
         title = "Pluie fine / Bruine",
         shortLabel = "Bruine & gouttes délicates",
         subtitle = "Bruine légère et gouttelettes éparses sans boucle répétitive",
-        freesoundKeywords = "stereo drizzle leaves, gentle rain droplets foliage, soft rainfall",
         emoji = "🌧️"
     ),
     HEAVY_RAIN_ROOF(
         title = "Pluie battante / Averses",
         shortLabel = "Forte pluie & rafales",
         subtitle = "Rideau de pluie soutenu et rafales organiques (Extérieur ou Sous abri)",
-        freesoundKeywords = "heavy rain skylight window, attic zinc roof rain, cozy storm interior",
         emoji = "🪟"
     ),
     HAIL_SLEET_ICE(
         title = "Grêle, grésil & verglas",
         shortLabel = "Grésil & billes de glace",
         subtitle = "Impacts cristallins de grésil et rafales froides continues",
-        freesoundKeywords = "hail pellets window, sleet on slate roof, freezing rain ice ticks",
         emoji = "🧊"
     ),
     DISTANT_THUNDER(
         title = "Orage, éclairs & tonnerre",
         shortLabel = "Orage & roulements aléatoires",
         subtitle = "Pluie d'orage enveloppante, rafales et roulements de tonnerre espacés (12–35 s)",
-        freesoundKeywords = "distant valley thunder rumble, rolling thunder stereo, thunderstorm rain",
         emoji = "⛈️"
     ),
     WIND_TREES(
         title = "Vent fort & rafales",
         shortLabel = "Houle de vent & rafales",
         subtitle = "Vent continu modulé en temps réel balayant le plateau du Pays de Thelle",
-        freesoundKeywords = "strong wind oak canopy, sweeping plateau gusts, organic wind trees",
         emoji = "🍃"
     ),
     FOG_VALLEY_MIST(
         title = "Brouillard & inversion",
         shortLabel = "Brume de vallée & rosée",
         subtitle = "Calme ouaté de la vallée de l'Esches sous le brouillard et gouttes espacées",
-        freesoundKeywords = "dense valley fog silence, mist condensation water drips, muffled air",
         emoji = "🌫️"
     ),
     WINTER_SNOW(
         title = "Neige & bise d'hiver",
         shortLabel = "Neige feutrée & vent d'hiver",
         subtitle = "Silence feutré d'un manteau neigeux combiné au souffle hivernal en direct",
-        freesoundKeywords = "snowfall acoustic hush, soft winter drift breeze, crisp frost air",
         emoji = "❄️"
     ),
     QUIET_NIGHT_ASTRO(
         title = "Ciel Nocturne / Astro",
         shortLabel = "Nuit calme & air nocturne",
         subtitle = "Air nocturne apaisant (grillons discrets uniquement par nuit douce ≥ 14 °C)",
-        freesoundKeywords = "quiet country night stereo, distant field crickets, starry sky air",
         emoji = "🌙"
     );
 
@@ -155,6 +144,14 @@ enum class WeatherAmbianceType(
     }
 
     companion object {
+        private val THUNDER_CODES = setOf(95, 96, 99)
+        private val SLEET_CODES = setOf(56, 57, 66, 67, 77)
+        private val SNOW_CODES = setOf(71, 73, 75, 85, 86)
+        private val HEAVY_RAIN_CODES = setOf(63, 65, 81, 82)
+        private val LIGHT_RAIN_CODES = setOf(51, 53, 55, 61, 80)
+        private val FOG_CODES = setOf(45, 48)
+        private val SUNNY_CODES = setOf(0, 1)
+
         /**
          * Détermine automatiquement l'ambiance météo de référence correspondant aux conditions
          * actuelles, avec hystérésis sur le vent.
@@ -169,22 +166,22 @@ enum class WeatherAmbianceType(
             currentAmbiance: WeatherAmbianceType? = null
         ): WeatherAmbianceType {
             // 1. Orages ou tempête violente sous forte pluie
-            if (weatherCode in listOf(95, 96, 99) || (windGustsKmh >= 65.0 && precipitationMm >= 1.5)) {
+            if (weatherCode in THUNDER_CODES || (windGustsKmh >= 65.0 && precipitationMm >= 1.5)) {
                 return DISTANT_THUNDER
             }
 
             // 2. Grêle, grésil, bruine ou pluie verglaçante
-            if (weatherCode in listOf(56, 57, 66, 67, 77)) {
+            if (weatherCode in SLEET_CODES) {
                 return HAIL_SLEET_ICE
             }
 
             // 3. Chutes de neige / Averses de neige
-            if (weatherCode in listOf(71, 73, 75, 85, 86)) {
+            if (weatherCode in SNOW_CODES) {
                 return WINTER_SNOW
             }
 
             // 4. Pluie battante ou pluie combinée aux rafales
-            if (weatherCode in listOf(63, 65, 81, 82) ||
+            if (weatherCode in HEAVY_RAIN_CODES ||
                 precipitationMm >= 1.5 ||
                 (precipitationMm >= 0.4 && (windSpeedKmh >= 24.0 || windGustsKmh >= 38.0))
             ) {
@@ -192,7 +189,7 @@ enum class WeatherAmbianceType(
             }
 
             // 5. Pluie fine / Bruine
-            if (weatherCode in listOf(51, 53, 55, 61, 80) || precipitationMm >= 0.1) {
+            if (weatherCode in LIGHT_RAIN_CODES || precipitationMm >= 0.1) {
                 return LIGHT_RAIN
             }
 
@@ -206,7 +203,7 @@ enum class WeatherAmbianceType(
             }
 
             // 7. Brouillard & brouillard givrant (Inversion thermique en vallée)
-            if (weatherCode in listOf(45, 48)) {
+            if (weatherCode in FOG_CODES) {
                 return FOG_VALLEY_MIST
             }
 
@@ -216,7 +213,7 @@ enum class WeatherAmbianceType(
             }
 
             // 9. Journée ensoleillée ou belles éclaircies calmes
-            if (weatherCode in listOf(0, 1) || (weatherCode == 2 && windSpeedKmh < 15.0 && windGustsKmh < 25.0)) {
+            if (weatherCode in SUNNY_CODES || (weatherCode == 2 && windSpeedKmh < 15.0 && windGustsKmh < 25.0)) {
                 return SUNNY_MEADOW_BIRDS
             }
 

@@ -903,8 +903,8 @@ internal fun SettingsUpdateCheckerRow() {
                     )
                     val statusText = when (val r = result) {
                         null -> tr(
-                            "Version actuelle : v${AppVersionInfo.currentVersionName} (Build ${AppVersionInfo.currentBuildNumber})",
-                            "Current version: v${AppVersionInfo.currentVersionName} (Build ${AppVersionInfo.currentBuildNumber})"
+                            "Version actuelle : v${AppVersionInfo.currentVersionName} (Build ${AppVersionInfo.currentVersionCode})",
+                            "Current version: v${AppVersionInfo.currentVersionName} (Build ${AppVersionInfo.currentVersionCode})"
                         )
                         is AppUpdateChecker.UpdateCheckResult.UpToDate -> tr(
                             "À jour (${r.latestTag})",
@@ -975,7 +975,7 @@ internal fun SettingsUpdateCheckerRow() {
                         )
                     }
                 },
-                modifier = Modifier.fillMaxWidth().bounceClick(),
+                modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = ext.accentCyan),
                 shape = RoundedCornerShape(10.dp)
             ) {

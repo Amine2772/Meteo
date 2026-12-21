@@ -306,7 +306,7 @@ internal fun SettingsUnitsCard(weatherUnits: WeatherUnits) {
 
             SettingsUnitRow(
                 label = tr("Température", "Temperature"),
-                options = TemperatureUnit.entries.map { it.symbol to it.name },
+                options = TEMP_UNIT_OPTIONS,
                 selectedKey = weatherUnits.temperature.name,
                 testTagPrefix = "unit_temp",
                 onSelect = { key ->
@@ -316,7 +316,7 @@ internal fun SettingsUnitsCard(weatherUnits: WeatherUnits) {
 
             SettingsUnitRow(
                 label = tr("Vent & rafales", "Wind & gusts"),
-                options = WindSpeedUnit.entries.map { it.symbol to it.name },
+                options = WIND_UNIT_OPTIONS,
                 selectedKey = weatherUnits.windSpeed.name,
                 testTagPrefix = "unit_wind",
                 onSelect = { key ->
@@ -326,7 +326,7 @@ internal fun SettingsUnitsCard(weatherUnits: WeatherUnits) {
 
             SettingsUnitRow(
                 label = tr("Pression", "Pressure"),
-                options = PressureUnit.entries.map { it.symbol to it.name },
+                options = PRESSURE_UNIT_OPTIONS,
                 selectedKey = weatherUnits.pressure.name,
                 testTagPrefix = "unit_pressure",
                 onSelect = { key ->
@@ -336,6 +336,10 @@ internal fun SettingsUnitsCard(weatherUnits: WeatherUnits) {
         }
     }
 }
+
+private val TEMP_UNIT_OPTIONS = TemperatureUnit.entries.map { it.symbol to it.name }
+private val WIND_UNIT_OPTIONS = WindSpeedUnit.entries.map { it.symbol to it.name }
+private val PRESSURE_UNIT_OPTIONS = PressureUnit.entries.map { it.symbol to it.name }
 
 @Composable
 private fun SettingsUnitRow(

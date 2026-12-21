@@ -440,13 +440,12 @@ fun UvIndexCard(
                         val trackTopLeft = Offset(0f, trackY)
                         val trackSize = Size(size.width, trackH)
                         val spectrumBrush = Brush.horizontalGradient(
-                            listOf(
-                                Color(0xFF10B981),
-                                Color(0xFFF59E0B),
-                                Color(0xFFFB923C),
-                                Color(0xFFEF4444),
-                                Color(0xFF8B5CF6)
-                            )
+                            0.00f to Color(0xFF10B981),
+                            0.25f to Color(0xFFF59E0B),
+                            0.50f to Color(0xFFFB923C),
+                            0.67f to Color(0xFFEF4444),
+                            0.92f to Color(0xFF8B5CF6),
+                            1.00f to Color(0xFF7C3AED)
                         )
                         val pinRadius = 7.dp.toPx()
                         val innerPinRadius = pinRadius - 1.dp.toPx()
@@ -486,27 +485,37 @@ fun UvIndexCard(
                 Text(
                     text = tr("0 (Nul)", "0 (None)"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = tr("3 (Modéré)", "3 (Moderate)"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = tr("6 (Élevé)", "6 (High)"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = tr("8 (Très élevé)", "8 (Very High)"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = "11+",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 

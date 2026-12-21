@@ -179,7 +179,7 @@ fun ClimateArchiveCard(
                             color = ext.textPrimary
                         )
                         Text(
-                            text = "${archive.normalsSourceLabel} • $cityName",
+                            text = "${archive.localizedNormalsSourceLabel()} • $cityName",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = ext.textSecondary
                         )
@@ -322,14 +322,14 @@ fun ClimateArchiveCard(
                                     }
                                 } else {
                                     tr(
-                                        "Cumul ${archive.monthName} : ${safeRainAcc.roundToInt()} mm / ${safeRainNorm.roundToInt()} mm normaux",
-                                        "${archive.monthName} total: ${safeRainAcc.roundToInt()} mm / ${safeRainNorm.roundToInt()} mm normal"
+                                        "Cumul ${archive.localizedMonthName()} : ${safeRainAcc.roundToInt()} mm (normale ${safeRainNorm.roundToInt()} mm)",
+                                        "${archive.localizedMonthName()} total: ${safeRainAcc.roundToInt()} mm (normal ${safeRainNorm.roundToInt()} mm)"
                                     )
                                 }
                             } else {
                                 tr(
-                                    "Cumul ${archive.monthName} (ERA5) : ${safeRainAcc.roundToInt()} mm",
-                                    "${archive.monthName} total (ERA5): ${safeRainAcc.roundToInt()} mm"
+                                    "Cumul ${archive.localizedMonthName()} (ERA5) : ${safeRainAcc.roundToInt()} mm",
+                                    "${archive.localizedMonthName()} total (ERA5): ${safeRainAcc.roundToInt()} mm"
                                 )
                             }
                             AutoResizedText(
@@ -424,8 +424,8 @@ fun ClimateArchiveCard(
                                     }
                                 } else {
                                     tr(
-                                        "Ensoleillement ${archive.monthName} : ${safeSunAcc.roundToInt()} h / ${safeSunNorm.roundToInt()} h normales",
-                                        "${archive.monthName} sunshine: ${safeSunAcc.roundToInt()} h / ${safeSunNorm.roundToInt()} h normal"
+                                        "Ensoleillement ${archive.localizedMonthName()} : ${safeSunAcc.roundToInt()} h (normale ${safeSunNorm.roundToInt()} h)",
+                                        "${archive.localizedMonthName()} sunshine: ${safeSunAcc.roundToInt()} h (normal ${safeSunNorm.roundToInt()} h)"
                                     )
                                 }
                             } else {
@@ -715,16 +715,11 @@ fun DeepSkyAndSpaceWeatherPanel(
         // =====================================================================
         // 2. INDICE GÉOMAGNÉTIQUE (Kp) & VENT SOLAIRE (NOAA SWPC — SEUIL PAR LATITUDE)
         // =====================================================================
+        // Unified Aurora criteria shared with NightSkyAstronomyEngine (single source of truth)
         val photoThreshold = NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(city.latitude, city.longitude)
         val probableThreshold = NoaaSpaceWeatherService.requiredKpForProbableAurora(city.latitude, city.longitude)
-        val isAuroraProbableHere = spaceWeather.isLiveData && probableThreshold != null &&
-            !nightReport.timeline.sunsetLabel.equals("—") &&
-            nightReport.clouds.effectiveOpacityPct <= 65 &&
-            spaceWeather.kpIndex >= probableThreshold
-        val isAuroraPhotoHere = spaceWeather.isLiveData && photoThreshold != null &&
-            !nightReport.timeline.sunsetLabel.equals("—") &&
-            nightReport.clouds.effectiveOpacityPct <= 65 &&
-            spaceWeather.kpIndex >= photoThreshold
+        val isAuroraProbableHere = nightReport.isAuroraProbable
+        val isAuroraPhotoHere = nightReport.isAuroraPhoto
         val horizonDir = if (city.latitude >= 0.0) tr("Nord", "North") else tr("Sud", "South")
         val latDisplay = "${kotlin.math.abs(city.latitude).roundToInt()}°${if (city.latitude >= 0.0) "N" else "S"}"
 

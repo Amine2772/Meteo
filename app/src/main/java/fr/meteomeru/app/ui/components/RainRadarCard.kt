@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import fr.meteomeru.app.data.api.RadarSubTileCrop
 import fr.meteomeru.app.data.api.RainRadarTimeline
 import fr.meteomeru.app.data.api.RainViewerService
 import fr.meteomeru.app.data.model.CityLocation
@@ -110,6 +113,27 @@ import kotlin.math.roundToInt
  * Interactive Live Rain Radar Map Card powered by RainViewer API + keyless ArcGIS Canvas basemap & reference label tiles.
  * Features animated past + nowcast precipitation loop, pan/zoom controls, city pin, and intensity legend.
  */
+private val RADAR_INTENSITY_BRUSH = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF7DD3FC), // Bruine (Universal Blue)
+        Color(0xFF0EA5E9), // Pluie faible
+        Color(0xFF2563EB), // Modérée
+        Color(0xFFFACC15), // Forte
+        Color(0xFFEF4444), // Orage / Grêle
+        Color(0xFFC026D3)  // Grêle sévère / Neige (snow=1)
+    )
+)
+
+private class RadarTileDrawSpec(
+    val dx: Int,
+    val dy: Int,
+    val tileX: Int,
+    val tileY: Int,
+    val baseUrl: String,
+    val labelUrl: String,
+    val radarUrl: String?
+)
+
 @Composable
 fun RainRadarCard(
     city: CityLocation,
@@ -525,6 +549,35 @@ fun RainRadarCard(
                     }
                     .testTag("rain_radar_viewport")
             ) {
+                val inlineTileSpecs = remember(centerTileX, centerTileY, zoom, ext.isDark, currentTimeline?.host, activeFrame?.path) {
+                    val list = ArrayList<RadarTileDrawSpec>(9)
+                    for (dy in -1..1) {
+                        for (dx in -1..1) {
+                            val ty = centerTileY + dy
+                            if (!RainViewerService.isValidTileY(ty, zoom)) continue
+                            val tx = centerTileX + dx
+                            val radarUrl = if (currentTimeline != null && activeFrame != null) {
+                                RainViewerService.buildRadarTileUrl(currentTimeline.host, activeFrame.path, zoom, tx, ty)
+                            } else null
+                            list.add(
+                                RadarTileDrawSpec(
+                                    dx = dx,
+                                    dy = dy,
+                                    tileX = tx,
+                                    tileY = ty,
+                                    baseUrl = RainViewerService.buildBasemapTileUrl(zoom, tx, ty, ext.isDark),
+                                    labelUrl = RainViewerService.buildBasemapLabelsTileUrl(zoom, tx, ty, ext.isDark),
+                                    radarUrl = radarUrl
+                                )
+                            )
+                        }
+                    }
+                    list
+                }
+                val inlineCropCacheW = remember(inlineTileSpecs) { IntArray(inlineTileSpecs.size) }
+                val inlineCropCacheH = remember(inlineTileSpecs) { IntArray(inlineTileSpecs.size) }
+                val inlineCropCache = remember(inlineTileSpecs) { arrayOfNulls<RadarSubTileCrop>(inlineTileSpecs.size) }
+
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val tilePx = (size.width / 2.25f).coerceAtLeast(256f)
                     val tileIntSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1)
@@ -538,85 +591,74 @@ fun RainRadarCard(
                     val centerTileTop = cityScreenY - (fracY * tilePx).toFloat()
 
                     // 1. Draw Basemap 3x3 Tiles
-                    for (dy in -1..1) {
-                        for (dx in -1..1) {
-                            val ty = centerTileY + dy
-                            if (!RainViewerService.isValidTileY(ty, zoom)) continue
-                            val baseUrl = RainViewerService.buildBasemapTileUrl(zoom, centerTileX + dx, ty, ext.isDark)
-                            val bmp = loadedTiles[baseUrl]
-                            if (bmp != null) {
-                                val dstOffset = IntOffset(
-                                    (centerTileLeft + dx * tilePx).roundToInt(),
-                                    (centerTileTop + dy * tilePx).roundToInt()
-                                )
-                                drawImage(
-                                    image = bmp,
-                                    dstOffset = dstOffset,
-                                    dstSize = tileIntSize
-                                )
-                            }
+                    for (i in inlineTileSpecs.indices) {
+                        val spec = inlineTileSpecs[i]
+                        val bmp = loadedTiles[spec.baseUrl]
+                        if (bmp != null) {
+                            val dstOffset = IntOffset(
+                                (centerTileLeft + spec.dx * tilePx).roundToInt(),
+                                (centerTileTop + spec.dy * tilePx).roundToInt()
+                            )
+                            drawImage(
+                                image = bmp,
+                                dstOffset = dstOffset,
+                                dstSize = tileIntSize
+                            )
                         }
                     }
 
                     // 2. Draw RainViewer Precipitation Overlay Tiles
                     if (currentTimeline != null && activeFrame != null) {
-                        for (dy in -1..1) {
-                            for (dx in -1..1) {
-                                val ty = centerTileY + dy
-                                if (!RainViewerService.isValidTileY(ty, zoom)) continue
-                                val radarUrl = RainViewerService.buildRadarTileUrl(
-                                    currentTimeline.host,
-                                    activeFrame.path,
-                                    zoom,
-                                    centerTileX + dx,
-                                    ty
-                                )
-                                val rBmp = loadedTiles[radarUrl]
-                                if (rBmp != null) {
-                                    val crop = RainViewerService.computeRadarSubTileCrop(
-                                        tileX = centerTileX + dx,
-                                        tileY = ty,
+                        for (i in inlineTileSpecs.indices) {
+                            val spec = inlineTileSpecs[i]
+                            val radarUrl = spec.radarUrl ?: continue
+                            val rBmp = loadedTiles[radarUrl]
+                            if (rBmp != null) {
+                                var crop = inlineCropCache[i]
+                                if (crop == null || inlineCropCacheW[i] != rBmp.width || inlineCropCacheH[i] != rBmp.height) {
+                                    crop = RainViewerService.computeRadarSubTileCrop(
+                                        tileX = spec.tileX,
+                                        tileY = spec.tileY,
                                         zoom = zoom,
                                         imageWidth = rBmp.width,
                                         imageHeight = rBmp.height
                                     )
-                                    val dstOffset = IntOffset(
-                                        (centerTileLeft + dx * tilePx).roundToInt(),
-                                        (centerTileTop + dy * tilePx).roundToInt()
-                                    )
-                                    drawImage(
-                                        image = rBmp,
-                                        srcOffset = IntOffset(crop.left, crop.top),
-                                        srcSize = IntSize(crop.width, crop.height),
-                                        dstOffset = dstOffset,
-                                        dstSize = tileIntSize,
-                                        alpha = 0.78f,
-                                        filterQuality = FilterQuality.Medium
-                                    )
+                                    inlineCropCache[i] = crop
+                                    inlineCropCacheW[i] = rBmp.width
+                                    inlineCropCacheH[i] = rBmp.height
                                 }
+                                val dstOffset = IntOffset(
+                                    (centerTileLeft + spec.dx * tilePx).roundToInt(),
+                                    (centerTileTop + spec.dy * tilePx).roundToInt()
+                                )
+                                drawImage(
+                                    image = rBmp,
+                                    srcOffset = IntOffset(crop.left, crop.top),
+                                    srcSize = IntSize(crop.width, crop.height),
+                                    dstOffset = dstOffset,
+                                    dstSize = tileIntSize,
+                                    alpha = 0.78f,
+                                    filterQuality = FilterQuality.Medium
+                                )
                             }
                         }
                     }
 
                     // 3. Draw Geographic Labels 3x3 Overlay above precipitation so city names remain legible under rain
-                    for (dy in -1..1) {
-                        for (dx in -1..1) {
-                            val ty = centerTileY + dy
-                            if (!RainViewerService.isValidTileY(ty, zoom)) continue
-                            val labelUrl = RainViewerService.buildBasemapLabelsTileUrl(zoom, centerTileX + dx, ty, ext.isDark)
-                            val lBmp = loadedTiles[labelUrl]
-                            if (lBmp != null) {
-                                val dstOffset = IntOffset(
-                                    (centerTileLeft + dx * tilePx).roundToInt(),
-                                    (centerTileTop + dy * tilePx).roundToInt()
-                                )
-                                drawImage(
-                                    image = lBmp,
-                                    dstOffset = dstOffset,
-                                    dstSize = tileIntSize,
-                                    alpha = 0.92f
-                                )
-                            }
+                    for (i in inlineTileSpecs.indices) {
+                        val spec = inlineTileSpecs[i]
+                        val lBmp = loadedTiles[spec.labelUrl]
+                        if (lBmp != null) {
+                            val dstOffset = IntOffset(
+                                (centerTileLeft + spec.dx * tilePx).roundToInt(),
+                                (centerTileTop + spec.dy * tilePx).roundToInt()
+                            )
+                            drawImage(
+                                image = lBmp,
+                                dstOffset = dstOffset,
+                                dstSize = tileIntSize,
+                                alpha = 0.92f
+                            )
                         }
                     }
 
@@ -873,6 +915,20 @@ fun RainRadarCard(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
+                val sliderInteractionSource = remember { MutableInteractionSource() }
+                LaunchedEffect(sliderInteractionSource) {
+                    sliderInteractionSource.interactions.collect { interaction ->
+                        when (interaction) {
+                            is DragInteraction.Start -> latestOnInteractionChange(true)
+                            is DragInteraction.Stop,
+                            is DragInteraction.Cancel -> latestOnInteractionChange(false)
+                        }
+                    }
+                }
+                DisposableEffect(Unit) {
+                    onDispose { latestOnInteractionChange(false) }
+                }
+
                 Slider(
                     value = frameIndex.toFloat().coerceIn(0f, (frameCount - 1).coerceAtLeast(0).toFloat()),
                     onValueChange = { newVal ->
@@ -883,6 +939,7 @@ fun RainRadarCard(
                     onValueChangeFinished = {
                         latestOnInteractionChange(false)
                     },
+                    interactionSource = sliderInteractionSource,
                     valueRange = 0f..(frameCount - 1).coerceAtLeast(1).toFloat(),
                     steps = (frameCount - 2).coerceAtLeast(0),
                     colors = SliderDefaults.colors(
@@ -951,18 +1008,7 @@ fun RainRadarCard(
                         .weight(1f)
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color(0xFF7DD3FC), // Bruine (Universal Blue)
-                                    Color(0xFF0EA5E9), // Pluie faible
-                                    Color(0xFF2563EB), // Modérée
-                                    Color(0xFFFACC15), // Forte
-                                    Color(0xFFEF4444), // Orage / Grêle
-                                    Color(0xFFC026D3)  // Grêle sévère / Neige (snow=1)
-                                )
-                            )
-                        )
+                        .background(RADAR_INTENSITY_BRUSH)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
@@ -1168,10 +1214,11 @@ private fun FullscreenRainRadarDialog(
                     val (newCtx, newCty, newFrac) = RainViewerService.tileCenterAndFraction(city.latitude, city.longitude, clampedNew)
                     val deltaX = newGlobalX - (newCtx + newFrac.first)
                     val deltaY = newGlobalY - (newCty + newFrac.second)
+                    val maxTileY = (1 shl clampedNew) - 1
                     var nextShiftX = round(deltaX).toInt()
-                    var nextShiftY = round(deltaY).toInt()
+                    var nextShiftY = round(deltaY).toInt().coerceIn(-newCty, maxTileY - newCty)
                     var nextPanX = ((nextShiftX - deltaX) * tilePx).toFloat()
-                    var nextPanY = ((nextShiftY - deltaY) * tilePx).toFloat()
+                    var nextPanY = ((nextShiftY - deltaY) * tilePx).toFloat().coerceIn(-tilePx * 0.5f, tilePx * 0.5f)
                     if (!RainViewerService.isValidTileY(newCty + nextShiftY - 1, clampedNew) && nextPanY > tilePx * 0.5f) {
                         nextPanY = tilePx * 0.5f
                     }
@@ -1284,6 +1331,35 @@ private fun FullscreenRainRadarDialog(
                             }
                         }
                 ) {
+                    val fsTileSpecs = remember(viewCenterX, viewCenterY, fsZoom, ext.isDark, timeline?.host, activeFrame?.path) {
+                        val list = ArrayList<RadarTileDrawSpec>(25)
+                        for (dy in -2..2) {
+                            for (dx in -2..2) {
+                                val ty = viewCenterY + dy
+                                if (!RainViewerService.isValidTileY(ty, fsZoom)) continue
+                                val tx = viewCenterX + dx
+                                val radarUrl = if (timeline != null && activeFrame != null) {
+                                    RainViewerService.buildRadarTileUrl(timeline.host, activeFrame.path, fsZoom, tx, ty)
+                                } else null
+                                list.add(
+                                    RadarTileDrawSpec(
+                                        dx = dx,
+                                        dy = dy,
+                                        tileX = tx,
+                                        tileY = ty,
+                                        baseUrl = RainViewerService.buildBasemapTileUrl(fsZoom, tx, ty, ext.isDark),
+                                        labelUrl = RainViewerService.buildBasemapLabelsTileUrl(fsZoom, tx, ty, ext.isDark),
+                                        radarUrl = radarUrl
+                                    )
+                                )
+                            }
+                        }
+                        list
+                    }
+                    val fsCropCacheW = remember(fsTileSpecs) { IntArray(fsTileSpecs.size) }
+                    val fsCropCacheH = remember(fsTileSpecs) { IntArray(fsTileSpecs.size) }
+                    val fsCropCache = remember(fsTileSpecs) { arrayOfNulls<RadarSubTileCrop>(fsTileSpecs.size) }
+
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val tileIntSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1)
                         val anchorX = size.width / 2f + fsPanX
@@ -1291,68 +1367,57 @@ private fun FullscreenRainRadarDialog(
                         val viewTileLeft = anchorX - (fracX * tilePx).toFloat()
                         val viewTileTop = anchorY - (fracY * tilePx).toFloat()
 
-                        for (dy in -2..2) {
-                            for (dx in -2..2) {
-                                val ty = viewCenterY + dy
-                                if (!RainViewerService.isValidTileY(ty, fsZoom)) continue
-                                val baseUrl = RainViewerService.buildBasemapTileUrl(fsZoom, viewCenterX + dx, ty, ext.isDark)
-                                fsTiles[baseUrl]?.let { bmp ->
-                                    drawImage(
-                                        image = bmp,
-                                        dstOffset = IntOffset((viewTileLeft + dx * tilePx).roundToInt(), (viewTileTop + dy * tilePx).roundToInt()),
-                                        dstSize = tileIntSize
-                                    )
-                                }
+                        for (i in fsTileSpecs.indices) {
+                            val spec = fsTileSpecs[i]
+                            fsTiles[spec.baseUrl]?.let { bmp ->
+                                drawImage(
+                                    image = bmp,
+                                    dstOffset = IntOffset((viewTileLeft + spec.dx * tilePx).roundToInt(), (viewTileTop + spec.dy * tilePx).roundToInt()),
+                                    dstSize = tileIntSize
+                                )
                             }
                         }
 
                         if (timeline != null && activeFrame != null) {
-                            for (dy in -2..2) {
-                                for (dx in -2..2) {
-                                    val ty = viewCenterY + dy
-                                    if (!RainViewerService.isValidTileY(ty, fsZoom)) continue
-                                    val radarUrl = RainViewerService.buildRadarTileUrl(
-                                        timeline.host,
-                                        activeFrame.path,
-                                        fsZoom,
-                                        viewCenterX + dx,
-                                        ty
-                                    )
-                                    fsTiles[radarUrl]?.let { rBmp ->
-                                        val crop = RainViewerService.computeRadarSubTileCrop(
-                                            tileX = viewCenterX + dx,
-                                            tileY = ty,
+                            for (i in fsTileSpecs.indices) {
+                                val spec = fsTileSpecs[i]
+                                val radarUrl = spec.radarUrl ?: continue
+                                fsTiles[radarUrl]?.let { rBmp ->
+                                    var crop = fsCropCache[i]
+                                    if (crop == null || fsCropCacheW[i] != rBmp.width || fsCropCacheH[i] != rBmp.height) {
+                                        crop = RainViewerService.computeRadarSubTileCrop(
+                                            tileX = spec.tileX,
+                                            tileY = spec.tileY,
                                             zoom = fsZoom,
                                             imageWidth = rBmp.width,
                                             imageHeight = rBmp.height
                                         )
-                                        drawImage(
-                                            image = rBmp,
-                                            srcOffset = IntOffset(crop.left, crop.top),
-                                            srcSize = IntSize(crop.width, crop.height),
-                                            dstOffset = IntOffset((viewTileLeft + dx * tilePx).roundToInt(), (viewTileTop + dy * tilePx).roundToInt()),
-                                            dstSize = tileIntSize,
-                                            alpha = 0.78f,
-                                            filterQuality = FilterQuality.Medium
-                                        )
+                                        fsCropCache[i] = crop
+                                        fsCropCacheW[i] = rBmp.width
+                                        fsCropCacheH[i] = rBmp.height
                                     }
+                                    drawImage(
+                                        image = rBmp,
+                                        srcOffset = IntOffset(crop.left, crop.top),
+                                        srcSize = IntSize(crop.width, crop.height),
+                                        dstOffset = IntOffset((viewTileLeft + spec.dx * tilePx).roundToInt(), (viewTileTop + spec.dy * tilePx).roundToInt()),
+                                        dstSize = tileIntSize,
+                                        alpha = 0.78f,
+                                        filterQuality = FilterQuality.Medium
+                                    )
                                 }
                             }
                         }
 
-                        for (dy in -2..2) {
-                            for (dx in -2..2) {
-                                val ty = viewCenterY + dy
-                                if (!RainViewerService.isValidTileY(ty, fsZoom)) continue
-                                val labelUrl = RainViewerService.buildBasemapLabelsTileUrl(fsZoom, viewCenterX + dx, ty, ext.isDark)
-                                fsTiles[labelUrl]?.let { lBmp ->
-                                    drawImage(
-                                        image = lBmp,
-                                        dstOffset = IntOffset((viewTileLeft + dx * tilePx).roundToInt(), (viewTileTop + dy * tilePx).roundToInt()),
-                                        dstSize = tileIntSize,
-                                        alpha = 0.92f
-                                    )
-                                }
+                        for (i in fsTileSpecs.indices) {
+                            val spec = fsTileSpecs[i]
+                            fsTiles[spec.labelUrl]?.let { lBmp ->
+                                drawImage(
+                                    image = lBmp,
+                                    dstOffset = IntOffset((viewTileLeft + spec.dx * tilePx).roundToInt(), (viewTileTop + spec.dy * tilePx).roundToInt()),
+                                    dstSize = tileIntSize,
+                                    alpha = 0.92f
+                                )
                             }
                         }
 
@@ -1610,18 +1675,7 @@ private fun FullscreenRainRadarDialog(
                                 .weight(1f)
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color(0xFF7DD3FC),
-                                            Color(0xFF0EA5E9),
-                                            Color(0xFF2563EB),
-                                            Color(0xFFFACC15),
-                                            Color(0xFFEF4444),
-                                            Color(0xFFC026D3)
-                                        )
-                                    )
-                                )
+                                .background(RADAR_INTENSITY_BRUSH)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(

@@ -144,7 +144,10 @@ data class CompleteNightSkyReport(
     val twilights: SolarTwilightInfo,
     val twilightSummary: String,
     val meteorShowerSummary: String,
-    val sourcesLines: List<String>
+    val sourcesLines: List<String>,
+    val isMidnightSunTonight: Boolean = false,
+    val isAuroraProbable: Boolean = false,
+    val isAuroraPhoto: Boolean = false
 )
 
 object NightSkyAstronomyEngine {
@@ -1453,7 +1456,10 @@ object NightSkyAstronomyEngine {
             twilights = twilights,
             twilightSummary = twilightSummary,
             meteorShowerSummary = meteorSummary,
-            sourcesLines = sourcesLines
+            sourcesLines = sourcesLines,
+            isMidnightSunTonight = isMidnightSunTonight,
+            isAuroraProbable = isAuroraProbable,
+            isAuroraPhoto = isAuroraPhoto
         )
     }
 

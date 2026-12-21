@@ -152,13 +152,15 @@ fun WeatherCurvesCard(
     }
 
     val stats = remember(data24h) {
+        val validTemps = data24h.map { it.temperature }.filter { it.isFinite() }
+        val validRain = data24h.take(24).map { it.precipitationAmount }.filter { it.isFinite() }
         CurveStatsSummary(
-            minTemp = data24h.minOfOrNull { it.temperature } ?: 0.0,
-            maxTemp = data24h.maxOfOrNull { it.temperature } ?: 25.0,
+            minTemp = validTemps.minOrNull() ?: 0.0,
+            maxTemp = validTemps.maxOrNull() ?: 25.0,
             minHumidity = data24h.minOfOrNull { it.humidity } ?: 40,
             maxHumidity = data24h.maxOfOrNull { it.humidity } ?: 95,
             maxPrecipProb = data24h.maxOfOrNull { it.precipitationProbability } ?: 0,
-            totalRain = data24h.take(24).sumOf { it.precipitationAmount }
+            totalRain = validRain.sum()
         )
     }
     val minTemp = stats.minTemp
@@ -783,7 +785,8 @@ fun WeatherCurvesCard(
                             fun getX(i: Int): Float = padLeft + i * stepX
 
                             fun getTempY(temp: Double): Float {
-                                val normalized = ((temp - axisMinTemp) / axisTempRange).toFloat().coerceIn(0f, 1f)
+                                val safeTemp = if (temp.isFinite()) temp else axisCenterTemp
+                                val normalized = ((safeTemp - axisMinTemp) / axisTempRange).toFloat().coerceIn(0f, 1f)
                                 return padTop + innerH * (1f - normalized)
                             }
 
@@ -959,9 +962,18 @@ fun WeatherCurvesCard(
                                     }
                                 }
 
-                                // 6. Time axis ticks (strictly every 4 hours: 0, 4, 8, 12, 16, 20, 24)
+                                // 6. Time axis ticks (aligned with bottom xLabelIndices including final point if < 25)
                                 for (idx in 0 until count step 4) {
                                     val x = getX(idx)
+                                    drawLine(
+                                        color = tickLineColor,
+                                        start = Offset(x, baselineY),
+                                        end = Offset(x, baselineY + tickLen),
+                                        strokeWidth = tickStrokeW
+                                    )
+                                }
+                                if (count > 1 && (count - 1) % 4 != 0) {
+                                    val x = getX(count - 1)
                                     drawLine(
                                         color = tickLineColor,
                                         start = Offset(x, baselineY),
@@ -995,6 +1007,9 @@ fun WeatherCurvesCard(
                             val haloDotR = 8.5.dp.toPx()
                             val outerDotR = 5.dp.toPx()
                             val innerDotR = 3.5.dp.toPx()
+                            val tempHaloColor = tempCurveColor.copy(alpha = 0.25f)
+                            val humidityHaloColor = HUMIDITY_COLOR.copy(alpha = 0.25f)
+                            val rainHaloColor = RAIN_BAR_COLOR.copy(alpha = 0.25f)
 
                             onDrawBehind {
                                 val activeIdx = selectedIndex
@@ -1014,10 +1029,12 @@ fun WeatherCurvesCard(
                                     )
 
                                     if (selectedMode == CurveMode.TEMPERATURE || selectedMode == CurveMode.COMBINED) {
-                                        val interpT = data24h[i0].temperature + (data24h[i1].temperature - data24h[i0].temperature) * frac
+                                        val t0 = data24h[i0].temperature.let { if (it.isFinite()) it else axisCenterTemp }
+                                        val t1 = data24h[i1].temperature.let { if (it.isFinite()) it else axisCenterTemp }
+                                        val interpT = t0 + (t1 - t0) * frac
                                         val normT = ((interpT - axisMinTemp) / axisTempRange).toFloat().coerceIn(0f, 1f)
                                         val ptY = padTop + innerH * (1f - normT)
-                                        drawCircle(color = tempCurveColor.copy(alpha = 0.25f), radius = haloDotR, center = Offset(exactX, ptY))
+                                        drawCircle(color = tempHaloColor, radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = tempCurveColor, radius = innerDotR, center = Offset(exactX, ptY))
                                     }
@@ -1025,7 +1042,7 @@ fun WeatherCurvesCard(
                                         val interpH = data24h[i0].humidity + (data24h[i1].humidity - data24h[i0].humidity) * frac
                                         val normH = (interpH / 100f).coerceIn(0f, 1f)
                                         val ptY = padTop + innerH * (1f - normH)
-                                        drawCircle(color = HUMIDITY_COLOR.copy(alpha = 0.25f), radius = haloDotR, center = Offset(exactX, ptY))
+                                        drawCircle(color = humidityHaloColor, radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = HUMIDITY_COLOR, radius = innerDotR, center = Offset(exactX, ptY))
                                     }
@@ -1033,7 +1050,7 @@ fun WeatherCurvesCard(
                                         val interpP = data24h[i0].precipitationProbability + (data24h[i1].precipitationProbability - data24h[i0].precipitationProbability) * frac
                                         val normP = (interpP / 100f).coerceIn(0f, 1f)
                                         val ptY = padTop + innerH * (1f - normP)
-                                        drawCircle(color = RAIN_BAR_COLOR.copy(alpha = 0.25f), radius = haloDotR, center = Offset(exactX, ptY))
+                                        drawCircle(color = rainHaloColor, radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = RAIN_BAR_COLOR, radius = innerDotR, center = Offset(exactX, ptY))
                                     }
@@ -1183,12 +1200,16 @@ private fun MetricHighlight(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
         )
         Text(
             text = value,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = accent
+            color = accent,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
