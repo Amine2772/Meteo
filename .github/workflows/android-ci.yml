@@ -42,7 +42,7 @@ jobs:
           fi
           echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.0"
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew

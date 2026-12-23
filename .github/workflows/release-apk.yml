@@ -41,7 +41,7 @@ jobs:
             SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1)"
           fi
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.0"
 
       - name: Decode release keystore outside workspace
         env:
