@@ -28,6 +28,29 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.9.2",
+            buildNumber = 35,
+            releaseDate = "23 Décembre 2026",
+            releaseDateEn = "December 23, 2026",
+            title = "Audit Complet v5 : Fiabilité Données, Sécurité RGPD, UX/A11Y & Perf AGSL",
+            titleEn = "Full Audit v5: Data Truth, GDPR Security, UX/A11Y & AGSL Perf",
+            isMajor = false,
+            changes = listOf(
+                "🔴 [ALERTES & DONNÉES] Isolation stricte du niveau officiel Météo-France (zéro escalade locale), suppression du repli UV max et invalidation cache diurne, préservation du cumul horaire (15 min vs 60 min), protection des codes critiques ECMWF (verglas/neige/orage) et neige sous 0,5 °C.",
+                "🌙 [ASTRO & VENT] Jour polaire géré proprement (0/10, indisponible), visibilité gardée par disponibilité réelle, sonde plateau Esches vérifiée, direction du vent synchronisée au cache horaire (N/D si absente) et inversion widget limitée à la nuit sèche.",
+                "🛡️ [STABILITÉ & RGPD] Helper runSuspendCatching (le worker ne désactive plus le widget), atomicité onLanguageChanged, AudioTrack hors Main Thread, client HTTP no-store sans cache disque pour le GPS (arrondi 3 décimales), liste blanche stricte GitHub Releases et network_security_config.xml.",
+                "♿ [UX, A11Y & CLAIR] Suppression du double clic dans la barre supérieure, sémantique Role.Tab sur les onglets, contrastes mode Clair renforcés (widget vigilance, CheckCircle, Switch), Hero adaptatif fontScale et replay onboarding annulable au bouton Retour.",
+                "⚡ [PERF AGSL & LTPO] Shader volumétrique optimisé (fBm 3/2 octaves + garde atan), cadence ~30 FPS sur scènes calmes pour économiser les écrans LTPO (pluie/neige/orage toujours 120 Hz au scroll) et nettoyage du code mort."
+            ),
+            changesEn = listOf(
+                "🔴 [ALERTS & DATA] Strict Météo-France official alert level isolation (no local threshold escalation), removed UV daily-max fallback and invalidated stale daytime UV, preserved hourly precipitation totals (15m vs 60m), protected critical ECMWF WMO codes (ice/snow/storm) and snow below 0.5°C.",
+                "🌙 [ASTRO & WIND] Proper polar day handling (0/10, unavailable), visibility guarded by availability, verified Esches plateau probe, wind direction synced from hourly cache (N/A when missing), and widget inversion risk limited to dry nights.",
+                "🛡️ [STABILITY & GDPR] Added runSuspendCatching helper (worker no longer cancels widget updates), atomic onLanguageChanged, off-main-thread AudioTrack silencing, disk-cache-free no-store HTTP client for GPS (3-decimal rounding), strict GitHub Releases URL allowlist, and network_security_config.xml.",
+                "♿ [UX, A11Y & LIGHT] Removed duplicate clickables in top bar, added Role.Tab tab semantics, improved Light-mode contrast (widget warning pill, CheckCircle, Switch), fontScale-resilient Hero sizing, and back-dismissible onboarding replay.",
+                "⚡ [AGSL & LTPO PERF] Optimized volumetric shader (3/2-octave fBm + atan guard), ~30 FPS cadence on calm scenes for LTPO battery savings (rain/snow/storm stay smooth at 120 Hz during scroll), and dead-code cleanup."
+            )
+        ),
+        VersionRelease(
             version = "3.9.1",
             buildNumber = 34,
             releaseDate = "21 Décembre 2026",
