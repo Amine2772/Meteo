@@ -32,7 +32,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
-      - name: Ensure Android SDK platform 36.1 & licenses
+      - name: Ensure Android SDK platform 37 & licenses
         run: |
           set -e
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -41,7 +41,7 @@ jobs:
             SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1)"
           fi
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36.1" || "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37"
 
       - name: Decode release keystore outside workspace
         env:
