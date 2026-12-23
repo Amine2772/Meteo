@@ -68,6 +68,7 @@ import fr.meteomeru.app.ui.components.FooterInfoCard
 import fr.meteomeru.app.ui.components.ForestTrailsCard
 import fr.meteomeru.app.ui.components.HomeComfortCard
 import fr.meteomeru.app.ui.components.HourlyForecastRow
+import fr.meteomeru.app.ui.components.TimeTravelWeatherHelper
 import fr.meteomeru.app.ui.components.MetricsDewVisibilityRow
 import fr.meteomeru.app.ui.components.MetricsPrecipHumidityRow
 import fr.meteomeru.app.ui.components.MetricsWindSection
@@ -96,6 +97,8 @@ internal fun LazyListScope.weatherDashboardItems(
     hasRainNextHourPrecomputed: Boolean? = null,
     isFrenchCityPrecomputed: Boolean? = null,
     isGpsPermissionGranted: Boolean = true,
+    timeTravelHourIndex: Int? = null,
+    onSelectTimeTravelIndex: (Int?) -> Unit = {},
     isPageSettledProvider: () -> Boolean = { true },
     selectedSource: WeatherSource,
     effects3DEnabled: Boolean,
@@ -174,6 +177,18 @@ internal fun LazyListScope.weatherDashboardItems(
 
     val hasRainNextHour = hasRainNextHourPrecomputed
         ?: (modulesConfig.showRainNextHour && RainNextHourAnalyzer.analyze(report.minutely15Rain) != null)
+    val previewSlot = timeTravelHourIndex?.takeIf { it in 1 until report.hourly.size }?.let { report.hourly[it] }
+    val heroConditions = if (previewSlot != null) {
+        TimeTravelWeatherHelper.projectConditions(report.current, previewSlot)
+    } else {
+        report.current
+    }
+    val heroTimeTravelLabel = previewSlot?.let { tr("Prévision ${it.hourLabel}", "Preview ${it.hourLabel}") }
+    val exitTimeTravel: (() -> Unit)? = if (previewSlot != null) {
+        { onSelectTimeTravelIndex(null) }
+    } else {
+        null
+    }
 
     if (isWideLayout) {
         // First Screen Hierarchy: Hero temperature & Smart Briefing lead immediately at the top
@@ -185,7 +200,7 @@ internal fun LazyListScope.weatherDashboardItems(
             ) {
                 Box(modifier = Modifier.weight(1.1f)) {
                     WeatherHeroCard(
-                        current = report.current,
+                        current = heroConditions,
                         todayForecast = report.daily.firstOrNull(),
                         activeSource = report.activeSource,
                         lastUpdated = report.lastUpdated,
@@ -193,6 +208,8 @@ internal fun LazyListScope.weatherDashboardItems(
                         freezeHeroMotion = freezeHeroMotionProvider(),
                         city = city,
                         isGpsPermissionGranted = isGpsPermissionGranted,
+                        timeTravelLabel = heroTimeTravelLabel,
+                        onExitTimeTravel = exitTimeTravel,
                         onRefresh = onRefresh
                     )
                 }
@@ -243,7 +260,7 @@ internal fun LazyListScope.weatherDashboardItems(
         // followed by contextual 15-min rain nowcast, vigilance banner, briefing, and model selector
         item(key = "${city.id}_hero_card", contentType = "hero_card") {
             WeatherHeroCard(
-                current = report.current,
+                current = heroConditions,
                 todayForecast = report.daily.firstOrNull(),
                 activeSource = report.activeSource,
                 lastUpdated = report.lastUpdated,
@@ -251,6 +268,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 freezeHeroMotion = freezeHeroMotionProvider(),
                 city = city,
                 isGpsPermissionGranted = isGpsPermissionGranted,
+                timeTravelLabel = heroTimeTravelLabel,
+                onExitTimeTravel = exitTimeTravel,
                 onRefresh = onRefresh
             )
         }
@@ -296,9 +315,14 @@ internal fun LazyListScope.weatherDashboardItems(
         }
     }
 
-    // Hourly Forecast Carousel (next 24h)
+    // Hourly Forecast Carousel (next 24h) + Interactive Live Time-Travel Scrubber
     item(key = "${city.id}_hourly", contentType = "hourly") {
-        HourlyForecastRow(hourly = report.hourly)
+        HourlyForecastRow(
+            hourly = report.hourly,
+            activeTimeTravelIndex = timeTravelHourIndex,
+            onSelectTimeTravelIndex = onSelectTimeTravelIndex,
+            onInteractionActiveChange = onNestedGestureActiveChange
+        )
     }
 
     // SECTION 1: 24h Interactive Curves + Live Animated Rain Radar + 7-Day Forecast + ERA5 Archive
@@ -316,6 +340,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 city = city,
                 timezoneId = report.timezoneId,
                 isActivePage = isPageSettledProvider(),
+                minutely15Rain = report.minutely15Rain,
+                currentPrecipMm = report.current.precipitation,
                 onInteractionActiveChange = onNestedGestureActiveChange
             )
         }

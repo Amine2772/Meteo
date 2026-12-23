@@ -18,6 +18,11 @@ import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.tan
 
+enum class RadarMapLayer {
+    RAIN_RADAR,
+    SATELLITE_IR
+}
+
 @Immutable
 data class RainRadarFrame(
     val timestampSec: Long,
@@ -77,9 +82,73 @@ object RainViewerService {
     // Basemap & labels support sharp high-detail zooms up to MAX_MAP_ZOOM (11) with sub-tile radar overzooming.
     const val MIN_RADAR_ZOOM = 5
     const val MAX_RADAR_ZOOM = 7
+    const val MAX_SATELLITE_ZOOM = 8
     const val DEFAULT_MAP_ZOOM = 9
     const val MAX_MAP_ZOOM = 11
     const val RADAR_COLOR_SCHEME_UNIVERSAL_BLUE = 2
+
+    private const val WEB_MERCATOR_ORIGIN_SHIFT = 20037508.342789244
+
+    /**
+     * Converts Slippy Map Web Mercator tile coordinates (z, x, y) into an EPSG:3857 WMS bbox string.
+     */
+    internal fun tileToMercatorBbox(z: Int, x: Int, y: Int): String {
+        val n = 2.0.pow(z)
+        val tileSpan = (2.0 * WEB_MERCATOR_ORIGIN_SHIFT) / n
+        val minX = -WEB_MERCATOR_ORIGIN_SHIFT + x * tileSpan
+        val maxX = minX + tileSpan
+        val maxY = WEB_MERCATOR_ORIGIN_SHIFT - y * tileSpan
+        val minY = maxY - tileSpan
+        return String.format(java.util.Locale.US, "%.2f,%.2f,%.2f,%.2f", minX, minY, maxX, maxY)
+    }
+
+    /**
+     * True when coordinates fall within EUMETSAT Meteosat FDK disk (Europe, UK, Africa, Atlantic).
+     */
+    fun isWithinEumetsatCoverage(latitude: Double, longitude: Double): Boolean =
+        latitude in -65.0..65.0 && longitude in -65.0..65.0
+
+    /**
+     * Returns a free, keyless live satellite cloud/imagery tile URL:
+     * - EUMETSAT Meteosat IR 10.8 µm transparent cloud overlay across Europe/Africa/Atlantic.
+     * - NASA GIBS MODIS Terra true-color satellite tiles everywhere else worldwide.
+     */
+    fun buildSatelliteCloudTileUrl(z: Int, x: Int, y: Int, latitude: Double, longitude: Double): String =
+        if (isWithinEumetsatCoverage(latitude, longitude)) {
+            val bbox = tileToMercatorBbox(z, x, y)
+            "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&request=GetMap&layers=msg_fes:ir108&styles=&bbox=$bbox&width=256&height=256&srs=EPSG:3857&format=image/png&transparent=true"
+        } else {
+            val safeZ = z.coerceIn(1, 9)
+            "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/$safeZ/$y/$x.jpg"
+        }
+
+    fun buildSatelliteTileUrlForMapZoom(mapZoom: Int, tileX: Int, tileY: Int, latitude: Double, longitude: Double): String {
+        val satZoom = mapZoom.coerceIn(MIN_RADAR_ZOOM, MAX_SATELLITE_ZOOM)
+        val shift = (mapZoom - satZoom).coerceAtLeast(0)
+        return buildSatelliteCloudTileUrl(satZoom, tileX shr shift, tileY shr shift, latitude, longitude)
+    }
+
+    fun computeSatelliteSubTileCrop(
+        tileX: Int,
+        tileY: Int,
+        mapZoom: Int,
+        imageWidth: Int,
+        imageHeight: Int
+    ): RadarSubTileCrop {
+        val satZoom = mapZoom.coerceIn(MIN_RADAR_ZOOM, MAX_SATELLITE_ZOOM)
+        val shift = (mapZoom - satZoom).coerceAtLeast(0)
+        if (shift == 0) return RadarSubTileCrop(0, 0, imageWidth, imageHeight)
+        val factor = 1 shl shift
+        val mask = factor - 1
+        val subW = (imageWidth / factor).coerceAtLeast(1)
+        val subH = (imageHeight / factor).coerceAtLeast(1)
+        return RadarSubTileCrop(
+            left = ((tileX and mask) * subW).coerceIn(0, (imageWidth - subW).coerceAtLeast(0)),
+            top = ((tileY and mask) * subH).coerceIn(0, (imageHeight - subH).coerceAtLeast(0)),
+            width = subW,
+            height = subH
+        )
+    }
 
     /**
      * Computes the next zoom level on double-tap: zooms in by +1 up to [MAX_MAP_ZOOM],

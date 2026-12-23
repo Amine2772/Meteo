@@ -131,6 +131,8 @@ fun WeatherHeroCard(
     freezeHeroMotion: Boolean = false,
     city: CityLocation = CityLocation.MERU,
     isGpsPermissionGranted: Boolean = true,
+    timeTravelLabel: String? = null,
+    onExitTimeTravel: (() -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -318,33 +320,59 @@ fun WeatherHeroCard(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    // Model Badge (never wraps or squishes)
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ext.accentCyan.copy(alpha = 0.16f))
-                            .border(1.dp, ext.accentCyan.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Sensors,
-                                contentDescription = tr("Modèle météo", "Weather model"),
-                                tint = ext.accentCyan,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
+                    // Time-Travel Preview Pill or Model Badge
+                    if (timeTravelLabel != null && onExitTimeTravel != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ext.accentCyan.copy(alpha = 0.24f))
+                                .border(1.2.dp, ext.accentCyan.copy(alpha = 0.80f), RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onExitTimeTravel()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .testTag("hero_time_travel_badge")
+                        ) {
                             Text(
-                                text = activeSource.localizedShortName(),
+                                text = "⏱ $timeTravelLabel • ↺",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp,
-                                    letterSpacing = 0.3.sp
+                                    fontSize = 10.5.sp
                                 ),
                                 color = ext.accentCyan,
                                 maxLines = 1,
                                 softWrap = false
                             )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ext.accentCyan.copy(alpha = 0.16f))
+                                .border(1.dp, ext.accentCyan.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Sensors,
+                                    contentDescription = tr("Modèle météo", "Weather model"),
+                                    tint = ext.accentCyan,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = activeSource.localizedShortName(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        letterSpacing = 0.3.sp
+                                    ),
+                                    color = ext.accentCyan,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }

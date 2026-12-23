@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,10 +31,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,10 +47,23 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntSize
+import fr.meteomeru.app.data.model.CurrentConditions
+import fr.meteomeru.app.ui.util.LiquidGlassDragMath
+import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.round
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,13 +100,44 @@ object HourlyForecastHelper {
     }
 }
 
+/**
+ * Pure projection engine for the interactive "Voyage dans le Temps" (Time-Travel) preview.
+ * Morphs [CurrentConditions] (and therefore the Hero card + full-screen AGSL 3D sky) to match
+ * any scrubbed hourly slot with zero extra network calls.
+ */
+object TimeTravelWeatherHelper {
+    fun projectConditions(base: CurrentConditions, slot: HourlyForecast): CurrentConditions {
+        val vaporPressure = (slot.humidity / 100.0) * 6.105 *
+            exp(17.27 * slot.temperature / (237.7 + slot.temperature))
+        val apparent = round((slot.temperature + 0.33 * vaporPressure - 0.70 * (slot.windSpeed / 3.6) - 4.0) * 10.0) / 10.0
+        return base.copy(
+            temperature = slot.temperature,
+            apparentTemperature = apparent,
+            humidity = slot.humidity,
+            windSpeed = slot.windSpeed,
+            windGusts = maxOf(slot.windSpeed, slot.windGusts),
+            precipitation = slot.precipitationAmount,
+            weatherCode = slot.weatherCode,
+            surfacePressure = slot.surfacePressure,
+            isDay = slot.isDay,
+            timeFormatted = slot.timeFormatted,
+            dewPoint = slot.dewPoint ?: base.dewPoint
+        )
+    }
+}
+
 @Composable
 fun HourlyForecastRow(
     hourly: List<HourlyForecast>,
+    activeTimeTravelIndex: Int? = null,
+    onSelectTimeTravelIndex: (Int?) -> Unit = {},
+    onInteractionActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
     val rowListState = rememberLazyListState()
+    val latestOnSelectTimeTravel by rememberUpdatedState(onSelectTimeTravelIndex)
+    val latestOnInteractionChange by rememberUpdatedState(onInteractionActiveChange)
 
     val hourlyItems = remember(hourly) {
         if (hourly.size <= 24) hourly else hourly.take(24)
@@ -101,6 +152,19 @@ fun HourlyForecastRow(
     }
 
     var selectedSlotKey by remember(firstTimeKey) { mutableStateOf<String?>(null) }
+    LaunchedEffect(activeTimeTravelIndex, hourlyItems) {
+        if (activeTimeTravelIndex == null) {
+            // Only clear detail strip if it was synced externally to live
+        } else if (activeTimeTravelIndex in hourlyItems.indices) {
+            val targetKey = "${hourlyItems[activeTimeTravelIndex].timeFormatted}_$activeTimeTravelIndex"
+            if (selectedSlotKey != targetKey) {
+                selectedSlotKey = targetKey
+            }
+            if (activeTimeTravelIndex > 0) {
+                runCatching { rowListState.animateScrollToItem((activeTimeTravelIndex - 1).coerceAtLeast(0)) }
+            }
+        }
+    }
     val selectedEntry = remember(hourlyItems, selectedSlotKey) {
         val key = selectedSlotKey ?: return@remember null
         val idx = hourlyItems.indices.firstOrNull { i -> "${hourlyItems[i].timeFormatted}_$i" == key } ?: -1
@@ -172,11 +236,35 @@ fun HourlyForecastRow(
                     cardWidth = cardWidth,
                     onClick = {
                         PremiumHaptics.tick(view)
-                        selectedSlotKey = if (isSelected) null else slotKey
+                        if (isSelected || index == 0) {
+                            selectedSlotKey = if (isSelected) null else slotKey
+                            latestOnSelectTimeTravel(null)
+                        } else {
+                            selectedSlotKey = slotKey
+                            latestOnSelectTimeTravel(index)
+                        }
                     },
                     modifier = Modifier.testTag("hourly_card_${item.hourLabel}")
                 )
             }
+        }
+
+        // Interactive Apple iOS 26 Liquid Glass Time-Travel Scrubber (scrub sky + Hero live across 24h)
+        if (hourlyItems.size >= 4) {
+            Spacer(modifier = Modifier.height(8.dp))
+            TimeTravelLiquidScrubber(
+                hourlyItems = hourlyItems,
+                activeIndex = (activeTimeTravelIndex ?: 0).coerceIn(0, hourlyItems.lastIndex),
+                onScrubIndex = { idx ->
+                    if (idx <= 0) {
+                        latestOnSelectTimeTravel(null)
+                    } else {
+                        selectedSlotKey = "${hourlyItems[idx].timeFormatted}_$idx"
+                        latestOnSelectTimeTravel(idx)
+                    }
+                },
+                onInteractionChange = latestOnInteractionChange
+            )
         }
 
         AnimatedVisibility(
@@ -195,10 +283,288 @@ fun HourlyForecastRow(
                     onClose = {
                         PremiumHaptics.tick(view)
                         selectedSlotKey = null
+                        latestOnSelectTimeTravel(null)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+    }
+}
+
+@Composable
+private fun TimeTravelLiquidScrubber(
+    hourlyItems: List<HourlyForecast>,
+    activeIndex: Int,
+    onScrubIndex: (Int) -> Unit,
+    onInteractionChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val animationsAllowed = rememberAreAnimationsAllowed()
+    val density = LocalDensity.current
+
+    val count = hourlyItems.size
+    val safeActive = activeIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
+    val latestOnScrub by rememberUpdatedState(onScrubIndex)
+    val latestOnInteraction by rememberUpdatedState(onInteractionChange)
+
+    var trackSize by remember { mutableStateOf(IntSize.Zero) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var lastHapticIdx by remember { mutableIntStateOf(safeActive) }
+
+    val thumbPos = remember { Animatable(safeActive.toFloat()) }
+    val thumbLift = remember { Animatable(0f) }
+
+    LaunchedEffect(safeActive, isScrubbing, animationsAllowed) {
+        if (!isScrubbing) {
+            if (!animationsAllowed) {
+                thumbPos.snapTo(safeActive.toFloat())
+            } else if (abs(thumbPos.value - safeActive.toFloat()) > 0.01f) {
+                thumbPos.animateTo(safeActive.toFloat(), IosMotion.LiquidMorphSpring)
+            }
+        }
+    }
+
+    val trackBg = ext.subtleSurface
+    val trackBorder = ext.cardBorder
+    val accent = ext.accentCyan
+    val isDark = ext.isDark
+    val padPx = with(density) { 4.dp.toPx() }
+    val thumbWidthPx = with(density) { 54.dp.toPx() }
+
+    val displaySlot = hourlyItems.getOrNull(safeActive)
+    val displayLabel = if (safeActive == 0) {
+        tr("Direct", "Live")
+    } else {
+        displaySlot?.hourLabel ?: ""
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("time_travel_scrubber")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .onSizeChanged { trackSize = it }
+                .pointerInput(count, padPx, thumbWidthPx, animationsAllowed) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val usableW = (trackSize.width - 2f * padPx - thumbWidthPx).coerceAtLeast(1f)
+                        fun xToIdx(x: Float): Float {
+                            val rel = ((x - padPx - thumbWidthPx * 0.5f) / usableW).coerceIn(0f, 1f)
+                            return rel * (count - 1).coerceAtLeast(1)
+                        }
+
+                        val downX = down.position.x
+                        val downY = down.position.y
+                        var engaged = false
+                        var abortedVert = false
+                        lastHapticIdx = safeActive
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                if (change == null || !change.pressed) break
+                                val dx = change.position.x - downX
+                                val dy = change.position.y - downY
+                                if (!engaged) {
+                                    if (abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.15f) {
+                                        abortedVert = true
+                                        break
+                                    }
+                                    if (abs(dx) > touchSlop * 0.35f) {
+                                        engaged = true
+                                        isScrubbing = true
+                                        latestOnInteraction(true)
+                                        if (animationsAllowed) {
+                                            scope.launch { thumbLift.animateTo(1f, IosMotion.PressInSpring) }
+                                        } else {
+                                            scope.launch { thumbLift.snapTo(1f) }
+                                        }
+                                    }
+                                }
+                                if (engaged) {
+                                    if (change.positionChange() != Offset.Zero) {
+                                        change.consume()
+                                    }
+                                    val frac = xToIdx(change.position.x)
+                                    val idx = LiquidGlassDragMath.fractionToSlotIndex(frac, count)
+                                    scope.launch { thumbPos.snapTo(frac) }
+                                    if (idx != lastHapticIdx) {
+                                        lastHapticIdx = idx
+                                        PremiumHaptics.tick(view)
+                                        latestOnScrub(idx)
+                                    }
+                                }
+                            }
+                        } finally {
+                            if (!abortedVert) {
+                                val finalIdx = if (engaged) {
+                                    lastHapticIdx.coerceIn(0, count - 1)
+                                } else {
+                                    LiquidGlassDragMath.fractionToSlotIndex(xToIdx(downX), count)
+                                }
+                                if (!engaged) {
+                                    PremiumHaptics.tick(view)
+                                    latestOnScrub(finalIdx)
+                                }
+                                isScrubbing = false
+                                latestOnInteraction(false)
+                                if (animationsAllowed) {
+                                    scope.launch { thumbPos.animateTo(finalIdx.toFloat(), IosMotion.LiquidMorphSpring) }
+                                    scope.launch { thumbLift.animateTo(0f, IosMotion.PressReleaseSpring) }
+                                } else {
+                                    scope.launch { thumbPos.snapTo(finalIdx.toFloat()) }
+                                    scope.launch { thumbLift.snapTo(0f) }
+                                }
+                            } else if (engaged) {
+                                isScrubbing = false
+                                latestOnInteraction(false)
+                                scope.launch { thumbLift.animateTo(0f, IosMotion.PressReleaseSpring) }
+                            }
+                        }
+                    }
+                }
+                .drawWithCache {
+                    val cr = CornerRadius(size.height / 2f)
+                    val strokeW = 1.dp.toPx()
+                    val stroke = Stroke(width = strokeW)
+                    val tickColor = ext.textTertiary.copy(alpha = 0.40f)
+                    val usableW = (size.width - 2f * padPx - thumbWidthPx).coerceAtLeast(1f)
+                    val progressMax = (count - 1).coerceAtLeast(1).toFloat()
+
+                    onDrawBehind {
+                        // Outer glass rail
+                        drawRoundRect(color = trackBg, cornerRadius = cr)
+                        drawRoundRect(
+                            color = trackBorder,
+                            topLeft = Offset(strokeW / 2f, strokeW / 2f),
+                            size = Size((size.width - strokeW).coerceAtLeast(0f), (size.height - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = cr,
+                            style = stroke
+                        )
+
+                        // Subtle 6h landmark ticks
+                        for (tick in listOf(0, 6, 12, 18, 23)) {
+                            if (tick >= count) continue
+                            val tx = padPx + thumbWidthPx * 0.5f + (tick / progressMax) * usableW
+                            drawLine(
+                                color = tickColor,
+                                start = Offset(tx, size.height * 0.34f),
+                                end = Offset(tx, size.height * 0.66f),
+                                strokeWidth = 1.2.dp.toPx()
+                            )
+                        }
+
+                        // Active progress fill
+                        val pos = thumbPos.value.coerceIn(0f, progressMax)
+                        val lift = thumbLift.value.coerceIn(0f, 1f)
+                        val frac = pos / progressMax
+                        val thumbX = padPx + frac * usableW
+
+                        if (frac > 0.01f) {
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(accent.copy(alpha = 0.14f), accent.copy(alpha = 0.38f)),
+                                    startX = padPx,
+                                    endX = thumbX + thumbWidthPx * 0.5f
+                                ),
+                                topLeft = Offset(padPx, padPx),
+                                size = Size((thumbX - padPx + thumbWidthPx * 0.5f).coerceAtLeast(0f), size.height - 2f * padPx),
+                                cornerRadius = cr
+                            )
+                        }
+
+                        // Optical bloom + floating Liquid Glass lens thumb
+                        val bloomH = 4.dp.toPx() * lift
+                        val bloomW = 6.dp.toPx() * lift
+                        val lLeft = (thumbX - bloomW * 0.5f).coerceIn(1f, (size.width - thumbWidthPx - bloomW - 1f).coerceAtLeast(1f))
+                        val lTop = padPx - bloomH * 0.5f
+                        val lW = thumbWidthPx + bloomW
+                        val lH = (size.height - 2f * padPx) + bloomH
+                        val lCr = CornerRadius(lH / 2f)
+
+                        if (lift > 0.01f) {
+                            drawRoundRect(
+                                color = accent.copy(alpha = (if (isDark) 0.25f else 0.18f) * lift),
+                                topLeft = Offset(lLeft - 3.dp.toPx() * lift, lTop - 2.dp.toPx() * lift),
+                                size = Size(lW + 6.dp.toPx() * lift, lH + 4.dp.toPx() * lift),
+                                cornerRadius = CornerRadius(lH / 2f + 3.dp.toPx() * lift)
+                            )
+                        }
+                        drawRoundRect(
+                            color = if (isDark) Color(0xE6183D5E) else Color(0xF5E0F2FE),
+                            topLeft = Offset(lLeft, lTop),
+                            size = Size(lW, lH),
+                            cornerRadius = lCr
+                        )
+                        drawRoundRect(
+                            color = accent.copy(alpha = (0.76f + 0.22f * lift).coerceAtMost(1f)),
+                            topLeft = Offset(lLeft + strokeW / 2f, lTop + strokeW / 2f),
+                            size = Size((lW - strokeW).coerceAtLeast(0f), (lH - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = lCr,
+                            style = stroke
+                        )
+                        drawLine(
+                            color = Color.White.copy(alpha = (if (isDark) 0.30f else 0.72f) + 0.20f * lift),
+                            start = Offset(lLeft + 10.dp.toPx(), lTop + strokeW * 1.15f),
+                            end = Offset((lLeft + lW - 10.dp.toPx()).coerceAtLeast(lLeft + 10.dp.toPx()), lTop + strokeW * 1.15f),
+                            strokeWidth = strokeW
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "⏱ $displayLabel",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (safeActive > 0) accent else ext.textSecondary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = tr("Glisser pour voyager dans le ciel (24h)", "Slide to preview sky & weather (24h)"),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = ext.textTertiary
+            )
+            if (safeActive > 0) {
+                Text(
+                    text = tr("↺ Direct", "↺ Live"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            PremiumHaptics.snap(view)
+                            latestOnScrub(0)
+                        }
+                        .padding(horizontal = 4.dp)
                 )
             }
         }

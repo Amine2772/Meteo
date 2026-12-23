@@ -485,6 +485,20 @@ fun WeatherScreen(
     // never rebuild sky shaders/gradients mid-swipe.
     val settledBackgroundReport = settledReport?.also { lastValidReportRef[0] = it } ?: backgroundReport
 
+    // Live "Voyage dans le Temps" preview index (auto-resets to null/live on city change)
+    var timeTravelHourIndex by remember(settledCity.id) { mutableStateOf<Int?>(null) }
+    val activeTimeTravelSlot = remember(settledBackgroundReport, timeTravelHourIndex) {
+        val idx = timeTravelHourIndex ?: return@remember null
+        settledBackgroundReport?.hourly?.getOrNull(idx)
+    }
+    val effectiveBackgroundReport = remember(settledBackgroundReport, activeTimeTravelSlot) {
+        val base = settledBackgroundReport ?: return@remember null
+        val slot = activeTimeTravelSlot ?: return@remember base
+        base.copy(
+            current = fr.meteomeru.app.ui.components.TimeTravelWeatherHelper.projectConditions(base.current, slot)
+        )
+    }
+
     // Sync weather soundscape strictly AFTER pager has settled (never mid-swipe, never on vertical scroll)
     LaunchedEffect(
         isFirstFrameSettled,
@@ -577,7 +591,7 @@ fun WeatherScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         AtmosphereBackgroundLayer(
-            displayReport = settledBackgroundReport,
+            displayReport = effectiveBackgroundReport,
             effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
             isScrollOrSwipeActiveProvider = {
                 showSettingsDialog ||
@@ -586,6 +600,48 @@ fun WeatherScreen(
                     showOnboarding
             }
         )
+
+        AnimatedVisibility(
+            visible = activeTimeTravelSlot != null && !showSettingsDialog && !showCityFavoritesDialog && !showOnboarding,
+            enter = fadeIn(animationSpec = tween(180)) +
+                scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
+                slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { it / 2 },
+            exit = fadeOut(animationSpec = tween(140)) +
+                scaleOut(targetScale = 0.90f, animationSpec = tween(140)) +
+                slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 18.dp)
+                .zIndex(98f)
+        ) {
+            val slotLabel = activeTimeTravelSlot?.hourLabel.orEmpty()
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable {
+                        PremiumHaptics.snap(view)
+                        timeTravelHourIndex = null
+                    }
+                    .testTag("time_travel_reset_pill"),
+                shape = RoundedCornerShape(50),
+                color = if (ext.isDark) Color(0xEC0E2942) else Color(0xF5E0F2FE),
+                border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.85f)),
+                tonalElevation = 8.dp
+            ) {
+                Text(
+                    text = "⏱ ${tr("Voyage", "Preview")} $slotLabel  •  ↺ ${tr("Revenir à maintenant", "Back to now")}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    ),
+                    color = ext.accentCyan,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
 
         AnimatedVisibility(
             visible = easterEggToast != null,
@@ -1064,6 +1120,12 @@ fun WeatherScreen(
                                         hasRainNextHourPrecomputed = hasRainNextHour,
                                         isFrenchCityPrecomputed = pageIsFrenchCity,
                                         isGpsPermissionGranted = currentGpsPermissionGranted,
+                                        timeTravelHourIndex = if (pageCity.id == settledCity.id) timeTravelHourIndex else null,
+                                        onSelectTimeTravelIndex = { idx ->
+                                            if (pageCity.id == settledCity.id) {
+                                                timeTravelHourIndex = idx
+                                            }
+                                        },
                                         isPageSettledProvider = pageSettledProvider,
                                         selectedSource = pageSelectedSource,
                                         effects3DEnabled = pageEffects3D,

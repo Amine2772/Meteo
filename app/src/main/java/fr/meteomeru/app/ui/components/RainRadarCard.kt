@@ -82,8 +82,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.api.RadarSubTileCrop
 import fr.meteomeru.app.data.api.RainRadarTimeline
+import fr.meteomeru.app.data.api.RadarMapLayer
 import fr.meteomeru.app.data.api.RainViewerService
 import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.MinutelyRainSlot
+import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.IosLiquidModal
@@ -123,6 +126,54 @@ private val RADAR_INTENSITY_BRUSH = Brush.horizontalGradient(
     )
 )
 
+@androidx.compose.runtime.Immutable
+internal data class RadarArrivalBadge(
+    val label: String,
+    val isWet: Boolean
+)
+
+/**
+ * Computes a concise live rain-arrival probe badge for the active radar location
+ * from Open-Meteo 15-minute precipitation slots and current precipitation.
+ */
+internal fun computeRadarArrivalBadge(
+    minutely15Rain: List<MinutelyRainSlot>,
+    currentPrecipMm: Double
+): RadarArrivalBadge {
+    val wetThreshold = 0.05
+    val window = minutely15Rain.take(8)
+    val firstWetIdx = window.indexOfFirst { it.precipitationMm >= wetThreshold }
+    val lastWetIdx = window.indexOfLast { it.precipitationMm >= wetThreshold }
+    return when {
+        firstWetIdx == 0 && lastWetIdx == window.lastIndex && window.isNotEmpty() -> RadarArrivalBadge(
+            label = AppStrings.tr("Pluie continue sur ta zone", "Continuous rain at your location"),
+            isWet = true
+        )
+        firstWetIdx == 0 -> {
+            val endMin = (lastWetIdx + 1) * 15
+            RadarArrivalBadge(
+                label = AppStrings.tr("Pluie en cours • Accalmie ~$endMin min", "Raining now • Clearing ~$endMin min"),
+                isWet = true
+            )
+        }
+        firstWetIdx > 0 -> {
+            val startMin = firstWetIdx * 15
+            RadarArrivalBadge(
+                label = AppStrings.tr("Pluie dans ~$startMin min ici", "Rain here in ~$startMin min"),
+                isWet = true
+            )
+        }
+        currentPrecipMm >= 0.1 -> RadarArrivalBadge(
+            label = AppStrings.tr("Pluie active sur la zone", "Active rain on your zone"),
+            isWet = true
+        )
+        else -> RadarArrivalBadge(
+            label = AppStrings.tr("Zone sèche (2h)", "Dry zone (2h)"),
+            isWet = false
+        )
+    }
+}
+
 private class RadarTileDrawSpec(
     val dx: Int,
     val dy: Int,
@@ -130,7 +181,8 @@ private class RadarTileDrawSpec(
     val tileY: Int,
     val baseUrl: String,
     val labelUrl: String,
-    val radarUrl: String?
+    val radarUrl: String?,
+    val satelliteUrl: String? = null
 )
 
 @Composable
@@ -138,6 +190,8 @@ fun RainRadarCard(
     city: CityLocation,
     timezoneId: String = "Europe/Paris",
     isActivePage: Boolean = true,
+    minutely15Rain: List<MinutelyRainSlot> = emptyList(),
+    currentPrecipMm: Double = 0.0,
     onInteractionActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -150,6 +204,7 @@ fun RainRadarCard(
     var isLoadingTimeline by remember { mutableStateOf(true) }
     var hasTimelineError by remember { mutableStateOf(false) }
 
+    var selectedLayer by remember { mutableStateOf(RadarMapLayer.RAIN_RADAR) }
     var frameIndex by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(true) }
     var isFastPlayback by remember { mutableStateOf(false) }
@@ -157,6 +212,13 @@ fun RainRadarCard(
     var panOffsetX by remember(city.id) { mutableFloatStateOf(0f) }
     var panOffsetY by remember(city.id) { mutableFloatStateOf(0f) }
     var showFullscreen by remember(city.id) { mutableStateOf(false) }
+    val arrivalBadge = remember(minutely15Rain, currentPrecipMm, AppStrings.isEn) {
+        computeRadarArrivalBadge(minutely15Rain, currentPrecipMm)
+    }
+    val layerOptions = remember { listOf(RadarMapLayer.RAIN_RADAR, RadarMapLayer.SATELLITE_IR) }
+    val isEumetsat = remember(city.latitude, city.longitude) {
+        RainViewerService.isWithinEumetsatCoverage(city.latitude, city.longitude)
+    }
 
     DisposableEffect(city.id) {
         onDispose { latestOnInteractionChange(false) }
@@ -247,7 +309,7 @@ fun RainRadarCard(
     // Preload radar tiles strictly when this page is active & not occluded by fullscreen
     val currentTimeline = timeline
     val activeFrame = currentTimeline?.frames?.getOrNull(frameIndex)
-    LaunchedEffect(isActivePage, showFullscreen, currentTimeline, frameIndex, centerTileX, centerTileY, zoom) {
+    LaunchedEffect(isActivePage, showFullscreen, currentTimeline, frameIndex, centerTileX, centerTileY, zoom, selectedLayer) {
         if (!isActivePage || showFullscreen) return@LaunchedEffect
         val tl = currentTimeline ?: return@LaunchedEffect
         val framesToLoad = buildList {
@@ -274,21 +336,36 @@ fun RainRadarCard(
                 }
             }
         }
+        val satUrls = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+            buildList {
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        val ty = centerTileY + dy
+                        if (RainViewerService.isValidTileY(ty, zoom)) {
+                            add(RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, centerTileX + dx, ty, city.latitude, city.longitude))
+                        }
+                    }
+                }
+            }.distinct()
+        } else emptyList()
         try {
             val loaded = coroutineScope {
                 val sem = Semaphore(6)
-                framesToLoad.flatMap { frame ->
-                    buildList {
-                        for (dy in -1..1) {
-                            for (dx in -1..1) {
-                                val ty = centerTileY + dy
-                                if (RainViewerService.isValidTileY(ty, zoom)) {
-                                    add(RainViewerService.buildRadarTileUrl(tl.host, frame.path, zoom, centerTileX + dx, ty))
+                val radarUrls = if (selectedLayer == RadarMapLayer.RAIN_RADAR) {
+                    framesToLoad.flatMap { frame ->
+                        buildList {
+                            for (dy in -1..1) {
+                                for (dx in -1..1) {
+                                    val ty = centerTileY + dy
+                                    if (RainViewerService.isValidTileY(ty, zoom)) {
+                                        add(RainViewerService.buildRadarTileUrl(tl.host, frame.path, zoom, centerTileX + dx, ty))
+                                    }
                                 }
                             }
                         }
-                    }
-                }.distinct().map { url ->
+                    }.distinct()
+                } else emptyList()
+                (radarUrls + satUrls).map { url ->
                     async {
                         sem.withPermit {
                             val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
@@ -303,8 +380,9 @@ fun RainRadarCard(
             }
         } finally {
             // Always prune distant radar frames even if playback/zoom cancels mid-load
+            val satSet = satUrls.toHashSet()
             loadedTiles.keys.toList().forEach { key ->
-                if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadarKeys) {
+                if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadarKeys && key !in satSet) {
                     loadedTiles.remove(key)
                 }
             }
@@ -548,7 +626,7 @@ fun RainRadarCard(
                     }
                     .testTag("rain_radar_viewport")
             ) {
-                val inlineTileSpecs = remember(centerTileX, centerTileY, zoom, ext.isDark, currentTimeline?.host, activeFrame?.path) {
+                val inlineTileSpecs = remember(centerTileX, centerTileY, zoom, ext.isDark, currentTimeline?.host, activeFrame?.path, selectedLayer, city.latitude, city.longitude) {
                     val list = ArrayList<RadarTileDrawSpec>(9)
                     for (dy in -1..1) {
                         for (dx in -1..1) {
@@ -558,6 +636,9 @@ fun RainRadarCard(
                             val radarUrl = if (currentTimeline != null && activeFrame != null) {
                                 RainViewerService.buildRadarTileUrl(currentTimeline.host, activeFrame.path, zoom, tx, ty)
                             } else null
+                            val satelliteUrl = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+                                RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, tx, ty, city.latitude, city.longitude)
+                            } else null
                             list.add(
                                 RadarTileDrawSpec(
                                     dx = dx,
@@ -566,7 +647,8 @@ fun RainRadarCard(
                                     tileY = ty,
                                     baseUrl = RainViewerService.buildBasemapTileUrl(zoom, tx, ty, ext.isDark),
                                     labelUrl = RainViewerService.buildBasemapLabelsTileUrl(zoom, tx, ty, ext.isDark),
-                                    radarUrl = radarUrl
+                                    radarUrl = radarUrl,
+                                    satelliteUrl = satelliteUrl
                                 )
                             )
                         }
@@ -606,8 +688,36 @@ fun RainRadarCard(
                         }
                     }
 
-                    // 2. Draw RainViewer Precipitation Overlay Tiles
-                    if (currentTimeline != null && activeFrame != null) {
+                    // 2. Draw RainViewer Precipitation OR Live Satellite Cloud Overlay Tiles
+                    if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+                        for (i in inlineTileSpecs.indices) {
+                            val spec = inlineTileSpecs[i]
+                            val satUrl = spec.satelliteUrl ?: continue
+                            val sBmp = loadedTiles[satUrl]
+                            if (sBmp != null) {
+                                val crop = RainViewerService.computeSatelliteSubTileCrop(
+                                    tileX = spec.tileX,
+                                    tileY = spec.tileY,
+                                    mapZoom = zoom,
+                                    imageWidth = sBmp.width,
+                                    imageHeight = sBmp.height
+                                )
+                                val dstOffset = IntOffset(
+                                    (centerTileLeft + spec.dx * tilePx).roundToInt(),
+                                    (centerTileTop + spec.dy * tilePx).roundToInt()
+                                )
+                                drawImage(
+                                    image = sBmp,
+                                    srcOffset = IntOffset(crop.left, crop.top),
+                                    srcSize = IntSize(crop.width, crop.height),
+                                    dstOffset = dstOffset,
+                                    dstSize = tileIntSize,
+                                    alpha = if (isEumetsat) 0.72f else 0.85f,
+                                    filterQuality = FilterQuality.Medium
+                                )
+                            }
+                        }
+                    } else if (currentTimeline != null && activeFrame != null) {
                         for (i in inlineTileSpecs.indices) {
                             val spec = inlineTileSpecs[i]
                             val radarUrl = spec.radarUrl ?: continue
@@ -738,39 +848,67 @@ fun RainRadarCard(
                     }
                 }
 
-                // Top-left City Tag (tap to recenter when panned)
-                Box(
+                // Top-left City Tag + Live Rain Arrival Probe Badge
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 56.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xB8091426))
-                        .border(
-                            0.8.dp,
-                            if (isPanned) accentAmber.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
-                            RoundedCornerShape(8.dp)
-                        )
-                        .clickable(enabled = isPanned) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            panOffsetX = 0f
-                            panOffsetY = 0f
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 56.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = if (isPanned) {
-                            tr("${city.name} • Zoom $zoom • Recentrer", "${city.name} • Zoom $zoom • Recenter")
-                        } else {
-                            "${city.name} • Zoom $zoom"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (isPanned) Color(0xFFFDE68A) else Color.White
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xB8091426))
+                            .border(
+                                0.8.dp,
+                                if (isPanned) accentAmber.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable(enabled = isPanned) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                panOffsetX = 0f
+                                panOffsetY = 0f
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (isPanned) {
+                                tr("${city.name} • Zoom $zoom • Recentrer", "${city.name} • Zoom $zoom • Recenter")
+                            } else {
+                                "${city.name} • Zoom $zoom"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (isPanned) Color(0xFFFDE68A) else Color.White
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC091426))
+                            .border(
+                                0.8.dp,
+                                if (arrivalBadge.isWet) WeatherCyan.copy(alpha = 0.72f) else Color(0xFF10B981).copy(alpha = 0.55f),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("radar_arrival_badge")
+                    ) {
+                        Text(
+                            text = (if (arrivalBadge.isWet) "💧 " else "✓ ") + arrivalBadge.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (arrivalBadge.isWet) Color(0xFF7DD3FC) else Color(0xFF6EE7B7),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 // Bottom-left Fullscreen expand button (cleanly separated from top-left city tag and right-side zoom dock)
@@ -988,33 +1126,81 @@ fun RainRadarCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Precipitation Intensity Legend Strip
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            // Draggable Apple iOS 26 Liquid Glass layer switcher (Rain Radar ↔ Live Satellite IR)
+            LiquidGlassSegmentedBar(
+                items = layerOptions,
+                selectedIndex = layerOptions.indexOf(selectedLayer).coerceAtLeast(0),
+                onSelect = { idx ->
+                    layerOptions.getOrNull(idx)?.let { selectedLayer = it }
+                },
+                cornerRadius = 11.dp,
+                innerCornerRadius = 9.dp,
+                trackPadding = 3.dp,
+                itemSpacing = 4.dp,
+                itemMinHeight = 32.dp,
+                accentColor = accentCyan,
+                onInteractionChange = latestOnInteractionChange,
+                itemTestTag = { _, layer ->
+                    if (layer == RadarMapLayer.RAIN_RADAR) "radar_layer_rain" else "radar_layer_satellite"
+                }
+            ) { _, layer, isHighlighted ->
                 Text(
-                    text = tr("Intensité :", "Intensity:"),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                    color = ext.textSecondary
+                    text = if (layer == RadarMapLayer.RAIN_RADAR) {
+                        tr("💧 Pluie Radar", "💧 Rain Radar")
+                    } else {
+                        tr("🛰 Satellite IR", "🛰 Satellite IR")
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (isHighlighted) accentCyan else ext.textSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(RADAR_INTENSITY_BRUSH)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Layer Legend Strip
+            if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
                 Text(
-                    text = tr("Faible → Orage / Neige", "Light → Storm / Snow"),
+                    text = if (isEumetsat) {
+                        tr("Satellite IR Meteosat (EUMETSAT) • Nuages temps réel", "Meteosat IR Satellite (EUMETSAT) • Live clouds")
+                    } else {
+                        tr("Satellite MODIS Terra (NASA GIBS) • Imagerie temps réel", "MODIS Terra Satellite (NASA GIBS) • Live imagery")
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = ext.textSecondary
                 )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = tr("Intensité :", "Intensity:"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = ext.textSecondary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(RADAR_INTENSITY_BRUSH)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = tr("Faible → Orage / Neige", "Light → Storm / Snow"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = ext.textSecondary
+                    )
+                }
             }
         }
     }
@@ -1028,6 +1214,10 @@ fun RainRadarCard(
             isPlaying = isPlaying,
             isFastPlayback = isFastPlayback,
             initialZoom = zoom,
+            selectedLayer = selectedLayer,
+            arrivalBadge = arrivalBadge,
+            isEumetsat = isEumetsat,
+            onSelectLayer = { selectedLayer = it },
             onFrameIndexChange = {
                 isPlaying = false
                 frameIndex = it
@@ -1058,6 +1248,10 @@ private fun FullscreenRainRadarDialog(
     isPlaying: Boolean,
     isFastPlayback: Boolean,
     initialZoom: Int,
+    selectedLayer: RadarMapLayer,
+    arrivalBadge: RadarArrivalBadge,
+    isEumetsat: Boolean,
+    onSelectLayer: (RadarMapLayer) -> Unit,
     onFrameIndexChange: (Int) -> Unit,
     onTogglePlay: () -> Unit,
     onToggleSpeed: () -> Unit,
@@ -1129,7 +1323,8 @@ private fun FullscreenRainRadarDialog(
     }
 
     // Dynamic 5x5 radar precipitation loading for current & next frame
-    LaunchedEffect(timeline, frameIndex, viewCenterX, viewCenterY, fsZoom) {
+    val fsLayerOptions = remember { listOf(RadarMapLayer.RAIN_RADAR, RadarMapLayer.SATELLITE_IR) }
+    LaunchedEffect(timeline, frameIndex, viewCenterX, viewCenterY, fsZoom, selectedLayer) {
         val tl = timeline ?: return@LaunchedEffect
         val framesToLoad = buildList {
             tl.frames.getOrNull(frameIndex)?.let { add(it) }
@@ -1137,7 +1332,19 @@ private fun FullscreenRainRadarDialog(
                 add(tl.frames[(frameIndex + 1) % tl.frames.size])
             }
         }
-        val urls = framesToLoad.flatMap { frame ->
+        val urls = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+        buildList {
+            for (dy in -2..2) {
+                for (dx in -2..2) {
+                    val ty = viewCenterY + dy
+                    if (RainViewerService.isValidTileY(ty, fsZoom)) {
+                        add(RainViewerService.buildSatelliteTileUrlForMapZoom(fsZoom, viewCenterX + dx, ty, city.latitude, city.longitude))
+                    }
+                }
+            }
+        }.distinct()
+    } else {
+        framesToLoad.flatMap { frame ->
             buildList {
                 for (dy in -2..2) {
                     for (dx in -2..2) {
@@ -1149,6 +1356,7 @@ private fun FullscreenRainRadarDialog(
                 }
             }
         }.distinct()
+    }
         val keepRadar = urls.toHashSet()
         try {
             val loaded = coroutineScope {
@@ -1328,7 +1536,7 @@ private fun FullscreenRainRadarDialog(
                             }
                         }
                 ) {
-                    val fsTileSpecs = remember(viewCenterX, viewCenterY, fsZoom, ext.isDark, timeline?.host, activeFrame?.path) {
+                    val fsTileSpecs = remember(viewCenterX, viewCenterY, fsZoom, ext.isDark, timeline?.host, activeFrame?.path, selectedLayer, city.latitude, city.longitude) {
                         val list = ArrayList<RadarTileDrawSpec>(25)
                         for (dy in -2..2) {
                             for (dx in -2..2) {
@@ -1338,6 +1546,9 @@ private fun FullscreenRainRadarDialog(
                                 val radarUrl = if (timeline != null && activeFrame != null) {
                                     RainViewerService.buildRadarTileUrl(timeline.host, activeFrame.path, fsZoom, tx, ty)
                                 } else null
+                                val satelliteUrl = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+                                    RainViewerService.buildSatelliteTileUrlForMapZoom(fsZoom, tx, ty, city.latitude, city.longitude)
+                                } else null
                                 list.add(
                                     RadarTileDrawSpec(
                                         dx = dx,
@@ -1346,7 +1557,8 @@ private fun FullscreenRainRadarDialog(
                                         tileY = ty,
                                         baseUrl = RainViewerService.buildBasemapTileUrl(fsZoom, tx, ty, ext.isDark),
                                         labelUrl = RainViewerService.buildBasemapLabelsTileUrl(fsZoom, tx, ty, ext.isDark),
-                                        radarUrl = radarUrl
+                                        radarUrl = radarUrl,
+                                        satelliteUrl = satelliteUrl
                                     )
                                 )
                             }
@@ -1375,7 +1587,30 @@ private fun FullscreenRainRadarDialog(
                             }
                         }
 
-                        if (timeline != null && activeFrame != null) {
+                        if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+                            for (i in fsTileSpecs.indices) {
+                                val spec = fsTileSpecs[i]
+                                val satUrl = spec.satelliteUrl ?: continue
+                                fsTiles[satUrl]?.let { sBmp ->
+                                    val crop = RainViewerService.computeSatelliteSubTileCrop(
+                                        tileX = spec.tileX,
+                                        tileY = spec.tileY,
+                                        mapZoom = fsZoom,
+                                        imageWidth = sBmp.width,
+                                        imageHeight = sBmp.height
+                                    )
+                                    drawImage(
+                                        image = sBmp,
+                                        srcOffset = IntOffset(crop.left, crop.top),
+                                        srcSize = IntSize(crop.width, crop.height),
+                                        dstOffset = IntOffset((viewTileLeft + spec.dx * tilePx).roundToInt(), (viewTileTop + spec.dy * tilePx).roundToInt()),
+                                        dstSize = tileIntSize,
+                                        alpha = if (isEumetsat) 0.72f else 0.85f,
+                                        filterQuality = FilterQuality.Medium
+                                    )
+                                }
+                            }
+                        } else if (timeline != null && activeFrame != null) {
                             for (i in fsTileSpecs.indices) {
                                 val spec = fsTileSpecs[i]
                                 val radarUrl = spec.radarUrl ?: continue
@@ -1657,29 +1892,73 @@ private fun FullscreenRainRadarDialog(
                         }
                     }
 
+                    // Draggable Liquid Glass layer switcher (Pluie Radar ↔ Satellite IR)
+                    LiquidGlassSegmentedBar(
+                        items = fsLayerOptions,
+                        selectedIndex = fsLayerOptions.indexOf(selectedLayer).coerceAtLeast(0),
+                        onSelect = { idx ->
+                            fsLayerOptions.getOrNull(idx)?.let(onSelectLayer)
+                        },
+                        cornerRadius = 11.dp,
+                        innerCornerRadius = 9.dp,
+                        trackPadding = 3.dp,
+                        itemSpacing = 4.dp,
+                        itemMinHeight = 32.dp,
+                        accentColor = WeatherCyan
+                    ) { _, layer, isHighlighted ->
+                        Text(
+                            text = if (layer == RadarMapLayer.RAIN_RADAR) {
+                                tr("💧 Pluie Radar", "💧 Rain Radar")
+                            } else {
+                                tr("🛰 Satellite IR", "🛰 Satellite IR")
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isHighlighted) WeatherCyan else Color(0xFFCBD5E1),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = tr("Intensité :", "Intensity:"),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = Color(0xFFCBD5E1)
+                            text = (if (arrivalBadge.isWet) "💧 " else "✓ ") + arrivalBadge.label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = if (arrivalBadge.isWet) Color(0xFF7DD3FC) else Color(0xFF6EE7B7),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(RADAR_INTENSITY_BRUSH)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = tr("Faible → Orage / Neige", "Light → Storm / Snow"),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = Color(0xFFCBD5E1)
-                        )
+                        if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+                            Text(
+                                text = if (isEumetsat) "EUMETSAT Meteosat IR" else "NASA GIBS MODIS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                color = Color(0xFFCBD5E1)
+                            )
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(64.dp)
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(RADAR_INTENSITY_BRUSH)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = tr("Faible → Orage", "Light → Storm"),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                        }
                     }
                 }
             }

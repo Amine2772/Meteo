@@ -28,6 +28,29 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.11.0",
+            buildNumber = 37,
+            releaseDate = "23 Décembre 2026",
+            releaseDateEn = "December 23, 2026",
+            title = "Voyage dans le Temps Live, Satellite IR & Stack Android 17",
+            titleEn = "Live Time-Travel Sky, Satellite IR Radar & Android 17 Stack",
+            isMajor = true,
+            changes = listOf(
+                "🔮 [VOYAGE DANS LE TEMPS] Glissez sur le nouveau curseur Liquid Glass sous la frise horaire (24h) : le ciel AGSL en arrière-plan (soleil, coucher doré, nuit étoilée, pluie, orage), la température Hero, le ressenti, le vent et l'icône évoluent instantanément sous votre doigt.",
+                "↺ [RETOUR AU DIRECT] Une pilule flottante Liquid Glass « Revenir à maintenant » (et un badge dans le Hero) permettent de retrouver le direct en un tap ; réinitialisation automatique au changement de ville.",
+                "🛰 [RADAR SATELLITE IR] Nouveau sélecteur Liquid Glass glissable « Pluie Radar ↔ Satellite IR » (inline et plein écran) : nuages infrarouges temps réel Meteosat (EUMETSAT) en Europe/Afrique/Atlantique et NASA GIBS MODIS ailleurs dans le monde, sans clé API.",
+                "💧 [SONDE D'ARRIVÉE] Badge temps réel directement sur la carte radar (« Pluie dans ~X min ici », « Pluie en cours • Accalmie ~X min » ou « Zone sèche (2h) »).",
+                "⚙️ [STACK ANDROID 17] Mise à jour complète Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, KSP 2.3.16, compileSdk 37.1, Compose BOM 2026.12.00, OkHttp 5.5.1, WorkManager 2.12.0, Lifecycle 2.11.1 et GitHub Actions v6/v7."
+            ),
+            changesEn = listOf(
+                "🔮 [TIME-TRAVEL SKY] Slide the new Liquid Glass scrubber beneath the 24h hourly strip: the full-screen AGSL sky (sun, golden hour, starry night, rain, storm), Hero temperature, feels-like, wind, and icon morph live under your finger.",
+                "↺ [BACK TO LIVE] A floating Liquid Glass 'Back to now' pill (and Hero badge) snaps right back to live conditions in one tap; auto-resets when switching cities.",
+                "🛰 [SATELLITE IR RADAR] New draggable Liquid Glass 'Rain Radar ↔ Satellite IR' switcher (inline & fullscreen): live Meteosat IR clouds (EUMETSAT) across Europe/Africa/Atlantic and NASA GIBS MODIS globally, with zero API keys.",
+                "💧 [ARRIVAL PROBE] Real-time rain arrival badge directly on the radar map ('Rain here in ~X min', 'Raining now • Clearing ~X min', or 'Dry zone (2h)').",
+                "⚙️ [ANDROID 17 STACK] Full upgrade to Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, KSP 2.3.16, compileSdk 37.1, Compose BOM 2026.12.00, OkHttp 5.5.1, WorkManager 2.12.0, Lifecycle 2.11.1, and GitHub Actions v6/v7."
+            )
+        ),
+        VersionRelease(
             version = "3.10.0",
             buildNumber = 36,
             releaseDate = "23 Décembre 2026",
