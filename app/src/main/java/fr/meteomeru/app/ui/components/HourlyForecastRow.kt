@@ -294,9 +294,6 @@ fun HourlyForecastRow(
     }
 }
 
-    }
-}
-
 @Composable
 private fun TimeTravelLiquidScrubber(
     hourlyItems: List<HourlyForecast>,

@@ -183,7 +183,6 @@ internal fun LazyListScope.weatherDashboardItems(
     } else {
         report.current
     }
-    val heroTimeTravelLabel = previewSlot?.let { tr("Prévision ${it.hourLabel}", "Preview ${it.hourLabel}") }
     val exitTimeTravel: (() -> Unit)? = if (previewSlot != null) {
         { onSelectTimeTravelIndex(null) }
     } else {
@@ -208,7 +207,7 @@ internal fun LazyListScope.weatherDashboardItems(
                         freezeHeroMotion = freezeHeroMotionProvider(),
                         city = city,
                         isGpsPermissionGranted = isGpsPermissionGranted,
-                        timeTravelLabel = heroTimeTravelLabel,
+                        timeTravelLabel = previewSlot?.let { tr("Prévision ${it.hourLabel}", "Preview ${it.hourLabel}") },
                         onExitTimeTravel = exitTimeTravel,
                         onRefresh = onRefresh
                     )
@@ -268,7 +267,7 @@ internal fun LazyListScope.weatherDashboardItems(
                 freezeHeroMotion = freezeHeroMotionProvider(),
                 city = city,
                 isGpsPermissionGranted = isGpsPermissionGranted,
-                timeTravelLabel = heroTimeTravelLabel,
+                timeTravelLabel = previewSlot?.let { tr("Prévision ${it.hourLabel}", "Preview ${it.hourLabel}") },
                 onExitTimeTravel = exitTimeTravel,
                 onRefresh = onRefresh
             )
