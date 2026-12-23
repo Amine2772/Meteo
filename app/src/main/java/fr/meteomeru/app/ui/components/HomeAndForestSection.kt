@@ -417,6 +417,43 @@ fun computeVentilationAndHomeComfort(
             ),
             WeatherAmber
         )
+        tExt >= 19.0 -> {
+            when {
+                rhExt < 35 -> Triple(
+                    AppStrings.tr(
+                        "Aérer 5 min (air extérieur sec : ${rhExt}%)",
+                        "Air out 5 min (dry outdoor air: ${rhExt}%)"
+                    ),
+                    AppStrings.tr(
+                        "Humidité absolue ext. basse ($absFormatted g/m³ à $tExtFmt) → Renouvelez l'air brièvement pour éviter de trop assécher l'intérieur.",
+                        "Low outdoor abs. humidity ($absFormatted g/m³ at $tExtFmt) → Refresh briefly to avoid over-drying indoor air."
+                    ),
+                    WeatherCyan
+                )
+                rhExt <= 60 -> Triple(
+                    AppStrings.tr(
+                        "Aérer 10 min (air extérieur sain : ${rhExt}% à $tExtFmt)",
+                        "Air out 10 min (healthy outdoor air: ${rhExt}% at $tExtFmt)"
+                    ),
+                    AppStrings.tr(
+                        "Humidité absolue ext. : $absFormatted g/m³ → Conditions agréables sans chauffage nécessaire.",
+                        "Outdoor abs. humidity: $absFormatted g/m³ → Pleasant conditions with no heating needed."
+                    ),
+                    Color(0xFF10B981)
+                )
+                else -> Triple(
+                    AppStrings.tr(
+                        "Air extérieur humide (${rhExt}% à $tExtFmt) : aération courte",
+                        "Humid outdoor air (${rhExt}% at $tExtFmt): brief airing"
+                    ),
+                    AppStrings.tr(
+                        "Humidité absolue ext. élevée ($absFormatted g/m³) : une aération flash de 3 à 5 min suffit pour renouveler l'air.",
+                        "High outdoor abs. humidity ($absFormatted g/m³): a quick 3–5 min airing refreshes indoor air."
+                    ),
+                    WeatherAmber
+                )
+            }
+        }
         projectedRh19C < 35 -> Triple(
             AppStrings.tr(
                 "Aérer 5 min (air très sec ~${projectedRh19C}% une fois chauffé)",

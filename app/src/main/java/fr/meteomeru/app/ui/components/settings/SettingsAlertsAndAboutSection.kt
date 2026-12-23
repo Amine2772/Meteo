@@ -162,7 +162,7 @@ internal fun SettingsWidgetCityCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (city.isDefault) tr("${city.name} (Défaut)", "${city.name} (Primary)") else city.localizedDisplayName(),
+                            text = if (city.isDefault) tr("${city.localizedDisplayName()} (Défaut)", "${city.localizedDisplayName()} (Primary)") else city.localizedDisplayName(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.sp
@@ -314,8 +314,8 @@ internal fun SettingsAlertsNotificationCard() {
                     },
                     modifier = Modifier.testTag("toggle_weather_alerts_switch"),
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = accentCyan,
-                        checkedTrackColor = accentCyan.copy(alpha = 0.35f)
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = accentCyan
                     )
                 )
             }

@@ -1573,9 +1573,7 @@ class WeatherRepository @JvmOverloads constructor(
             daily = dailyList,
             remoteOfficialAlerts = remoteOfficialAlerts
         )
-        val officialVigilance = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.computeOfficialVigilanceLevel(
-            remoteOfficialAlerts ?: emptyList()
-        )
+        val officialVigilance = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.computeOfficialVigilanceLevel(alerts)
         val generalVigilance = when {
             alerts.any { it.level == VigilanceLevel.ROUGE } -> VigilanceLevel.ROUGE
             alerts.any { it.level == VigilanceLevel.ORANGE } -> VigilanceLevel.ORANGE
@@ -1630,7 +1628,7 @@ class WeatherRepository @JvmOverloads constructor(
         for (i in times.indices) {
             val raw = times[i] ?: continue
             val parsedMs = try { isoFmt.parse(raw)?.time } catch (_: Exception) { null }
-            if (parsedMs != null && parsedMs >= nowMs - 2L * 60_000L) {
+            if (parsedMs != null && parsedMs >= nowMs - 14L * 60_000L) {
                 startIdx = i
                 break
             }

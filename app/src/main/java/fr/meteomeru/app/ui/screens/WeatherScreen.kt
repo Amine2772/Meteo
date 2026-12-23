@@ -1063,6 +1063,7 @@ fun WeatherScreen(
                                         isWideLayout = isWideLayout,
                                         hasRainNextHourPrecomputed = hasRainNextHour,
                                         isFrenchCityPrecomputed = pageIsFrenchCity,
+                                        isGpsPermissionGranted = currentGpsPermissionGranted,
                                         isPageSettledProvider = pageSettledProvider,
                                         selectedSource = pageSelectedSource,
                                         effects3DEnabled = pageEffects3D,

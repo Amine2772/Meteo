@@ -188,7 +188,8 @@ object ClimateArchiveService {
         archiveDeduplicator.execute(cacheKey) {
             monthCache[cacheKey]?.let { return@execute it }
             try {
-                val fetched = NetworkClient.archiveApi.getHistoricalDaily(
+                val archiveApi = if (location.isGps) NetworkClient.noStoreArchiveApi else NetworkClient.archiveApi
+                val fetched = archiveApi.getHistoricalDaily(
                     latitude = lat,
                     longitude = lon,
                     startDate = startDateStr,
@@ -245,7 +246,8 @@ object ClimateArchiveService {
         return normalsDeduplicator.execute(cacheKey) {
             era5CityNormalsCache[cacheKey]?.let { return@execute it }
             try {
-                val dto = NetworkClient.archiveApi.getHistoricalDaily(
+                val archiveApi = if (location.isGps) NetworkClient.noStoreArchiveApi else NetworkClient.archiveApi
+                val dto = archiveApi.getHistoricalDaily(
                     latitude = lat,
                     longitude = lon,
                     startDate = startStr,

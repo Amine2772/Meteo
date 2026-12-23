@@ -156,6 +156,7 @@ fun SmartDailyBriefingCard(
     todayForecast: DailyForecast?,
     cityName: String = "Méru",
     uvIndex: Double = 0.0,
+    isFromCache: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val units = LocalWeatherUnits.current
@@ -262,7 +263,7 @@ fun SmartDailyBriefingCard(
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     AutoResizedText(
-                        text = tr("Synthèse live", "Live briefing"),
+                        text = if (isFromCache) tr("Hors-ligne", "Cached") else tr("Synthèse live", "Live briefing"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp

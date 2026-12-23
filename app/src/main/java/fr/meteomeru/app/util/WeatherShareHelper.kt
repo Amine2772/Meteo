@@ -212,7 +212,12 @@ object WeatherShareHelper {
 
         textPaint.color = COLOR_CYAN
         textPaint.textSize = 36f
-        drawEllipsizedText(canvas, AppStrings.tr("MÉTÉO MÉRU • DIRECT", "METEO MERU • LIVE"), 120f, 150f, brandMaxWidth, textPaint)
+        val statusTag = if (report.isFromCache) {
+            AppStrings.tr("MÉTÉO MÉRU • HORS-LIGNE", "METEO MERU • CACHED")
+        } else {
+            AppStrings.tr("MÉTÉO MÉRU • DIRECT", "METEO MERU • LIVE")
+        }
+        drawEllipsizedText(canvas, statusTag, 120f, 150f, brandMaxWidth, textPaint)
 
         textPaint.color = COLOR_SLATE
         textPaint.textSize = 30f

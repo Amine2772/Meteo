@@ -9,6 +9,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -127,6 +130,7 @@ fun WeatherHeroCard(
     effects3DEnabled: Boolean = true,
     freezeHeroMotion: Boolean = false,
     city: CityLocation = CityLocation.MERU,
+    isGpsPermissionGranted: Boolean = true,
     onRefresh: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -223,7 +227,8 @@ fun WeatherHeroCard(
         ) {
             val heroIconBoxSize = 112.dp
             val heroIconSize = 90.dp
-            val tempTargetFontSize = 72.sp
+            val currentFontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val tempTargetFontSize = (72f / currentFontScale.coerceAtMost(1.35f)).coerceIn(50f, 72f).sp
             // Header: Location Badge and Model Pill with adaptive Row/Column weights
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -268,7 +273,8 @@ fun WeatherHeroCard(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 val badgeLabel = when {
-                                    city.isGps -> "GPS Live"
+                                    city.isGps && isGpsPermissionGranted -> "GPS Live"
+                                    city.isGps -> tr("Position par défaut", "Default location")
                                     city.postalCode.isNotBlank() -> city.postalCode
                                     else -> ""
                                 }
@@ -354,23 +360,25 @@ fun WeatherHeroCard(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(interactionSource = null, indication = null) {
-                                eggTapCount++
-                                if (eggTapCount % 3 == 0) {
-                                    val activeTempLabel = WeatherFormatters.formatTemperature(
-                                        tempC = current.temperature,
-                                        unit = units.temperature,
-                                        showUnitSymbol = true
-                                    )
-                                    val kelvin = current.temperature + 273.15
-                                    val kelvinStr = String.format(AppStrings.locale, "%.1f", kelvin)
-                                    val cName = city.localizedDisplayName()
-                                    eggMessageText = AppStrings.tr(
-                                        "✨ Easter Egg : $activeTempLabel = $kelvinStr K ! Climat optimal à $cName ☕",
-                                        "✨ Easter Egg: $activeTempLabel = $kelvinStr K! Prime conditions in $cName ☕"
-                                    )
-                                    showEggMessage = true
-                                }
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = {
+                                    eggTapCount++
+                                    if (eggTapCount % 3 == 0) {
+                                        val activeTempLabel = WeatherFormatters.formatTemperature(
+                                            tempC = current.temperature,
+                                            unit = units.temperature,
+                                            showUnitSymbol = true
+                                        )
+                                        val kelvin = current.temperature + 273.15
+                                        val kelvinStr = String.format(AppStrings.locale, "%.1f", kelvin)
+                                        val cName = city.localizedDisplayName()
+                                        eggMessageText = AppStrings.tr(
+                                            "✨ Easter Egg : $activeTempLabel = $kelvinStr K ! Climat optimal à $cName ☕",
+                                            "✨ Easter Egg: $activeTempLabel = $kelvinStr K! Prime conditions in $cName ☕"
+                                        )
+                                        showEggMessage = true
+                                    }
+                                })
                             }
                     ) {
                         Row(verticalAlignment = Alignment.Top) {
@@ -632,7 +640,7 @@ fun WeatherHeroCard(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Rounded.ArrowUpward,
-                                    contentDescription = "Max",
+                                    contentDescription = tr("Max", "High"),
                                     tint = ext.accentAmber,
                                     modifier = Modifier.size(13.dp)
                                 )
@@ -646,7 +654,7 @@ fun WeatherHeroCard(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
                                     imageVector = Icons.Rounded.ArrowDownward,
-                                    contentDescription = "Min",
+                                    contentDescription = tr("Min", "Low"),
                                     tint = ext.accentCyan,
                                     modifier = Modifier.size(13.dp)
                                 )

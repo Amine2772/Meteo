@@ -412,7 +412,7 @@ fun SettingsDialog(
                                             Icon(
                                                 imageVector = Icons.Rounded.CheckCircle,
                                                 contentDescription = null,
-                                                tint = Color(0xFF10B981),
+                                                tint = Color(0xFF10B981).readableOnSurface(ext.isDark),
                                                 modifier = Modifier.size(14.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))

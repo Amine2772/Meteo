@@ -388,23 +388,29 @@ private fun WidgetCardContent(
 
                     if (alertLevel != VigilanceLevel.VERT && snapshot.vigilanceLabel.isNotBlank()) {
                         Spacer(modifier = GlanceModifier.height(6.dp))
-                        val pillColor = when (alertLevel) {
+                        val pillBgColor = when (alertLevel) {
                             VigilanceLevel.ROUGE -> Color(0xFFEF4444)
                             VigilanceLevel.ORANGE -> Color(0xFFF97316)
                             VigilanceLevel.JAUNE -> Color(0xFFD97706)
                             VigilanceLevel.VERT -> Color(0xFF10B981)
                         }
+                        val pillTextColor = when (alertLevel) {
+                            VigilanceLevel.ROUGE -> adaptiveColorProvider(themeMode, light = Color(0xFFB91C1C), dark = Color(0xFFFCA5A5))
+                            VigilanceLevel.ORANGE -> adaptiveColorProvider(themeMode, light = Color(0xFFC2410C), dark = Color(0xFFFDBA74))
+                            VigilanceLevel.JAUNE -> adaptiveColorProvider(themeMode, light = Color(0xFFB45309), dark = Color(0xFFFDE047))
+                            VigilanceLevel.VERT -> adaptiveColorProvider(themeMode, light = Color(0xFF047857), dark = Color(0xFF6EE7B7))
+                        }
                         Box(
                             modifier = GlanceModifier
                                 .fillMaxWidth()
                                 .cornerRadius(10.dp)
-                                .background(pillColor.copy(alpha = 0.22f))
+                                .background(pillBgColor.copy(alpha = 0.22f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
                                 text = "⚠ ${alertLevel.localizedShortTitle()} • ${snapshot.department}",
                                 style = TextStyle(
-                                    color = ColorProvider(pillColor),
+                                    color = pillTextColor,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold
                                 ),

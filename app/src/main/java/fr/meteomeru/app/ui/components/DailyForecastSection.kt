@@ -472,25 +472,50 @@ private fun DailyItemRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val sunriseMin = WeatherFormatters.parseClockMinutes(forecast.sunrise)
+                    val sunsetMin = WeatherFormatters.parseClockMinutes(forecast.sunset)
+                    val hasValidSunSpan = sunriseMin != null && sunsetMin != null && sunriseMin != sunsetMin
+                    val morningIsDay = if (hasValidSunSpan) {
+                        val target = 8 * 60
+                        if (sunriseMin!! < sunsetMin!!) target in sunriseMin until sunsetMin else (target >= sunriseMin || target < sunsetMin)
+                    } else true
+                    val eveningIsDay = if (hasValidSunSpan) {
+                        val target = 20 * 60
+                        if (sunriseMin!! < sunsetMin!!) target in sunriseMin until sunsetMin else (target >= sunriseMin || target < sunsetMin)
+                    } else false
+                    val slotPrefix = if (forecast.hasRealSubDaySlots) "" else "~"
+
                     DayPeriodMiniTile(
-                        periodLabel = tr("Matin (08h)", "Morning (08:00)"),
+                        periodLabel = if (forecast.hasRealSubDaySlots) {
+                            tr("Matin (08h)", "Morning (08:00)")
+                        } else {
+                            tr("Matin (est.)", "Morning (est.)")
+                        },
                         weatherCode = forecast.morningCode,
                         temp = forecast.morningTemp,
-                        isDay = true,
+                        isDay = morningIsDay,
                         modifier = Modifier.weight(1f)
                     )
                     DayPeriodMiniTile(
-                        periodLabel = tr("Après-midi", "Afternoon"),
+                        periodLabel = if (forecast.hasRealSubDaySlots) {
+                            tr("Après-midi", "Afternoon")
+                        } else {
+                            "${slotPrefix}${tr("Après-midi", "Afternoon")}"
+                        },
                         weatherCode = forecast.afternoonCode,
                         temp = forecast.afternoonTemp,
                         isDay = true,
                         modifier = Modifier.weight(1f)
                     )
                     DayPeriodMiniTile(
-                        periodLabel = tr("Soir (20h)", "Evening (20:00)"),
+                        periodLabel = if (forecast.hasRealSubDaySlots) {
+                            tr("Soir (20h)", "Evening (20:00)")
+                        } else {
+                            tr("Soir (est.)", "Evening (est.)")
+                        },
                         weatherCode = forecast.eveningCode,
                         temp = forecast.eveningTemp,
-                        isDay = false,
+                        isDay = eveningIsDay,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -607,11 +632,16 @@ private fun DailyItemRow(
                             Spacer(modifier = Modifier.width(4.dp))
                             val sunriseDisplay = WeatherFormatters.formatLocalizedClock(forecast.sunrise, isEn)
                             val sunsetDisplay = WeatherFormatters.formatLocalizedClock(forecast.sunset, isEn)
-                            Text(
-                                text = tr(
+                            val sunText = if (forecast.sunrise == forecast.sunset) {
+                                tr("Jour / nuit polaire (pas de lever/coucher)", "Polar day / night (no rise/set)")
+                            } else {
+                                tr(
                                     "Lever $sunriseDisplay • Coucher $sunsetDisplay",
                                     "Sunrise $sunriseDisplay • Sunset $sunsetDisplay"
-                                ),
+                                )
+                            }
+                            Text(
+                                text = sunText,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                 color = ext.textSecondary,
                                 maxLines = 1,

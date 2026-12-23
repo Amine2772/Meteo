@@ -202,9 +202,10 @@ fun WelcomeOnboardingDialog(
         }
     }
 
+    val isReplay = initialCities.isNotEmpty()
     IosLiquidModal(
-        onDismissRequest = {},
-        dismissOnBackPress = false,
+        onDismissRequest = { if (isReplay) onSkip() },
+        dismissOnBackPress = isReplay,
         dismissOnClickOutside = false
     ) { _ ->
         Surface(

@@ -326,7 +326,12 @@ object OutdoorActivityPlanner {
         if (h.windGusts > 35.0) score -= (h.windGusts - 35.0) * 0.8
         if (airQuality.isAvailable && airQuality.eaqi > 40) score -= (airQuality.eaqi - 40) * 0.85
         if (!h.isDay) score -= 7.0
-        return score.roundToInt().coerceIn(5, 100)
+        val capped = when {
+            airQuality.isAvailable && airQuality.eaqi > 80 -> score.coerceAtMost(35.0)
+            airQuality.isAvailable && airQuality.eaqi > 60 -> score.coerceAtMost(55.0)
+            else -> score
+        }
+        return capped.roundToInt().coerceIn(5, 100)
     }
 
     private fun scoreCyclingHour(h: HourlyForecast): Int {
@@ -478,6 +483,10 @@ object OutdoorActivityPlanner {
         futureRainLikely: Boolean
     ): String = when (type) {
         OutdoorActivityType.RUNNING -> when {
+            eaqi > 60 -> AppStrings.tr(
+                "Qualité de l'air dégradée (EAQI $eaqi) : limitez l'intensité de l'effort en extérieur.",
+                "Poor air quality (EAQI $eaqi): limit the intensity of outdoor exercise."
+            )
             score >= 80 -> AppStrings.tr(
                 "Créneau optimal entre $windowLabel : température confortable, air respirable et risque de pluie très faible.",
                 "Optimal window between $windowLabel: comfortable temperature, clean air, and very low rain risk."
@@ -485,10 +494,6 @@ object OutdoorActivityPlanner {
             score >= 60 -> AppStrings.tr(
                 "Bonnes conditions vers $windowLabel malgré ${if (avgTempC < 8) "un air frais" else if (maxGustKmh >= 35) "quelques rafales" else "une météo variable"}.",
                 "Good conditions around $windowLabel despite ${if (avgTempC < 8) "cool air" else if (maxGustKmh >= 35) "a few gusts" else "changeable weather"}."
-            )
-            eaqi > 60 -> AppStrings.tr(
-                "Qualité de l'air dégradée (EAQI $eaqi) : limitez l'intensité de l'effort en extérieur.",
-                "Poor air quality (EAQI $eaqi): limit the intensity of outdoor exercise."
             )
             maxRainProb >= 50 -> AppStrings.tr(
                 "Averses probables ($maxRainProb%) : prévoyez une veste déperlante ou déplacez la séance.",

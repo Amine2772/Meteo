@@ -378,14 +378,19 @@ fun calculateSunTime(
     }
 
     // Support midnight-wrapping sunsets at high latitudes (e.g. sunrise 02h30, sunset 00h45 next day)
+    val isPolarEqual = sunsetMins == sunriseMins
     val wrapsPastMidnight = sunsetMins < sunriseMins
     val effectiveSunsetMins = if (wrapsPastMidnight) sunsetMins + 24 * 60 else sunsetMins
     val effectiveCurrentMins = if (wrapsPastMidnight && currentMins <= sunsetMins) currentMins + 24 * 60 else currentMins
 
-    val totalDayMins = (effectiveSunsetMins - sunriseMins).coerceIn(60, 24 * 60)
+    val totalDayMins = if (isPolarEqual) 0 else (effectiveSunsetMins - sunriseMins).coerceIn(1, 24 * 60)
     val totalHours = totalDayMins / 60
     val totalMinsRemainder = totalDayMins % 60
-    val totalLabel = "${totalHours}h ${String.format(AppStrings.locale, "%02d", totalMinsRemainder)}min"
+    val totalLabel = if (isPolarEqual) {
+        AppStrings.tr("Jour / nuit polaire", "Polar day / night")
+    } else {
+        "${totalHours}h ${String.format(AppStrings.locale, "%02d", totalMinsRemainder)}min"
+    }
 
     val isDaytime = effectiveCurrentMins in sunriseMins..effectiveSunsetMins
 

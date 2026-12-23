@@ -410,12 +410,12 @@ fun MetricsPrecipHumidityRow(
                             append(WeatherFormatters.formatPressure(current.stationSurfacePressureHpa, units.pressure))
                             append(")")
                         } else {
-                            append(tr("Pression : ", "Pressure: "))
+                            append(tr("Pression QNH : ", "QNH Pressure: "))
                             append(WeatherFormatters.formatPressure(current.surfacePressure, units.pressure))
                         }
                         if (isLocalGpsCity) {
                             localBaro?.let { sensor ->
-                                append(tr(" • Capteur ", " • Sensor "))
+                                append(tr(" • Capteur (station) ", " • Sensor (station) "))
                                 append(WeatherFormatters.formatPressure(sensor.pressureHpa, units.pressure))
                             }
                         }

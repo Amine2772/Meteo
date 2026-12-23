@@ -251,4 +251,29 @@ object WeatherFormatters {
             else -> AppStrings.tr("Ouragan", "Hurricane") to AppStrings.tr("Dégâts majeurs, danger extrême", "Extreme danger & major damage")
         }
     }
+
+    /**
+     * Parses a formatted clock string (`"08h30"`, `"08:30"`, `"8:30 AM"`, `"20:15"`) into minutes since midnight.
+     */
+    fun parseClockMinutes(raw: String): Int? {
+        val cleaned = raw.trim()
+        if (cleaned.isBlank()) return null
+        val isPm = cleaned.contains("PM", ignoreCase = true)
+        val isAm = cleaned.contains("AM", ignoreCase = true)
+        val digitsOnly = cleaned
+            .replace("AM", "", ignoreCase = true)
+            .replace("PM", "", ignoreCase = true)
+            .replace('h', ':', ignoreCase = true)
+            .trim()
+        val parts = digitsOnly.split(":")
+        val rawH = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: return null
+        val m = parts.getOrNull(1)?.trim()?.take(2)?.toIntOrNull() ?: 0
+        if (m !in 0..59) return null
+        val h = when {
+            isPm && rawH in 1..11 -> rawH + 12
+            isAm && rawH == 12 -> 0
+            else -> rawH
+        }
+        return if (h in 0..23) h * 60 + m else null
+    }
 }

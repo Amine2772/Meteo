@@ -87,10 +87,20 @@ fun ClimateArchiveCard(
             }
         } else 0
     }
-    val rainQualif = when {
-        rainDeltaPct >= 15 -> tr("Excédentaire à date", "Above normal to date")
-        rainDeltaPct <= -15 -> tr("Déficitaire à date", "Below normal to date")
-        else -> tr("Proche normale", "Near normal")
+    val isMultiYearNormal = !(archive.normalsSourceLabel.contains("Référence ERA5 locale", ignoreCase = true) ||
+        archive.normalsSourceLabel.contains("Local ERA5 reference", ignoreCase = true))
+    val rainQualif = if (isMultiYearNormal) {
+        when {
+            rainDeltaPct >= 15 -> tr("Excédentaire à date", "Above normal to date")
+            rainDeltaPct <= -15 -> tr("Déficitaire à date", "Below normal to date")
+            else -> tr("Proche normale", "Near normal")
+        }
+    } else {
+        when {
+            rainDeltaPct >= 15 -> tr("Plus humide vs an dernier", "Wetter vs last year")
+            rainDeltaPct <= -15 -> tr("Plus sec vs an dernier", "Drier vs last year")
+            else -> tr("Proche de l'an dernier", "Near last year")
+        }
     }
     val rainSign = if (rainDeltaPct > 0) "+" else ""
     val rainFraction = (safeRainAcc / (safeRainNorm * 1.4).coerceAtLeast(1.0))
@@ -104,10 +114,18 @@ fun ClimateArchiveCard(
             }
         } else 0
     }
-    val sunQualif = when {
-        sunDeltaPct >= 12 -> tr("Excédentaire à date", "Above normal to date")
-        sunDeltaPct <= -12 -> tr("Déficitaire à date", "Below normal to date")
-        else -> tr("Proche normale", "Near normal")
+    val sunQualif = if (isMultiYearNormal) {
+        when {
+            sunDeltaPct >= 12 -> tr("Excédentaire à date", "Above normal to date")
+            sunDeltaPct <= -12 -> tr("Déficitaire à date", "Below normal to date")
+            else -> tr("Proche normale", "Near normal")
+        }
+    } else {
+        when {
+            sunDeltaPct >= 12 -> tr("Plus ensoleillé vs an dernier", "Sunnier vs last year")
+            sunDeltaPct <= -12 -> tr("Moins ensoleillé vs an dernier", "Cloudier vs last year")
+            else -> tr("Proche de l'an dernier", "Near last year")
+        }
     }
     val sunSign = if (sunDeltaPct > 0) "+" else ""
     val sunFraction = (safeSunAcc / (safeSunNorm * 1.25).coerceAtLeast(1.0))
@@ -235,8 +253,8 @@ fun ClimateArchiveCard(
                 ) {
                     Text(
                         text = tr(
-                            "Extrêmes observés en ${archive.monthName} (ERA5)",
-                            "Observed extremes in ${archive.monthName} (ERA5)"
+                            "Extrêmes observés en ${archive.localizedMonthName()} (ERA5, latence 2–5j)",
+                            "Observed extremes in ${archive.localizedMonthName()} (ERA5, 2–5d lag)"
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
@@ -321,10 +339,17 @@ fun ClimateArchiveCard(
                                         )
                                     }
                                 } else {
-                                    tr(
-                                        "Cumul ${archive.localizedMonthName()} : ${safeRainAcc.roundToInt()} mm (normale ${safeRainNorm.roundToInt()} mm)",
-                                        "${archive.localizedMonthName()} total: ${safeRainAcc.roundToInt()} mm (normal ${safeRainNorm.roundToInt()} mm)"
-                                    )
+                                    if (isSingleYearEra5Ref) {
+                                        tr(
+                                            "Cumul ${archive.localizedMonthName()} : ${safeRainAcc.roundToInt()} mm (réf. N-1 : ${safeRainNorm.roundToInt()} mm)",
+                                            "${archive.localizedMonthName()} total: ${safeRainAcc.roundToInt()} mm (prev. yr: ${safeRainNorm.roundToInt()} mm)"
+                                        )
+                                    } else {
+                                        tr(
+                                            "Cumul ${archive.localizedMonthName()} : ${safeRainAcc.roundToInt()} mm (normale ${safeRainNorm.roundToInt()} mm)",
+                                            "${archive.localizedMonthName()} total: ${safeRainAcc.roundToInt()} mm (normal ${safeRainNorm.roundToInt()} mm)"
+                                        )
+                                    }
                                 }
                             } else {
                                 tr(
@@ -423,15 +448,22 @@ fun ClimateArchiveCard(
                                         )
                                     }
                                 } else {
-                                    tr(
-                                        "Ensoleillement ${archive.localizedMonthName()} : ${safeSunAcc.roundToInt()} h (normale ${safeSunNorm.roundToInt()} h)",
-                                        "${archive.localizedMonthName()} sunshine: ${safeSunAcc.roundToInt()} h (normal ${safeSunNorm.roundToInt()} h)"
-                                    )
+                                    if (isSingleYearEra5Ref) {
+                                        tr(
+                                            "Ensoleillement ${archive.localizedMonthName()} : ${safeSunAcc.roundToInt()} h (réf. N-1 : ${safeSunNorm.roundToInt()} h)",
+                                            "${archive.localizedMonthName()} sunshine: ${safeSunAcc.roundToInt()} h (prev. yr: ${safeSunNorm.roundToInt()} h)"
+                                        )
+                                    } else {
+                                        tr(
+                                            "Ensoleillement ${archive.localizedMonthName()} : ${safeSunAcc.roundToInt()} h (normale ${safeSunNorm.roundToInt()} h)",
+                                            "${archive.localizedMonthName()} sunshine: ${safeSunAcc.roundToInt()} h (normal ${safeSunNorm.roundToInt()} h)"
+                                        )
+                                    }
                                 }
                             } else {
                                 tr(
-                                    "Ensoleillement ${archive.monthName} (ERA5) : ${safeSunAcc.roundToInt()} h",
-                                    "${archive.monthName} sunshine (ERA5): ${safeSunAcc.roundToInt()} h"
+                                    "Ensoleillement ${archive.localizedMonthName()} (ERA5) : ${safeSunAcc.roundToInt()} h",
+                                    "${archive.localizedMonthName()} sunshine (ERA5): ${safeSunAcc.roundToInt()} h"
                                 )
                             }
                             AutoResizedText(

@@ -61,6 +61,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -270,14 +273,13 @@ internal fun WeatherTopAppBar(
                         .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = onOpenCityManager,
-                        colors = pillButtonColors,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(40.dp)
+                            .width(42.dp)
                             .height(48.dp)
                             .clip(CircleShape)
-                            .bounceClick(pressedScale = 0.88f, onClick = onOpenCityManager)
+                            .bounceClick(pressedScale = 0.88f, role = androidx.compose.ui.semantics.Role.Button, onClick = onOpenCityManager)
                             .testTag("manage_cities_top_button")
                     ) {
                         Icon(
@@ -288,15 +290,13 @@ internal fun WeatherTopAppBar(
                         )
                     }
 
-                    IconButton(
-                        onClick = onShareWeather,
-                        enabled = displayReport != null,
-                        colors = pillButtonColors,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(40.dp)
+                            .width(42.dp)
                             .height(48.dp)
                             .clip(CircleShape)
-                            .bounceClick(pressedScale = 0.88f, enabled = displayReport != null, onClick = onShareWeather)
+                            .bounceClick(pressedScale = 0.88f, enabled = displayReport != null, role = androidx.compose.ui.semantics.Role.Button, onClick = onShareWeather)
                             .testTag("share_weather_button")
                     ) {
                         Icon(
@@ -394,17 +394,13 @@ internal fun WeatherTopAppBar(
                         animationSpec = IosMotion.LiquidMorphSpring,
                         label = "settings_gear_nudge"
                     )
-                    IconButton(
-                        onClick = {
-                            settingsGearRotationTarget += 45f
-                            onOpenSettings()
-                        },
-                        colors = pillButtonColors,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(40.dp)
+                            .width(42.dp)
                             .height(48.dp)
                             .clip(CircleShape)
-                            .bounceClick(pressedScale = 0.88f) {
+                            .bounceClick(pressedScale = 0.88f, role = androidx.compose.ui.semantics.Role.Button) {
                                 settingsGearRotationTarget += 45f
                                 onOpenSettings()
                             }
@@ -748,9 +744,13 @@ internal fun QuickJumpAnchorBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 42.dp)
                     .clip(RoundedCornerShape(50))
-                    .bounceClick(pressedScale = 0.94f) {
+                    .semantics {
+                        role = androidx.compose.ui.semantics.Role.Tab
+                        selected = isSelected
+                    }
+                    .bounceClick(pressedScale = 0.94f, role = androidx.compose.ui.semantics.Role.Tab) {
                         PremiumHaptics.snap(view)
                         onSelectSection(idx)
                     }

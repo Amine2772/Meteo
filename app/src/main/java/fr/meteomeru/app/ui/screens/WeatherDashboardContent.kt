@@ -95,6 +95,7 @@ internal fun LazyListScope.weatherDashboardItems(
     isWideLayout: Boolean = false,
     hasRainNextHourPrecomputed: Boolean? = null,
     isFrenchCityPrecomputed: Boolean? = null,
+    isGpsPermissionGranted: Boolean = true,
     isPageSettledProvider: () -> Boolean = { true },
     selectedSource: WeatherSource,
     effects3DEnabled: Boolean,
@@ -191,6 +192,7 @@ internal fun LazyListScope.weatherDashboardItems(
                         effects3DEnabled = effects3DEnabled,
                         freezeHeroMotion = freezeHeroMotionProvider(),
                         city = city,
+                        isGpsPermissionGranted = isGpsPermissionGranted,
                         onRefresh = onRefresh
                     )
                 }
@@ -200,7 +202,8 @@ internal fun LazyListScope.weatherDashboardItems(
                         hourly = report.hourly,
                         todayForecast = report.daily.firstOrNull(),
                         cityName = report.cityName,
-                        uvIndex = report.airQuality.uvIndex
+                        uvIndex = report.airQuality.uvIndex,
+                        isFromCache = report.isFromCache
                     )
                 }
             }
@@ -246,6 +249,7 @@ internal fun LazyListScope.weatherDashboardItems(
                 effects3DEnabled = effects3DEnabled,
                 freezeHeroMotion = freezeHeroMotionProvider(),
                 city = city,
+                isGpsPermissionGranted = isGpsPermissionGranted,
                 onRefresh = onRefresh
             )
         }
@@ -274,7 +278,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 hourly = report.hourly,
                 todayForecast = report.daily.firstOrNull(),
                 cityName = report.cityName,
-                uvIndex = report.airQuality.uvIndex
+                uvIndex = report.airQuality.uvIndex,
+                isFromCache = report.isFromCache
             )
         }
         item(key = "${city.id}_model_selector", contentType = "model_selector") {
@@ -343,7 +348,7 @@ internal fun LazyListScope.weatherDashboardItems(
         MetricsPrecipHumidityRow(
             current = report.current,
             hourly = report.hourly,
-            isLocalGpsCity = city.isGps
+            isLocalGpsCity = city.isGps && isGpsPermissionGranted
         )
     }
 

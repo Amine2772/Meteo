@@ -83,18 +83,33 @@ object RainNextHourAnalyzer {
 
         val wetCount = window.count { it.precipitationMm >= WET_THRESHOLD_MM }
         val isContinuous = wetCount >= (window.size - 1).coerceAtLeast(1)
+        val totalMinutes = window.size * 15
+        val durationLabelFr = if (totalMinutes % 60 == 0) {
+            "${totalMinutes / 60}h"
+        } else if (totalMinutes > 60) {
+            "${totalMinutes / 60}h${String.format(AppStrings.locale, "%02d", totalMinutes % 60)}"
+        } else {
+            "$totalMinutes min"
+        }
+        val durationLabelEn = if (totalMinutes % 60 == 0) {
+            "${totalMinutes / 60}h"
+        } else if (totalMinutes > 60) {
+            "${totalMinutes / 60}h ${totalMinutes % 60}m"
+        } else {
+            "$totalMinutes min"
+        }
 
         val headline = when {
             firstWetIdx == 0 && lastWetIdx == window.lastIndex && isContinuous -> {
                 AppStrings.tr(
-                    "$intensityLabel continue sur les 2 prochaines heures",
-                    "Continuous ${intensityLabel.lowercase(AppStrings.locale)} over the next 2 hours"
+                    "$intensityLabel continue sur les $durationLabelFr à venir",
+                    "Continuous ${intensityLabel.lowercase(AppStrings.locale)} over the next $durationLabelEn"
                 )
             }
             firstWetIdx == 0 && lastWetIdx == window.lastIndex -> {
                 AppStrings.tr(
-                    "$intensityLabel par intermittence sur les 2 prochaines heures",
-                    "Intermittent ${intensityLabel.lowercase(AppStrings.locale)} over the next 2 hours"
+                    "$intensityLabel par intermittence sur les $durationLabelFr à venir",
+                    "Intermittent ${intensityLabel.lowercase(AppStrings.locale)} over the next $durationLabelEn"
                 )
             }
             firstWetIdx == 0 -> {
@@ -118,8 +133,8 @@ object RainNextHourAnalyzer {
         val peakFmt = String.format(AppStrings.locale, "%.1f", peakPerHour)
         val totalFmt = String.format(AppStrings.locale, "%.1f", totalMm)
         val subtitle = AppStrings.tr(
-            "Pic $peakFmt mm/h • Cumul 2h : $totalFmt mm",
-            "Peak $peakFmt mm/h • 2h total: $totalFmt mm"
+            "Pic $peakFmt mm/h • Cumul $durationLabelFr : $totalFmt mm",
+            "Peak $peakFmt mm/h • $durationLabelEn total: $totalFmt mm"
         )
 
         return RainNextHourSummary(

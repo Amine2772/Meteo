@@ -390,8 +390,8 @@ fun ModelSelectorBar(
                         title = "AROME HD / ARPEGE",
                         badge = "France (Météo-France)",
                         description = tr(
-                            "Modèle haute résolution Météo-France servi via Open-Meteo : maille fine AROME 1,3 km sur 0–48h relayée par ARPEGE (J+2 à J+7) en France métropolitaine. Hors France, bascule automatique sur Open-Meteo Multi-Sources.",
-                            "High-resolution Météo-France model via Open-Meteo: fine 1.3 km AROME grid (0–48h) followed by ARPEGE (days 2–7) in metropolitan France. Outside France, automatically switches to Open-Meteo Multi-Source."
+                            "Modèle haute résolution Météo-France servi via Open-Meteo : maille fine AROME 1,3 km sur 0–48h relayée par ARPEGE (J+2–J+3), puis Multi-Sources au-delà de J+3 en France métropolitaine. Hors France, bascule automatique sur Open-Meteo Multi-Sources.",
+                            "High-resolution Météo-France model via Open-Meteo: fine 1.3 km AROME grid (0–48h) followed by ARPEGE (days 2–3), then Multi-Source beyond day 3 in metropolitan France. Outside France, automatically switches to Open-Meteo Multi-Source."
                         )
                     )
                     SourceExplanationCard(
