@@ -234,7 +234,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 cityName = report.cityName,
                 modelComparison = modelComparison,
                 isLoadingComparison = isLoadingComparison,
-                onRequestCompare = onRequestCompare
+                onRequestCompare = onRequestCompare,
+                onInteractionChange = onNestedGestureActiveChange
             )
         }
     } else {
@@ -289,7 +290,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 cityName = report.cityName,
                 modelComparison = modelComparison,
                 isLoadingComparison = isLoadingComparison,
-                onRequestCompare = onRequestCompare
+                onRequestCompare = onRequestCompare,
+                onInteractionChange = onNestedGestureActiveChange
             )
         }
     }
@@ -366,7 +368,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 hourly = report.hourly,
                 current = report.current,
                 airQuality = report.airQuality,
-                todayForecast = report.daily.firstOrNull()
+                todayForecast = report.daily.firstOrNull(),
+                onInteractionChange = onNestedGestureActiveChange
             )
         }
     }

@@ -58,6 +58,7 @@ import fr.meteomeru.app.ui.theme.WeatherCyanLight
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.AppStrings
@@ -77,6 +78,7 @@ fun ModelSelectorBar(
     modelComparison: ModelConsensusSummary? = null,
     isLoadingComparison: Boolean = false,
     onRequestCompare: () -> Unit = {},
+    onInteractionChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
@@ -208,139 +210,64 @@ fun ModelSelectorBar(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Full-width 3-segment precision glass dock with sliding spring active pill
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawWithCache {
-                    val dockRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx())
-                    val segRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())
-                    val strokeW = 1.dp.toPx()
-                    val halfStroke = strokeW / 2f
-                    val stroke = Stroke(width = strokeW)
-                    val topLeft = Offset(halfStroke, halfStroke)
-                    val borderSize = Size(size.width - strokeW, size.height - strokeW)
+        // Full-width 3-segment Apple iOS 26 hold-and-drag Liquid Glass dock
+        LiquidGlassSegmentedBar(
+            items = sources,
+            selectedIndex = currentSource.ordinal,
+            onSelect = { idx ->
+                val target = sources.getOrNull(idx) ?: return@LiquidGlassSegmentedBar
+                onSelectSource(target)
+            },
+            cornerRadius = 16.dp,
+            innerCornerRadius = 12.dp,
+            trackPadding = 4.dp,
+            itemSpacing = 5.dp,
+            itemMinHeight = 46.dp,
+            accentColor = ext.accentCyan,
+            drawIdleSlotBorders = true,
+            onInteractionChange = onInteractionChange,
+            itemTestTag = { _, source -> "model_chip_${source.name.lowercase()}" }
+        ) { _, source, isHighlighted ->
+            val resolutionSubtitle = when (source) {
+                WeatherSource.AROME_HD -> tr("Maille 1,3 km", "1.3 km Grid")
+                WeatherSource.BEST_MATCH -> tr("Sélection auto", "Auto Select")
+                WeatherSource.ECMWF -> "IFS 25 km"
+            }
 
-                    val padPx = 4.dp.toPx()
-                    val gapPx = 5.dp.toPx()
-                    val count = sources.size.coerceAtLeast(1)
-                    val segWidth = ((size.width - 2f * padPx - (count - 1) * gapPx) / count).coerceAtLeast(1f)
-                    val segHeight = (size.height - 2f * padPx).coerceAtLeast(1f)
-                    val activeBrush = Brush.verticalGradient(
-                        colors = listOf(segTop, segBottom),
-                        startY = padPx,
-                        endY = padPx + segHeight
-                    )
-
-                    onDrawBehind {
-                        // Outer glass dock
-                        drawRoundRect(color = dockBg, cornerRadius = dockRadius)
-                        drawRoundRect(
-                            color = dockBorder,
-                            topLeft = topLeft,
-                            size = borderSize,
-                            cornerRadius = dockRadius,
-                            style = stroke
-                        )
-
-                        // Subtle idle slot outlines
-                        for (i in 0 until count) {
-                            val slotX = padPx + i * (segWidth + gapPx)
-                            drawRoundRect(
-                                color = idleBorder,
-                                topLeft = Offset(slotX + halfStroke, padPx + halfStroke),
-                                size = Size(segWidth - strokeW, segHeight - strokeW),
-                                cornerRadius = segRadius,
-                                style = stroke
-                            )
-                        }
-
-                        // Sliding luminous liquid-stretch active segment pill
-                        val curSegPos = animatedSegmentIndex.value
-                        val (slidingX, slidingW) = IosMotion.computeLiquidPillLeftAndWidth(
-                            currentPos = curSegPos,
-                            targetPos = currentSource.ordinal.toFloat(),
-                            slotWidth = segWidth,
-                            gap = gapPx,
-                            pad = padPx,
-                            totalWidth = size.width
-                        )
-                        drawRoundRect(
-                            brush = activeBrush,
-                            topLeft = Offset(slidingX, padPx),
-                            size = Size(slidingW, segHeight),
-                            cornerRadius = segRadius
-                        )
-                        drawRoundRect(
-                            color = segSelectedBorder,
-                            topLeft = Offset(slidingX + halfStroke, padPx + halfStroke),
-                            size = Size((slidingW - strokeW).coerceAtLeast(0f), segHeight - strokeW),
-                            cornerRadius = segRadius,
-                            style = stroke
-                        )
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.24f),
-                            start = Offset(slidingX + 12.dp.toPx(), padPx + strokeW * 1.15f),
-                            end = Offset((slidingX + slidingW - 12.dp.toPx()).coerceAtLeast(slidingX + 12.dp.toPx()), padPx + strokeW * 1.15f),
-                            strokeWidth = strokeW * 0.8f
-                        )
-                    }
-                }
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            sources.forEach { source ->
-                val isSelected = source == currentSource
-                val resolutionSubtitle = when (source) {
-                    WeatherSource.AROME_HD -> tr("Maille 1,3 km", "1.3 km Grid")
-                    WeatherSource.BEST_MATCH -> tr("Sélection auto", "Auto Select")
-                    WeatherSource.ECMWF -> "IFS 25 km"
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .bounceClick(pressedScale = 0.96f) {
-                            if (source != currentSource) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            onSelectSource(source)
-                        }
-                        .padding(horizontal = 6.dp, vertical = 8.dp)
-                        .testTag("model_chip_${source.name.lowercase()}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    AutoResizedText(
-                        text = source.localizedShortName(),
-                        maxLines = 1,
-                        minFontSize = 10.sp,
-                        softWrap = false,
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            fontSize = 12.5.sp
-                        ),
-                        color = if (isSelected) ext.textPrimary else ext.textSecondary
-                    )
-                    Spacer(modifier = Modifier.height(1.dp))
-                    AutoResizedText(
-                        text = resolutionSubtitle,
-                        maxLines = 1,
-                        minFontSize = 8.5.sp,
-                        softWrap = false,
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                        ),
-                        color = if (isSelected) {
-                            if (ext.isDark) WeatherCyanLight else ext.accentCyan
-                        } else ext.textTertiary
-                    )
-                }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                AutoResizedText(
+                    text = source.localizedShortName(),
+                    maxLines = 1,
+                    minFontSize = 10.sp,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = 12.5.sp
+                    ),
+                    color = if (isHighlighted) ext.textPrimary else ext.textSecondary
+                )
+                Spacer(modifier = Modifier.height(1.dp))
+                AutoResizedText(
+                    text = resolutionSubtitle,
+                    maxLines = 1,
+                    minFontSize = 8.5.sp,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = if (isHighlighted) {
+                        if (ext.isDark) WeatherCyanLight else ext.accentCyan
+                    } else ext.textTertiary
+                )
             }
         }
 

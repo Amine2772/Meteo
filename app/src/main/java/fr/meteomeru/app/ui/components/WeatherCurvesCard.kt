@@ -72,6 +72,7 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
@@ -415,103 +416,51 @@ fun WeatherCurvesCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Mode Selector Tabs with sliding spring indicator drawn in onDrawBehind (0 layout passes)
+            // Mode Selector Tabs — Apple iOS 26 hold-and-drag Liquid Glass bar
             val modes = remember { CurveMode.entries }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawWithCache {
-                        val gapPx = 6.dp.toPx()
-                        val count = modes.size.coerceAtLeast(1)
-                        val slotW = ((size.width - (count - 1) * gapPx) / count).coerceAtLeast(1f)
-                        val slotH = size.height
-                        val corner = CornerRadius(11.dp.toPx(), 11.dp.toPx())
-                        val idleStrokeW = 1.dp.toPx()
-                        val activeStrokeW = 1.3.dp.toPx()
-                        val idleStroke = Stroke(width = idleStrokeW)
-                        val activeStroke = Stroke(width = activeStrokeW)
-                        val idleBg = ext.subtleSurface
-                        val idleBorder = ext.cardBorder
-
-                        onDrawBehind {
-                            for (i in 0 until count) {
-                                val sx = i * (slotW + gapPx)
-                                drawRoundRect(
-                                    color = idleBg,
-                                    topLeft = Offset(sx, 0f),
-                                    size = Size(slotW, slotH),
-                                    cornerRadius = corner
-                                )
-                                drawRoundRect(
-                                    color = idleBorder,
-                                    topLeft = Offset(sx + idleStrokeW / 2f, idleStrokeW / 2f),
-                                    size = Size(slotW - idleStrokeW, slotH - idleStrokeW),
-                                    cornerRadius = corner,
-                                    style = idleStroke
-                                )
-                            }
-
-                            val curModePos = animatedModeIndex.value
-                            val (activeX, activeW) = IosMotion.computeLiquidPillLeftAndWidth(
-                                currentPos = curModePos,
-                                targetPos = selectedMode.ordinal.toFloat(),
-                                slotWidth = slotW,
-                                gap = gapPx,
-                                pad = 0f,
-                                totalWidth = size.width
-                            )
-                            val accent = animatedModeColor.value
-                            drawRoundRect(
-                                color = accent.copy(alpha = 0.22f),
-                                topLeft = Offset(activeX, 0f),
-                                size = Size(activeW, slotH),
-                                cornerRadius = corner
-                            )
-                            drawRoundRect(
-                                color = accent,
-                                topLeft = Offset(activeX + activeStrokeW / 2f, activeStrokeW / 2f),
-                                size = Size((activeW - activeStrokeW).coerceAtLeast(0f), slotH - activeStrokeW),
-                                cornerRadius = corner,
-                                style = activeStroke
-                            )
-                        }
-                    },
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                modes.forEach { mode ->
-                    val isSelected = mode == selectedMode
-                    val activeAccent = when (mode) {
+            LiquidGlassSegmentedBar(
+                items = modes,
+                selectedIndex = selectedMode.ordinal,
+                onSelect = { idx ->
+                    modes.getOrNull(idx)?.let { selectedMode = it }
+                },
+                cornerRadius = 13.dp,
+                innerCornerRadius = 11.dp,
+                trackPadding = 3.dp,
+                itemSpacing = 5.dp,
+                itemMinHeight = 38.dp,
+                activeColorForIndex = { idx ->
+                    when (modes.getOrNull(idx)) {
                         CurveMode.TEMPERATURE -> WeatherAmber
                         CurveMode.HUMIDITY -> HUMIDITY_COLOR
                         CurveMode.PRECIPITATION -> RAIN_BAR_COLOR
-                        CurveMode.COMBINED -> Color(0xFF818CF8)
+                        else -> Color(0xFF818CF8)
                     }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .bounceClick(pressedScale = 0.95f) { selectedMode = mode }
-                            .padding(horizontal = 2.dp)
-                            .testTag("curve_mode_${mode.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AutoResizedText(
-                            text = mode.localizedLabel(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 10.sp,
-                                letterSpacing = (-0.15).sp
-                            ),
-                            minFontSize = 8.5.sp,
-                            color = if (isSelected) activeAccent.readableOnSurface(ext.isDark) else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                    }
+                },
+                drawIdleSlotBorders = true,
+                onInteractionChange = latestOnInteractionChange,
+                itemTestTag = { _, mode -> "curve_mode_${mode.name.lowercase()}" }
+            ) { _, mode, isHighlighted ->
+                val activeAccent = when (mode) {
+                    CurveMode.TEMPERATURE -> WeatherAmber
+                    CurveMode.HUMIDITY -> HUMIDITY_COLOR
+                    CurveMode.PRECIPITATION -> RAIN_BAR_COLOR
+                    CurveMode.COMBINED -> Color(0xFF818CF8)
                 }
+                AutoResizedText(
+                    text = mode.localizedLabel(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 10.sp,
+                        letterSpacing = (-0.15).sp
+                    ),
+                    minFontSize = 8.5.sp,
+                    color = if (isHighlighted) activeAccent.readableOnSurface(ext.isDark) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))

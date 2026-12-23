@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.10.0",
+            buildNumber = 36,
+            releaseDate = "23 Décembre 2026",
+            releaseDateEn = "December 23, 2026",
+            title = "Sélecteurs Liquid Glass Glissables (iOS 26) & Animation UV",
+            titleEn = "Draggable Liquid Glass Selectors (iOS 26) & UV Animation",
+            isMajor = true,
+            changes = listOf(
+                "✨ [LIQUID GLASS AU DOIGT] Nouveaux sélecteurs interactifs style Apple iOS 26 : maintenez le doigt sur un bouton pour le soulever avec halo optique et bordure cristalline, puis glissez directement vers la catégorie souhaitée avec retour haptique à chaque cran.",
+                "🎛️ [DÉPLOYÉ PARTOUT] Actif sur la barre de navigation haute (Synthèse / Graphiques / Mobilité / Air / Astro — fusion metaball conservée), Modèles Météo, Courbes 24h, Planificateur d'Activités, onglets Réglages, Langue, Thème, Unités, Acoustique et Onboarding (FR/EN et °C/°F).",
+                "☀️ [ANIMATION UV] Correction de l'ouverture/fermeture de la carte Indice UV la nuit : rotation fluide du chevron (0° ↔ 180°) et dépliage/repliage en accordéon élastique avec retour tactile."
+            ),
+            changesEn = listOf(
+                "✨ [DRAGGABLE LIQUID GLASS] New Apple iOS 26-style interactive selectors: press and hold to lift the lens with optical bloom and crystalline rim, then drag directly to any category with crisp haptic ticks on every boundary.",
+                "🎛️ [EVERYWHERE] Deployed across Top Quick-Jump Bar (Overview / Charts / Mobility / Air / Astro — metaball merge preserved), Forecast Models, 24h Charts, Activity Planner, Settings tabs, Language, Theme, Units, Acoustics, and Onboarding (FR/EN & °C/°F).",
+                "☀️ [UV ANIMATION] Fixed UV Index card expand/collapse at night: smooth rotating chevron (0° ↔ 180°) and spring accordion unfolding with haptic feedback."
+            )
+        ),
+        VersionRelease(
             version = "3.9.2",
             buildNumber = 35,
             releaseDate = "23 Décembre 2026",

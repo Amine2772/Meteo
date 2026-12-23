@@ -61,6 +61,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.unit.IntSize
+import fr.meteomeru.app.ui.util.LiquidGlassDragMath
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -570,6 +584,19 @@ internal fun QuickJumpAnchorBar(
         }
     }
     val activeSection = activeSectionProvider().coerceIn(0, (sections.size - 1).coerceAtLeast(0))
+    val latestActiveSection by rememberUpdatedState(activeSection)
+    val latestOnSelectSection by rememberUpdatedState(onSelectSection)
+    val latestSectionsSize by rememberUpdatedState(sections.size)
+    val animationsAllowed = rememberAreAnimationsAllowed()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val gapPx = with(density) { 6.dp.toPx() }
+
+    var barSize by remember { mutableStateOf(IntSize.Zero) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubHoveredIdx by remember { mutableIntStateOf(activeSection) }
+    val scrubPos = remember { Animatable(activeSection.toFloat()) }
+    val scrubLift = remember { Animatable(0f) }
 
     val animatedSectionPos = animateFloatAsState(
         targetValue = activeSection.toFloat(),
@@ -587,8 +614,111 @@ internal fun QuickJumpAnchorBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .onSizeChanged { barSize = it }
+            .pointerInput(sections.size, gapPx, animationsAllowed) {
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val count = latestSectionsSize
+                    val widthPx = barSize.width.toFloat().coerceAtLeast(1f)
+                    if (count <= 0) return@awaitEachGesture
+
+                    val downX = down.position.x
+                    val downY = down.position.y
+                    val downFrac = LiquidGlassDragMath.pointerXToFraction(downX, widthPx, count, 0f, gapPx)
+                    val downSlot = LiquidGlassDragMath.fractionToSlotIndex(downFrac, count)
+
+                    var engagedScrub = false
+                    var abortedVertical = false
+                    var currentHovered = latestActiveSection
+                    val holdDelayMs = if (downSlot == latestActiveSection) 45L else 115L
+
+                    val holdJob = scope.launch {
+                        delay(holdDelayMs)
+                        if (!abortedVertical && !engagedScrub) {
+                            engagedScrub = true
+                            isScrubbing = true
+                            currentHovered = downSlot
+                            scrubHoveredIdx = downSlot
+                            if (animationsAllowed) {
+                                launch { scrubLift.animateTo(1f, IosMotion.PressInSpring) }
+                                launch { scrubPos.animateTo(downSlot.toFloat(), IosMotion.LiquidMorphSpring) }
+                            } else {
+                                scrubLift.snapTo(1f)
+                                scrubPos.snapTo(downSlot.toFloat())
+                            }
+                            PremiumHaptics.tick(view)
+                        }
+                    }
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                            if (change == null || !change.pressed) break
+
+                            val dx = change.position.x - downX
+                            val dy = change.position.y - downY
+                            if (!engagedScrub) {
+                                if (kotlin.math.abs(dy) > touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.15f) {
+                                    abortedVertical = true
+                                    holdJob.cancel()
+                                    break
+                                }
+                                if (kotlin.math.abs(dx) > touchSlop * 0.45f) {
+                                    holdJob.cancel()
+                                    engagedScrub = true
+                                    isScrubbing = true
+                                    if (animationsAllowed) {
+                                        scope.launch { scrubLift.animateTo(1f, IosMotion.PressInSpring) }
+                                    } else {
+                                        scope.launch { scrubLift.snapTo(1f) }
+                                    }
+                                }
+                            }
+
+                            if (engagedScrub) {
+                                if (change.positionChange() != Offset.Zero) {
+                                    change.consume()
+                                }
+                                val frac = LiquidGlassDragMath.pointerXToFraction(
+                                    xPx = change.position.x,
+                                    totalWidthPx = widthPx,
+                                    count = count,
+                                    padPx = 0f,
+                                    gapPx = gapPx
+                                )
+                                val nextSlot = LiquidGlassDragMath.fractionToSlotIndex(frac, count)
+                                scope.launch { scrubPos.snapTo(frac) }
+                                if (nextSlot != currentHovered) {
+                                    currentHovered = nextSlot
+                                    scrubHoveredIdx = nextSlot
+                                    PremiumHaptics.tick(view)
+                                }
+                            }
+                        }
+                    } finally {
+                        holdJob.cancel()
+                        if (!abortedVertical) {
+                            val targetSlot = if (engagedScrub) currentHovered.coerceIn(0, count - 1) else downSlot
+                            PremiumHaptics.snap(view)
+                            latestOnSelectSection(targetSlot)
+                            isScrubbing = false
+                            if (animationsAllowed) {
+                                scope.launch { scrubPos.animateTo(targetSlot.toFloat(), IosMotion.LiquidMorphSpring) }
+                                scope.launch { scrubLift.animateTo(0f, IosMotion.PressReleaseSpring) }
+                            } else {
+                                scope.launch { scrubPos.snapTo(targetSlot.toFloat()) }
+                                scope.launch { scrubLift.snapTo(0f) }
+                            }
+                        } else if (engagedScrub) {
+                            isScrubbing = false
+                            scope.launch { scrubLift.animateTo(0f, IosMotion.PressReleaseSpring) }
+                        }
+                    }
+                }
+            }
             .drawWithCache {
-                val gapPx = 6.dp.toPx()
                 val count = sections.size.coerceAtLeast(1)
                 val pillW = ((size.width - (count - 1) * gapPx) / count).coerceAtLeast(1f)
                 val pillH = size.height
@@ -599,8 +729,9 @@ internal fun QuickJumpAnchorBar(
                 val borderStroke = Stroke(width = strokeW)
 
                 onDrawBehind {
-                    val livePos = continuousSectionPosProvider()
+                    val livePos = if (isScrubbing) scrubPos.value else continuousSectionPosProvider()
                     val pos = (livePos ?: animatedSectionPos.value).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+                    val lift = scrubLift.value.coerceIn(0f, 1f)
                     val leftIdx = kotlin.math.floor(pos).toInt().coerceIn(0, (count - 1).coerceAtLeast(0))
                     val rightIdx = (leftIdx + 1).coerceAtMost((count - 1).coerceAtLeast(0))
                     val frac = (pos - leftIdx).coerceIn(0f, 1f)
@@ -705,26 +836,42 @@ internal fun QuickJumpAnchorBar(
                             strokeWidth = strokeW * 0.85f
                         )
                     } else {
-                        // 3. Settled crisp single Liquid Glass pill
-                        val activeX = pos * (pillW + gapPx)
+                        // 3. Settled crisp single Liquid Glass pill (with optical bloom when held/dragged)
+                        val bloomH = pillH * 0.10f * lift
+                        val bloomW = pillW * 0.05f * lift
+                        val activeX = (pos * (pillW + gapPx) - bloomW * 0.5f)
+                            .coerceIn(0f, (size.width - (pillW + bloomW)).coerceAtLeast(0f))
+                        val activeY = -bloomH * 0.5f
+                        val activeW = pillW + bloomW
+                        val activeH = pillH + bloomH
+                        val activeCorner = CornerRadius(activeH / 2f, activeH / 2f)
+                        if (lift > 0.01f) {
+                            val haloExpand = 3.5.dp.toPx() * lift
+                            drawRoundRect(
+                                color = ext.accentCyan.copy(alpha = (if (ext.isDark) 0.24f else 0.16f) * lift),
+                                topLeft = Offset(activeX - haloExpand, activeY - haloExpand * 0.5f),
+                                size = Size(activeW + haloExpand * 2f, activeH + haloExpand * 1.4f),
+                                cornerRadius = CornerRadius(activeH / 2f + haloExpand)
+                            )
+                        }
                         drawRoundRect(
                             color = activeBgColor,
-                            topLeft = Offset(activeX, 0f),
-                            size = Size(pillW, pillH),
-                            cornerRadius = corner
+                            topLeft = Offset(activeX, activeY),
+                            size = Size(activeW, activeH),
+                            cornerRadius = activeCorner
                         )
                         drawRoundRect(
-                            color = activeBorderColor,
-                            topLeft = Offset(activeX + halfStroke, halfStroke),
-                            size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
-                            cornerRadius = corner,
+                            color = activeBorderColor.copy(alpha = (0.86f + 0.14f * lift).coerceAtMost(1f)),
+                            topLeft = Offset(activeX + halfStroke, activeY + halfStroke),
+                            size = Size((activeW - strokeW).coerceAtLeast(0f), (activeH - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = activeCorner,
                             style = borderStroke
                         )
                         drawLine(
-                            color = specularColor.copy(alpha = specularColor.alpha * 0.72f),
-                            start = Offset(activeX + pillR * 0.85f, strokeW * 1.15f),
-                            end = Offset((activeX + pillW - pillR * 0.85f).coerceAtLeast(activeX + pillR * 0.85f), strokeW * 1.15f),
-                            strokeWidth = strokeW * 0.85f
+                            color = specularColor.copy(alpha = (specularColor.alpha * (0.72f + 0.35f * lift)).coerceAtMost(0.95f)),
+                            start = Offset(activeX + pillR * 0.85f, activeY + strokeW * 1.15f),
+                            end = Offset((activeX + activeW - pillR * 0.85f).coerceAtLeast(activeX + pillR * 0.85f), activeY + strokeW * 1.15f),
+                            strokeWidth = strokeW * (0.85f + 0.45f * lift)
                         )
                     }
                 }
@@ -734,7 +881,7 @@ internal fun QuickJumpAnchorBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         sections.forEachIndexed { idx, label ->
-            val isSelected = activeSection == idx
+            val isSelected = if (isScrubbing) scrubHoveredIdx == idx else activeSection == idx
             val pillText = if (isSelected) {
                 if (ext.isDark) Color.White else ext.accentCyan
             } else {
@@ -748,11 +895,12 @@ internal fun QuickJumpAnchorBar(
                     .clip(RoundedCornerShape(50))
                     .semantics {
                         role = androidx.compose.ui.semantics.Role.Tab
-                        selected = isSelected
-                    }
-                    .bounceClick(pressedScale = 0.94f, role = androidx.compose.ui.semantics.Role.Tab) {
-                        PremiumHaptics.snap(view)
-                        onSelectSection(idx)
+                        selected = activeSection == idx
+                        onClick {
+                            PremiumHaptics.snap(view)
+                            latestOnSelectSection(idx)
+                            true
+                        }
                     }
                     .padding(horizontal = 6.dp, vertical = 8.dp)
                     .then(if (enableTestTags) Modifier.testTag("quick_jump_pill_$idx") else Modifier),

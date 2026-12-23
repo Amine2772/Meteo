@@ -63,6 +63,7 @@ import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.AppStrings
@@ -596,6 +597,7 @@ fun OutdoorActivityPlannerCard(
     current: CurrentConditions,
     airQuality: AirQuality,
     todayForecast: DailyForecast?,
+    onInteractionChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
@@ -715,67 +717,65 @@ fun OutdoorActivityPlannerCard(
                 }
             }
 
-            // 5 Activity Selector Chips
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                plan.recommendations.forEach { rec ->
-                    val isSelected = rec.type == selectedRec.type
-                    val chipScoreColor = activityScoreColor(rec.score, ext.isDark)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (isSelected) chipScoreColor.copy(alpha = 0.18f)
-                                else ext.subtleSurface
-                            )
-                            .border(
-                                width = if (isSelected) 1.2.dp else 1.dp,
-                                color = if (isSelected) chipScoreColor.copy(alpha = 0.72f) else ext.subtleBorder,
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .bounceClick(pressedScale = 0.94f) {
-                                if (!isSelected) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedTypeId = rec.type.id
-                                }
-                            }
-                            .padding(vertical = 8.dp, horizontal = 3.dp)
-                            .testTag("activity_chip_${rec.type.id}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = activityIcon(rec.type),
-                            contentDescription = rec.type.localizedFullTitle(),
-                            tint = if (isSelected) chipScoreColor else ext.textSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        AutoResizedText(
-                            text = rec.type.localizedShortLabel(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 10.sp
-                            ),
-                            minFontSize = 8.sp,
-                            color = if (isSelected) ext.textPrimary else ext.textSecondary,
-                            maxLines = 1,
-                            softWrap = false,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "${rec.score}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.sp
-                            ),
-                            color = chipScoreColor,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+            // 5 Activity Selector Chips — Apple iOS 26 hold-and-drag Liquid Glass bar
+            val selectedRecIdx = plan.recommendations.indexOfFirst { it.type == selectedRec.type }.coerceAtLeast(0)
+            LiquidGlassSegmentedBar(
+                items = plan.recommendations,
+                selectedIndex = selectedRecIdx,
+                onSelect = { idx ->
+                    plan.recommendations.getOrNull(idx)?.let { rec ->
+                        selectedTypeId = rec.type.id
                     }
+                },
+                cornerRadius = 16.dp,
+                innerCornerRadius = 13.dp,
+                trackPadding = 3.dp,
+                itemSpacing = 4.dp,
+                itemMinHeight = 56.dp,
+                activeColorForIndex = { idx ->
+                    val score = plan.recommendations.getOrNull(idx)?.score ?: 50
+                    activityScoreColor(score, ext.isDark)
+                },
+                drawIdleSlotBorders = true,
+                onInteractionChange = onInteractionChange,
+                itemTestTag = { _, rec -> "activity_chip_${rec.type.id}" }
+            ) { _, rec, isHighlighted ->
+                val chipScoreColor = activityScoreColor(rec.score, ext.isDark)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp, horizontal = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = activityIcon(rec.type),
+                        contentDescription = rec.type.localizedFullTitle(),
+                        tint = if (isHighlighted) chipScoreColor else ext.textSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    AutoResizedText(
+                        text = rec.type.localizedShortLabel(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 10.sp
+                        ),
+                        minFontSize = 8.sp,
+                        color = if (isHighlighted) ext.textPrimary else ext.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "${rec.score}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.sp
+                        ),
+                        color = chipScoreColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
 

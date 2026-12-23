@@ -1,9 +1,13 @@
 package fr.meteomeru.app.ui.components
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import fr.meteomeru.app.ui.util.PremiumHaptics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -191,107 +195,22 @@ fun UvIndexCard(
     val maxUv = todayForecast?.uvIndexMax ?: 0.0
     val isEn = isEnglish()
     val category = remember(uvValue, isDay, uvAvailable, isEn) { UvIndexHelper.getCategory(uvValue, isDay, uvAvailable) }
+    val view = LocalView.current
     var expandedAtNight by androidx.compose.runtime.saveable.rememberSaveable(isDay) { mutableStateOf(false) }
     val showCompactNight = !isDay && !expandedAtNight
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expandedAtNight) 180f else 0f,
+        animationSpec = IosMotion.SnappyFloatSpring,
+        label = "uv_chevron_rotation"
+    )
+    val cornerDp = if (showCompactNight) 16.dp else 20.dp
 
-    AnimatedContent(
-        targetState = showCompactNight,
-        transitionSpec = { IosMotion.ContentSwapTransition },
-        label = "uv_night_expand_transition",
-        modifier = modifier.fillMaxWidth()
-    ) { isCompact ->
-    if (isCompact) {
-        // Smart Nocturnal Compact 1-Line Strip
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .drawWithCache {
-                    val cr = CornerRadius(16.dp.toPx())
-                    val sw = 1.dp.toPx()
-                    val hs = sw / 2f
-                    val borderTopLeft = Offset(hs, hs)
-                    val borderSize = Size(size.width - sw, size.height - sw)
-                    val borderStroke = Stroke(width = sw)
-                    onDrawBehind {
-                        drawRoundRect(color = cardBg, cornerRadius = cr)
-                        drawRoundRect(
-                            color = cardBorder,
-                            topLeft = borderTopLeft,
-                            size = borderSize,
-                            cornerRadius = cr,
-                            style = borderStroke
-                        )
-                    }
-                }
-                .clickable { expandedAtNight = true }
-                .testTag("uv_index_metric_card")
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(category.color.copy(alpha = 0.18f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bedtime,
-                            contentDescription = tr("UV Nuit", "UV Night"),
-                            tint = category.color,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "UV ${String.format(AppStrings.locale, "%.1f", uvValue)} — ${category.levelName}",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        ),
-                        color = ext.textPrimary,
-                        maxLines = 1
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (maxUvAvailable && maxUv > 0.0) {
-                        Text(
-                            text = tr("Pic jour : ", "Day peak: ") + String.format(AppStrings.locale, "%.1f", maxUv),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = tr("Déplier l'indice UV", "Expand UV index"),
-                        tint = ext.textTertiary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
-    } else {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(cornerDp))
             .drawWithCache {
-                val cr = CornerRadius(20.dp.toPx())
+                val cr = CornerRadius(cornerDp.toPx())
                 val sw = 1.dp.toPx()
                 val hs = sw / 2f
                 val borderTopLeft = Offset(hs, hs)
@@ -308,20 +227,31 @@ fun UvIndexCard(
                     )
                 }
             }
-            .then(if (!isDay) Modifier.clickable { expandedAtNight = false } else Modifier)
+            .animateContentSize(animationSpec = IosMotion.AccordionSizeSpring)
+            .then(
+                if (!isDay) {
+                    Modifier.clickable {
+                        PremiumHaptics.snap(view)
+                        expandedAtNight = !expandedAtNight
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .testTag("uv_index_metric_card")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(
+                    horizontal = if (showCompactNight) 14.dp else 16.dp,
+                    vertical = if (showCompactNight) 10.dp else 16.dp
+                )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -329,57 +259,91 @@ fun UvIndexCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(if (showCompactNight) 26.dp else 28.dp)
                             .clip(CircleShape)
-                            .background(category.color.copy(alpha = 0.15f)),
+                            .background(category.color.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.WbSunny,
-                            contentDescription = tr("Indice UV", "UV Index"),
+                            imageVector = if (!isDay) Icons.Rounded.Bedtime else Icons.Rounded.WbSunny,
+                            contentDescription = if (!isDay) tr("UV Nuit", "UV Night") else tr("Indice UV", "UV Index"),
                             tint = category.color,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(if (showCompactNight) 14.dp else 16.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     AutoResizedText(
-                        text = tr("Indice UV (Rayonnement)", "UV Index (Radiation)"),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        text = if (showCompactNight) {
+                            "UV ${String.format(AppStrings.locale, "%.1f", uvValue)} — ${category.levelName}"
+                        } else {
+                            tr("Indice UV (Rayonnement)", "UV Index (Radiation)")
+                        },
+                        style = if (showCompactNight) {
+                            MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        } else {
+                            MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        },
                         minFontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (showCompactNight) ext.textPrimary else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                if (maxUvAvailable && maxUv > 0.0) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(ext.pillBackground)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        AutoResizedText(
-                            text = tr("Max jour : ", "Day max: ") + String.format(AppStrings.locale, "%.1f", maxUv),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            minFontSize = 9.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (maxUvAvailable && maxUv > 0.0) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        if (showCompactNight) {
+                            Text(
+                                text = tr("Pic jour : ", "Day peak: ") + String.format(AppStrings.locale, "%.1f", maxUv),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ext.pillBackground)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                AutoResizedText(
+                                    text = tr("Max jour : ", "Day max: ") + String.format(AppStrings.locale, "%.1f", maxUv),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    minFontSize = 9.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    if (!isDay) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = if (expandedAtNight) tr("Réduire", "Collapse") else tr("Déplier l'indice UV", "Expand UV index"),
+                            tint = ext.textTertiary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer { rotationZ = chevronRotation }
                         )
                     }
                 }
-                if (!isDay) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandLess,
-                        contentDescription = tr("Réduire", "Collapse"),
-                        tint = ext.textTertiary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
+
+            AnimatedVisibility(
+                visible = !showCompactNight,
+                enter = IosMotion.AccordionEnter,
+                exit = IosMotion.AccordionExit
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                ) {
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -563,7 +527,6 @@ fun UvIndexCard(
                 }
             }
         }
-    }
-    }
+        }
     }
 }

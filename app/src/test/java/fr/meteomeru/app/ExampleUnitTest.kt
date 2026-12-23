@@ -134,18 +134,18 @@ class ExampleUnitTest {
   fun testVersionSystem() {
     val version = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName
     val buildCode = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionCode
-    assertEquals("3.9.2", version)
-    assertEquals(35, buildCode)
+    assertEquals("3.10.0", version)
+    assertEquals(36, buildCode)
     assertEquals(BuildConfig.VERSION_NAME, version)
     assertEquals(BuildConfig.VERSION_CODE, buildCode)
     val releases = fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory
     assertNotNull(releases)
-    assertEquals(35, releases.size)
-    assertEquals("3.9.2", releases.first().version)
-    assertEquals(35, releases.first().buildNumber)
-    // Verify builds are strictly sequential from 35 down to 1
+    assertEquals(36, releases.size)
+    assertEquals("3.10.0", releases.first().version)
+    assertEquals(36, releases.first().buildNumber)
+    // Verify builds are strictly sequential from 36 down to 1
     releases.forEachIndexed { index, release ->
-      assertEquals(35 - index, release.buildNumber)
+      assertEquals(36 - index, release.buildNumber)
       assertTrue(release.changes.isNotEmpty())
     }
   }
@@ -3589,13 +3589,13 @@ class ExampleUnitTest {
       assertEquals("North", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(0.0))
       assertEquals("West", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(270.0))
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory.first().localizedTitle().contains("Full Audit v5")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory.first().localizedTitle().contains("Liquid Glass")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Zero-Freeze 120Hz")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Full Audit v5")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Cinematic AGSL")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Zero-Freeze 120Hz")
       )
 
       // 5. NightSkyAstronomyEngine

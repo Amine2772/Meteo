@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppThemeMode
@@ -153,45 +154,33 @@ internal fun SettingsLanguageCard(languageMode: AppLanguage) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppLanguage.entries.forEach { lang ->
-                    val isSelected = languageMode == lang
-                    val label = when (lang) {
-                        AppLanguage.SYSTEM -> tr("Auto", "Auto")
-                        AppLanguage.FRENCH -> "Français"
-                        AppLanguage.ENGLISH -> "English"
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) accentCyan.copy(alpha = 0.22f)
-                                else ext.subtleSurface
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) accentCyan else ext.subtleBorder,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable { WeatherPreferencesManager.setAppLanguage(context, lang) }
-                            .padding(vertical = 8.dp)
-                            .testTag("language_mode_${lang.name}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp
-                            ),
-                            color = if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+            LiquidGlassSegmentedBar(
+                items = AppLanguage.entries,
+                selectedIndex = AppLanguage.entries.indexOf(languageMode).coerceAtLeast(0),
+                onSelect = { idx ->
+                    AppLanguage.entries.getOrNull(idx)?.let { WeatherPreferencesManager.setAppLanguage(context, it) }
+                },
+                cornerRadius = 12.dp,
+                innerCornerRadius = 9.dp,
+                trackPadding = 3.dp,
+                itemSpacing = 4.dp,
+                itemMinHeight = 36.dp,
+                accentColor = accentCyan,
+                itemTestTag = { _, lang -> "language_mode_${lang.name}" }
+            ) { _, lang, isHighlighted ->
+                val label = when (lang) {
+                    AppLanguage.SYSTEM -> tr("Auto", "Auto")
+                    AppLanguage.FRENCH -> "Français"
+                    AppLanguage.ENGLISH -> "English"
                 }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.sp
+                    ),
+                    color = if (isHighlighted) accentCyan else MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
@@ -231,40 +220,28 @@ internal fun SettingsThemeCard(themeMode: AppThemeMode) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppThemeMode.entries.forEach { mode ->
-                    val isSelected = themeMode == mode
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) accentCyan.copy(alpha = 0.22f)
-                                else ext.subtleSurface
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) accentCyan else ext.subtleBorder,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable { WeatherPreferencesManager.setThemeMode(context, mode) }
-                            .padding(vertical = 8.dp)
-                            .testTag("theme_mode_${mode.name}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = mode.localizedLabel(),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp
-                            ),
-                            color = if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
+            LiquidGlassSegmentedBar(
+                items = AppThemeMode.entries,
+                selectedIndex = AppThemeMode.entries.indexOf(themeMode).coerceAtLeast(0),
+                onSelect = { idx ->
+                    AppThemeMode.entries.getOrNull(idx)?.let { WeatherPreferencesManager.setThemeMode(context, it) }
+                },
+                cornerRadius = 12.dp,
+                innerCornerRadius = 9.dp,
+                trackPadding = 3.dp,
+                itemSpacing = 4.dp,
+                itemMinHeight = 36.dp,
+                accentColor = accentCyan,
+                itemTestTag = { _, mode -> "theme_mode_${mode.name}" }
+            ) { _, mode, isHighlighted ->
+                Text(
+                    text = mode.localizedLabel(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.sp
+                    ),
+                    color = if (isHighlighted) accentCyan else MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
@@ -361,42 +338,32 @@ private fun SettingsUnitRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(0.9f)
         )
-        Row(
+        val selectedIdx = options.indexOfFirst { it.second == selectedKey }.coerceAtLeast(0)
+        LiquidGlassSegmentedBar(
+            items = options,
+            selectedIndex = selectedIdx,
+            onSelect = { idx ->
+                options.getOrNull(idx)?.let { onSelect(it.second) }
+            },
             modifier = Modifier.weight(1.3f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            options.forEach { (symbol, key) ->
-                val isSelected = selectedKey == key
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (isSelected) ext.accentCyan.copy(alpha = 0.22f)
-                            else ext.subtleSurface
-                        )
-                        .border(
-                            1.dp,
-                            if (isSelected) ext.accentCyan else ext.subtleBorder,
-                            RoundedCornerShape(8.dp)
-                        )
-                        .clickable { onSelect(key) }
-                        .padding(vertical = 6.dp)
-                        .testTag("${testTagPrefix}_$key"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = symbol,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 11.5.sp
-                        ),
-                        color = if (isSelected) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
+            cornerRadius = 10.dp,
+            innerCornerRadius = 8.dp,
+            trackPadding = 3.dp,
+            itemSpacing = 3.dp,
+            itemMinHeight = 32.dp,
+            accentColor = ext.accentCyan,
+            itemTestTag = { _, (_, key) -> "${testTagPrefix}_$key" }
+        ) { _, (symbol, _), isHighlighted ->
+            Text(
+                text = symbol,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 11.5.sp
+                ),
+                color = if (isHighlighted) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

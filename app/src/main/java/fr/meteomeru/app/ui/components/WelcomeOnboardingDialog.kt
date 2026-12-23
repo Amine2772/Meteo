@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.IosLiquidModal
+import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.CityFavoritesManager
 import fr.meteomeru.app.util.TemperatureUnit
@@ -231,97 +232,71 @@ fun WelcomeOnboardingDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ext.subtleSurface)
-                            .border(1.dp, ext.subtleBorder, RoundedCornerShape(12.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        val isFrSelected = !activeLanguage.resolveIsEnglish()
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (isFrSelected) ext.accentCyan.copy(alpha = 0.22f) else Color.Transparent)
-                                .clickable {
-                                    activeLanguage = AppLanguage.FRENCH
-                                    onLanguageChange(AppLanguage.FRENCH)
-                                    if (!hasUserEditedSelection) {
-                                        selectedCities = listOf(CityLocation.MERU)
-                                    }
+                    val langOptions = remember { listOf(AppLanguage.FRENCH, AppLanguage.ENGLISH) }
+                    val isFrSelected = !activeLanguage.resolveIsEnglish()
+                    LiquidGlassSegmentedBar(
+                        items = langOptions,
+                        selectedIndex = if (isFrSelected) 0 else 1,
+                        onSelect = { idx ->
+                            val lang = langOptions[idx]
+                            activeLanguage = lang
+                            onLanguageChange(lang)
+                            if (!hasUserEditedSelection) {
+                                selectedCities = if (lang == AppLanguage.FRENCH) {
+                                    listOf(CityLocation.MERU)
+                                } else {
+                                    listOf(ONBOARDING_EN_PRESETS.first())
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("onboarding_lang_fr")
-                        ) {
-                            Text(
-                                text = "FR",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isFrSelected) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            }
+                        },
+                        modifier = Modifier.width(102.dp),
+                        cornerRadius = 12.dp,
+                        innerCornerRadius = 9.dp,
+                        trackPadding = 3.dp,
+                        itemSpacing = 3.dp,
+                        itemMinHeight = 32.dp,
+                        accentColor = ext.accentCyan,
+                        itemTestTag = { _, lang ->
+                            if (lang == AppLanguage.FRENCH) "onboarding_lang_fr" else "onboarding_lang_en"
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (!isFrSelected) ext.accentCyan.copy(alpha = 0.22f) else Color.Transparent)
-                                .clickable {
-                                    activeLanguage = AppLanguage.ENGLISH
-                                    onLanguageChange(AppLanguage.ENGLISH)
-                                    if (!hasUserEditedSelection) {
-                                        selectedCities = listOf(ONBOARDING_EN_PRESETS.first())
-                                    }
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("onboarding_lang_en")
-                        ) {
-                            Text(
-                                text = "EN",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (!isFrSelected) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    ) { _, lang, isHighlighted ->
+                        Text(
+                            text = if (lang == AppLanguage.FRENCH) "FR" else "EN",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isHighlighted) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     // Quick Units Preset (°C • km/h vs °F • mph)
                     val isImperial = initialUnits.temperature == TemperatureUnit.FAHRENHEIT
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ext.subtleSurface)
-                            .border(1.dp, ext.subtleBorder, RoundedCornerShape(12.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (!isImperial) ext.accentCyan.copy(alpha = 0.20f) else Color.Transparent)
-                                .clickable { onUnitsPresetChange(TemperatureUnit.CELSIUS, WindSpeedUnit.KMH) }
-                                .padding(horizontal = 9.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "°C • km/h",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (!isImperial) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (isImperial) ext.accentCyan.copy(alpha = 0.20f) else Color.Transparent)
-                                .clickable { onUnitsPresetChange(TemperatureUnit.FAHRENHEIT, WindSpeedUnit.MPH) }
-                                .padding(horizontal = 9.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "°F • mph",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isImperial) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    val unitPresets = remember { listOf("°C • km/h", "°F • mph") }
+                    LiquidGlassSegmentedBar(
+                        items = unitPresets,
+                        selectedIndex = if (isImperial) 1 else 0,
+                        onSelect = { idx ->
+                            if (idx == 0) {
+                                onUnitsPresetChange(TemperatureUnit.CELSIUS, WindSpeedUnit.KMH)
+                            } else {
+                                onUnitsPresetChange(TemperatureUnit.FAHRENHEIT, WindSpeedUnit.MPH)
+                            }
+                        },
+                        modifier = Modifier.width(160.dp),
+                        cornerRadius = 12.dp,
+                        innerCornerRadius = 9.dp,
+                        trackPadding = 3.dp,
+                        itemSpacing = 3.dp,
+                        itemMinHeight = 32.dp,
+                        accentColor = ext.accentCyan
+                    ) { _, label, isHighlighted ->
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isHighlighted) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 

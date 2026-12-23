@@ -76,6 +76,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.DashboardModulesConfig
 import fr.meteomeru.app.util.WeatherPreferencesManager
@@ -198,102 +199,37 @@ fun SettingsDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 3-Tab iOS Segmented Control (Affichage / Alertes & Audio / À propos)
+                // 3-Tab Apple iOS 26 hold-and-drag Liquid Glass Segmented Control (Affichage / Alertes & Audio / À propos)
                 val tabs = remember { SettingsTab.entries }
-                val animatedTabIdx = animateFloatAsState(
-                    targetValue = activeTab.ordinal.toFloat(),
-                    animationSpec = IosMotion.LiquidMorphSpring,
-                    label = "settings_tab_slide"
-                )
-                val tabTrackBg = ext.subtleSurface
-                val tabTrackBorder = ext.subtleBorder
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .drawWithCache {
-                            val outerCr = CornerRadius(14.dp.toPx())
-                            val innerCr = CornerRadius(11.dp.toPx())
-                            val pad = 4.dp.toPx()
-                            val gap = 4.dp.toPx()
-                            val count = tabs.size
-                            val slotW = ((size.width - 2f * pad - (count - 1) * gap) / count).coerceAtLeast(1f)
-                            val slotH = (size.height - 2f * pad).coerceAtLeast(1f)
-                            val strokeW = 1.dp.toPx()
-                            val stroke = Stroke(width = strokeW)
-                            onDrawBehind {
-                                drawRoundRect(color = tabTrackBg, cornerRadius = outerCr)
-                                drawRoundRect(
-                                    color = tabTrackBorder,
-                                    topLeft = Offset(strokeW / 2f, strokeW / 2f),
-                                    size = Size(size.width - strokeW, size.height - strokeW),
-                                    cornerRadius = outerCr,
-                                    style = stroke
-                                )
-                                val curIdx = animatedTabIdx.value
-                                val (activeX, activeW) = IosMotion.computeLiquidPillLeftAndWidth(
-                                    currentPos = curIdx,
-                                    targetPos = activeTab.ordinal.toFloat(),
-                                    slotWidth = slotW,
-                                    gap = gap,
-                                    pad = pad,
-                                    totalWidth = size.width
-                                )
-                                drawRoundRect(
-                                    color = accentCyan.copy(alpha = 0.22f),
-                                    topLeft = Offset(activeX, pad),
-                                    size = Size(activeW, slotH),
-                                    cornerRadius = innerCr
-                                )
-                                drawRoundRect(
-                                    color = accentCyan.copy(alpha = 0.65f),
-                                    topLeft = Offset(activeX + strokeW / 2f, pad + strokeW / 2f),
-                                    size = Size((activeW - strokeW).coerceAtLeast(0f), slotH - strokeW),
-                                    cornerRadius = innerCr,
-                                    style = stroke
-                                )
-                                drawLine(
-                                    color = Color.White.copy(alpha = if (ext.isDark) 0.24f else 0.55f),
-                                    start = Offset(activeX + 10.dp.toPx(), pad + strokeW * 1.15f),
-                                    end = Offset((activeX + activeW - 10.dp.toPx()).coerceAtLeast(activeX + 10.dp.toPx()), pad + strokeW * 1.15f),
-                                    strokeWidth = strokeW * 0.85f
-                                )
-                            }
+                LiquidGlassSegmentedBar(
+                    items = tabs,
+                    selectedIndex = activeTab.ordinal,
+                    onSelect = { idx ->
+                        tabs.getOrNull(idx)?.let { tab ->
+                            if (activeTab != tab) activeTab = tab
                         }
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    tabs.forEach { tab ->
-                        val isSelected = tab == activeTab
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .bounceClick(pressedScale = 0.96f) {
-                                    if (activeTab != tab) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        activeTab = tab
-                                    }
-                                }
-                                .padding(horizontal = 4.dp)
-                                .testTag("settings_tab_${tab.name.lowercase()}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AutoResizedText(
-                                text = tr(tab.labelFr, tab.labelEn),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 11.5.sp
-                                ),
-                                minFontSize = 9.sp,
-                                color = if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
+                    },
+                    cornerRadius = 14.dp,
+                    innerCornerRadius = 11.dp,
+                    trackPadding = 4.dp,
+                    itemSpacing = 4.dp,
+                    itemMinHeight = 36.dp,
+                    accentColor = accentCyan,
+                    itemTestTag = { _, tab -> "settings_tab_${tab.name.lowercase()}" }
+                ) { _, tab, isHighlighted ->
+                    AutoResizedText(
+                        text = tr(tab.labelFr, tab.labelEn),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 11.5.sp
+                        ),
+                        minFontSize = 9.sp,
+                        color = if (isHighlighted) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))

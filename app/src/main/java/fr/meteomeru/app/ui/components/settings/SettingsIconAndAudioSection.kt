@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.WeatherFormatters
@@ -479,48 +480,39 @@ internal fun SettingsSoundscapeCard() {
                 modifier = Modifier.padding(bottom = 6.dp)
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AudioAcousticsMode.entries.forEach { mode ->
-                    val isSelected = acousticsMode == mode
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) accentCyan.copy(alpha = 0.22f)
-                                else ext.subtleSurface
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) accentCyan else ext.subtleBorder,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable {
-                                WeatherSoundscapeManager.setAcousticsMode(context, mode)
-                            }
-                            .padding(vertical = 8.dp, horizontal = 8.dp)
-                            .testTag("acoustics_mode_${mode.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = mode.localizedLabel(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                ),
-                                color = if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = mode.localizedSubtitle(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                color = if (isSelected) accentCyan.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+            LiquidGlassSegmentedBar(
+                items = AudioAcousticsMode.entries,
+                selectedIndex = AudioAcousticsMode.entries.indexOf(acousticsMode).coerceAtLeast(0),
+                onSelect = { idx ->
+                    AudioAcousticsMode.entries.getOrNull(idx)?.let {
+                        WeatherSoundscapeManager.setAcousticsMode(context, it)
                     }
+                },
+                cornerRadius = 12.dp,
+                innerCornerRadius = 9.dp,
+                trackPadding = 3.dp,
+                itemSpacing = 4.dp,
+                itemMinHeight = 44.dp,
+                accentColor = accentCyan,
+                itemTestTag = { _, mode -> "acoustics_mode_${mode.name.lowercase()}" }
+            ) { _, mode, isHighlighted ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp)
+                ) {
+                    Text(
+                        text = mode.localizedLabel(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (isHighlighted) accentCyan else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = mode.localizedSubtitle(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = if (isHighlighted) accentCyan.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
