@@ -63,8 +63,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import fr.meteomeru.app.data.api.NetworkClient
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
@@ -380,7 +378,8 @@ private fun formatCityLocalClock(timezoneId: String?): String? {
     if (timezoneId.isNullOrBlank()) return null
     return try {
         val cal = Calendar.getInstance(TimeZone.getTimeZone(timezoneId))
-        String.format(Locale.FRANCE, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        val raw = String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        WeatherFormatters.formatLocalizedClock(raw, fr.meteomeru.app.util.AppStrings.isEn)
     } catch (_: Exception) {
         null
     }

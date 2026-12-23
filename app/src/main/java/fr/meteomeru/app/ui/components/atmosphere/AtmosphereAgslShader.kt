@@ -64,13 +64,20 @@ float noise(float2 p) {
 
 float fbm(float2 p) {
     float value = 0.0;
-    float amp = 0.52;
+    float amp = 0.54;
     float2x2 rot = float2x2(0.80, 0.60, -0.60, 0.80);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         value += amp * noise(p);
-        p = rot * p * 2.04 + float2(11.7, 7.3);
+        p = rot * p * 2.06 + float2(11.7, 7.3);
         amp *= 0.48;
     }
+    return value;
+}
+
+float fbm2(float2 p) {
+    float value = 0.60 * noise(p);
+    float2x2 rot = float2x2(0.80, 0.60, -0.60, 0.80);
+    value += 0.40 * noise(rot * p * 2.04 + float2(11.7, 7.3));
     return value;
 }
 
@@ -111,8 +118,9 @@ half4 main(float2 fragCoord) {
         float core = exp(-distLight * distLight * 240.0);
         float innerMie = exp(-distLight * 6.2);
         float outerMie = exp(-distLight * 2.1);
-        float rayAngle = atan(toLight.y, toLight.x);
-        float rayNoise = fbm(float2(rayAngle * 4.2 + uTime * 0.02, distLight * 1.4 - uTime * 0.012));
+        float2 safeToLight = (dot(toLight, toLight) < 1e-8) ? float2(1e-4, 0.0) : toLight;
+        float rayAngle = atan(safeToLight.y, safeToLight.x);
+        float rayNoise = fbm2(float2(rayAngle * 4.2 + uTime * 0.02, distLight * 1.4 - uTime * 0.012));
         float rayMask = smoothstep(0.05, 0.35, distLight) * smoothstep(1.25, 0.20, distLight);
         float downMask = smoothstep(-0.35, 0.25, toLight.y);
         float crepuscular = pow(max(rayNoise, 0.0), 2.1) * rayMask * downMask * (1.0 - uCloudCover * 0.55);
@@ -147,9 +155,9 @@ half4 main(float2 fragCoord) {
         float vertFade = smoothstep(0.02, 0.18, uv.y) * smoothstep(0.86, 0.22, uv.y);
         midDensity *= vertFade;
 
-        // Directional Beer-Lambert self-shadowing sample toward light source
+        // Directional Beer-Lambert self-shadowing sample toward light source (lightweight 2-octave tap)
         float2 dirToLight = normalize(lightAspect - pAspect + float2(0.0001, -0.0001));
-        float nLitSample = fbm(pMid + dirToLight * 0.16);
+        float nLitSample = fbm2(pMid + dirToLight * 0.16);
         float litAmount = clamp(0.52 + (nMid - nLitSample) * 2.4, 0.0, 1.0);
         float silverLining = exp(-distLight * 3.2) * smoothstep(0.05, 0.45, midDensity) * (1.0 - midDensity * 0.55);
 
@@ -177,8 +185,8 @@ half4 main(float2 fragCoord) {
     // 5. Volumetric rolling fog / valley mist banks
     if (uFogDensity > 0.01) {
         float fogDrift = uTime * (0.016 + clamp(uWindSpeed / 40.0, 0.0, 1.0) * 0.022);
-        float fA = fbm(float2(pAspect.x * 1.45 + fogDrift, uv.y * 3.8 + 2.2));
-        float fB = fbm(float2(pAspect.x * 2.35 - fogDrift * 0.68, uv.y * 5.2 + 7.1));
+        float fA = fbm2(float2(pAspect.x * 1.45 + fogDrift, uv.y * 3.8 + 2.2));
+        float fB = fbm2(float2(pAspect.x * 2.35 - fogDrift * 0.68, uv.y * 5.2 + 7.1));
         float fogField = (fA * 0.62 + fB * 0.38);
         float fogVert = smoothstep(0.14, 0.68, uv.y) * smoothstep(1.06, 0.64, uv.y);
         float fogAlpha = clamp(fogField * fogVert * uFogDensity * 0.82, 0.0, 0.72);

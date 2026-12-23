@@ -123,7 +123,7 @@ object LocationServiceHelper {
                             }
                         }
                         .addOnFailureListener { e ->
-                            Log.w(TAG, "Fused location error: ${e.message}")
+                            Log.w(TAG, "Fused location error: ${e.javaClass.simpleName}")
                             if (cont.isActive) cont.resume(null)
                         }
                         .addOnCanceledListener {
@@ -140,7 +140,7 @@ object LocationServiceHelper {
             cts.cancel()
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
-            Log.w(TAG, "FusedLocationProviderClient fallback: ${t.message}")
+            Log.w(TAG, "FusedLocationProviderClient fallback: ${t.javaClass.simpleName}")
         }
 
         // Native Android LocationManager fallback executed strictly off Main Thread
@@ -170,7 +170,7 @@ object LocationServiceHelper {
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce
                 } catch (t: Throwable) {
-                    Log.w(TAG, "LocationManager provider $p failed: ${t.message}")
+                    Log.w(TAG, "LocationManager provider $p failed: ${t.javaClass.simpleName}")
                 }
             }
             bestLocation
@@ -226,7 +226,7 @@ object LocationServiceHelper {
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Log.w(TAG, "Reverse geocoding failed: ${e.message}")
+            Log.w(TAG, "Reverse geocoding failed: ${e.javaClass.simpleName}")
             null
         }
 

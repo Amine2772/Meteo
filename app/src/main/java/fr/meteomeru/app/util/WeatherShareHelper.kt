@@ -41,7 +41,6 @@ object WeatherShareHelper {
     private const val COLOR_SLATE = 0xFF94A3B8.toInt()
     private const val COLOR_SLATE_DARK = 0xFF64748B.toInt()
     private const val COLOR_TEXT_LIGHT = 0xFFE2E8F0.toInt()
-    private const val COLOR_AMBER_LIGHT = 0xFFFDE68A.toInt()
     private const val COLOR_GREEN = 0xFF10B981.toInt()
     private const val COLOR_YELLOW = 0xFFEAB308.toInt()
     private const val COLOR_ORANGE = 0xFFF97316.toInt()

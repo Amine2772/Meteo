@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -782,8 +781,8 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                 PrivacySectionBlock(
                     title = tr("2. Services météo & cartes publics (HTTPS)", "2. Public weather & map services (HTTPS)"),
                     body = tr(
-                        "• Open-Meteo : prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens CAMS, archives ERA5 et recherche mondiale.\n• Météo-France (public.opendatasoft.com & feeds.meteoalarm.org) : vigilances départementales officielles.\n• RainViewer & Esri ArcGIS Online : radar pluie et fonds de carte publics (sans clé API).\n• API Géo (geo.api.gouv.fr) : recherche et géocodage inverse arrondi (~110 m) des communes françaises.\n• NOAA SWPC : indice géomagnétique Kp & vent solaire.\n• World Atlas VIIRS (djlorenz.github.io) : tuiles statiques 5°×5° de pollution lumineuse (sans persistance des positions GPS).",
-                        "• Open-Meteo: AROME HD / ARPEGE (Météo-France), ECMWF IFS forecasts, CAMS air quality & pollen, ERA5 archive and global city search.\n• Météo-France (public.opendatasoft.com & feeds.meteoalarm.org): official weather warnings.\n• RainViewer & Esri ArcGIS Online: live rain radar and public map tiles (no API key).\n• API Géo (geo.api.gouv.fr): French municipality lookup and rounded (~110 m) reverse geocoding.\n• NOAA SWPC: geomagnetic Kp index & solar wind telemetry.\n• World Atlas VIIRS (djlorenz.github.io): static 5°×5° light pollution tiles (no GPS location persistence)."
+                        "• Open-Meteo : prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens CAMS, archives ERA5 et recherche mondiale.\n• Météo-France (public.opendatasoft.com & feeds.meteoalarm.org) : vigilances départementales officielles.\n• RainViewer & Esri ArcGIS Online : radar pluie et fonds de carte publics (sans clé API).\n• API Géo (geo.api.gouv.fr) : recherche et géocodage inverse arrondi (~110 m) des communes françaises.\n• NOAA SWPC : indice géomagnétique Kp & vent solaire.\n• World Atlas VIIRS (djlorenz.github.io) : tuiles statiques 5°×5° de pollution lumineuse (sans persistance des positions GPS).\n• GitHub Releases (api.github.com) : vérification manuelle des mises à jour de l'application (aucun suivi automatique).",
+                        "• Open-Meteo: AROME HD / ARPEGE (Météo-France), ECMWF IFS forecasts, CAMS air quality & pollen, ERA5 archive and global city search.\n• Météo-France (public.opendatasoft.com & feeds.meteoalarm.org): official weather warnings.\n• RainViewer & Esri ArcGIS Online: live rain radar and public map tiles (no API key).\n• API Géo (geo.api.gouv.fr): French municipality lookup and rounded (~110 m) reverse geocoding.\n• NOAA SWPC: geomagnetic Kp index & solar wind telemetry.\n• World Atlas VIIRS (djlorenz.github.io): static 5°×5° light pollution tiles (no GPS location persistence).\n• GitHub Releases (api.github.com): manual app update checks (zero background tracking)."
                     ),
                     accentColor = ext.accentCyan
                 )

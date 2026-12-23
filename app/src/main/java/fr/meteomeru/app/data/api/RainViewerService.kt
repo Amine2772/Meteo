@@ -101,7 +101,7 @@ object RainViewerService {
         val byteSize: Long
     )
 
-    // Memory-bounded LRU cache for basemap & precipitation tiles (max 16 MB AND max 96 tiles)
+    // Memory-bounded LRU cache for basemap & precipitation tiles (max 28 MB AND max 128 tiles)
     private val tileCacheLock = Any()
     private var currentTileCacheBytes: Long = 0L
     private val tileCache = LinkedHashMap<String, CachedTileEntry>(MAX_CACHED_TILES, 0.75f, true)

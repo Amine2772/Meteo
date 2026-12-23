@@ -560,7 +560,7 @@ fun IosLiquidAlertDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     containerColor: Color,
     shape: Shape = RoundedCornerShape(24.dp),
-    borderColor: Color = Color.White.copy(alpha = 0.14f)
+    borderColor: Color = fr.meteomeru.app.ui.theme.LocalExtendedColors.current.cardBorder
 ) {
     IosLiquidModal(
         onDismissRequest = onDismissRequest,

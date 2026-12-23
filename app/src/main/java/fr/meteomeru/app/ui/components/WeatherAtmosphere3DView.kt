@@ -241,7 +241,7 @@ fun WeatherAtmosphere3DView(
         if (isPaused || !isMotionAllowed) return@LaunchedEffect
         val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
             Build.HARDWARE.equals("robolectric", ignoreCase = true)
-        val minStepNanos = if (scene.requiresHighFps) 0L else 16_000_000L
+        val minStepNanos = if (scene.requiresHighFps) 0L else 33_000_000L
         var lastFrameNanos = 0L
         while (true) {
             if (isRobolectric) {
