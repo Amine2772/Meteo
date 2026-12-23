@@ -297,8 +297,9 @@ object LocationServiceHelper {
             val req = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
+                .cacheControl(okhttp3.CacheControl.Builder().noStore().noCache().build())
                 .build()
-            val call = NetworkClient.okHttpClient.newCall(req)
+            val call = NetworkClient.noStoreOkHttpClient.newCall(req)
             with(NetworkClient) { call.awaitResponse() }.use { resp ->
                 if (!resp.isSuccessful) return null
                 val body = NetworkClient.readResponseBodyBounded(resp, 256L * 1024L) ?: return null

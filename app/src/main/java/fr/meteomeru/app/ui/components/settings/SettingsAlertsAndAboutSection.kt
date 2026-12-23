@@ -968,7 +968,9 @@ internal fun SettingsUpdateCheckerRow() {
         if (available != null) {
             Button(
                 onClick = {
-                    val targetUrl = available.apkDownloadUrl ?: available.releaseUrl
+                    val targetUrl = (available.apkDownloadUrl ?: available.releaseUrl)
+                        .takeIf { it.startsWith("https://") }
+                        ?: AppUpdateChecker.DEFAULT_RELEASES_PAGE_URL
                     runCatching {
                         context.startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))

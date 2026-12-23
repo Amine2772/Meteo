@@ -456,6 +456,8 @@ class WeatherViewModel @JvmOverloads constructor(
                     viewModelScope.launch(Dispatchers.IO) {
                         try {
                             fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidgetNow(ctx, widgetTarget, reportForWidget)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
                         } catch (_: Throwable) {}
                     }
                 }
@@ -483,6 +485,8 @@ class WeatherViewModel @JvmOverloads constructor(
             viewModelScope.launch(Dispatchers.IO) {
                 try {
                     fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidgetNow(appCtx, targetCity, existingReport)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (_: Throwable) {}
             }
         } else {
@@ -547,7 +551,7 @@ class WeatherViewModel @JvmOverloads constructor(
                     // Instant Room cache lookup (< 50 ms) before debounced live network refresh
                     citySwitchFetchJob = viewModelScope.launch {
                         val targetSource = _selectedSource.value
-                        val cached = runCatching {
+                        val cached = fr.meteomeru.app.util.runSuspendCatching {
                             withContext(Dispatchers.IO) {
                                 repository.getCachedReportForLocation(targetCity, targetSource)
                             }
@@ -1048,7 +1052,7 @@ class WeatherViewModel @JvmOverloads constructor(
                 val rebuilt = mutableMapOf<String, MeruWeatherReport>()
                 for (city in snapshotCities) {
                     if (city.id !in loadedCityIds) continue
-                    val rebuiltReport = runCatching {
+                    val rebuiltReport = fr.meteomeru.app.util.runSuspendCatching {
                         repository.getCachedReportForLocation(city, targetSource)
                     }.getOrNull()
                     if (rebuiltReport != null) {
@@ -1056,17 +1060,31 @@ class WeatherViewModel @JvmOverloads constructor(
                     }
                 }
                 if (rebuilt.isNotEmpty()) {
-                    _cityReports.value = _cityReports.value + rebuilt
-                    val current = _cities.value.getOrNull(_selectedCityIndex.value)
-                    current?.id?.let { cid ->
-                        rebuilt[cid]?.let { rep ->
-                            _uiState.value = WeatherUiState.Success(rep)
-                            runCatching {
-                                fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidget(
-                                    context = appCtx,
-                                    city = current,
-                                    report = rep
-                                )
+                    withContext(Dispatchers.Main.immediate) {
+                        val updatedMap = _cityReports.updateAndGet { currentMap ->
+                            if (currentMap.isEmpty()) currentMap
+                            else {
+                                val next = currentMap.toMutableMap()
+                                for ((cityId, report) in rebuilt) {
+                                    // Never resurrect a city removed while rebuilding
+                                    if (cityId in next) {
+                                        next[cityId] = report
+                                    }
+                                }
+                                next
+                            }
+                        }
+                        val current = _cities.value.getOrNull(_selectedCityIndex.value)
+                        current?.id?.let { cid ->
+                            updatedMap[cid]?.let { rep ->
+                                _uiState.value = WeatherUiState.Success(rep)
+                                fr.meteomeru.app.util.runSuspendCatching {
+                                    fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidget(
+                                        context = appCtx,
+                                        city = current,
+                                        report = rep
+                                    )
+                                }
                             }
                         }
                     }
@@ -1087,8 +1105,8 @@ class WeatherViewModel @JvmOverloads constructor(
             citySwitchFetchJob?.cancel()
             manualGpsRefreshJob?.cancel()
             // Drop cached reports, stale errors & fallback flags belonging to the previous model
-            val keptReports = _cityReports.value.filterValues { report ->
-                val city = _cities.value.firstOrNull { it.id == report.cityName || it.localizedDisplayName() == report.cityName }
+            val keptReports = _cityReports.value.filter { (cityId, report) ->
+                val city = _cities.value.firstOrNull { it.id == cityId }
                 val expected = if (
                     source == WeatherSource.AROME_HD &&
                     city != null &&
@@ -1098,7 +1116,7 @@ class WeatherViewModel @JvmOverloads constructor(
                 } else {
                     source
                 }
-                report.activeSource == expected || (source == WeatherSource.AROME_HD && report.activeSource == WeatherSource.BEST_MATCH)
+                report.activeSource == expected
             }
             if (keptReports.size != _cityReports.value.size) {
                 _cityReports.value = keptReports

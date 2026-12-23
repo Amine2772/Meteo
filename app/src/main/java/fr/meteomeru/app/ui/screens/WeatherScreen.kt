@@ -302,6 +302,8 @@ fun WeatherScreen(
                             try {
                                 pagerState.scrollToPage(targetIndex)
                                 completedNormally = true
+                            } catch (ce: CancellationException) {
+                                throw ce
                             } catch (_: Exception) {}
                         }
                     } finally {
@@ -408,7 +410,7 @@ fun WeatherScreen(
                         throw ce
                     } catch (_: Exception) {
                         if (scrollCoordinator.isCurrent(requestId)) {
-                            try { pagerState.scrollToPage(selectedCityIndex) } catch (_: Exception) {}
+                            try { pagerState.scrollToPage(selectedCityIndex) } catch (ce: CancellationException) { throw ce } catch (_: Exception) {}
                         }
                     } finally {
                         if (scrollCoordinator.completeIfCurrent(requestId)) {

@@ -301,6 +301,52 @@ object NetworkClient {
             .create(OpenMeteoGeocodingApi::class.java)
     }
 
+    /**
+     * Cache-less OkHttpClient sharing the primary dispatcher & connection pool.
+     * Used for all live GPS coordinate requests so coordinates are NEVER written to `cacheDir/http_cache`.
+     */
+    val noStoreOkHttpClient: OkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        okHttpClient.newBuilder()
+            .cache(null)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .cacheControl(okhttp3.CacheControl.Builder().noStore().noCache().build())
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+    }
+
+    val noStoreWeatherApi: OpenMeteoApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Retrofit.Builder()
+            .baseUrl("https://api.open-meteo.com/")
+            .client(noStoreOkHttpClient)
+            .addConverterFactory(moshiConverterFactory)
+            .validateEagerly(fr.meteomeru.app.BuildConfig.DEBUG)
+            .build()
+            .create(OpenMeteoApi::class.java)
+    }
+
+    val noStoreArchiveApi: OpenMeteoArchiveApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Retrofit.Builder()
+            .baseUrl("https://archive-api.open-meteo.com/")
+            .client(noStoreOkHttpClient)
+            .addConverterFactory(moshiConverterFactory)
+            .validateEagerly(fr.meteomeru.app.BuildConfig.DEBUG)
+            .build()
+            .create(OpenMeteoArchiveApi::class.java)
+    }
+
+    val noStoreAirQualityApi: OpenMeteoAirQualityApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Retrofit.Builder()
+            .baseUrl("https://air-quality-api.open-meteo.com/")
+            .client(noStoreOkHttpClient)
+            .addConverterFactory(moshiConverterFactory)
+            .validateEagerly(fr.meteomeru.app.BuildConfig.DEBUG)
+            .build()
+            .create(OpenMeteoAirQualityApi::class.java)
+    }
+
     @Volatile
     private var warmedUp = false
 

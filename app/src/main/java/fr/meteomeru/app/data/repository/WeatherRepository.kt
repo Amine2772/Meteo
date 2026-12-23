@@ -391,9 +391,10 @@ class WeatherRepository @JvmOverloads constructor(
         includeAuxiliaryTelemetry: Boolean,
         includeAqiAndPlateau: Boolean = true
     ): MeruWeatherReport = coroutineScope {
-        // Optimize coordinates to 4 decimal places (~11m accuracy) for data compression & cache efficiency
-        val lat = round(location.latitude * 10000.0) / 10000.0
-        val lon = round(location.longitude * 10000.0) / 10000.0
+        // GDPR minimization: 3 decimal places (~110m) for live GPS; 4 decimals (~11m) for fixed public cities
+        val coordScale = if (location.isGps) 1000.0 else 10000.0
+        val lat = round(location.latitude * coordScale) / coordScale
+        val lon = round(location.longitude * coordScale) / coordScale
         val cacheKey = "${location.id}_${source.id}"
         val nowMs = System.currentTimeMillis()
 
@@ -498,6 +499,16 @@ class WeatherRepository @JvmOverloads constructor(
     ): MeruWeatherReport = coroutineScope {
         // Ensure Retrofit interfaces & Moshi adapters are warmed up sequentially on IO before parallel async calls
         NetworkClient.warmUp()
+        val effectiveWeatherApi = if (location.isGps && weatherApi === NetworkClient.weatherApi) {
+            NetworkClient.noStoreWeatherApi
+        } else {
+            weatherApi
+        }
+        val effectiveAirQualityApi = if (location.isGps && airQualityApi === NetworkClient.airQualityApi) {
+            NetworkClient.noStoreAirQualityApi
+        } else {
+            airQualityApi
+        }
 
         try {
             // Async fetch air quality (bounded timeout so auxiliary latency never delays primary weather)
@@ -505,7 +516,7 @@ class WeatherRepository @JvmOverloads constructor(
                 if (!includeAqiAndPlateau) return@async null
                 kotlinx.coroutines.withTimeoutOrNull(4500L) {
                     try {
-                        airQualityApi.getAirQuality(latitude = lat, longitude = lon, timezone = targetTimezone)
+                        effectiveAirQualityApi.getAirQuality(latitude = lat, longitude = lon, timezone = targetTimezone)
                     } catch (ce: kotlinx.coroutines.CancellationException) {
                         throw ce
                     } catch (_: Exception) {
@@ -518,7 +529,7 @@ class WeatherRepository @JvmOverloads constructor(
             val probDeferred = async {
                 if (source == WeatherSource.AROME_HD && isFrenchCity) {
                     try {
-                        weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                        effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
                     } catch (ce: kotlinx.coroutines.CancellationException) {
                         throw ce
                     } catch (_: Exception) {
@@ -536,25 +547,25 @@ class WeatherRepository @JvmOverloads constructor(
                         WeatherSource.AROME_HD -> {
                             if (isFrenchCity) {
                                 try {
-                                    weatherApi.getMeteoFranceForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.AROME_HD
+                                    effectiveWeatherApi.getMeteoFranceForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.AROME_HD
                                 } catch (ce: kotlinx.coroutines.CancellationException) {
                                     throw ce
                                 } catch (_: Exception) {
                                     val reusedProb = probDeferred.await()
-                                    val fallbackDto = reusedProb ?: weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                                    val fallbackDto = reusedProb ?: effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
                                     fallbackDto to WeatherSource.BEST_MATCH
                                 }
                             } else {
                                 // Outside Météo-France domain, query global Best-Match directly without wasting an HTTP failure
-                                weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
+                                effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
                             }
                         }
                         WeatherSource.BEST_MATCH -> {
-                            weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
+                            effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
                         }
                         WeatherSource.ECMWF -> {
                             try {
-                                weatherApi.getForecast(
+                                effectiveWeatherApi.getForecast(
                                     latitude = lat,
                                     longitude = lon,
                                     timezone = targetTimezone,
@@ -565,7 +576,7 @@ class WeatherRepository @JvmOverloads constructor(
                             } catch (ce: kotlinx.coroutines.CancellationException) {
                                 throw ce
                             } catch (_: Exception) {
-                                weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
+                                effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
                             }
                         }
                     }
@@ -574,7 +585,7 @@ class WeatherRepository @JvmOverloads constructor(
                 } catch (_: Exception) {
                     // Resilient auto-retry on temporary network glitch
                     kotlinx.coroutines.delay(400)
-                    weatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
+                    effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
                 }
             }
 
@@ -590,7 +601,7 @@ class WeatherRepository @JvmOverloads constructor(
                                 WeatherSource.ECMWF -> "ecmwf_ifs025"
                                 WeatherSource.BEST_MATCH -> null
                             }
-                            weatherApi.getPlateauProbe(
+                            effectiveWeatherApi.getPlateauProbe(
                                 latitude = plateauLat,
                                 longitude = lon,
                                 elevation = null,

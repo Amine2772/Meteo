@@ -326,101 +326,34 @@ object CitySearchEngine {
         val cleanQuery = prepareApiQuery(rawQuery)
         if (cleanQuery.length < 2) return emptyList()
 
-        // First try direct OkHttp JSON parsing (zero reflection failure possible)
-        try {
-            val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-            val apiLang = if (fr.meteomeru.app.util.AppStrings.isEn) "en" else "fr"
-            val url = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=15&language=$apiLang&format=json"
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/json")
-                .build()
-
-            NetworkClient.okHttpClient.newCall(request).let { call ->
-                with(NetworkClient) { call.awaitResponse() }
-            }.use { response ->
-                if (response.isSuccessful) {
-                    val bodyStr = NetworkClient.readResponseBodyBounded(response, 512L * 1024L)
-                    if (!bodyStr.isNullOrBlank()) {
-                        val root = JSONObject(bodyStr)
-                        val results = root.optJSONArray("results")
-                        if (results != null && results.length() > 0) {
-                            val list = ArrayList<CityLocation>(results.length())
-                            for (i in 0 until results.length()) {
-                                val dto = results.optJSONObject(i) ?: continue
-                                val name = dto.optString("name", "").trim()
-                                if (name.isEmpty()) continue
-                                val lat = dto.optDouble("latitude", Double.NaN)
-                                val lon = dto.optDouble("longitude", Double.NaN)
-                                if (lat.isNaN() || lon.isNaN()) continue
-
-                                val postcodes = dto.optJSONArray("postcodes")
-                                val firstPostal = if (postcodes != null && postcodes.length() > 0) {
-                                    postcodes.optString(0, "")
-                                } else ""
-                                val countryCode = dto.optString("country_code", "").trim()
-                                val postal = firstPostal.ifBlank { countryCode }
-
-                                val admin2 = dto.optString("admin2", "").trim()
-                                val admin1 = dto.optString("admin1", "").trim()
-                                val country = dto.optString("country", "").trim()
-
-                                val dept = when {
-                                    admin2.isNotBlank() && countryCode.equals("FR", ignoreCase = true) -> admin2
-                                    admin1.isNotBlank() && country.isNotBlank() && !countryCode.equals("FR", ignoreCase = true) -> "$admin1 • $country"
-                                    admin2.isNotBlank() -> admin2
-                                    admin1.isNotBlank() -> admin1
-                                    country.isNotBlank() -> country
-                                    else -> ""
-                                }
-                                val reg = admin1.ifBlank { country }
-                                val idVal = dto.optLong("id", 0L)
-                                val id = if (idVal != 0L) {
-                                    "geo_$idVal"
-                                } else {
-                                    "geo_${normalizeSearchText(name)}_${(lat * 100).toInt()}_${(lon * 100).toInt()}"
-                                }
-
-                                list.add(
-                                    CityLocation(
-                                        id = id,
-                                        name = name,
-                                        postalCode = postal,
-                                        department = dept,
-                                        region = reg,
-                                        latitude = lat,
-                                        longitude = lon,
-                                        countryCode = countryCode.uppercase(Locale.ROOT)
-                                    )
-                                )
-                            }
-                            return list
-                        }
-                    }
-                }
-            }
-        } catch (ce: kotlinx.coroutines.CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-            // Fall through to Retrofit geocodingApi fallback
-        }
-
         return try {
             val apiLang = if (fr.meteomeru.app.util.AppStrings.isEn) "en" else "fr"
             val response = NetworkClient.geocodingApi.searchCities(name = cleanQuery, count = 15, language = apiLang)
             response.results.orEmpty().mapNotNull { dto ->
-                val name = dto.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val lat = dto.latitude ?: return@mapNotNull null
-                val lon = dto.longitude ?: return@mapNotNull null
-                val postal = dto.postcodes?.firstOrNull().orEmpty().ifBlank {
-                    dto.countryCode.orEmpty()
+                val name = dto.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val lat = dto.latitude?.takeIf { !it.isNaN() } ?: return@mapNotNull null
+                val lon = dto.longitude?.takeIf { !it.isNaN() } ?: return@mapNotNull null
+                val countryCode = dto.countryCode?.trim().orEmpty()
+                val firstPostal = dto.postcodes?.firstOrNull().orEmpty()
+                val postal = firstPostal.ifBlank { countryCode }
+                val admin2 = dto.admin2?.trim().orEmpty()
+                val admin1 = dto.admin1?.trim().orEmpty()
+                val country = dto.country?.trim().orEmpty()
+                val dept = when {
+                    admin2.isNotBlank() && countryCode.equals("FR", ignoreCase = true) -> admin2
+                    admin1.isNotBlank() && country.isNotBlank() && !countryCode.equals("FR", ignoreCase = true) -> "$admin1 • $country"
+                    admin2.isNotBlank() -> admin2
+                    admin1.isNotBlank() -> admin1
+                    country.isNotBlank() -> country
+                    else -> ""
                 }
-                val dept = dto.admin2?.takeIf { it.isNotBlank() }
-                    ?: dto.admin1?.takeIf { it.isNotBlank() }
-                    ?: dto.country.orEmpty()
-                val reg = dto.admin1?.takeIf { it.isNotBlank() }
-                    ?: dto.country.orEmpty()
-                val id = "geo_${dto.id ?: "${name}_${(lat * 100).toInt()}_${(lon * 100).toInt()}"}"
+                val reg = admin1.ifBlank { country }
+                val idVal = dto.id ?: 0L
+                val id = if (idVal != 0L) {
+                    "geo_$idVal"
+                } else {
+                    "geo_${normalizeSearchText(name)}_${(lat * 100).toInt()}_${(lon * 100).toInt()}"
+                }
                 CityLocation(
                     id = id,
                     name = name,
@@ -429,7 +362,7 @@ object CitySearchEngine {
                     region = reg,
                     latitude = lat,
                     longitude = lon,
-                    countryCode = dto.countryCode?.uppercase(Locale.ROOT).orEmpty()
+                    countryCode = countryCode.uppercase(Locale.ROOT)
                 )
             }
         } catch (ce: kotlinx.coroutines.CancellationException) {

@@ -615,11 +615,18 @@ object AudioWeatherManager {
 
     private fun silenceTrackImmediate() {
         val track = activeAudioTrack ?: return
-        runCatching {
-            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                track.pause()
+        // Never invoke AudioTrack.pause()/flush() Binder IPC synchronously on the Main Thread
+        ioScope.launch {
+            synchronized(engineLock) {
+                if (activeAudioTrack === track) {
+                    runCatching {
+                        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                            track.pause()
+                        }
+                        track.flush()
+                    }
+                }
             }
-            track.flush()
         }
     }
 

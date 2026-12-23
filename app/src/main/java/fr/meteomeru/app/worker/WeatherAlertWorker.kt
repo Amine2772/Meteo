@@ -81,11 +81,11 @@ class WeatherAlertWorker(
         WeatherNotificationPrefs.init(ctx)
 
         val alertsEnabled = WeatherNotificationPrefs.alertsEnabledFlow.value
-        val hasActiveWidgets = runCatching {
+        val hasActiveWidgets = fr.meteomeru.app.util.runSuspendCatching {
             androidx.glance.appwidget.GlanceAppWidgetManager(ctx)
                 .getGlanceIds(fr.meteomeru.app.widget.MeteoMeruGlanceWidget::class.java)
                 .isNotEmpty()
-        }.getOrDefault(false)
+        }.getOrDefault(true)
         if (!alertsEnabled && !hasActiveWidgets) {
             runCatching {
                 androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork(WeatherNotificationScheduler.UNIQUE_WORK_NAME)

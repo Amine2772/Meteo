@@ -5,6 +5,7 @@ import fr.meteomeru.app.data.model.AppVersionInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.json.JSONObject
 
@@ -14,8 +15,13 @@ import org.json.JSONObject
  */
 object AppUpdateChecker {
     private const val RELEASES_LATEST_API_URL = "https://api.github.com/repos/Amine2772/Meteo/releases/latest"
-    private const val DEFAULT_RELEASES_PAGE_URL = "https://github.com/Amine2772/Meteo/releases/latest"
+    internal const val DEFAULT_RELEASES_PAGE_URL = "https://github.com/Amine2772/Meteo/releases/latest"
     private const val MAX_RESPONSE_BYTES = 256L * 1024L
+    private val ALLOWED_APK_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    )
 
     sealed class UpdateCheckResult {
         data class UpToDate(val latestTag: String) : UpdateCheckResult()
@@ -27,10 +33,32 @@ object AppUpdateChecker {
         data object Error : UpdateCheckResult()
     }
 
+    internal fun sanitizeReleaseUrl(raw: String?): String {
+        val parsed = raw?.trim()?.toHttpUrlOrNull() ?: return DEFAULT_RELEASES_PAGE_URL
+        if (!parsed.isHttps || parsed.port != 443) return DEFAULT_RELEASES_PAGE_URL
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return DEFAULT_RELEASES_PAGE_URL
+        if (!parsed.host.equals("github.com", ignoreCase = true)) return DEFAULT_RELEASES_PAGE_URL
+        if (!parsed.encodedPath.startsWith("/Amine2772/Meteo/releases/")) return DEFAULT_RELEASES_PAGE_URL
+        return parsed.toString()
+    }
+
+    internal fun sanitizeApkDownloadUrl(raw: String?): String? {
+        val parsed = raw?.trim()?.toHttpUrlOrNull() ?: return null
+        if (!parsed.isHttps || parsed.port != 443) return null
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
+        val host = parsed.host.lowercase()
+        if (host !in ALLOWED_APK_HOSTS) return null
+        if (host == "github.com" && !parsed.encodedPath.startsWith("/Amine2772/Meteo/releases/download/")) {
+            return null
+        }
+        return parsed.toString()
+    }
+
     internal fun parseSemVer(raw: String): Triple<Int, Int, Int>? {
-        val cleaned = raw.trim().removePrefix("v").removePrefix("V").substringBefore("-")
+        val withoutBuild = raw.trim().removePrefix("v").removePrefix("V").substringBefore("+")
+        val cleaned = withoutBuild.substringBefore("-")
         val parts = cleaned.split(".")
-        if (parts.size < 2) return null
+        if (parts.size < 2 || parts.size > 3) return null
         val major = parts[0].toIntOrNull() ?: return null
         val minor = parts[1].toIntOrNull() ?: return null
         val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
@@ -38,7 +66,13 @@ object AppUpdateChecker {
         return Triple(major, minor, patch)
     }
 
+    internal fun isPrereleaseTag(raw: String): Boolean {
+        val withoutBuild = raw.trim().removePrefix("v").removePrefix("V").substringBefore("+")
+        return withoutBuild.contains("-")
+    }
+
     fun isNewerVersion(latestTag: String, currentVersion: String): Boolean {
+        if (isPrereleaseTag(latestTag)) return false
         val latest = parseSemVer(latestTag) ?: return false
         val current = parseSemVer(currentVersion) ?: return false
         return when {
@@ -65,9 +99,12 @@ object AppUpdateChecker {
                 val body = NetworkClient.readResponseBodyBounded(response, MAX_RESPONSE_BYTES)
                     ?: return@withContext UpdateCheckResult.Error
                 val json = JSONObject(body)
+                if (json.optBoolean("prerelease", false) || json.optBoolean("draft", false)) {
+                    return@withContext UpdateCheckResult.UpToDate(latestTag = currentVersion)
+                }
                 val tagName = json.optString("tag_name").trim()
                 if (tagName.isBlank()) return@withContext UpdateCheckResult.Error
-                val htmlUrl = json.optString("html_url").trim().ifBlank { DEFAULT_RELEASES_PAGE_URL }
+                val htmlUrl = sanitizeReleaseUrl(json.optString("html_url"))
 
                 var apkUrl: String? = null
                 val assets = json.optJSONArray("assets")
@@ -76,9 +113,9 @@ object AppUpdateChecker {
                         val asset = assets.optJSONObject(i) ?: continue
                         val name = asset.optString("name")
                         if (name.endsWith(".apk", ignoreCase = true)) {
-                            val candidate = asset.optString("browser_download_url").trim()
-                            if (candidate.startsWith("https://")) {
-                                apkUrl = candidate
+                            val validated = sanitizeApkDownloadUrl(asset.optString("browser_download_url"))
+                            if (validated != null) {
+                                apkUrl = validated
                                 break
                             }
                         }
