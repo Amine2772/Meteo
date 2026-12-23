@@ -109,7 +109,8 @@ fun MetricsWindSection(
                 temperature = current.temperature,
                 precipitation = current.precipitation,
                 rain24hSum = nextHoursRainSum,
-                dewPoint = current.dewPoint
+                dewPoint = current.dewPoint,
+                isDirectionAvailable = current.isWindDirectionAvailable
             )
         }
     }

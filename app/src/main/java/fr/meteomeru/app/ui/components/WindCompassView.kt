@@ -146,6 +146,7 @@ fun WindCompassView(
     precipitation: Double = 0.0,
     rain24hSum: Double = 0.0,
     dewPoint: Double = 9.0,
+    isDirectionAvailable: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val units = LocalWeatherUnits.current
@@ -166,8 +167,12 @@ fun WindCompassView(
         label = "wind_rotation"
     )
 
-    val cardinal = remember(degrees, isEn) { WeatherFormatters.getWindDirectionCardinal(degrees) }
-    val directionFullName = remember(degrees, isEn) { WeatherFormatters.getWindDirectionFullName(degrees) }
+    val cardinal = remember(degrees, isDirectionAvailable, isEn) {
+        if (isDirectionAvailable) WeatherFormatters.getWindDirectionCardinal(degrees) else AppStrings.tr("N/D", "N/A")
+    }
+    val directionFullName = remember(degrees, isDirectionAvailable, isEn) {
+        if (isDirectionAvailable) WeatherFormatters.getWindDirectionFullName(degrees) else AppStrings.tr("Indisponible", "Unavailable")
+    }
     val (beaufortLabel, _) = remember(speedKmh, isEn) { WeatherFormatters.getBeaufortScale(speedKmh) }
 
     // Commuting / Cycling impact calculation
@@ -370,23 +375,27 @@ fun WindCompassView(
                                     )
                                 }
 
-                                val flowDirectionDegrees = animatedDegreesState.value + 180f
-                                rotate(degrees = flowDirectionDegrees, pivot = center) {
-                                    drawLine(
-                                        color = shaftColor,
-                                        start = shaftStartOffset,
-                                        end = shaftEndOffset,
-                                        strokeWidth = shaftStrokeWidth
-                                    )
+                                if (isDirectionAvailable) {
+                                    val flowDirectionDegrees = animatedDegreesState.value + 180f
+                                    rotate(degrees = flowDirectionDegrees, pivot = center) {
+                                        drawLine(
+                                            color = shaftColor,
+                                            start = shaftStartOffset,
+                                            end = shaftEndOffset,
+                                            strokeWidth = shaftStrokeWidth
+                                        )
 
-                                    drawCircle(
-                                        color = tailDotColor,
-                                        radius = tailDotRadius,
-                                        center = shaftStartOffset
-                                    )
+                                        drawCircle(
+                                            color = tailDotColor,
+                                            radius = tailDotRadius,
+                                            center = shaftStartOffset
+                                        )
 
-                                    drawPath(path = arrowHeadPath, color = compassAccent)
-                                    drawCircle(color = centerDotColor, radius = centerDotRadius, center = center)
+                                        drawPath(path = arrowHeadPath, color = compassAccent)
+                                        drawCircle(color = centerDotColor, radius = centerDotRadius, center = center)
+                                    }
+                                } else {
+                                    drawCircle(color = centerDotColor.copy(alpha = 0.5f), radius = centerDotRadius, center = center)
                                 }
                             }
                         }

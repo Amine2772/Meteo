@@ -1380,39 +1380,49 @@ object MeteoFranceVigilanceService {
             }
             if (matchingPhysical != null) {
                 matchedPhysicalIds.add(matchingPhysical.id)
-                val maxLevel = if (matchingPhysical.level.ordinal > official.level.ordinal) {
-                    matchingPhysical.level
-                } else {
-                    official.level
-                }
-                val combinedEventName = official.eventName ?: matchingPhysical.eventName
                 val officialPolished = polishAlertSentence(official.description)
                 val firstPhysicalSentence = polishAlertSentence(
                     matchingPhysical.description.substringBefore(". ")
                 )
-                val combinedDesc = if (matchingPhysical.metricBadge != null &&
-                    !UNIT_METRIC_REGEX.containsMatchIn(officialPolished) &&
-                    firstPhysicalSentence.isNotBlank()
-                ) {
-                    val prefix = AppStrings.tr("Prévision locale :", "Local forecast:")
-                    "$officialPolished $prefix ${firstPhysicalSentence.replaceFirstChar { it.lowercase(AppStrings.locale) }}"
-                } else {
-                    officialPolished
-                }
-                val combinedBadge = when {
-                    official.metricBadge != null && matchingPhysical.metricBadge != null &&
-                        !official.metricBadge.equals(matchingPhysical.metricBadge, ignoreCase = true) ->
-                        "${matchingPhysical.metricBadge} • ${official.metricBadge}"
-                    else -> matchingPhysical.metricBadge ?: official.metricBadge
-                }
-                merged.add(
-                    official.copy(
-                        level = maxLevel,
-                        eventName = combinedEventName,
-                        metricBadge = combinedBadge,
-                        description = combinedDesc
+                val isPhysicalHigher = matchingPhysical.level.ordinal > official.level.ordinal
+                if (isPhysicalHigher) {
+                    // Never escalate an official Météo-France bulletin's level with an unofficial model threshold.
+                    // Keep the official alert intact at its true level and emit the physical alert separately.
+                    merged.add(official.copy(description = officialPolished))
+                    merged.add(
+                        matchingPhysical.copy(
+                            description = firstPhysicalSentence.ifBlank { polishAlertSentence(matchingPhysical.description) },
+                            sourceLabel = AppStrings.tr(
+                                "Analyse seuils locaux (Open-Meteo)",
+                                "Local threshold analysis (Open-Meteo)"
+                            )
+                        )
                     )
-                )
+                } else {
+                    val combinedEventName = official.eventName ?: matchingPhysical.eventName
+                    val combinedDesc = if (matchingPhysical.metricBadge != null &&
+                        !UNIT_METRIC_REGEX.containsMatchIn(officialPolished) &&
+                        firstPhysicalSentence.isNotBlank()
+                    ) {
+                        val prefix = AppStrings.tr("Prévision locale :", "Local forecast:")
+                        "$officialPolished $prefix ${firstPhysicalSentence.replaceFirstChar { it.lowercase(AppStrings.locale) }}"
+                    } else {
+                        officialPolished
+                    }
+                    val combinedBadge = when {
+                        official.metricBadge != null && matchingPhysical.metricBadge != null &&
+                            !official.metricBadge.equals(matchingPhysical.metricBadge, ignoreCase = true) ->
+                            "${matchingPhysical.metricBadge} • ${official.metricBadge}"
+                        else -> matchingPhysical.metricBadge ?: official.metricBadge
+                    }
+                    merged.add(
+                        official.copy(
+                            eventName = combinedEventName,
+                            metricBadge = combinedBadge,
+                            description = combinedDesc
+                        )
+                    )
+                }
             } else {
                 merged.add(official.copy(description = polishAlertSentence(official.description)))
             }

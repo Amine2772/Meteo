@@ -328,6 +328,7 @@ data class CurrentConditions(
     val hasLivePlateauProbe: Boolean = false,
     val isSoilTelemetryEstimated: Boolean = false,
     val isVisibilityAvailable: Boolean = true,
+    val isWindDirectionAvailable: Boolean = true,
     val stationElevationM: Int = valleyElevationMeters,
     val stationSurfacePressureHpa: Double = surfacePressure
 )
@@ -486,7 +487,8 @@ data class ModelComparisonEntry(
     val todayPrecipProb: Int,
     val todayWindGustsMax: Double,
     val weatherCode: Int,
-    val isDay: Boolean
+    val isDay: Boolean,
+    val hasPopData: Boolean = true
 )
 
 @Immutable
@@ -496,7 +498,8 @@ data class ModelConsensusSummary(
     val consensusScore: Int,
     val consensusLabel: String,
     val tempSpreadC: Double,
-    val rainSpreadMm: Double
+    val rainSpreadMm: Double,
+    val probSpreadPercent: Int? = null
 ) {
     fun localizedConsensusLabel(): String = when {
         entries.size < 2 -> AppStrings.tr("Modèle unique", "Single model")
@@ -529,7 +532,8 @@ data class ModelConsensusSummary(
                     todayPrecipProb = today?.precipitationProbability ?: 0,
                     todayWindGustsMax = today?.windGustsMax ?: rep.current.windGusts,
                     weatherCode = rep.current.weatherCode,
-                    isDay = rep.current.isDay
+                    isDay = rep.current.isDay,
+                    hasPopData = rep.activeSource != WeatherSource.ECMWF && today != null
                 )
             }
             if (entries.size < 2) {
@@ -539,18 +543,24 @@ data class ModelConsensusSummary(
                     consensusScore = 100,
                     consensusLabel = fr.meteomeru.app.util.AppStrings.tr("Modèle unique", "Single model"),
                     tempSpreadC = 0.0,
-                    rainSpreadMm = 0.0
+                    rainSpreadMm = 0.0,
+                    probSpreadPercent = null
                 )
             }
             val maxTemps = entries.map { it.todayMaxTemp }
             val tempSpread = (maxTemps.maxOrNull() ?: 0.0) - (maxTemps.minOrNull() ?: 0.0)
             val rains = entries.map { it.todayPrecipMm }
             val rainSpread = (rains.maxOrNull() ?: 0.0) - (rains.minOrNull() ?: 0.0)
-            val probs = entries.map { it.todayPrecipProb }
-            val probSpread = (probs.maxOrNull() ?: 0) - (probs.minOrNull() ?: 0)
+            val popEntries = entries.filter { it.hasPopData }
+            val probSpread: Int? = if (popEntries.size >= 2) {
+                val probs = popEntries.map { it.todayPrecipProb }
+                (probs.maxOrNull() ?: 0) - (probs.minOrNull() ?: 0)
+            } else {
+                null
+            }
 
             val tempPenalty = (tempSpread * 9.0).coerceAtMost(45.0)
-            val rainPenalty = (rainSpread * 3.5 + probSpread * 0.25).coerceAtMost(45.0)
+            val rainPenalty = (rainSpread * 3.5 + (probSpread ?: 0) * 0.25).coerceAtMost(45.0)
             val score = (100.0 - tempPenalty - rainPenalty).toInt().coerceIn(20, 100)
             val label = when {
                 score >= 82 -> fr.meteomeru.app.util.AppStrings.tr("Consensus élevé", "High consensus")
@@ -563,7 +573,8 @@ data class ModelConsensusSummary(
                 consensusScore = score,
                 consensusLabel = label,
                 tempSpreadC = kotlin.math.round(tempSpread * 10.0) / 10.0,
-                rainSpreadMm = kotlin.math.round(rainSpread * 10.0) / 10.0
+                rainSpreadMm = kotlin.math.round(rainSpread * 10.0) / 10.0,
+                probSpreadPercent = probSpread
             )
         }
     }
@@ -592,7 +603,8 @@ data class DailyForecast(
     val reliabilityPercent: Int = 92,
     val modelName: String = "AROME HD / ARPEGE",
     val hourlyBreakdown: List<HourlyForecast> = emptyList(),
-    val isUvMaxAvailable: Boolean = true
+    val isUvMaxAvailable: Boolean = true,
+    val hasRealSubDaySlots: Boolean = true
 )
 
 @Immutable

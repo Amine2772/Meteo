@@ -503,7 +503,7 @@ fun WeatherScreen(
             weatherCode = current.weatherCode,
             isDay = current.isDay,
             temperatureC = current.temperature,
-            precipitationMm = current.precipitation,
+            precipitationMm = settledReport?.hourly?.firstOrNull()?.precipitationAmount ?: (current.precipitation * 4.0),
             windSpeedKmh = current.windSpeed,
             windGustsKmh = current.windGusts,
             humidity = current.humidity

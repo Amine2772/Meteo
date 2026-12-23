@@ -176,9 +176,11 @@ fun computeThermalInversionTelemetry(
 
     val dewSpread = (valleyTemp - current.dewPoint).coerceAtLeast(0.0)
     val isCalmWind = current.windSpeed <= 12.0
-    val hasActiveFogCode = current.weatherCode == 45 || current.weatherCode == 48 || current.visibilityMeters < 1500.0
+    val hasActiveFogCode = current.weatherCode == 45 || current.weatherCode == 48 ||
+        (current.isVisibilityAvailable && current.visibilityMeters < 1500.0)
     val isNearSaturation = current.humidity >= 88 && dewSpread <= 2.0
-    val isHighHumidityOrFog = hasActiveFogCode || isNearSaturation || (current.visibilityMeters < 4500.0 && current.humidity >= 84)
+    val isHighHumidityOrFog = hasActiveFogCode || isNearSaturation ||
+        (current.isVisibilityAvailable && current.visibilityMeters < 4500.0 && current.humidity >= 84)
     val nextNightMinWind = hourly.take(12).filter { !it.isDay }.minOfOrNull { it.windSpeed } ?: current.windSpeed
     val nextNightMaxHum = hourly.take(12).filter { !it.isDay }.maxOfOrNull { it.humidity } ?: current.humidity
 
@@ -1040,8 +1042,12 @@ fun ThermalInversionCard(
                         val rightPrimaryText = if (thermalInversion.isMeasuredProbe) {
                             "${WeatherFormatters.formatTemperature(thermalInversion.plateauTempC, units.temperature, showUnitSymbol = true, decimals = 1)} • " + tr("Sonde Nord", "North Probe")
                         } else {
-                            val visKm = current.visibilityMeters / 1000.0
-                            val visStr = if (visKm >= 1.0) "${String.format(AppStrings.locale, "%.1f", visKm)} km" else "${current.visibilityMeters.roundToInt()} m"
+                            val visStr = if (current.isVisibilityAvailable) {
+                                val visKm = current.visibilityMeters / 1000.0
+                                if (visKm >= 1.0) "${String.format(AppStrings.locale, "%.1f", visKm)} km" else "${current.visibilityMeters.roundToInt()} m"
+                            } else {
+                                tr("N/D", "N/A")
+                            }
                             tr("Vent ", "Wind ") + "${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)} • " + tr("Vis. ", "Vis. ") + visStr
                         }
                         AutoResizedText(

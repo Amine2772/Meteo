@@ -318,7 +318,7 @@ object WeatherShareHelper {
             Triple(
                 AppStrings.tr("PRESSION / UV", "PRESSURE / UV"),
                 WeatherFormatters.formatPressure(current.surfacePressure, units.pressure),
-                if (report.airQuality.isAvailable) {
+                if (report.airQuality.isUvAvailable) {
                     AppStrings.tr("Indice UV ", "UV Index ") + String.format(AppStrings.locale, "%.1f", report.airQuality.uvIndex)
                 } else {
                     AppStrings.tr("Indice UV N/D", "UV Index N/A")

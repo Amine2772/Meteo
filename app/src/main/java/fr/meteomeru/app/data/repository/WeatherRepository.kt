@@ -1036,7 +1036,9 @@ class WeatherRepository @JvmOverloads constructor(
         val coherentCurrentCode = harmonizeWeatherCodeWithRain(
             rawCode = rawCurrentCode,
             precipMm = rawCurrentPrecip,
-            probPercent = currentStartProb
+            probPercent = currentStartProb,
+            hasProbData = source != WeatherSource.ECMWF,
+            temperatureC = tempVal
         )
 
         val rawSoilTemp = currentDto?.soilTemperature0to7cm
@@ -1075,16 +1077,17 @@ class WeatherRepository @JvmOverloads constructor(
         // Strictly historical max gusts over the last 12h (never mix future daily gusts here)
         val past12hMaxGustsVal = maxOf(windGustsVal, recentHourlyMaxGust)
 
-        // Real elevation & optional live plateau probe (strictly when Open-Meteo actually returned plateau telemetry; never fabricate a +2°C katabatic boost!)
+        // Real elevation & optional live plateau probe (strictly when Open-Meteo returned a genuinely higher plateau crest)
         val valleyElev = (forecastDto.elevation?.toInt() ?: if (location.isDefault) 100 else 0).coerceAtLeast(0)
         val apiPlateauTemp = plateauDto?.current?.temperature
-        val hasLivePlateauProbe = apiPlateauTemp != null
+        val rawPlateauElev = plateauDto?.elevation?.toInt()
+        val hasLivePlateauProbe = apiPlateauTemp != null && rawPlateauElev != null && rawPlateauElev > valleyElev + 20
         val plateauElev = if (hasLivePlateauProbe) {
-            (plateauDto?.elevation?.toInt() ?: (valleyElev + 100)).coerceAtLeast(valleyElev + 20)
+            rawPlateauElev
         } else {
             valleyElev
         }
-        val resolvedPlateauTemp = if (apiPlateauTemp != null) {
+        val resolvedPlateauTemp = if (hasLivePlateauProbe && apiPlateauTemp != null) {
             round(apiPlateauTemp * 10.0) / 10.0
         } else {
             tempVal
@@ -1095,13 +1098,20 @@ class WeatherRepository @JvmOverloads constructor(
             visibilityVal
         }
 
+        val rawWindDirection = (if (useHourlyForStaleCache) hourlyDto?.windDirection?.getOrNull(startHourIndex) ?: probDto?.hourly?.windDirection?.getOrNull(startProbIdx) else null)
+            ?: currentDto?.windDirection
+            ?: probDto?.current?.windDirection
+            ?: hourlyDto?.windDirection?.getOrNull(startHourIndex)
+            ?: probDto?.hourly?.windDirection?.getOrNull(startProbIdx)
+        val isWindDirectionAvailable = rawWindDirection != null
+
         val currentConditions = CurrentConditions(
             temperature = tempVal,
             apparentTemperature = resolvedApparentTemp,
             humidity = humVal,
             windSpeed = windSpeedVal,
             windGusts = windGustsVal,
-            windDirection = currentDto?.windDirection ?: probDto?.current?.windDirection ?: 220,
+            windDirection = rawWindDirection ?: 0,
             precipitation = rawCurrentPrecip,
             weatherCode = coherentCurrentCode,
             surfacePressure = resolvedSurfacePressure,
@@ -1119,17 +1129,17 @@ class WeatherRepository @JvmOverloads constructor(
             hasLivePlateauProbe = hasLivePlateauProbe,
             isSoilTelemetryEstimated = isSoilTelemetryEstimated,
             isVisibilityAvailable = isVisibilityAvailable,
+            isWindDirectionAvailable = isWindDirectionAvailable,
             stationElevationM = valleyElev,
             stationSurfacePressureHpa = resolvedStationSurfacePressure ?: resolvedSurfacePressure
         )
 
-        // Parse Air Quality & CAMS European Pollen Concentrations (force UV to 0.0 after sunset / before sunrise; never fabricate AQI when unreachable)
-        val dailyTodayUv = dailyDto?.uvIndexMax?.getOrNull(todayDailyIndex)
-            ?: probDto?.daily?.uvIndexMax?.getOrNull(todayDailyIndex)
+        // Parse Air Quality & CAMS European Pollen Concentrations (force UV to 0.0 after sunset / before sunrise; never substitute daily max or stale midday UV)
         val airQuality = if (aqiDto?.current != null && aqiDto.current.europeanAqi != null) {
             val curAqi = aqiDto.current
-            val isUvAvailable = !resolvedIsDay || curAqi.uvIndex != null
-            val effectiveUv = if (resolvedIsDay) (curAqi.uvIndex ?: 0.0) else 0.0
+            val isStaleDaytimeUv = useHourlyForStaleCache && resolvedIsDay
+            val isUvAvailable = !resolvedIsDay || (!isStaleDaytimeUv && curAqi.uvIndex != null)
+            val effectiveUv = if (resolvedIsDay && isUvAvailable) (curAqi.uvIndex ?: 0.0) else 0.0
             AirQuality.fromEaqi(
                 eaqi = curAqi.europeanAqi,
                 pm25 = curAqi.pm25 ?: 0.0,
@@ -1149,7 +1159,8 @@ class WeatherRepository @JvmOverloads constructor(
             )
         } else {
             val curAqi = aqiDto?.current
-            val rawUv = if (!resolvedIsDay) 0.0 else (curAqi?.uvIndex ?: dailyTodayUv)
+            val isStaleDaytimeUv = useHourlyForStaleCache && resolvedIsDay
+            val rawUv = if (!resolvedIsDay) 0.0 else if (isStaleDaytimeUv) null else curAqi?.uvIndex
             val isUvAvailable = !resolvedIsDay || rawUv != null
             val fallbackUv = rawUv ?: 0.0
             AirQuality.unavailable().copy(
@@ -1393,11 +1404,15 @@ class WeatherRepository @JvmOverloads constructor(
             val isUvMaxAvailable = rawUv != null
             val uv = rawUv ?: 0.0
 
+            val isCriticalDailyCode = rawCode in CRITICAL_PRECIP_CODES
             val isSnowCode = rawCode in 71..77 || rawCode in 85..86
             val isRainCode = rawCode in 51..67 || rawCode in 80..82 || rawCode in 95..99
             val isPrecipCode = isRainCode || isSnowCode
+            val hasDailyPopData = pIdx?.let { probDto?.daily?.precipitationProbabilityMax?.getOrNull(it) } != null ||
+                dailyDto?.precipitationProbabilityMax?.getOrNull(i) != null ||
+                source != WeatherSource.ECMWF
             val (effectiveCode, effectiveProbMax) = when {
-                isPrecipCode && rawProbMax < 25 && precipSum < 0.25 -> 3 to rawProbMax
+                !isCriticalDailyCode && hasDailyPopData && isPrecipCode && rawProbMax < 25 && precipSum < 0.25 -> 3 to rawProbMax
                 isPrecipCode || precipSum >= 0.3 -> {
                     val coherentProb = maxOf(
                         rawProbMax,
@@ -1408,7 +1423,12 @@ class WeatherRepository @JvmOverloads constructor(
                             else -> 25
                         }
                     )
-                    (if (isPrecipCode) rawCode else 61) to coherentProb
+                    val promotedCode = when {
+                        isPrecipCode -> rawCode
+                        tMax <= 0.5 -> 71
+                        else -> 61
+                    }
+                    promotedCode to coherentProb
                 }
                 else -> rawCode to rawProbMax
             }
@@ -1434,11 +1454,18 @@ class WeatherRepository @JvmOverloads constructor(
                 val pMm = hourlyDto?.precipitation?.getOrNull(hIdx)
                     ?: probDto?.hourly?.precipitation?.getOrNull(pHIdx)
                     ?: 0.0
-                val pPct = iso?.let { probHourlyByTime[it] }
+                val pPctRaw = iso?.let { probHourlyByTime[it] }
                     ?: probDto?.hourly?.precipitationProbability?.getOrNull(pHIdx)
                     ?: hourlyDto?.precipitationProbability?.getOrNull(hIdx)
-                    ?: 0
-                return harmonizeWeatherCodeWithRain(c, pMm, pPct)
+                val slotTemp = hourlyDto?.temperature?.getOrNull(hIdx)
+                    ?: iso?.let { probHourlyIdxByTime[it] }?.let { probDto?.hourly?.temperature?.getOrNull(it) }
+                return harmonizeWeatherCodeWithRain(
+                    rawCode = c,
+                    precipMm = pMm,
+                    probPercent = pPctRaw ?: 0,
+                    hasProbData = pPctRaw != null && source != WeatherSource.ECMWF,
+                    temperatureC = slotTemp
+                )
             }
 
             val mTemp = resolveSlotTemp(mIdx)
@@ -1489,7 +1516,8 @@ class WeatherRepository @JvmOverloads constructor(
                     reliabilityPercent = reliability,
                     modelName = modelLabel,
                     hourlyBreakdown = dayHours?.toList().orEmpty(),
-                    isUvMaxAvailable = isUvMaxAvailable
+                    isUvMaxAvailable = isUvMaxAvailable,
+                    hasRealSubDaySlots = (mIdx >= 0 && aIdx >= 0 && eIdx >= 0)
                 )
             )
         }
@@ -1503,7 +1531,7 @@ class WeatherRepository @JvmOverloads constructor(
                 windSpeed = currentConditions.windSpeed,
                 windGusts = maxOf(first.windGusts, currentConditions.windGusts),
                 humidity = currentConditions.humidity,
-                precipitationAmount = currentConditions.precipitation,
+                precipitationAmount = maxOf(first.precipitationAmount, currentConditions.precipitation),
                 isDay = currentConditions.isDay
             )
             hourlyList[0] = syncedFirst
@@ -1534,7 +1562,9 @@ class WeatherRepository @JvmOverloads constructor(
             daily = dailyList,
             remoteOfficialAlerts = remoteOfficialAlerts
         )
-        val officialVigilance = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.computeOfficialVigilanceLevel(alerts)
+        val officialVigilance = fr.meteomeru.app.data.api.MeteoFranceVigilanceService.computeOfficialVigilanceLevel(
+            remoteOfficialAlerts ?: emptyList()
+        )
         val generalVigilance = when {
             alerts.any { it.level == VigilanceLevel.ROUGE } -> VigilanceLevel.ROUGE
             alerts.any { it.level == VigilanceLevel.ORANGE } -> VigilanceLevel.ORANGE
@@ -1704,25 +1734,32 @@ class WeatherRepository @JvmOverloads constructor(
 
     /**
      * Ensures complete coherence between WMO weather codes and actual precipitation / probability:
-     * - Prevents displaying "Bruine légère" / rain icons when precipitation is 0.0 mm and probability < 25%.
-     * - Upgrades dry cloud codes (0..3) to rain when actual precipitation >= 0.2 mm or probability >= 60%.
+     * - Never downgrades critical phenomena (freezing drizzle/rain, snow, thunderstorms).
+     * - Skips low-probability downgrade when the model does not publish PoP (e.g. ECMWF).
+     * - Upgrades dry cloud codes (0..3) to snow (71/73) at or below 0.5°C, or rain (61/63) above.
      */
-    private fun harmonizeWeatherCodeWithRain(
+    internal fun harmonizeWeatherCodeWithRain(
         rawCode: Int,
         precipMm: Double,
-        probPercent: Int
+        probPercent: Int,
+        hasProbData: Boolean = true,
+        temperatureC: Double? = null
     ): Int {
-        val isRainOrDrizzleCode = rawCode in 51..67 || rawCode in 80..82
+        val isCritical = rawCode in CRITICAL_PRECIP_CODES
+        val isLightRainOrDrizzle = rawCode in 51..55 || rawCode in 61..65 || rawCode in 80..82
+        val isColdPrecip = temperatureC != null && temperatureC <= 0.5
         return when {
-            isRainOrDrizzleCode && precipMm < 0.1 && probPercent < 25 -> 3
+            !isCritical && hasProbData && isLightRainOrDrizzle && precipMm < 0.1 && probPercent < 25 -> 3
             rawCode in 51..55 && precipMm >= 1.2 -> 63
-            rawCode in 51..55 && (precipMm >= 0.25 || probPercent >= 55) -> 61
-            rawCode == 55 && (precipMm >= 0.1 || probPercent >= 40) -> 61
-            rawCode in 0..3 && precipMm >= 1.5 -> 63
-            rawCode in 0..3 && precipMm >= 0.15 -> 61
+            rawCode in 51..55 && (precipMm >= 0.25 || (hasProbData && probPercent >= 55)) -> 61
+            rawCode == 55 && (precipMm >= 0.1 || (hasProbData && probPercent >= 40)) -> 61
+            rawCode in 0..3 && precipMm >= 1.5 -> if (isColdPrecip) 73 else 63
+            rawCode in 0..3 && precipMm >= 0.15 -> if (isColdPrecip) 71 else 61
             else -> rawCode
         }
     }
+
+    private val CRITICAL_PRECIP_CODES = setOf(56, 57, 66, 67, 71, 73, 75, 77, 85, 86, 95, 96, 99)
 
     private fun harmonizeRainProbability(
         rawProb: Int,

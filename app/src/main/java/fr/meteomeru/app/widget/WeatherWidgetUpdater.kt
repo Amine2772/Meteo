@@ -119,7 +119,8 @@ object WeatherWidgetUpdater {
         val hasFog = current.weatherCode == 45 || current.weatherCode == 48
         val measuredInversion = current.hasLivePlateauProbe &&
             (current.plateauTemperature - current.temperature) >= 1.2
-        val radiativeRisk = current.windSpeed <= 12.0 && current.humidity >= 84 && dewSpread <= 2.5
+        val radiativeRisk = !current.isDay && current.precipitation < 0.2 &&
+            current.windSpeed <= 12.0 && current.humidity >= 84 && dewSpread <= 2.5
         val inversionActive = hasFog || measuredInversion || radiativeRisk
         val inversionHint = when {
             city.id == CityLocation.MERU.id && hasFog -> AppStrings.tr("Brouillard d'inversion (Esches)", "Inversion fog (Esches)")

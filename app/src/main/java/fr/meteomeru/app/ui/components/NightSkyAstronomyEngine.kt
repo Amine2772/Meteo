@@ -971,7 +971,7 @@ object NightSkyAstronomyEngine {
             (slot.temperature - td).coerceAtLeast(0.0)
         }?.average() ?: (current.temperature - current.dewPoint).coerceAtLeast(0.0)
         val nightVisMeters = evalSlots?.mapNotNull { it.visibilityMeters }?.takeIf { it.isNotEmpty() }?.average()
-            ?: current.visibilityMeters.takeIf { it > 0.0 }
+            ?: if (current.isVisibilityAvailable) current.visibilityMeters.takeIf { it > 0.0 } else null
         val nightVisKm = nightVisMeters?.div(1000.0)
         val isDewRisk = nightDewMargin <= 2.5 || nightHumidity >= 85
         val formattedDewSpread = WeatherFormatters.formatTemperatureDelta(nightDewMargin, units.temperature, decimals = 1, includeSign = false)
@@ -1029,7 +1029,12 @@ object NightSkyAstronomyEngine {
             if (nightVisKm >= 15.0) score += 0.3 else if (nightVisKm < 5.0) score -= 1.4
         }
         score -= bortle.scorePenalty
-        val finalScore = (round(score * 10.0) / 10.0).coerceIn(1.0, 9.9)
+        val finalScore = if (isMidnightSunTonight) {
+            0.0
+        } else {
+            val capped = if (!hasAstroNight) score.coerceAtMost(4.5) else score
+            (round(capped * 10.0) / 10.0).coerceIn(1.0, 9.9)
+        }
 
         // 6. Real Milky Way Verdict (Honest 4-Gate Analysis: Clouds + Bortle + True Dark + Galactic Core Season)
         val coreWindowLabel = if (coreBestStartMs != null && coreBestEndMs != null && (coreBestEndMs - coreBestStartMs) >= 30L * 60_000L) {
@@ -1060,6 +1065,16 @@ object NightSkyAstronomyEngine {
 
         // 8. Build the 4 Clear Everyday Verdicts ("Que peut-on voir cette nuit ?")
         val starsVerdict = when {
+            isMidnightSunTonight -> NightTargetVerdict(
+                title = AppStrings.tr("Étoiles", "Stars"),
+                badge = AppStrings.tr("Jour polaire", "Polar day"),
+                status = ObservationStatus.UNAVAILABLE,
+                summary = AppStrings.tr(
+                    "Soleil au-dessus de l'horizon toute la nuit : observation impossible.",
+                    "Sun stays above the horizon all night: observation impossible."
+                ),
+                color = Color(0xFFF59E0B)
+            )
             minSlotOpacity > 65 -> NightTargetVerdict(
                 title = AppStrings.tr("Étoiles", "Stars"),
                 badge = AppStrings.tr("Bouché", "Overcast"),
@@ -1122,6 +1137,16 @@ object NightSkyAstronomyEngine {
         val planetsVerdict = run {
             val planetNames = visiblePlanets.joinToString(", ") { it.name }
             when {
+                isMidnightSunTonight -> NightTargetVerdict(
+                    title = AppStrings.tr("Lune & Planètes", "Moon & Planets"),
+                    badge = AppStrings.tr("Jour polaire", "Polar day"),
+                    status = ObservationStatus.UNAVAILABLE,
+                    summary = AppStrings.tr(
+                        "Soleil au-dessus de l'horizon toute la nuit : planètes masquées par le jour.",
+                        "Sun stays above the horizon all night: planets washed out by daylight."
+                    ),
+                    color = Color(0xFFF59E0B)
+                )
                 minSlotOpacity > 70 -> NightTargetVerdict(
                     title = AppStrings.tr("Lune & Planètes", "Moon & Planets"),
                     badge = AppStrings.tr("Masquées", "Hidden"),
