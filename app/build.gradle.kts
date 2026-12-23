@@ -6,7 +6,7 @@ plugins {
 
 android {
   namespace = "fr.meteomeru.app"
-  compileSdk = 37
+  compileSdk { version = release(37) { minorApiLevel = 1 } }
 
   defaultConfig {
     applicationId = "com.aistudio.meteomeru.vjklra"
