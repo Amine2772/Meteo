@@ -526,6 +526,7 @@ fun UvIndexCard(
                     }
                 }
             }
+            }
         }
         }
     }
