@@ -60,9 +60,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.HourlyForecast
@@ -121,17 +124,49 @@ private data class CurveStatsSummary(
     val totalRain: Double
 )
 
+private fun thermalColorForTempC(tempC: Double): Color {
+    val stops = floatArrayOf(-4f, 6f, 16f, 24f, 32f)
+    val palette = arrayOf(
+        Color(0xFF3B82F6), // Deep cold blue
+        Color(0xFF06B6D4), // Cool cyan
+        Color(0xFF22C55E), // Mild emerald-green transition
+        Color(0xFFF59E0B), // Warm amber
+        Color(0xFFEF4444)  // Hot red
+    )
+    val t = tempC.toFloat()
+    if (t <= stops.first()) return palette.first()
+    if (t >= stops.last()) return palette.last()
+    for (i in 0 until stops.lastIndex) {
+        val lo = stops[i]
+        val hi = stops[i + 1]
+        if (t in lo..hi) {
+            val f = (t - lo) / (hi - lo)
+            val c0 = palette[i]
+            val c1 = palette[i + 1]
+            return Color(
+                red = c0.red + (c1.red - c0.red) * f,
+                green = c0.green + (c1.green - c0.green) * f,
+                blue = c0.blue + (c1.blue - c0.blue) * f,
+                alpha = 1f
+            )
+        }
+    }
+    return palette[3]
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WeatherCurvesCard(
     hourly: List<HourlyForecast>,
     activeSource: WeatherSource = WeatherSource.AROME_HD,
+    timeTravelHourIndex: Int? = null,
     onInteractionActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
     val view = LocalView.current
+    val density = LocalDensity.current
     val latestOnInteractionChange by rememberUpdatedState(onInteractionActiveChange)
     // Take 25 points (H to H+24 inclusive) so the 7 X-axis ticks (0, 4, 8, 12, 16, 20, 24) have 100% regular 4-hour intervals
     val data24h = remember(hourly) {
@@ -145,6 +180,19 @@ fun WeatherCurvesCard(
 
     var selectedMode by remember { mutableStateOf(CurveMode.COMBINED) }
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    var syncedFromTimeTravel by remember { mutableStateOf(false) }
+    var chartSize by remember { mutableStateOf(IntSize.Zero) }
+    var magnetBubbleSize by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(timeTravelHourIndex, data24h.size) {
+        val tt = timeTravelHourIndex
+        if (tt != null && tt in 1 until data24h.size) {
+            selectedIndex = tt
+            syncedFromTimeTravel = true
+        } else if (syncedFromTimeTravel) {
+            selectedIndex = null
+            syncedFromTimeTravel = false
+        }
+    }
     LaunchedEffect(data24h.size) {
         val currentIdx = selectedIndex
         if (currentIdx != null && currentIdx !in data24h.indices) {
@@ -641,6 +689,7 @@ fun WeatherCurvesCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(180.dp)
+                    .onSizeChanged { chartSize = it }
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
                             val points = latestData24h
@@ -802,8 +851,30 @@ fun WeatherCurvesCard(
                                 startY = padTop,
                                 endY = baselineY
                             )
+                            val midTempColor = thermalColorForTempC(axisCenterTemp)
+                            val maxTempColor = thermalColorForTempC(axisMaxTemp)
+                            val minTempColor = thermalColorForTempC(axisMinTemp)
                             val tempBrush = Brush.verticalGradient(
-                                colors = TEMP_FILL_COLORS,
+                                colorStops = arrayOf(
+                                    0.0f to maxTempColor.copy(alpha = 0.42f),
+                                    0.38f to midTempColor.copy(alpha = 0.28f),
+                                    0.72f to minTempColor.copy(alpha = 0.14f),
+                                    1.0f to minTempColor.copy(alpha = 0.02f)
+                                ),
+                                startY = padTop,
+                                endY = baselineY
+                            )
+                            val tempBrushSubtle = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to maxTempColor.copy(alpha = 0.22f),
+                                    0.5f to midTempColor.copy(alpha = 0.10f),
+                                    1.0f to minTempColor.copy(alpha = 0.01f)
+                                ),
+                                startY = padTop,
+                                endY = baselineY
+                            )
+                            val tempStrokeBrush = Brush.verticalGradient(
+                                colors = listOf(maxTempColor, midTempColor, minTempColor),
                                 startY = padTop,
                                 endY = baselineY
                             )
@@ -888,14 +959,15 @@ fun WeatherCurvesCard(
                                         drawPath(path = precipPath, color = RAIN_BAR_COLOR, style = precipStroke)
                                     }
 
-                                    // 5. Temperature Curve (Orange Amber)
+                                    // 5. Temperature Curve with True Thermal Gradient (Blue -> Cyan -> Amber -> Red)
                                     if (mode == CurveMode.TEMPERATURE || mode == CurveMode.COMBINED) {
-                                        if (mode == CurveMode.TEMPERATURE) {
-                                            drawPath(path = tempFillPath, brush = tempBrush)
-                                        }
+                                        drawPath(
+                                            path = tempFillPath,
+                                            brush = if (mode == CurveMode.TEMPERATURE) tempBrush else tempBrushSubtle
+                                        )
                                         drawPath(
                                             path = tempPath,
-                                            color = tempCurveColor,
+                                            brush = tempStrokeBrush,
                                             style = if (mode == CurveMode.TEMPERATURE) tempStrokePrimary else tempStrokeCombined
                                         )
                                     }
@@ -997,6 +1069,60 @@ fun WeatherCurvesCard(
                             }
                         }
                 )
+
+                // Edge-clamped magnetic inspection bubble tracking active cursor
+                val magnetIdx = selectedIndex
+                val magnetItem = if (magnetIdx != null) data24h.getOrNull(magnetIdx) else null
+                if (magnetItem != null && magnetIdx != null) {
+                    val tempMagnetStr = WeatherFormatters.formatTemperature(magnetItem.temperature, units.temperature)
+                    val padLeftPx = with(density) { 44.dp.toPx() }
+                    val padRightPx = with(density) { 44.dp.toPx() }
+                    val edgePadPx = with(density) { 4.dp.toPx() }
+                    val count = data24h.size
+                    Row(
+                        modifier = Modifier
+                            .onSizeChanged { magnetBubbleSize = it }
+                            .graphicsLayer {
+                                val innerW = (chartSize.width - padLeftPx - padRightPx).coerceAtLeast(1f)
+                                val stepX = if (count >= 2) innerW / (count - 1) else innerW
+                                val smoothIdx = animatedCursorIndex.value.coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+                                val cursorX = padLeftPx + smoothIdx * stepX
+                                val bW = magnetBubbleSize.width.toFloat().coerceAtLeast(1f)
+                                val maxX = (chartSize.width - bW - edgePadPx).coerceAtLeast(edgePadPx)
+                                translationX = (cursorX - bW * 0.5f).coerceIn(edgePadPx, maxX)
+                                translationY = 2.dp.toPx()
+                            }
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (ext.isDark) Color(0xEC0F2740) else Color(0xF5FFFFFF))
+                            .border(1.dp, ext.accentCyan.copy(alpha = 0.60f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("curves_magnetic_bubble"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = WeatherFormatters.formatLocalizedHour(magnetItem.hourLabel),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+                            color = ext.accentCyan,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = tempMagnetStr,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+                            color = ext.accentAmber,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "${magnetItem.precipitationProbability}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 9.sp),
+                            color = RAIN_BAR_COLOR.readableOnSurface(ext.isDark),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
 
                 // Time labels (regular 4h intervals plus final point if < 25 points)
                 val xLabelIndices = remember(data24h.size) {

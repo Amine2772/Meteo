@@ -20,8 +20,15 @@ import kotlin.math.tan
 
 enum class RadarMapLayer {
     RAIN_RADAR,
+    HYBRID,
     SATELLITE_IR
 }
+
+@Immutable
+data class SatelliteTimelineFrame(
+    val timestampSec: Long,
+    val isoUtc: String
+)
 
 @Immutable
 data class RainRadarFrame(
@@ -72,8 +79,8 @@ object RainViewerService {
     private const val WEATHER_MAPS_URL = "https://api.rainviewer.com/public/weather-maps.json"
     private const val TIMELINE_TTL_MS = 5L * 60L * 1000L // 5 minutes
     private val TILE_USER_AGENT = "MeteoMeruAndroid/${fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName} (Weather Radar Viewer)"
-    private const val MAX_CACHED_TILES = 128
-    private const val MAX_TILE_CACHE_BYTES = 28L * 1024L * 1024L // 28 MB RAM ceiling (covers 5x5 fullscreen radar animation)
+    private const val MAX_CACHED_TILES = 192
+    private const val MAX_TILE_CACHE_BYTES = 28L * 1024L * 1024L // 28 MB RAM ceiling (covers 5x5 fullscreen radar/hybrid animation)
     private const val MAX_TIMELINE_JSON_BYTES = 512L * 1024L // 512 KB cap
     private const val MAX_TILE_PAYLOAD_BYTES = 1024L * 1024L // 1 MB cap per tile
     private const val MAX_TILE_DIMENSION_PX = 1024 // Reject malformed / decompression-bomb images
@@ -122,27 +129,71 @@ object RainViewerService {
 
     fun isOpaqueSatelliteUrl(url: String): Boolean = url.contains("gibs.earthdata.nasa.gov")
 
+    fun isSatelliteTileUrl(url: String): Boolean =
+        url.contains("eumetsat.int") || url.contains("gibs.earthdata.nasa.gov")
+
+    /**
+     * Generates a chronological 6-step EUMETSAT Meteosat IR 10.8 µm WMS `TIME=...` timeline
+     * covering the last ~2.5 hours (30-minute spacing), snapped back to a completed 15-minute UTC scan.
+     */
+    fun buildEumetsatTimeline(
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+        stepCount: Int = 6,
+        stepMinutes: Int = 30
+    ): List<SatelliteTimelineFrame> {
+        val safeCount = stepCount.coerceAtLeast(1)
+        val stepSec = stepMinutes.coerceAtLeast(15) * 60L
+        // Meteosat FDK publishes every 15 min with ~15 min dissemination latency
+        val latestAvailableSec = ((nowEpochSec - 15L * 60L) / 900L) * 900L
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        return (safeCount - 1 downTo 0).map { stepsBack ->
+            val ts = latestAvailableSec - stepsBack * stepSec
+            SatelliteTimelineFrame(
+                timestampSec = ts,
+                isoUtc = fmt.format(java.util.Date(ts * 1000L))
+            )
+        }
+    }
+
     /**
      * Returns a free, keyless live satellite cloud/imagery tile URL:
-     * - EUMETSAT Meteosat IR 10.8 µm transparent cloud overlay across Europe/Africa/Atlantic.
-     * - NASA GIBS MODIS Terra true-color satellite tiles everywhere else worldwide.
+     * - EUMETSAT Meteosat IR 10.8 µm transparent cloud overlay across Europe/Africa/Atlantic
+     *   (optionally pinned to a specific ISO UTC [isoUtcTime] for animated ~2.5h playback).
+     * - NASA GIBS MODIS Terra true-color satellite tiles everywhere else worldwide (live single-layer fallback).
      */
-    fun buildSatelliteCloudTileUrl(z: Int, x: Int, y: Int, latitude: Double, longitude: Double): String {
+    fun buildSatelliteCloudTileUrl(
+        z: Int,
+        x: Int,
+        y: Int,
+        latitude: Double,
+        longitude: Double,
+        isoUtcTime: String? = null
+    ): String {
         val normX = normalizeTileX(x, z)
         return if (isWithinEumetsatCoverage(latitude, longitude)) {
             val bbox = tileToMercatorBbox(z, normX, y)
-            "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&request=GetMap&layers=msg_fes:ir108&styles=&bbox=$bbox&width=256&height=256&srs=EPSG:3857&format=image/png&transparent=true"
+            val timeParam = if (!isoUtcTime.isNullOrBlank()) "&TIME=$isoUtcTime" else ""
+            "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&request=GetMap&layers=msg_fes:ir108&styles=&bbox=$bbox&width=256&height=256&srs=EPSG:3857&format=image/png&transparent=true$timeParam"
         } else {
             val safeZ = z.coerceIn(1, 9)
             "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/$safeZ/$y/$normX.jpg"
         }
     }
 
-    fun buildSatelliteTileUrlForMapZoom(mapZoom: Int, tileX: Int, tileY: Int, latitude: Double, longitude: Double): String {
+    fun buildSatelliteTileUrlForMapZoom(
+        mapZoom: Int,
+        tileX: Int,
+        tileY: Int,
+        latitude: Double,
+        longitude: Double,
+        isoUtcTime: String? = null
+    ): String {
         val satZoom = mapZoom.coerceIn(MIN_RADAR_ZOOM, MAX_SATELLITE_ZOOM)
         val shift = (mapZoom - satZoom).coerceAtLeast(0)
         val normX = normalizeTileX(tileX, mapZoom)
-        return buildSatelliteCloudTileUrl(satZoom, normX shr shift, tileY shr shift, latitude, longitude)
+        return buildSatelliteCloudTileUrl(satZoom, normX shr shift, tileY shr shift, latitude, longitude, isoUtcTime)
     }
 
     fun computeSatelliteSubTileCrop(
@@ -340,12 +391,8 @@ object RainViewerService {
                         with(NetworkClient) { call.awaitResponse() }
                     }.use { resp ->
                         if (!resp.isSuccessful) return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
-                        val respBody = resp.body ?: return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
-                        if (respBody.contentLength() > MAX_TIMELINE_JSON_BYTES) return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
-                        val src = respBody.source()
-                        src.request(MAX_TIMELINE_JSON_BYTES + 1)
-                        if (src.buffer.size > MAX_TIMELINE_JSON_BYTES) return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
-                        val body = respBody.string()
+                        val body = NetworkClient.readResponseBodyBounded(resp, MAX_TIMELINE_JSON_BYTES)
+                            ?: return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
                         val parsed = parseWeatherMapsJson(body) ?: return@withContext cachedTimeline?.takeIf { (System.currentTimeMillis() - it.fetchedAtMs) <= 90L * 60_000L }
                         cachedTimeline = parsed
                         parsed

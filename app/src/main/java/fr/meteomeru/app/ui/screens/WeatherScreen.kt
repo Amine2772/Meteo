@@ -500,30 +500,42 @@ fun WeatherScreen(
         )
     }
 
-    // Sync weather soundscape strictly AFTER pager has settled (never mid-swipe, never on vertical scroll)
+    // Sync weather soundscape strictly AFTER pager has settled (never mid-swipe, never on vertical scroll).
+    // When Time-Travel preview is active and sound is enabled, gently preview the scrubbed hour's DSP ambiance.
+    val soundscapeSourceReport = if (isSoundEnabled && activeTimeTravelSlot != null) {
+        effectiveBackgroundReport ?: settledReport
+    } else {
+        settledReport
+    }
     LaunchedEffect(
         isFirstFrameSettled,
         settledCity.id,
         isPagerScrolling,
-        settledReport?.current?.weatherCode,
-        settledReport?.current?.isDay,
-        settledReport?.current?.temperature,
-        settledReport?.current?.precipitation,
-        settledReport?.current?.windSpeed,
-        settledReport?.current?.windGusts,
-        settledReport?.current?.humidity
+        isSoundEnabled,
+        activeTimeTravelSlot?.timeFormatted,
+        soundscapeSourceReport?.current?.weatherCode,
+        soundscapeSourceReport?.current?.isDay,
+        soundscapeSourceReport?.current?.temperature,
+        soundscapeSourceReport?.current?.precipitation,
+        soundscapeSourceReport?.current?.windSpeed,
+        soundscapeSourceReport?.current?.windGusts,
+        soundscapeSourceReport?.current?.humidity
     ) {
         if (!isFirstFrameSettled || isPagerScrolling) return@LaunchedEffect
-        val current = settledReport?.current ?: return@LaunchedEffect
+        val current = soundscapeSourceReport?.current ?: return@LaunchedEffect
+        val precipMm = activeTimeTravelSlot?.precipitationAmount
+            ?: settledReport?.hourly?.firstOrNull()?.precipitationAmount
+            ?: (current.precipitation * 4.0)
         WeatherSoundscapeManager.updateWeatherContext(
             context = context,
             weatherCode = current.weatherCode,
             isDay = current.isDay,
             temperatureC = current.temperature,
-            precipitationMm = settledReport?.hourly?.firstOrNull()?.precipitationAmount ?: (current.precipitation * 4.0),
+            precipitationMm = precipMm,
             windSpeedKmh = current.windSpeed,
             windGustsKmh = current.windGusts,
-            humidity = current.humidity
+            humidity = current.humidity,
+            cloudCover = activeTimeTravelSlot?.cloudCoverPercent
         )
     }
 
@@ -591,16 +603,36 @@ fun WeatherScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        AtmosphereBackgroundLayer(
-            displayReport = effectiveBackgroundReport,
-            effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
-            isScrollOrSwipeActiveProvider = {
-                showSettingsDialog ||
-                    showCityFavoritesDialog ||
-                    showAirQualityDetails ||
-                    showOnboarding
-            }
-        )
+        val activeCloudSlot = activeTimeTravelSlot ?: settledBackgroundReport?.hourly?.firstOrNull()
+        val isAtmospherePaused = showSettingsDialog ||
+            showCityFavoritesDialog ||
+            showAirQualityDetails ||
+            showOnboarding
+        if (effectiveBackgroundReport != null) {
+            fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView(
+                weatherCode = effectiveBackgroundReport.current.weatherCode,
+                isDay = effectiveBackgroundReport.current.isDay,
+                windSpeedKmh = effectiveBackgroundReport.current.windSpeed,
+                windDirectionDegrees = effectiveBackgroundReport.current.windDirection,
+                precipitationMm = effectiveBackgroundReport.current.precipitation,
+                sunrise = effectiveBackgroundReport.daily.firstOrNull()?.sunrise,
+                sunset = effectiveBackgroundReport.daily.firstOrNull()?.sunset,
+                effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
+                isPaused = isAtmospherePaused,
+                modifier = Modifier.fillMaxSize(),
+                currentTimeFormatted = effectiveBackgroundReport.current.timeFormatted,
+                visibilityMeters = effectiveBackgroundReport.current.visibilityMeters,
+                cloudCoverLow = activeCloudSlot?.cloudCoverLowPercent,
+                cloudCoverMid = activeCloudSlot?.cloudCoverMidPercent,
+                cloudCoverHigh = activeCloudSlot?.cloudCoverHighPercent
+            )
+        } else {
+            AtmosphereBackgroundLayer(
+                displayReport = null,
+                effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
+                isScrollOrSwipeActiveProvider = { isAtmospherePaused }
+            )
+        }
 
         val showBackToTop = !activePageHeroVisible &&
             !showSettingsDialog &&

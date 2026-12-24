@@ -124,7 +124,7 @@ class WeatherAlertWorker(
                 TimeZone.getTimeZone("Europe/Paris")
             }
             val localHour = Calendar.getInstance(cityTz).get(Calendar.HOUR_OF_DAY)
-            val enableAstroAurora = WeatherNotificationPrefs.astroAuroraAlertsFlow.value
+            val enableAstroAurora = WeatherNotificationPrefs.astroAlertsEnabledFlow.value
             val spaceWeather = if (enableAstroAurora && (localHour in 17..23 || localHour in 0..4)) {
                 try {
                     fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
@@ -276,17 +276,10 @@ class WeatherAlertWorker(
                     )
                 } else if (nextHour != null && ((nextHour.precipitationAmount >= 0.25 && nextHour.precipitationProbability >= 35) || nextHour.precipitationProbability >= 65)) {
                     val mmStr = String.format(AppStrings.locale, "%.1f", nextHour.precipitationAmount)
-                    val rainMsg = if (nextHour.precipitationProbability > 0) {
-                        AppStrings.tr(
-                            "Probabilité ${nextHour.precipitationProbability}% (${mmStr} mm attendus). Pensez au parapluie !",
-                            "${nextHour.precipitationProbability}% chance (${mmStr} mm expected). Bring an umbrella!"
-                        )
-                    } else {
-                        AppStrings.tr(
-                            "Précipitations estimées : ${mmStr} mm attendus. Pensez au parapluie !",
-                            "Estimated precipitation: ${mmStr} mm expected. Bring an umbrella!"
-                        )
-                    }
+                    val rainMsg = AppStrings.tr(
+                        "Probabilité ${nextHour.precipitationProbability}% (${mmStr} mm attendus). Pensez au parapluie !",
+                        "${nextHour.precipitationProbability}% chance (${mmStr} mm expected). Bring an umbrella!"
+                    )
                     triggers.add(
                         WeatherAlertTrigger(
                             type = AlertTriggerType.RAIN_NEXT_HOUR,

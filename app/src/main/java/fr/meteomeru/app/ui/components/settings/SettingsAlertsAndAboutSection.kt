@@ -188,7 +188,7 @@ internal fun SettingsAlertsNotificationCard() {
     val vigilanceEnabled by WeatherNotificationPrefs.vigilanceAlertsFlow.collectAsStateWithLifecycle()
     val rainEnabled by WeatherNotificationPrefs.rainNextHourAlertsFlow.collectAsStateWithLifecycle()
     val inversionEnabled by WeatherNotificationPrefs.morningInversionAlertsFlow.collectAsStateWithLifecycle()
-    val astroAuroraEnabled by WeatherNotificationPrefs.astroAuroraAlertsFlow.collectAsStateWithLifecycle()
+    val astroAuroraEnabled by WeatherNotificationPrefs.astroAlertsEnabledFlow.collectAsStateWithLifecycle()
     var permissionDeniedNote by rememberSaveable { mutableStateOf(false) }
 
     fun checkSystemNotifsAllowed(): Boolean {
@@ -406,12 +406,12 @@ internal fun SettingsAlertsNotificationCard() {
                         }
                     )
                     NotificationSubToggleRow(
-                        title = tr("Soirée Astro & Aurores boréales", "Night Sky & Aurora Borealis"),
+                        title = tr("Ciel clair / Fenêtre Aurore", "Clear Sky / Aurora Window"),
                         subtitle = tr("Prévient en soirée si ciel dégagé sans Lune ou activité aurore (Kp) favorable", "Evening alert on clear moonless skies or favorable aurora (Kp) activity"),
                         checked = astroAuroraEnabled,
                         testTag = "toggle_alert_astro",
                         onCheckedChange = {
-                            WeatherNotificationPrefs.setAstroAuroraAlerts(context, it)
+                            WeatherNotificationPrefs.setAstroAlertsEnabled(context, it)
                         }
                     )
                 }

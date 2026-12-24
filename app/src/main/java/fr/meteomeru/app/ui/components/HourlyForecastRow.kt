@@ -125,6 +125,8 @@ object TimeTravelWeatherHelper {
             humidity = slot.humidity,
             windSpeed = slot.windSpeed,
             windGusts = maxOf(slot.windSpeed, slot.windGusts),
+            windDirection = slot.windDirection ?: base.windDirection,
+            isWindDirectionAvailable = if (slot.windDirection != null) true else base.isWindDirectionAvailable,
             precipitation = slot.precipitationAmount,
             weatherCode = slot.weatherCode,
             surfacePressure = slot.surfacePressure,
@@ -142,6 +144,8 @@ private val TIME_TRAVEL_TICKS = intArrayOf(0, 6, 12, 18, 23)
 fun HourlyForecastRow(
     hourly: List<HourlyForecast>,
     activeTimeTravelIndex: Int? = null,
+    sunrise: String? = null,
+    sunset: String? = null,
     onSelectTimeTravelIndex: (Int?) -> Unit = {},
     onInteractionActiveChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -272,6 +276,8 @@ fun HourlyForecastRow(
             TimeTravelLiquidScrubber(
                 hourlyItems = hourlyItems,
                 activeIndex = (activeTimeTravelIndex ?: 0).coerceIn(0, hourlyItems.lastIndex),
+                sunrise = sunrise,
+                sunset = sunset,
                 onScrubIndex = { idx ->
                     if (idx <= 0) {
                         selectedSlotKey = null
@@ -312,15 +318,53 @@ fun HourlyForecastRow(
     }
 }
 
+private fun parseSolarMinutes(raw: String?): Int? {
+    if (raw.isNullOrBlank()) return null
+    val clean = raw.substringAfter("T", raw).trim().lowercase(Locale.ROOT).replace('h', ':')
+    val parts = clean.split(':')
+    val h = parts.getOrNull(0)?.toIntOrNull() ?: return null
+    val m = parts.getOrNull(1)?.take(2)?.toIntOrNull() ?: 0
+    if (h !in 0..23 || m !in 0..59) return null
+    return h * 60 + m
+}
+
+private fun solarRailColorForSlot(
+    slot: HourlyForecast,
+    riseMin: Int?,
+    setMin: Int?,
+    isDark: Boolean
+): Color {
+    val slotMin = parseSolarMinutes(slot.timeFormatted) ?: parseSolarMinutes(slot.hourLabel)
+    val nightColor = if (isDark) Color(0xCC1E2949) else Color(0x40312E81)
+    val dawnColor = if (isDark) Color(0xCCF59E0B) else Color(0x66F59E0B)
+    val dayColor = if (isDark) Color(0xB80EA5E9) else Color(0x4D0284C7)
+    val duskColor = if (isDark) Color(0xCCF97316) else Color(0x66EA580C)
+
+    if (slotMin == null || riseMin == null || setMin == null || riseMin == setMin) {
+        return if (slot.isDay) dayColor else nightColor
+    }
+    if (abs(slotMin - riseMin) <= 45) return dawnColor
+    if (abs(slotMin - setMin) <= 45) return duskColor
+    val isDaylight = if (riseMin < setMin) {
+        slotMin in riseMin..setMin
+    } else {
+        slotMin >= riseMin || slotMin <= setMin
+    }
+    return if (isDaylight) dayColor else nightColor
+}
+
 @Composable
 private fun TimeTravelLiquidScrubber(
     hourlyItems: List<HourlyForecast>,
     activeIndex: Int,
+    sunrise: String? = null,
+    sunset: String? = null,
     onScrubIndex: (Int) -> Unit,
     onInteractionChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
+    val units = LocalWeatherUnits.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val animationsAllowed = rememberAreAnimationsAllowed()
@@ -333,6 +377,7 @@ private fun TimeTravelLiquidScrubber(
     val latestOnInteraction by rememberUpdatedState(onInteractionChange)
 
     var trackSize by remember { mutableStateOf(IntSize.Zero) }
+    var bubbleSize by remember { mutableStateOf(IntSize.Zero) }
     var isScrubbing by remember { mutableStateOf(false) }
     var liveDragFrac by remember { mutableFloatStateOf(safeActive.toFloat()) }
     var lastHapticIdx by remember { mutableIntStateOf(safeActive) }
@@ -356,7 +401,19 @@ private fun TimeTravelLiquidScrubber(
     val isDark = ext.isDark
     val padPx = with(density) { 4.dp.toPx() }
     val thumbWidthPx = with(density) { 54.dp.toPx() }
+    val solarRailColors = remember(hourlyItems, sunrise, sunset, isDark) {
+        val riseMin = parseSolarMinutes(sunrise)
+        val setMin = parseSolarMinutes(sunset)
+        val colors = hourlyItems.map { slot -> solarRailColorForSlot(slot, riseMin, setMin, isDark) }
+        if (colors.size >= 2) colors else listOf(accent.copy(alpha = 0.25f), accent.copy(alpha = 0.25f))
+    }
 
+    val bubbleIndex = if (isScrubbing) {
+        liveDragFrac.roundToInt().coerceIn(0, (count - 1).coerceAtLeast(0))
+    } else {
+        safeActive
+    }
+    val bubbleSlot = hourlyItems.getOrNull(bubbleIndex)
     val displaySlot = hourlyItems.getOrNull(safeActive)
     val displayLabel = if (safeActive == 0) {
         tr("Direct", "Live")
@@ -496,15 +553,26 @@ private fun TimeTravelLiquidScrubber(
                     val usableW = (size.width - 2f * padPx - thumbWidthPx).coerceAtLeast(1f)
                     val progressMax = (count - 1).coerceAtLeast(1).toFloat()
                     val fillBrush = Brush.horizontalGradient(
-                        colors = listOf(accent.copy(alpha = 0.14f), accent.copy(alpha = 0.38f)),
+                        colors = solarRailColors,
+                        startX = padPx,
+                        endX = size.width - padPx
+                    )
+                    val solarUnderlayBrush = Brush.horizontalGradient(
+                        colors = solarRailColors.map { it.copy(alpha = if (isDark) 0.30f else 0.24f) },
                         startX = padPx,
                         endX = size.width - padPx
                     )
                     val thumbFillColor = if (isDark) Color(0xE6183D5E) else Color(0xF5E0F2FE)
 
                     onDrawBehind {
-                        // Outer glass rail
+                        // Outer glass rail + solar twilight gradient underlay (real sunrise/sunset)
                         drawRoundRect(color = trackBg, cornerRadius = cr)
+                        drawRoundRect(
+                            brush = solarUnderlayBrush,
+                            topLeft = Offset(padPx, padPx),
+                            size = Size((size.width - 2f * padPx).coerceAtLeast(0f), (size.height - 2f * padPx).coerceAtLeast(0f)),
+                            cornerRadius = cr
+                        )
                         drawRoundRect(
                             color = trackBorder,
                             topLeft = Offset(strokeW / 2f, strokeW / 2f),
@@ -602,6 +670,79 @@ private fun TimeTravelLiquidScrubber(
                     maxLines = 1,
                     softWrap = false
                 )
+            }
+
+            // Floating mini weather bubble above the thumb during active drag
+            if (bubbleSlot != null && isScrubbing) {
+                val bubbleTemp = remember(bubbleSlot.temperature, units.temperature) {
+                    WeatherFormatters.formatTemperature(bubbleSlot.temperature, units.temperature, showUnitSymbol = true)
+                }
+                val bubbleHour = if (bubbleIndex == 0) tr("Direct", "Live") else WeatherFormatters.formatLocalizedHour(bubbleSlot.hourLabel)
+                val rainTint = if (isDark) RainPillTintDark else RainPillTint
+                val liftPx = with(density) { 42.dp.toPx() }
+                Row(
+                    modifier = Modifier
+                        .onSizeChanged { bubbleSize = it }
+                        .graphicsLayer {
+                            val lift = thumbLift.value.coerceIn(0f, 1f)
+                            val usableW = (trackSize.width - 2f * padPx - thumbWidthPx).coerceAtLeast(0f)
+                            val progressMax = (count - 1).coerceAtLeast(1).toFloat()
+                            val rawPos = liveDragFrac.coerceIn(0f, progressMax)
+                            val thumbCenterX = padPx + (rawPos / progressMax) * usableW + thumbWidthPx * 0.5f
+                            val bW = bubbleSize.width.toFloat().coerceAtLeast(1f)
+                            val maxX = (trackSize.width - bW).coerceAtLeast(0f)
+                            translationX = (thumbCenterX - bW * 0.5f).coerceIn(0f, maxX)
+                            translationY = -liftPx - 6f * lift
+                            scaleX = 0.90f + 0.10f * lift
+                            scaleY = 0.90f + 0.10f * lift
+                            alpha = (0.35f + 0.65f * lift).coerceIn(0f, 1f)
+                        }
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isDark) Color(0xF511263B) else Color(0xFAFFFFFF))
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                        .testTag("time_travel_floating_bubble"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    ModernWeatherIcon(
+                        weatherCode = bubbleSlot.weatherCode,
+                        isDay = bubbleSlot.isDay,
+                        size = 18.dp,
+                        animated = false
+                    )
+                    Text(
+                        text = bubbleHour,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = accent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = bubbleTemp,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = ext.textPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    if (bubbleSlot.precipitationProbability >= 20) {
+                        Text(
+                            text = "${bubbleSlot.precipitationProbability}%",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = rainTint,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
         Row(

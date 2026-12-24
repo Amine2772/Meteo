@@ -25,7 +25,8 @@ data class WidgetHourlyMiniSlot(
     val tempC: Double,
     val weatherCode: Int,
     val isDay: Boolean,
-    val precipProb: Int
+    val precipProb: Int,
+    val precipMm: Double = 0.0
 )
 
 @androidx.compose.runtime.Immutable
@@ -46,7 +47,8 @@ data class WeatherWidgetSnapshot(
     val inversionHint: String,
     val lastUpdated: String,
     val nextHours: List<WidgetHourlyMiniSlot> = emptyList(),
-    val savedAtMs: Long = 0L
+    val savedAtMs: Long = 0L,
+    val inversionKind: String = ""
 )
 
 /**
@@ -123,6 +125,12 @@ object WeatherWidgetUpdater {
         val radiativeRisk = !current.isDay && current.precipitation < 0.2 &&
             current.windSpeed <= 12.0 && current.humidity >= 84 && dewSpread <= 2.5
         val inversionActive = hasFog || measuredInversion || radiativeRisk
+        val inversionKind = when {
+            hasFog -> "fog"
+            measuredInversion -> "measured"
+            radiativeRisk -> "radiative"
+            else -> ""
+        }
         val inversionHint = when {
             city.id == CityLocation.MERU.id && hasFog -> AppStrings.tr("Brouillard d'inversion (Esches)", "Inversion fog (Esches)")
             city.id == CityLocation.MERU.id && measuredInversion -> AppStrings.tr("Inversion vallée de l'Esches", "Esches valley inversion")
@@ -147,7 +155,8 @@ object WeatherWidgetUpdater {
                     tempC = h.temperature,
                     weatherCode = h.weatherCode,
                     isDay = h.isDay,
-                    precipProb = h.precipitationProbability
+                    precipProb = h.precipitationProbability,
+                    precipMm = h.precipitationAmount
                 )
             }
 
@@ -168,7 +177,8 @@ object WeatherWidgetUpdater {
             inversionHint = inversionHint,
             lastUpdated = report.lastUpdated,
             nextHours = upcomingHours,
-            savedAtMs = report.cacheTimestamp ?: System.currentTimeMillis()
+            savedAtMs = report.cacheTimestamp ?: System.currentTimeMillis(),
+            inversionKind = inversionKind
         )
     }
 
@@ -182,6 +192,7 @@ object WeatherWidgetUpdater {
                         put("weatherCode", slot.weatherCode)
                         put("isDay", slot.isDay)
                         put("precipProb", slot.precipProb)
+                        put("precipMm", slot.precipMm.takeIf { it.isFinite() } ?: 0.0)
                     }
                 )
             }
@@ -201,6 +212,7 @@ object WeatherWidgetUpdater {
             put("vigilanceLabel", snapshot.vigilanceLabel)
             put("isInversionActive", snapshot.isInversionActive)
             put("inversionHint", snapshot.inversionHint)
+            put("inversionKind", snapshot.inversionKind)
             put("lastUpdated", snapshot.lastUpdated)
             put("savedAtMs", snapshot.savedAtMs)
             put("nextHours", hoursArray)
@@ -231,7 +243,8 @@ object WeatherWidgetUpdater {
                             tempC = item.optDouble("tempC", 15.0),
                             weatherCode = item.optInt("weatherCode", 1),
                             isDay = item.optBoolean("isDay", true),
-                            precipProb = item.optInt("precipProb", 0)
+                            precipProb = item.optInt("precipProb", 0),
+                            precipMm = item.optDouble("precipMm", 0.0)
                         )
                     )
                 }
@@ -253,7 +266,8 @@ object WeatherWidgetUpdater {
                 inversionHint = obj.optString("inversionHint", AppStrings.tr("Inversion vallée de l'Esches", "Esches valley inversion")),
                 lastUpdated = obj.optString("lastUpdated", ""),
                 nextHours = parsedHours,
-                savedAtMs = obj.optLong("savedAtMs", 0L)
+                savedAtMs = obj.optLong("savedAtMs", 0L),
+                inversionKind = obj.optString("inversionKind", "")
             )
         } catch (_: Exception) {
             null

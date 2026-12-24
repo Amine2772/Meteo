@@ -675,6 +675,8 @@ object LightPollutionAtlasService {
                     response.code == 404 -> TileDownload.NotFound
                     !response.isSuccessful -> TileDownload.Failed
                     else -> {
+                        // Note: keep bounded binary readByteArray() here rather than NetworkClient.readResponseBodyBounded,
+                        // which decodes UTF-8 String? and would corrupt binary .dat.gz payloads.
                         val body = response.body ?: return@use TileDownload.Failed
                         if (body.contentLength() > MAX_DOWNLOAD_BYTES) return@use TileDownload.Failed
                         val source = body.source()

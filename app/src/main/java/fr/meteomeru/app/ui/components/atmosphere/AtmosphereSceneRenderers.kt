@@ -23,6 +23,49 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 // =========================================================================
+// PRE-CACHED COLOR FILTERS (ZERO per-frame ColorFilter.tint allocations)
+// =========================================================================
+
+private val MILKY_WAY_LIGHT_FILTER = ColorFilter.tint(Color(0xFF94A3B8))
+private val MILKY_WAY_DARK_FILTER = ColorFilter.tint(Color(0xFF64748B))
+private val STORM_FLASH_TINT_FILTER = ColorFilter.tint(Color(0xFFD6E0FF))
+private val SUN_MOTE_GOLDEN_FILTER = ColorFilter.tint(Color(0xFFFFE4B5))
+private val SUN_MOTE_DAY_FILTER = ColorFilter.tint(Color(0xFFFFFBF0))
+private val BEAD_LIGHT_FILTER = ColorFilter.tint(Color(0xFF6488AC))
+private val BEAD_DARK_FILTER = ColorFilter.tint(Color(0xFFE2EFFB))
+private val SNOW_LIGHT_FILTER = ColorFilter.tint(Color(0xFF93B8DC))
+private val STAR_LIGHT_FILTER = ColorFilter.tint(Color(0xFF475569))
+private val STAR_TINT_FILTERS = arrayOf(
+    ColorFilter.tint(STAR_COLOR_B),
+    ColorFilter.tint(STAR_COLOR_A),
+    ColorFilter.tint(STAR_COLOR_G),
+    ColorFilter.tint(STAR_COLOR_K)
+)
+
+/**
+ * Mutable cache for scene-dependent cloud ColorFilters, owned per `WeatherAtmosphere3DView`.
+ */
+internal class AtmosphereColorFilterCache {
+    private var lastLit: Color = Color.Unspecified
+    private var lastShadow: Color = Color.Unspecified
+    var litFilter: ColorFilter = ColorFilter.tint(Color.White)
+        private set
+    var shadowFilter: ColorFilter = ColorFilter.tint(Color.Gray)
+        private set
+
+    fun update(cloudLit: Color, cloudShadow: Color) {
+        if (cloudLit != lastLit) {
+            lastLit = cloudLit
+            litFilter = ColorFilter.tint(cloudLit)
+        }
+        if (cloudShadow != lastShadow) {
+            lastShadow = cloudShadow
+            shadowFilter = ColorFilter.tint(cloudShadow)
+        }
+    }
+}
+
+// =========================================================================
 // PRE-CACHED GAUSSIAN SPRITE GENERATORS (Called ONCE in remember / drawWithCache)
 // Guarantees silky feathered bokeh & clouds with ZERO BlurMaskFilter overhead.
 // =========================================================================
@@ -117,22 +160,30 @@ internal fun DrawScope.drawFallbackAtmosphericSky(
     bokehPool: AtmosphericBokehPool,
     windSpeedKmh: Double,
     params: AtmosphereAgslShader.SceneShaderParams,
-    flashState: StormFlashState?
+    flashState: StormFlashState?,
+    colorFilterCache: AtmosphereColorFilterCache,
+    parallaxX: Float = 0f,
+    parallaxY: Float = 0f
 ) {
+    colorFilterCache.update(params.cloudLit, params.cloudShadow)
     val minDim = minOf(width, height).coerceAtLeast(1f)
     val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 10f
     val windMul = 0.55f + (safeWind / 26f).coerceIn(0f, 1.5f)
+    val pxBase = parallaxX * minDim * 0.032f
+    val pyBase = parallaxY * minDim * 0.020f
 
     // 1. Soft Milky Way diagonal haze on clear dark nights (zero hard ovals)
     if (params.milkyWay > 0.01f) {
         rotate(degrees = -24f, pivot = Offset(width * 0.46f, height * 0.36f)) {
-            val mwTint = if (params.isLightTheme > 0.5f) Color(0xFF94A3B8) else Color(0xFF64748B)
             drawImage(
                 image = cloudPuffSprite,
-                dstOffset = IntOffset((-width * 0.14f).roundToInt(), (height * 0.22f).roundToInt()),
+                dstOffset = IntOffset(
+                    (-width * 0.14f - pxBase * 0.25f).roundToInt(),
+                    (height * 0.22f - pyBase * 0.25f).roundToInt()
+                ),
                 dstSize = IntSize((width * 1.28f).roundToInt(), (height * 0.28f).roundToInt()),
                 alpha = params.milkyWay * (if (params.isLightTheme > 0.5f) 0.08f else 0.14f),
-                colorFilter = ColorFilter.tint(mwTint)
+                colorFilter = if (params.isLightTheme > 0.5f) MILKY_WAY_LIGHT_FILTER else MILKY_WAY_DARK_FILTER
             )
         }
     }
@@ -156,20 +207,28 @@ internal fun DrawScope.drawFallbackAtmosphericSky(
     }
 
     // 3. Feathered atmospheric cloud puffs (zero hard Bézier silhouettes)
-    if (params.cloudCover > 0.08f) {
-        val activeClouds = ((params.cloudCover * clouds.count).roundToInt()).coerceIn(2, clouds.count)
+    val effectiveCover = maxOf(params.cloudCover, params.cloudLow, params.cloudMid, params.cloudHigh)
+    if (effectiveCover > 0.08f) {
+        val activeClouds = ((effectiveCover * clouds.count).roundToInt()).coerceIn(2, clouds.count)
         val wrapSpan = width * 1.65f
-        val litTint = ColorFilter.tint(params.cloudLit)
-        val shadowTint = ColorFilter.tint(params.cloudShadow)
+        val litTint = colorFilterCache.litFilter
+        val shadowTint = colorFilterCache.shadowFilter
 
         for (i in 0 until activeClouds) {
             val layer = clouds.depthLayer[i]
+            val layerDensity = when (layer) {
+                0 -> params.cloudHigh
+                1 -> params.cloudMid
+                else -> params.cloudLow
+            }
+            if (layerDensity <= 0.02f) continue
+            val layerParallax = 0.4f + layer * 0.38f
             val driftX = elapsed * clouds.speed[i] * width * windMul
-            val cx = ((clouds.baseX[i] * wrapSpan + driftX) % wrapSpan) - width * 0.32f
-            val cy = clouds.baseY[i] * height + sin(elapsed * 0.22f + clouds.phase[i]) * minDim * 0.012f
+            val cx = ((clouds.baseX[i] * wrapSpan + driftX) % wrapSpan) - width * 0.32f - pxBase * layerParallax
+            val cy = clouds.baseY[i] * height + sin(elapsed * 0.22f + clouds.phase[i]) * minDim * 0.012f - pyBase * layerParallax
             val pw = (minDim * 0.48f * clouds.scale[i]).roundToInt().coerceAtLeast(32)
             val ph = (pw * 0.52f).roundToInt().coerceAtLeast(24)
-            val baseA = ((0.16f + layer * 0.08f) * params.cloudCover).coerceIn(0.06f, 0.42f)
+            val baseA = ((0.16f + layer * 0.08f) * layerDensity).coerceIn(0.05f, 0.42f)
 
             drawImage(
                 image = cloudPuffSprite,
@@ -193,11 +252,11 @@ internal fun DrawScope.drawFallbackAtmosphericSky(
         if (fogBankBrush != null) {
             drawRect(brush = fogBankBrush, size = Size(width, height), alpha = (params.fogDensity * 0.72f).coerceIn(0f, 0.85f))
         }
-        val fogFilter = ColorFilter.tint(params.cloudLit)
+        val fogFilter = colorFilterCache.litFilter
         val driftCount = 6.coerceAtMost(bokehPool.count)
         for (i in 0 until driftCount) {
-            val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.9f) % (width * 1.4f)) - width * 0.2f
-            val my = bokehPool.y[i] * height
+            val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.9f) % (width * 1.4f)) - width * 0.2f - pxBase * 0.8f
+            val my = bokehPool.y[i] * height - pyBase * 0.5f
             val mw = (minDim * 0.55f * (0.7f + (i % 3) * 0.25f)).roundToInt().coerceAtLeast(32)
             val mh = (mw * 0.42f).roundToInt().coerceAtLeast(24)
             drawImage(
@@ -220,7 +279,7 @@ internal fun DrawScope.drawFallbackAtmosphericSky(
             dstOffset = IntOffset((fx - r).roundToInt(), (fy - r * 0.6f).roundToInt()),
             dstSize = IntSize(r * 2, (r * 1.2f).roundToInt()),
             alpha = (flashState.sheetGlow * 0.65f).coerceIn(0f, 0.55f),
-            colorFilter = ColorFilter.tint(Color(0xFFD6E0FF))
+            colorFilter = STORM_FLASH_TINT_FILTER
         )
     }
 }
@@ -237,15 +296,20 @@ internal fun DrawScope.drawCinematicSunOverlay(
     bokehPool: AtmosphericBokehPool,
     isGoldenHour: Boolean,
     isLightTheme: Boolean,
-    horizonGlowBrush: Brush?
+    horizonGlowBrush: Brush?,
+    parallaxX: Float = 0f,
+    parallaxY: Float = 0f
 ) {
     val d = density.coerceIn(0.75f, 5.0f)
-    val moteTint = ColorFilter.tint(if (isGoldenHour) Color(0xFFFFE4B5) else Color(0xFFFFFBF0))
+    val moteTint = if (isGoldenHour) SUN_MOTE_GOLDEN_FILTER else SUN_MOTE_DAY_FILTER
     val alphaScale = if (isLightTheme) 0.42f else 0.72f
+    val pxOff = -parallaxX * 10f * d
+    val pyOff = -parallaxY * 7f * d
 
     for (i in 0 until 10.coerceAtMost(bokehPool.count)) {
-        val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.55f) % width + width) % width
-        val my = bokehPool.y[i] * height * 0.78f + sin(elapsed * 0.52f + bokehPool.phase[i]) * 5f * d
+        val depth = 0.5f + (i % 3) * 0.25f
+        val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.55f + pxOff * depth) % width + width) % width
+        val my = bokehPool.y[i] * height * 0.78f + sin(elapsed * 0.52f + bokehPool.phase[i]) * 5f * d + pyOff * depth
         val sz = ((3.4f + (i % 3) * 1.8f) * d).roundToInt().coerceAtLeast(4)
         val pulse = 0.45f + 0.55f * sin(elapsed * bokehPool.pulseFreq[i] + bokehPool.phase[i])
         val ma = (0.04f + 0.10f * pulse) * alphaScale
@@ -312,7 +376,7 @@ internal fun DrawScope.drawCinematicRainScene(
 
     val baseRainColor = if (isLightTheme) Color(0xFF33557A) else Color(0xFFDCEBF8)
     val hailTint = if (isLightTheme) Color(0xFF475569) else Color(0xFFF1F5F9)
-    val beadFilter = ColorFilter.tint(if (isLightTheme) Color(0xFF6488AC) else Color(0xFFE2EFFB))
+    val beadFilter = if (isLightTheme) BEAD_LIGHT_FILTER else BEAD_DARK_FILTER
 
     // 1. 3-plane parallax rain streaks (far curtain -> mid crisp -> rare fast foreground lens streaks)
     for (i in 0 until activeStreaks) {
@@ -543,7 +607,7 @@ internal fun DrawScope.drawCinematicSnowScene(
     val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 8f
     val eastWestPush = -sin(windDirectionDegrees * (ATMOSPHERE_PI / 180f))
     val windDriftRate = (safeWind.coerceIn(0f, 45f) * 0.45f * d) * eastWestPush
-    val flakeFilter = if (isLightTheme) ColorFilter.tint(Color(0xFF93B8DC)) else null
+    val flakeFilter = if (isLightTheme) SNOW_LIGHT_FILTER else null
     val padY = 18f * d
     val totalSpan = height + padY * 2f
 
@@ -599,10 +663,14 @@ internal fun DrawScope.drawCinematicNightScene(
     moonPhaseFraction: Float,
     isCloudyNight: Boolean,
     isDenseOvercastNight: Boolean,
-    isLightTheme: Boolean
+    isLightTheme: Boolean,
+    parallaxX: Float = 0f,
+    parallaxY: Float = 0f
 ) {
     val d = density.coerceIn(0.75f, 5.0f)
     val minDim = minOf(width, height)
+    val starShiftX = -parallaxX * 4.5f * d
+    val starShiftY = -parallaxY * 3.0f * d
 
     // 1. Power-law magnitude starfield with authentic B/A/G/K temperatures & non-synchronous scintillation
     val starLimit = when {
@@ -613,8 +681,8 @@ internal fun DrawScope.drawCinematicNightScene(
     val starDim = (if (isCloudyNight) 0.52f else 1.0f) * (if (isLightTheme) 0.42f else 1.0f)
 
     for (i in 0 until starLimit) {
-        val px = stars.x[i] * width
-        val py = stars.y[i] * height
+        val px = stars.x[i] * width + starShiftX
+        val py = stars.y[i] * height + starShiftY
         val sz = stars.sizeDp[i] * d
         val twinkle = 0.58f + sin(elapsed * stars.twinkleFreq[i] + stars.phase[i]) * 0.30f +
             sin(elapsed * stars.twinkleFreq[i] * 2.17f + stars.phase[i] * 1.3f) * 0.12f
@@ -623,12 +691,17 @@ internal fun DrawScope.drawCinematicNightScene(
 
         if (i < 5 && !isCloudyNight) {
             val haloSz = (sz * 7.5f).roundToInt().coerceAtLeast(6)
+            val starFilter = if (isLightTheme) {
+                STAR_LIGHT_FILTER
+            } else {
+                STAR_TINT_FILTERS[stars.tintIndex[i].coerceIn(0, STAR_TINT_FILTERS.lastIndex)]
+            }
             drawImage(
                 image = bokehSprite,
                 dstOffset = IntOffset((px - haloSz * 0.5f).roundToInt(), (py - haloSz * 0.5f).roundToInt()),
                 dstSize = IntSize(haloSz, haloSz),
                 alpha = a * 0.36f,
-                colorFilter = ColorFilter.tint(starCol)
+                colorFilter = starFilter
             )
             val glint = sz * 2.8f
             drawLine(starCol.copy(alpha = a * 0.32f), Offset(px - glint, py), Offset(px + glint, py), strokeWidth = 0.45f * d)

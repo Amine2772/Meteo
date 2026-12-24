@@ -1,0 +1,525 @@
+package fr.meteomeru.app.ui.components.radar
+
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fr.meteomeru.app.data.api.RadarMapLayer
+import fr.meteomeru.app.data.api.RadarSubTileCrop
+import fr.meteomeru.app.data.api.RainRadarFrame
+import fr.meteomeru.app.data.api.RainRadarTimeline
+import fr.meteomeru.app.data.api.RainViewerService
+import fr.meteomeru.app.data.api.SatelliteTimelineFrame
+import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
+import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.tr
+import java.text.SimpleDateFormat
+import java.util.Date
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+internal val RADAR_INTENSITY_BRUSH = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF7DD3FC), // Bruine (Universal Blue)
+        Color(0xFF0EA5E9), // Pluie faible
+        Color(0xFF2563EB), // Modérée
+        Color(0xFFFACC15), // Forte
+        Color(0xFFEF4444), // Orage / Grêle
+        Color(0xFFC026D3)  // Grêle sévère / Neige (snow=1)
+    )
+)
+
+internal val RADAR_LAYER_OPTIONS = listOf(
+    RadarMapLayer.RAIN_RADAR,
+    RadarMapLayer.HYBRID,
+    RadarMapLayer.SATELLITE_IR
+)
+
+private const val EARTH_CIRCUMFERENCE_METERS = 40075016.68557849
+internal val FULLSCREEN_DISTANCE_RINGS_KM = intArrayOf(10, 25, 50)
+
+internal class RadarTileDrawSpec(
+    val dx: Int,
+    val dy: Int,
+    val tileX: Int,
+    val tileY: Int,
+    val baseUrl: String,
+    val labelUrl: String,
+    val radarUrl: String?,
+    val prevRadarUrl: String? = null,
+    val satelliteUrl: String? = null,
+    val prevSatelliteUrl: String? = null
+)
+
+@Stable
+internal class RadarCrossfadeState<T>(
+    initialKey: T?
+) {
+    var previousKey by mutableStateOf<T?>(null)
+    var currentKey by mutableStateOf(initialKey)
+    val progress = Animatable(1f)
+}
+
+@Composable
+internal fun <T> rememberRadarCrossfade(
+    targetKey: T?,
+    enabled: Boolean,
+    durationMs: Int = 260
+): RadarCrossfadeState<T> {
+    val state = remember { RadarCrossfadeState<T>(targetKey) }
+    LaunchedEffect(targetKey, enabled) {
+        if (targetKey == state.currentKey) return@LaunchedEffect
+        if (!enabled || state.currentKey == null || targetKey == null) {
+            state.previousKey = null
+            state.currentKey = targetKey
+            state.progress.snapTo(1f)
+        } else {
+            state.previousKey = state.currentKey
+            state.currentKey = targetKey
+            state.progress.snapTo(0f)
+            state.progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
+            )
+            state.previousKey = null
+        }
+    }
+    return state
+}
+
+internal fun computeMercatorMetersPerPixel(
+    latitudeDeg: Double,
+    zoom: Int,
+    tilePx: Float
+): Double {
+    val latRad = Math.toRadians(latitudeDeg.coerceIn(-85.0, 85.0))
+    val worldWidthPx = tilePx.toDouble() * 2.0.pow(zoom.toDouble())
+    return (EARTH_CIRCUMFERENCE_METERS * cos(latRad)) / worldWidthPx.coerceAtLeast(1.0)
+}
+
+@Composable
+internal fun rememberRadarOverlayPaints(): RadarOverlayPaints {
+    val density = LocalDensity.current
+    return remember(density) {
+        RadarOverlayPaints(arrowOutlineWidthPx = with(density) { 2.4.dp.toPx() })
+    }
+}
+
+internal class RadarOverlayPaints(arrowOutlineWidthPx: Float) {
+    val ringStroke = Stroke(
+        width = 2.5f,
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+    )
+    val ringOutlineStroke = Stroke(width = 4.5f)
+    val arrowOutlineStroke = Stroke(width = arrowOutlineWidthPx)
+    val arrowPath = Path()
+    val ringLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    val ringLabelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xAA091426.toInt()
+        style = Paint.Style.FILL
+    }
+}
+
+internal fun DrawScope.drawDistanceRingsAndWindArrow(
+    pinCenter: Offset,
+    cityLatitude: Double,
+    zoom: Int,
+    tilePx: Float,
+    windSpeedKmh: Double,
+    windDirectionDeg: Int,
+    windSpeedLabel: String,
+    accentColor: Color,
+    paints: RadarOverlayPaints
+) {
+    val metersPerPx = computeMercatorMetersPerPixel(cityLatitude, zoom, tilePx)
+    if (metersPerPx <= 0.0) return
+
+    val minRingPx = 22.dp.toPx()
+    val maxRingPx = maxOf(size.width, size.height) * 1.35f
+    val labelTextPx = 9.5.dp.toPx()
+    val padH = 5.dp.toPx()
+    val padV = 2.dp.toPx()
+    paints.ringLabelPaint.textSize = labelTextPx
+    val textMetrics = paints.ringLabelPaint.fontMetrics
+
+    for (km in FULLSCREEN_DISTANCE_RINGS_KM) {
+        val radiusPx = ((km * 1000.0) / metersPerPx).toFloat()
+        if (radiusPx < minRingPx || radiusPx > maxRingPx) continue
+
+        drawCircle(
+            color = Color(0x55000000),
+            radius = radiusPx,
+            center = pinCenter,
+            style = paints.ringOutlineStroke
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.72f),
+            radius = radiusPx,
+            center = pinCenter,
+            style = paints.ringStroke
+        )
+
+        val label = "$km km"
+        val labelY = pinCenter.y - radiusPx
+        if (labelY in 24.dp.toPx()..(size.height - 24.dp.toPx()) &&
+            pinCenter.x in 24.dp.toPx()..(size.width - 24.dp.toPx())
+        ) {
+            val textW = paints.ringLabelPaint.measureText(label)
+            val baselineY = labelY - (textMetrics.ascent + textMetrics.descent) / 2f
+            drawContext.canvas.nativeCanvas.drawRoundRect(
+                pinCenter.x - textW / 2f - padH,
+                labelY - labelTextPx / 2f - padV,
+                pinCenter.x + textW / 2f + padH,
+                labelY + labelTextPx / 2f + padV,
+                6.dp.toPx(),
+                6.dp.toPx(),
+                paints.ringLabelBgPaint
+            )
+            drawContext.canvas.nativeCanvas.drawText(label, pinCenter.x, baselineY, paints.ringLabelPaint)
+        }
+    }
+
+    // Wind vector arrow (meteorological windDirectionDeg = direction FROM; arrow points TO = +180°)
+    if (windSpeedKmh.isFinite() && windSpeedKmh >= 1.0 &&
+        pinCenter.x in -60f..(size.width + 60f) && pinCenter.y in -60f..(size.height + 60f)
+    ) {
+        val toDeg = ((windDirectionDeg % 360) + 360 + 180) % 360
+        val rad = Math.toRadians(toDeg.toDouble())
+        val dirX = sin(rad).toFloat()
+        val dirY = -cos(rad).toFloat()
+        val perpX = -dirY
+        val perpY = dirX
+
+        val startDist = 9.dp.toPx()
+        val shaftLen = (24f + (windSpeedKmh.toFloat().coerceIn(0f, 80f) / 80f) * 28f).dp.toPx()
+        val start = Offset(pinCenter.x + dirX * startDist, pinCenter.y + dirY * startDist)
+        val tip = Offset(pinCenter.x + dirX * (startDist + shaftLen), pinCenter.y + dirY * (startDist + shaftLen))
+        val headLen = 9.dp.toPx()
+        val headHalfW = 5.dp.toPx()
+        val shaftEnd = Offset(tip.x - dirX * (headLen * 0.65f), tip.y - dirY * (headLen * 0.65f))
+
+        // Dark halo for high legibility over bright clouds or light basemap
+        drawLine(
+            color = Color(0xCC091426),
+            start = start,
+            end = shaftEnd,
+            strokeWidth = 5.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = accentColor,
+            start = start,
+            end = shaftEnd,
+            strokeWidth = 2.6.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+
+        paints.arrowPath.apply {
+            reset()
+            moveTo(tip.x, tip.y)
+            lineTo(tip.x - dirX * headLen + perpX * headHalfW, tip.y - dirY * headLen + perpY * headHalfW)
+            lineTo(tip.x - dirX * headLen - perpX * headHalfW, tip.y - dirY * headLen - perpY * headHalfW)
+            close()
+        }
+        drawPath(path = paints.arrowPath, color = Color(0xCC091426), style = paints.arrowOutlineStroke)
+        drawPath(path = paints.arrowPath, color = accentColor)
+
+        val labelOffsetDist = startDist + shaftLen + 14.dp.toPx()
+        val wlX = pinCenter.x + dirX * labelOffsetDist
+        val wlY = pinCenter.y + dirY * labelOffsetDist
+        if (wlX in 30.dp.toPx()..(size.width - 30.dp.toPx()) && wlY in 30.dp.toPx()..(size.height - 30.dp.toPx())) {
+            val wTextW = paints.ringLabelPaint.measureText(windSpeedLabel)
+            val baselineY = wlY - (textMetrics.ascent + textMetrics.descent) / 2f
+            drawContext.canvas.nativeCanvas.drawRoundRect(
+                wlX - wTextW / 2f - padH,
+                wlY - labelTextPx / 2f - padV,
+                wlX + wTextW / 2f + padH,
+                wlY + labelTextPx / 2f + padV,
+                6.dp.toPx(),
+                6.dp.toPx(),
+                paints.ringLabelBgPaint
+            )
+            drawContext.canvas.nativeCanvas.drawText(windSpeedLabel, wlX, baselineY, paints.ringLabelPaint)
+        }
+    }
+}
+
+internal fun DrawScope.drawCrossfadedSatelliteLayer(
+    specs: List<RadarTileDrawSpec>,
+    tiles: Map<String, ImageBitmap>,
+    cropCache: Array<RadarSubTileCrop?>,
+    cropCacheW: IntArray,
+    cropCacheH: IntArray,
+    originLeft: Float,
+    originTop: Float,
+    tilePx: Float,
+    tileIntSize: IntSize,
+    mapZoom: Int,
+    targetAlpha: Float,
+    crossfadeProgress: Float
+) {
+    val drawPrev = crossfadeProgress < 0.999f
+    val prevAlpha = targetAlpha * (1f - crossfadeProgress)
+    val currAlpha = targetAlpha * crossfadeProgress
+
+    for (i in specs.indices) {
+        val spec = specs[i]
+        val dstOffset = IntOffset(
+            (originLeft + spec.dx * tilePx).roundToInt(),
+            (originTop + spec.dy * tilePx).roundToInt()
+        )
+        if (drawPrev) {
+            val prevUrl = spec.prevSatelliteUrl
+            val prevBmp = if (prevUrl != null && prevUrl != spec.satelliteUrl) tiles[prevUrl] else null
+            if (prevBmp != null && prevAlpha > 0.01f) {
+                val crop = getOrComputeSatCrop(spec, mapZoom, prevBmp, cropCache, cropCacheW, cropCacheH, i)
+                drawImage(
+                    image = prevBmp,
+                    srcOffset = IntOffset(crop.left, crop.top),
+                    srcSize = IntSize(crop.width, crop.height),
+                    dstOffset = dstOffset,
+                    dstSize = tileIntSize,
+                    alpha = prevAlpha,
+                    filterQuality = FilterQuality.Medium
+                )
+            }
+        }
+        val currUrl = spec.satelliteUrl ?: continue
+        val currBmp = tiles[currUrl] ?: continue
+        val crop = getOrComputeSatCrop(spec, mapZoom, currBmp, cropCache, cropCacheW, cropCacheH, i)
+        drawImage(
+            image = currBmp,
+            srcOffset = IntOffset(crop.left, crop.top),
+            srcSize = IntSize(crop.width, crop.height),
+            dstOffset = dstOffset,
+            dstSize = tileIntSize,
+            alpha = currAlpha,
+            filterQuality = FilterQuality.Medium
+        )
+    }
+}
+
+internal fun DrawScope.drawCrossfadedRadarLayer(
+    specs: List<RadarTileDrawSpec>,
+    tiles: Map<String, ImageBitmap>,
+    cropCache: Array<RadarSubTileCrop?>,
+    cropCacheW: IntArray,
+    cropCacheH: IntArray,
+    originLeft: Float,
+    originTop: Float,
+    tilePx: Float,
+    tileIntSize: IntSize,
+    mapZoom: Int,
+    targetAlpha: Float,
+    crossfadeProgress: Float
+) {
+    val drawPrev = crossfadeProgress < 0.999f
+    val prevAlpha = targetAlpha * (1f - crossfadeProgress)
+    val currAlpha = targetAlpha * crossfadeProgress
+
+    for (i in specs.indices) {
+        val spec = specs[i]
+        val dstOffset = IntOffset(
+            (originLeft + spec.dx * tilePx).roundToInt(),
+            (originTop + spec.dy * tilePx).roundToInt()
+        )
+        if (drawPrev) {
+            val prevUrl = spec.prevRadarUrl
+            val prevBmp = if (prevUrl != null && prevUrl != spec.radarUrl) tiles[prevUrl] else null
+            if (prevBmp != null && prevAlpha > 0.01f) {
+                val crop = getOrComputeRadarCrop(spec, mapZoom, prevBmp, cropCache, cropCacheW, cropCacheH, i)
+                drawImage(
+                    image = prevBmp,
+                    srcOffset = IntOffset(crop.left, crop.top),
+                    srcSize = IntSize(crop.width, crop.height),
+                    dstOffset = dstOffset,
+                    dstSize = tileIntSize,
+                    alpha = prevAlpha,
+                    filterQuality = FilterQuality.Medium
+                )
+            }
+        }
+        val currUrl = spec.radarUrl ?: continue
+        val currBmp = tiles[currUrl] ?: continue
+        val crop = getOrComputeRadarCrop(spec, mapZoom, currBmp, cropCache, cropCacheW, cropCacheH, i)
+        drawImage(
+            image = currBmp,
+            srcOffset = IntOffset(crop.left, crop.top),
+            srcSize = IntSize(crop.width, crop.height),
+            dstOffset = dstOffset,
+            dstSize = tileIntSize,
+            alpha = currAlpha,
+            filterQuality = FilterQuality.Medium
+        )
+    }
+}
+
+private fun getOrComputeSatCrop(
+    spec: RadarTileDrawSpec,
+    mapZoom: Int,
+    bmp: ImageBitmap,
+    cache: Array<RadarSubTileCrop?>,
+    cacheW: IntArray,
+    cacheH: IntArray,
+    index: Int
+): RadarSubTileCrop {
+    val cached = cache[index]
+    if (cached != null && cacheW[index] == bmp.width && cacheH[index] == bmp.height) return cached
+    return RainViewerService.computeSatelliteSubTileCrop(
+        tileX = spec.tileX,
+        tileY = spec.tileY,
+        mapZoom = mapZoom,
+        imageWidth = bmp.width,
+        imageHeight = bmp.height
+    ).also {
+        cache[index] = it
+        cacheW[index] = bmp.width
+        cacheH[index] = bmp.height
+    }
+}
+
+private fun getOrComputeRadarCrop(
+    spec: RadarTileDrawSpec,
+    mapZoom: Int,
+    bmp: ImageBitmap,
+    cache: Array<RadarSubTileCrop?>,
+    cacheW: IntArray,
+    cacheH: IntArray,
+    index: Int
+): RadarSubTileCrop {
+    val cached = cache[index]
+    if (cached != null && cacheW[index] == bmp.width && cacheH[index] == bmp.height) return cached
+    return RainViewerService.computeRadarSubTileCrop(
+        tileX = spec.tileX,
+        tileY = spec.tileY,
+        zoom = mapZoom,
+        imageWidth = bmp.width,
+        imageHeight = bmp.height
+    ).also {
+        cache[index] = it
+        cacheW[index] = bmp.width
+        cacheH[index] = bmp.height
+    }
+}
+
+internal fun formatRadarFrameTimeLabel(
+    selectedLayer: RadarMapLayer,
+    activeFrame: RainRadarFrame?,
+    currentTimeline: RainRadarTimeline?,
+    activeSatFrame: SatelliteTimelineFrame?,
+    isEumetsat: Boolean,
+    formatter: SimpleDateFormat
+): String {
+    return when (selectedLayer) {
+        RadarMapLayer.SATELLITE_IR -> {
+            if (isEumetsat && activeSatFrame != null) {
+                val hhmm = formatter.format(Date(activeSatFrame.timestampSec * 1000L))
+                val diffMin = ((activeSatFrame.timestampSec - System.currentTimeMillis() / 1000L) / 60L).toInt()
+                if (abs(diffMin) <= 22) "$hhmm • IR" else "$hhmm • ${diffMin} min"
+            } else if (isEumetsat) {
+                AppStrings.tr("EUMETSAT IR • Direct", "EUMETSAT IR • Live")
+            } else {
+                AppStrings.tr("NASA MODIS • Direct", "NASA MODIS • Live")
+            }
+        }
+        RadarMapLayer.HYBRID, RadarMapLayer.RAIN_RADAR -> {
+            if (activeFrame == null || currentTimeline == null) {
+                if (selectedLayer == RadarMapLayer.HYBRID && isEumetsat && activeSatFrame != null) {
+                    val hhmm = formatter.format(Date(activeSatFrame.timestampSec * 1000L))
+                    "$hhmm • ${AppStrings.tr("Hybride", "Hybrid")}"
+                } else {
+                    AppStrings.tr("Chargement...", "Loading...")
+                }
+            } else {
+                val hhmm = formatter.format(Date(activeFrame.timestampSec * 1000L))
+                val nowEpochSec = System.currentTimeMillis() / 1000L
+                val diffFromWallClockMin = ((activeFrame.timestampSec - nowEpochSec) / 60L).toInt()
+                when {
+                    abs(diffFromWallClockMin) <= 7 -> "$hhmm • ${AppStrings.tr("Direct", "Live")}"
+                    diffFromWallClockMin > 0 -> "$hhmm • +${diffFromWallClockMin} min"
+                    else -> "$hhmm • ${diffFromWallClockMin} min"
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RadarLayerSwitcher(
+    selectedLayer: RadarMapLayer,
+    onSelectLayer: (RadarMapLayer) -> Unit,
+    accentColor: Color,
+    inactiveTextColor: Color,
+    onInteractionChange: (Boolean) -> Unit = {}
+) {
+    LiquidGlassSegmentedBar(
+        items = RADAR_LAYER_OPTIONS,
+        selectedIndex = RADAR_LAYER_OPTIONS.indexOf(selectedLayer).coerceAtLeast(0),
+        onSelect = { idx ->
+            RADAR_LAYER_OPTIONS.getOrNull(idx)?.let(onSelectLayer)
+        },
+        cornerRadius = 11.dp,
+        innerCornerRadius = 9.dp,
+        trackPadding = 3.dp,
+        itemSpacing = 4.dp,
+        itemMinHeight = 32.dp,
+        accentColor = accentColor,
+        onInteractionChange = onInteractionChange,
+        itemTestTag = { _, layer ->
+            when (layer) {
+                RadarMapLayer.RAIN_RADAR -> "radar_layer_rain"
+                RadarMapLayer.HYBRID -> "radar_layer_hybrid"
+                RadarMapLayer.SATELLITE_IR -> "radar_layer_satellite"
+            }
+        }
+    ) { _, layer, isHighlighted ->
+        Text(
+            text = when (layer) {
+                RadarMapLayer.RAIN_RADAR -> tr("💧 Pluie", "💧 Rain")
+                RadarMapLayer.HYBRID -> tr("✨ Hybride", "✨ Hybrid")
+                RadarMapLayer.SATELLITE_IR -> tr("🛰 Satellite", "🛰 Satellite")
+            },
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = if (isHighlighted) accentColor else inactiveTextColor,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}

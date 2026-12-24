@@ -1,5 +1,6 @@
 package fr.meteomeru.app.ui.components
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -209,22 +210,87 @@ internal fun computeStickSlipPosition(
 }
 
 /**
- * Aperiodic organic lightning scheduler state for thunderstorms.
+ * Pure deterministic astronomical screen-space positioning for Sun (day) and Moon (night)
+ * driven by local [currentTimeFormatted], [sunrise], and [sunset].
+ * Returns normalized screen coordinates (xFrac, yFrac) safely framed below top app bar chrome.
  */
-internal data class StormFlashState(
-    val intensity: Float,
-    val sheetGlow: Float,
-    val showBolt: Boolean,
-    val boltVariant: Int,
-    val originXFrac: Float
-)
+internal fun computeCelestialScreenPosition(
+    currentTimeFormatted: String?,
+    sunrise: String?,
+    sunset: String?,
+    isDay: Boolean
+): Offset {
+    val defaultPos = if (isDay) Offset(0.78f, 0.24f) else Offset(0.80f, 0.23f)
+    val nowMin = WeatherAtmosphereScene.parseTimeToMinutes(currentTimeFormatted) ?: return defaultPos
+    val sunriseMin = WeatherAtmosphereScene.parseTimeToMinutes(sunrise) ?: return defaultPos
+    val sunsetMin = WeatherAtmosphereScene.parseTimeToMinutes(sunset) ?: return defaultPos
+
+    if (isDay) {
+        val daySpan = ((sunsetMin - sunriseMin) + 1440) % 1440
+        if (daySpan !in 60..1380) return defaultPos
+        val elapsedSinceSunrise = ((nowMin - sunriseMin) + 1440) % 1440
+        val progress = if (elapsedSinceSunrise <= daySpan) {
+            (elapsedSinceSunrise.toFloat() / daySpan.toFloat()).coerceIn(0f, 1f)
+        } else {
+            // Slightly before sunrise or after sunset: clamp gracefully near horizon
+            val distToSunrise = ((sunriseMin - nowMin) + 1440) % 1440
+            val distToSunset = ((nowMin - sunsetMin) + 1440) % 1440
+            if (distToSunrise < distToSunset) 0f else 1f
+        }
+        val xFrac = 0.14f + 0.72f * progress
+        val elevation = sin(progress * ATMOSPHERE_PI).coerceIn(0f, 1f)
+        val yFrac = 0.56f - 0.37f * elevation
+        return Offset(xFrac.coerceIn(0.10f, 0.90f), yFrac.coerceIn(0.17f, 0.60f))
+    } else {
+        val nightSpan = ((sunriseMin - sunsetMin) + 1440) % 1440
+        if (nightSpan !in 60..1380) return defaultPos
+        val elapsedSinceSunset = ((nowMin - sunsetMin) + 1440) % 1440
+        val progress = if (elapsedSinceSunset <= nightSpan) {
+            (elapsedSinceSunset.toFloat() / nightSpan.toFloat()).coerceIn(0f, 1f)
+        } else {
+            val distToSunset = ((sunsetMin - nowMin) + 1440) % 1440
+            val distToSunrise = ((nowMin - sunriseMin) + 1440) % 1440
+            if (distToSunset < distToSunrise) 0f else 1f
+        }
+        val xFrac = 0.16f + 0.68f * progress
+        val elevation = sin(progress * ATMOSPHERE_PI).coerceIn(0f, 1f)
+        val yFrac = 0.50f - 0.29f * elevation
+        return Offset(xFrac.coerceIn(0.12f, 0.88f), yFrac.coerceIn(0.19f, 0.54f))
+    }
+}
+
+/**
+ * Reusable mutable lightning scheduler state holder for thunderstorms (0 GC allocations per frame).
+ */
+internal class StormFlashState(
+    var intensity: Float = 0f,
+    var sheetGlow: Float = 0f,
+    var showBolt: Boolean = false,
+    var boltVariant: Int = 0,
+    var originXFrac: Float = 0.5f
+) {
+    fun set(
+        intensity: Float,
+        sheetGlow: Float,
+        showBolt: Boolean,
+        boltVariant: Int,
+        originXFrac: Float
+    ): StormFlashState {
+        this.intensity = intensity
+        this.sheetGlow = sheetGlow
+        this.showBolt = showBolt
+        this.boltVariant = boltVariant
+        this.originXFrac = originXFrac
+        return this
+    }
+}
 
 private val STORM_CYCLE_DURATIONS = floatArrayOf(5.8f, 4.2f, 7.6f, 5.1f, 9.3f, 4.7f, 6.9f)
 private val STORM_TOTAL_PERIOD: Float = STORM_CYCLE_DURATIONS.sum()
 private val STORM_ORIGIN_X = floatArrayOf(0.64f, 0.28f, 0.74f, 0.42f, 0.56f, 0.22f, 0.80f, 0.48f)
 
-internal fun evaluateStormFlash(elapsed: Float): StormFlashState {
-    if (!elapsed.isFinite()) return StormFlashState(0f, 0f, false, 0, 0.5f)
+internal fun evaluateStormFlashInto(elapsed: Float, out: StormFlashState): StormFlashState {
+    if (!elapsed.isFinite()) return out.set(0f, 0f, false, 0, 0.5f)
     val safeElapsed = if (elapsed >= 0f) elapsed else 0f
     val epoch = floor(safeElapsed / STORM_TOTAL_PERIOD).toInt()
     var local = safeElapsed - epoch * STORM_TOTAL_PERIOD
@@ -249,7 +315,7 @@ internal fun evaluateStormFlash(elapsed: Float): StormFlashState {
         local in strikeStart..strikeEnd -> {
             val p = (local - strikeStart) / (strikeEnd - strikeStart)
             val env = (if (p < 0.14f) p / 0.14f else (1f - (p - 0.14f) / 0.86f).pow(1.6f)).coerceIn(0f, 1f)
-            StormFlashState(
+            out.set(
                 intensity = env * 0.92f,
                 sheetGlow = env * 0.65f,
                 showBolt = env > 0.10f,
@@ -260,7 +326,7 @@ internal fun evaluateStormFlash(elapsed: Float): StormFlashState {
         local in flickerStart..flickerEnd -> {
             val p = (local - flickerStart) / (flickerEnd - flickerStart)
             val env = sin(p * ATMOSPHERE_PI).coerceIn(0f, 1f)
-            StormFlashState(
+            out.set(
                 intensity = env * 0.44f,
                 sheetGlow = env * 0.34f,
                 showBolt = env > 0.25f,
@@ -271,7 +337,7 @@ internal fun evaluateStormFlash(elapsed: Float): StormFlashState {
         local in sheetStart..sheetEnd -> {
             val p = (local - sheetStart) / (sheetEnd - sheetStart)
             val glow = sin(p * ATMOSPHERE_PI).coerceIn(0f, 1f) * 0.24f
-            StormFlashState(
+            out.set(
                 intensity = glow,
                 sheetGlow = glow,
                 showBolt = false,
@@ -279,9 +345,12 @@ internal fun evaluateStormFlash(elapsed: Float): StormFlashState {
                 originXFrac = STORM_ORIGIN_X[(variant + 3) and 7]
             )
         }
-        else -> StormFlashState(0f, 0f, false, variant, originX)
+        else -> out.set(0f, 0f, false, variant, originX)
     }
 }
+
+internal fun evaluateStormFlash(elapsed: Float): StormFlashState =
+    evaluateStormFlashInto(elapsed, StormFlashState())
 
 /**
  * Pre-computed fractal midpoint-displacement lightning bolts stored in flat primitive FloatArrays.

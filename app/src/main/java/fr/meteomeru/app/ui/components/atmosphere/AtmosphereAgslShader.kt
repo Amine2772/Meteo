@@ -28,6 +28,9 @@ uniform float uTime;
 uniform float uWindSpeed;
 uniform float uWindDir;
 uniform float uCloudCover;
+uniform float uCloudLow;
+uniform float uCloudMid;
+uniform float uCloudHigh;
 uniform float uCloudDarkness;
 uniform float uFogDensity;
 uniform float uSunIntensity;
@@ -38,6 +41,7 @@ uniform float uMilkyWay;
 uniform float2 uLightPos;
 uniform float2 uFlashPos;
 uniform float uFlashIntensity;
+uniform float2 uParallax;
 uniform float4 uSkyTop;
 uniform float4 uSkyMid;
 uniform float4 uSkyBot;
@@ -86,7 +90,7 @@ half4 main(float2 fragCoord) {
     float2 uv = fragCoord / res;
     float aspect = res.x / res.y;
     float2 pAspect = float2((uv.x - 0.5) * aspect, uv.y);
-    float2 lightAspect = float2((uLightPos.x - 0.5) * aspect, uLightPos.y);
+    float2 lightAspect = float2((uLightPos.x - 0.5) * aspect, uLightPos.y) + uParallax * 0.014;
 
     // 1. Physical sky dome gradient (zenith -> mid -> horizon)
     float hTop = smoothstep(0.0, 0.52, uv.y);
@@ -96,9 +100,10 @@ half4 main(float2 fragCoord) {
 
     // 2. Organic Milky Way dust band on clear dark nights (zero geometric ovals)
     if (uMilkyWay > 0.01) {
+        float2 mwShift = uParallax * 0.008;
         float2 mwCoord = float2(
-            (uv.x - 0.46) * cos(0.44) - (uv.y - 0.36) * sin(0.44),
-            (uv.x - 0.46) * sin(0.44) + (uv.y - 0.36) * cos(0.44)
+            (uv.x - 0.46 - mwShift.x) * cos(0.44) - (uv.y - 0.36 - mwShift.y) * sin(0.44),
+            (uv.x - 0.46 - mwShift.x) * sin(0.44) + (uv.y - 0.36 - mwShift.y) * cos(0.44)
         );
         float band = exp(-mwCoord.y * mwCoord.y * 42.0) * smoothstep(0.88, 0.16, uv.y);
         float dust = fbm(float2(mwCoord.x * 5.2 + 1.3, mwCoord.y * 9.5 + 4.1));
@@ -136,46 +141,79 @@ half4 main(float2 fragCoord) {
         }
     }
 
-    // 4. Volumetric 2-layer drifting clouds with Beer-Lambert directional self-shadowing
-    if (uCloudCover > 0.02) {
+    // 4. Volumetric 3-layer drifting clouds (High cirrus / Mid altocumulus / Low stratus deck)
+    float maxLayer = max(uCloudCover, max(uCloudLow, max(uCloudMid, uCloudHigh)));
+    if (maxLayer > 0.02) {
         float dirRad = uWindDir * 0.0174532925;
         float windFactor = 0.012 + clamp(uWindSpeed / 36.0, 0.0, 1.0) * 0.036;
         float2 drift = float2(-sin(dirRad), cos(dirRad) * 0.18) * (uTime * windFactor);
 
-        // Layer A: High translucent cirrus wisps
-        float2 pHigh = float2(pAspect.x * 2.1, uv.y * 4.4) + drift * 0.55;
-        float nHigh = fbm(pHigh + float2(3.1, 1.4));
-        float highMask = smoothstep(0.56 - uCloudCover * 0.20, 0.86, nHigh) * smoothstep(0.76, 0.10, uv.y);
-
-        // Layer B: Mid volumetric cumulus / stratocumulus deck
-        float2 pMid = float2(pAspect.x * 1.65, uv.y * 3.15) + drift * 1.15;
-        float nMid = fbm(pMid);
-        float thresh = mix(0.68, 0.26, clamp(uCloudCover, 0.0, 1.0));
-        float midDensity = smoothstep(thresh, thresh + 0.34, nMid);
-        float vertFade = smoothstep(0.02, 0.18, uv.y) * smoothstep(0.86, 0.22, uv.y);
-        midDensity *= vertFade;
-
-        // Directional Beer-Lambert self-shadowing sample toward light source (lightweight 2-octave tap)
-        float2 dirToLight = normalize(lightAspect - pAspect + float2(0.0001, -0.0001));
-        float nLitSample = fbm2(pMid + dirToLight * 0.16);
-        float litAmount = clamp(0.52 + (nMid - nLitSample) * 2.4, 0.0, 1.0);
-        float silverLining = exp(-distLight * 3.2) * smoothstep(0.05, 0.45, midDensity) * (1.0 - midDensity * 0.55);
-
-        float3 cloudCol = mix(uCloudShadow.rgb, uCloudLit.rgb, litAmount);
-        cloudCol = mix(cloudCol, uSunColor.rgb, clamp(silverLining * (uIsNight > 0.5 ? 0.22 : 0.42), 0.0, 0.55));
-        cloudCol *= mix(1.0, 0.62, uCloudDarkness);
-
-        // Volumetric intra-cloud lightning glow synchronized with active bolt
-        if (uFlashIntensity > 0.002) {
-            float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
-            float fDist = length(pAspect - flashAspect);
-            float cloudGlow = exp(-fDist * fDist * 4.5) * uFlashIntensity * (0.35 + midDensity * 0.95);
-            cloudCol += float3(0.78, 0.84, 1.0) * cloudGlow * 1.15;
-            sky += float3(0.68, 0.76, 1.0) * exp(-fDist * 2.1) * uFlashIntensity * 0.22;
+        // Layer A: High translucent cirrus wisps (slowest drift, smallest parallax, upper altitude)
+        float highMask = 0.0;
+        if (uCloudHigh > 0.02) {
+            float2 pHigh = float2(pAspect.x * 2.25, uv.y * 4.9) + drift * 0.46 - uParallax * 0.028;
+            float nHigh = fbm(pHigh + float2(3.1, 1.4));
+            highMask = smoothstep(0.62 - uCloudHigh * 0.26, 0.88, nHigh) * smoothstep(0.66, 0.08, uv.y);
+            float3 highTint = mix(uCloudLit.rgb, float3(0.92, 0.96, 1.0), 0.28);
+            sky = mix(sky, mix(sky, highTint, 0.56), highMask * (uIsNight > 0.5 ? 0.26 : 0.38));
         }
 
-        sky = mix(sky, mix(sky, uCloudLit.rgb, 0.58), highMask * (uIsNight > 0.5 ? 0.26 : 0.36));
-        sky = mix(sky, cloudCol, midDensity * (uIsLightTheme > 0.5 ? 0.62 : 0.78));
+        // Layer B: Mid volumetric altocumulus / stratocumulus deck with Beer-Lambert self-shadowing
+        float midDensity = 0.0;
+        if (uCloudMid > 0.02) {
+            float2 pMid = float2(pAspect.x * 1.65, uv.y * 3.25) + drift * 1.00 - uParallax * 0.056;
+            float nMid = fbm(pMid);
+            float midThresh = mix(0.68, 0.26, clamp(uCloudMid, 0.0, 1.0));
+            midDensity = smoothstep(midThresh, midThresh + 0.34, nMid);
+            float vertFade = smoothstep(0.02, 0.16, uv.y) * smoothstep(0.82, 0.20, uv.y);
+            midDensity *= vertFade;
+
+            float2 dirToLight = normalize(lightAspect - pAspect + float2(0.0001, -0.0001));
+            float nLitSample = fbm2(pMid + dirToLight * 0.16);
+            float litAmount = clamp(0.52 + (nMid - nLitSample) * 2.4, 0.0, 1.0);
+            float silverLining = exp(-distLight * 3.2) * smoothstep(0.05, 0.45, midDensity) * (1.0 - midDensity * 0.55);
+
+            float3 midCol = mix(uCloudShadow.rgb, uCloudLit.rgb, litAmount);
+            midCol = mix(midCol, uSunColor.rgb, clamp(silverLining * (uIsNight > 0.5 ? 0.22 : 0.42), 0.0, 0.55));
+            midCol *= mix(1.0, 0.62, uCloudDarkness);
+
+            if (uFlashIntensity > 0.002) {
+                float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
+                float fDist = length(pAspect - flashAspect);
+                float cloudGlow = exp(-fDist * fDist * 4.5) * uFlashIntensity * (0.35 + midDensity * 0.95);
+                midCol += float3(0.78, 0.84, 1.0) * cloudGlow * 1.15;
+                sky += float3(0.68, 0.76, 1.0) * exp(-fDist * 2.1) * uFlashIntensity * 0.22;
+            }
+
+            sky = mix(sky, midCol, midDensity * (uIsLightTheme > 0.5 ? 0.58 : 0.74));
+        } else if (uFlashIntensity > 0.002) {
+            float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
+            float fDist = length(pAspect - flashAspect);
+            sky += float3(0.72, 0.80, 1.0) * exp(-fDist * 2.2) * uFlashIntensity * 0.30;
+        }
+
+        // Layer C: Low stratus / cumulus deck (fastest drift, deepest parallax, lower altitude, darker underside)
+        if (uCloudLow > 0.02) {
+            float2 pLow = float2(pAspect.x * 1.38, uv.y * 2.75) + drift * 1.62 - uParallax * 0.092;
+            float nLow = fbm2(pLow + float2(7.4, 2.9));
+            float lowThresh = mix(0.70, 0.28, clamp(uCloudLow, 0.0, 1.0));
+            float lowDensity = smoothstep(lowThresh, lowThresh + 0.32, nLow);
+            float lowVert = smoothstep(0.20, 0.44, uv.y) * smoothstep(0.95, 0.40, uv.y);
+            lowDensity *= lowVert;
+
+            float lowLit = clamp(0.42 + (1.0 - uv.y) * 0.35, 0.0, 1.0);
+            float3 lowBase = uCloudShadow.rgb * 0.82;
+            float3 lowCol = mix(lowBase, uCloudLit.rgb * 0.90, lowLit * 0.75);
+            lowCol *= mix(1.0, 0.58, uCloudDarkness);
+
+            if (uFlashIntensity > 0.002) {
+                float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
+                float fDist = length(pAspect - flashAspect);
+                lowCol += float3(0.76, 0.82, 1.0) * exp(-fDist * fDist * 3.8) * uFlashIntensity * lowDensity * 0.85;
+            }
+
+            sky = mix(sky, lowCol, lowDensity * (uIsLightTheme > 0.5 ? 0.56 : 0.72));
+        }
     } else if (uFlashIntensity > 0.002) {
         float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
         float fDist = length(pAspect - flashAspect);
@@ -210,6 +248,9 @@ half4 main(float2 fragCoord) {
         val cloudShadow: Color,
         val sunColor: Color,
         val cloudCover: Float,
+        val cloudLow: Float = cloudCover,
+        val cloudMid: Float = cloudCover,
+        val cloudHigh: Float = (cloudCover * 0.75f).coerceIn(0f, 1f),
         val cloudDarkness: Float,
         val fogDensity: Float,
         val sunIntensity: Float,
@@ -226,7 +267,47 @@ half4 main(float2 fragCoord) {
         isDenseFog: Boolean = false,
         isFreezingFog: Boolean = false,
         isDenseOvercastNight: Boolean = false,
-        rainIntensityTier: Int = 1
+        rainIntensityTier: Int = 1,
+        cloudCoverLow: Int? = null,
+        cloudCoverMid: Int? = null,
+        cloudCoverHigh: Int? = null
+    ): SceneShaderParams {
+        val base = computeBaseSceneShaderParams(
+            scene = scene,
+            isDay = isDay,
+            isLightTheme = isLightTheme,
+            isDenseFog = isDenseFog,
+            isFreezingFog = isFreezingFog,
+            isDenseOvercastNight = isDenseOvercastNight,
+            rainIntensityTier = rainIntensityTier
+        )
+        if (cloudCoverLow == null && cloudCoverMid == null && cloudCoverHigh == null) {
+            return base
+        }
+        val basePct = (base.cloudCover * 100f).toInt().coerceIn(0, 100)
+        val cLow = (cloudCoverLow ?: basePct).coerceIn(0, 100) / 100f
+        val cMid = (cloudCoverMid ?: basePct).coerceIn(0, 100) / 100f
+        val cHigh = (cloudCoverHigh ?: (basePct * 0.75f).toInt()).coerceIn(0, 100) / 100f
+        val effectiveCover = (cLow * 0.48f + cMid * 0.34f + cHigh * 0.18f).coerceIn(0f, 1f)
+        val sunScale = (1f - effectiveCover * 0.65f).coerceIn(0.2f, 1f)
+        return base.copy(
+            cloudCover = effectiveCover,
+            cloudLow = cLow,
+            cloudMid = cMid,
+            cloudHigh = cHigh,
+            sunIntensity = (base.sunIntensity * sunScale).coerceIn(0f, 1f),
+            milkyWay = if (base.milkyWay > 0f) (base.milkyWay * (1f - effectiveCover * 0.85f)).coerceIn(0f, 1f) else 0f
+        )
+    }
+
+    private fun computeBaseSceneShaderParams(
+        scene: WeatherAtmosphereScene,
+        isDay: Boolean,
+        isLightTheme: Boolean,
+        isDenseFog: Boolean,
+        isFreezingFog: Boolean,
+        isDenseOvercastNight: Boolean,
+        rainIntensityTier: Int
     ): SceneShaderParams {
         val lightFlag = if (isLightTheme) 1f else 0f
         if (isLightTheme) {
@@ -609,6 +690,8 @@ half4 main(float2 fragCoord) {
         private var lastFlashX = Float.NaN
         private var lastFlashY = Float.NaN
         private var lastFlashIntensity = Float.NaN
+        private var lastParallaxX = Float.NaN
+        private var lastParallaxY = Float.NaN
         private var lastParams: SceneShaderParams? = null
 
         fun draw(
@@ -621,6 +704,8 @@ half4 main(float2 fragCoord) {
             lightPos: Offset,
             flashPos: Offset,
             flashIntensity: Float,
+            parallaxX: Float = 0f,
+            parallaxY: Float = 0f,
             params: SceneShaderParams
         ) {
             val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 10f
@@ -661,9 +746,17 @@ half4 main(float2 fragCoord) {
                 lastFlashIntensity = flashIntensity
                 shader.setFloatUniform("uFlashIntensity", flashIntensity)
             }
+            if (parallaxX != lastParallaxX || parallaxY != lastParallaxY) {
+                lastParallaxX = parallaxX
+                lastParallaxY = parallaxY
+                shader.setFloatUniform("uParallax", parallaxX, parallaxY)
+            }
             if (params != lastParams) {
                 lastParams = params
                 shader.setFloatUniform("uCloudCover", params.cloudCover)
+                shader.setFloatUniform("uCloudLow", params.cloudLow)
+                shader.setFloatUniform("uCloudMid", params.cloudMid)
+                shader.setFloatUniform("uCloudHigh", params.cloudHigh)
                 shader.setFloatUniform("uCloudDarkness", params.cloudDarkness)
                 shader.setFloatUniform("uFogDensity", params.fogDensity)
                 shader.setFloatUniform("uSunIntensity", params.sunIntensity)

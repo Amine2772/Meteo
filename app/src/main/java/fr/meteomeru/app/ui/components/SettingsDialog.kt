@@ -1,7 +1,6 @@
 package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,15 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,7 +69,6 @@ import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
-import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.DashboardModulesConfig
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.tr
@@ -104,7 +95,6 @@ fun SettingsDialog(
     onReplayOnboarding: (() -> Unit)? = null
 ) {
     val ext = LocalExtendedColors.current
-    val haptic = LocalHapticFeedback.current
     val accentCyan = ext.accentCyan
     val languageMode by WeatherPreferencesManager.languageFlow.collectAsStateWithLifecycle()
     val themeMode by WeatherPreferencesManager.themeModeFlow.collectAsStateWithLifecycle()
@@ -384,7 +374,7 @@ fun SettingsDialog(
                                             .background(ext.subtleSurface)
                                             .border(1.dp, ext.subtleBorder, RoundedCornerShape(14.dp))
                                             .clickable {
-                                                onDismiss()
+                                                requestDismiss()
                                                 onReplayOnboarding()
                                             }
                                             .padding(12.dp)
@@ -491,7 +481,7 @@ fun SettingsDialog(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Button(
-                    onClick = onDismiss,
+                    onClick = requestDismiss,
                     colors = ButtonDefaults.buttonColors(containerColor = accentCyan),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier

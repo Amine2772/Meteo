@@ -52,6 +52,21 @@ import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
 import kotlin.math.roundToInt
 
+private fun WeatherIconType.toPreviewWeather(
+    fallbackCode: Int,
+    fallbackIsDay: Boolean
+): Pair<Int, Boolean> = when (this) {
+    WeatherIconType.SUNNY -> 0 to true
+    WeatherIconType.NIGHT_CLEAR -> 0 to false
+    WeatherIconType.NIGHT_CLOUDY -> 1 to false
+    WeatherIconType.NIGHT_RAINY -> 61 to false
+    WeatherIconType.DEFAULT -> fallbackCode to fallbackIsDay
+    WeatherIconType.CLOUDY -> 3 to fallbackIsDay
+    WeatherIconType.RAINY -> 61 to fallbackIsDay
+    WeatherIconType.STORMY -> 95 to fallbackIsDay
+    WeatherIconType.SNOWY -> 71 to fallbackIsDay
+}
+
 @Composable
 internal fun SettingsDynamicIconCard(
     currentWeatherCode: Int,
@@ -86,17 +101,10 @@ internal fun SettingsDynamicIconCard(
                 val (previewCode, previewIsDay) = if (isLivePreview) {
                     currentWeatherCode to currentIsDay
                 } else {
-                    when (dynamicIcon) {
-                        WeatherIconType.SUNNY -> 0 to true
-                        WeatherIconType.NIGHT_CLEAR -> 0 to false
-                        WeatherIconType.NIGHT_CLOUDY -> 1 to false
-                        WeatherIconType.NIGHT_RAINY -> 61 to false
-                        WeatherIconType.DEFAULT -> currentWeatherCode to currentIsDay
-                        WeatherIconType.CLOUDY -> 3 to currentIsDay
-                        WeatherIconType.RAINY -> 61 to currentIsDay
-                        WeatherIconType.STORMY -> 95 to currentIsDay
-                        WeatherIconType.SNOWY -> 71 to currentIsDay
-                    }
+                    dynamicIcon.toPreviewWeather(
+                        fallbackCode = currentWeatherCode,
+                        fallbackIsDay = currentIsDay
+                    )
                 }
                 AppBrandLogoBadge(
                     weatherCode = previewCode,
@@ -188,17 +196,10 @@ internal fun SettingsDynamicIconCard(
             ) {
                 items(WeatherIconType.entries) { iconType ->
                     val isSelected = !isAutoSync && dynamicIcon == iconType
-                    val (chipCode, chipIsDay) = when (iconType) {
-                        WeatherIconType.SUNNY -> 0 to true
-                        WeatherIconType.NIGHT_CLEAR -> 0 to false
-                        WeatherIconType.NIGHT_CLOUDY -> 1 to false
-                        WeatherIconType.NIGHT_RAINY -> 61 to false
-                        WeatherIconType.DEFAULT -> 1 to true
-                        WeatherIconType.CLOUDY -> 3 to true
-                        WeatherIconType.RAINY -> 61 to true
-                        WeatherIconType.STORMY -> 95 to true
-                        WeatherIconType.SNOWY -> 71 to true
-                    }
+                    val (chipCode, chipIsDay) = iconType.toPreviewWeather(
+                        fallbackCode = 1,
+                        fallbackIsDay = true
+                    )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))

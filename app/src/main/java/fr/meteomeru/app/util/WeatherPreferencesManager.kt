@@ -385,10 +385,11 @@ object WeatherPreferencesManager {
                 persistDashboardModules(appContext, snapshot)
             }
         } else {
+            markDirtyIfUninitialized(KEY_MOD_RAIN_1H)
+            var snapshot = _dashboardModulesFlow.value
+            _dashboardModulesFlow.update { cur -> transform(cur).also { snapshot = it } }
             ioScope.launch {
                 init(appContext)
-                var snapshot = _dashboardModulesFlow.value
-                _dashboardModulesFlow.update { cur -> transform(cur).also { snapshot = it } }
                 persistDashboardModules(appContext, snapshot)
             }
         }

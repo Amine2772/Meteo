@@ -28,6 +28,29 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "4.0.0",
+            buildNumber = 39,
+            releaseDate = "24 Décembre 2026",
+            releaseDateEn = "December 24, 2026",
+            title = "Refonte Profonde v4.0 : Radar Hybride, Ciel 3 Couches, Astro & Liquid Glass",
+            titleEn = "Deep Upgrade v4.0: Hybrid Radar, 3-Layer Sky, Astro & Liquid Glass",
+            isMajor = true,
+            changes = listOf(
+                "🛰 [RADAR HYBRIDE & EUMETSAT] Sélecteur Liquid Glass 3 modes « Pluie ↔ Hybride ↔ Satellite », boucle satellite IR Meteosat 6 images (~2h30), crossfade GPU fluide, anneaux de distance (10/25/50 km) et vecteur vent au repère ville.",
+                "🌤 [ATMOSPHÈRE 3 COUCHES] Positionnement astronomique réel du Soleil et de la Lune (live sous le doigt en Voyage dans le Temps), nuages bas/moyens/hauts séparés en AGSL et micro-parallaxe gyroscope douce (30 fps LTPO préservé).",
+                "🔭 [ASTRO & SITES NOIRS] Timeline nocturne 21h→05h scorant nuages, Lune et rosée optique pour cibler le meilleur créneau, carte de spots noirs cliquables avec relèvement/gain Bortle/itinéraire Maps et alerte « Ciel clair / Fenêtre Aurore ».",
+                "🔮 [VOYAGE DANS LE TEMPS & COURBES] Projection de la direction du vent, rail crépusculaire solaire + bulle flottante, gradient thermique continu et synthèse contextuelle en 2 phrases avec badge de fiabilité inter-modèles.",
+                "✨ [POLISH & WIDGET v2] Modificateur Liquid Glass unifié, transitions requestDismiss, onboarding rememberSaveable, widget Glance v2 FR/EN instantané avec barre de pluie 2h et refactorings zéro-allocation."
+            ),
+            changesEn = listOf(
+                "🛰 [HYBRID RADAR & EUMETSAT] 3-mode Liquid Glass switcher 'Rain ↔ Hybrid ↔ Satellite', animated 6-step Meteosat IR loop (~2.5h), smooth GPU crossfade, fullscreen distance rings (10/25/50 km), and live wind vector arrow.",
+                "🌤 [3-LAYER ATMOSPHERE] Astronomical Sun & Moon positioning (live during Time-Travel), altitude-separated low/mid/high AGSL clouds, and smooth gyroscope micro-parallax (preserving 30 fps LTPO pacing).",
+                "🔭 [ASTRO & DARK SPOTS] 21h→05h prime viewing timeline scoring cloud layers, moonlight, and optical dew risk, tappable dark-sky spots with bearing/Bortle gain/Maps directions, and 'Clear Sky / Aurora Window' alerts.",
+                "🔮 [TIME-TRAVEL & CURVES] Projected wind direction, solar twilight scrubber with floating preview bubble, thermal gradient curve fill, 2-sentence contextual briefing, and inter-model reliability badge.",
+                "✨ [POLISH & WIDGET v2] Unified Liquid Glass card modifier, modal requestDismiss transitions, rememberSaveable onboarding, instant FR/EN Glance widget v2 with 2h mini rain bar, and zero-alloc cleanups."
+            )
+        ),
+        VersionRelease(
             version = "3.11.1",
             buildNumber = 38,
             releaseDate = "24 Décembre 2026",

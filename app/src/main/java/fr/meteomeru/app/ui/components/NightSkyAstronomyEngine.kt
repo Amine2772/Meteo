@@ -102,6 +102,21 @@ data class NightTimelineSlice(
 )
 
 @Immutable
+data class HourlyNightWindowScore(
+    val hourLabel: String,
+    val hourOfDay: Int,
+    val score: Double, // 0.0..10.0
+    val cloudLowPct: Int?,
+    val cloudMidPct: Int?,
+    val cloudHighPct: Int?,
+    val effectiveCloudPct: Int,
+    val isMoonUp: Boolean,
+    val dewSpreadC: Double?,
+    val isDewRisk: Boolean,
+    val isBestHour: Boolean = false
+)
+
+@Immutable
 data class RealNightTimeline(
     val sunsetLabel: String,
     val sunriseLabel: String,
@@ -115,7 +130,9 @@ data class RealNightTimeline(
     val trueDarkWindowLabel: String,
     val bestClearDarkWindowLabel: String,
     val slices: List<NightTimelineSlice>,
-    val darkMoonlessMinutes: Int
+    val darkMoonlessMinutes: Int,
+    val primeWindowScores: List<HourlyNightWindowScore> = emptyList(),
+    val bestViewingWindowSummary: String = ""
 )
 
 @Immutable
@@ -1408,6 +1425,21 @@ object NightSkyAstronomyEngine {
             )
         }
 
+        val primeWindowResult = if (!isMidnightSunTonight) {
+            buildPrimeNightWindowScores(
+                city = city,
+                tz = tz,
+                nightStartMs = nightStartMs,
+                moonIlluminationPct = moonInfo.illuminationPercent,
+                hourSlotByHourOfDay = hourSlotByHourOfDay
+            )
+        } else {
+            emptyList<HourlyNightWindowScore>() to AppStrings.tr(
+                "Soleil de minuit : pas de fenêtre nocturne.",
+                "Midnight sun: no night viewing window."
+            )
+        }
+
         val timeline = RealNightTimeline(
             sunsetLabel = if (isMidnightSunTonight) "—" else formatUtcMsInTz(nightStartMs, tz),
             sunriseLabel = if (isMidnightSunTonight) "—" else formatUtcMsInTz(nightEndMs, tz),
@@ -1421,7 +1453,9 @@ object NightSkyAstronomyEngine {
             trueDarkWindowLabel = trueDarkWindowLabel,
             bestClearDarkWindowLabel = bestClearWindowLabel,
             slices = slices,
-            darkMoonlessMinutes = darkMoonlessMinutes
+            darkMoonlessMinutes = darkMoonlessMinutes,
+            primeWindowScores = primeWindowResult.first,
+            bestViewingWindowSummary = primeWindowResult.second
         )
 
         val moonTonightSummary = "${moonInfo.phaseName} (${moonInfo.illuminationPercent}%) • $moonPresenceSummary"
@@ -1488,7 +1522,132 @@ object NightSkyAstronomyEngine {
         )
     }
 
-    private fun evaluateMilkyWay(
+        private val rawPrimeHours = intArrayOf(21, 22, 23, 0, 1, 2, 3, 4, 5)
+        private fun buildPrimeNightWindowScores(
+            city: CityLocation,
+            tz: TimeZone,
+            nightStartMs: Long,
+            moonIlluminationPct: Int,
+            hourSlotByHourOfDay: Map<Int, HourlyForecast>
+        ): Pair<List<HourlyNightWindowScore>, String> {
+            val baseCal = Calendar.getInstance(tz).apply {
+                timeInMillis = nightStartMs
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val tempScores = ArrayList<HourlyNightWindowScore>(rawPrimeHours.size)
+            for (h in rawPrimeHours) {
+                val slotCal = (baseCal.clone() as Calendar).apply {
+                    val baseHour = baseCal.get(Calendar.HOUR_OF_DAY)
+                    set(Calendar.HOUR_OF_DAY, h)
+                    if (h < 12 && baseHour >= 12) {
+                        add(Calendar.DAY_OF_YEAR, 1)
+                    } else if (h >= 12 && baseHour < 12) {
+                        add(Calendar.DAY_OF_YEAR, -1)
+                    }
+                }
+                val slotMs = slotCal.timeInMillis
+                val sunAlt = computeSunAltitudeDeg(city.latitude, city.longitude, slotMs)
+                val (moonAlt, _) = computeMoonHorizontal(city.latitude, city.longitude, slotMs)
+                val isMoonUp = moonAlt > 0.0 && moonIlluminationPct > 12
+
+                val slot = hourSlotByHourOfDay[h]
+                val effectiveCloud = slot?.let { effectiveSlotOpacity(it) } ?: 50
+                val low = slot?.cloudCoverLowPercent
+                val mid = slot?.cloudCoverMidPercent
+                val high = slot?.cloudCoverHighPercent
+                val dewSpread = slot?.let {
+                    val td = it.dewPoint ?: magnusDewPointC(it.temperature, it.humidity)
+                    (it.temperature - td).coerceAtLeast(0.0)
+                }
+                val isDewRisk = slot != null && ((dewSpread ?: 99.0) <= 2.5 || slot.humidity >= 85)
+                val isPrecip = slot != null && (slot.precipitationProbability >= 35 || slot.precipitationAmount >= 0.1)
+
+                var s = when {
+                    effectiveCloud <= 10 -> 9.6
+                    effectiveCloud <= 25 -> 8.3
+                    effectiveCloud <= 45 -> 6.1
+                    effectiveCloud <= 65 -> 3.8
+                    else -> 1.5
+                }
+                if (low != null && low >= 50) s -= 1.0
+                if (mid != null && mid >= 60) s -= 0.6
+                if (high != null && high >= 60 && (low ?: 0) < 20) s -= 0.3
+                if (isPrecip) s -= 2.0
+                if (isMoonUp) {
+                    s -= when {
+                        moonIlluminationPct >= 75 -> 1.8
+                        moonIlluminationPct >= 45 -> 1.1
+                        else -> 0.5
+                    }
+                }
+                if (isDewRisk) s -= 0.9 else if (dewSpread != null && dewSpread >= 4.0) s += 0.2
+                when {
+                    sunAlt > 0.0 -> s = minOf(s, 1.0) // Full daylight: impossible to stargaze
+                    sunAlt > -6.0 -> s = minOf(s, 2.5) // Civil twilight: only brightest stars/planets
+                    sunAlt > -12.0 -> s -= 2.2 // Nautical twilight
+                    sunAlt > -18.0 -> s -= 0.7 // Astronomical twilight
+                }
+
+                val clamped = (round(s.coerceIn(0.5, 9.9) * 10.0) / 10.0)
+                val hLabel = if (AppStrings.isEn) {
+                    String.format(AppStrings.locale, "%02d", h)
+                } else {
+                    String.format(AppStrings.locale, "%02dh", h)
+                }
+                tempScores.add(
+                    HourlyNightWindowScore(
+                        hourLabel = hLabel,
+                        hourOfDay = h,
+                        score = clamped,
+                        cloudLowPct = low,
+                        cloudMidPct = mid,
+                        cloudHighPct = high,
+                        effectiveCloudPct = effectiveCloud,
+                        isMoonUp = isMoonUp,
+                        dewSpreadC = dewSpread,
+                        isDewRisk = isDewRisk,
+                        isBestHour = false
+                    )
+                )
+            }
+
+            val bestScore = tempScores.maxOfOrNull { it.score } ?: 0.0
+            val finalList = tempScores.map { item ->
+                item.copy(isBestHour = bestScore >= 4.0 && item.score >= bestScore - 0.25)
+            }
+            val bestItems = finalList.filter { it.isBestHour }
+            val summary = when {
+                bestItems.isEmpty() -> AppStrings.tr(
+                    "Aucune fenêtre favorable entre 21h et 05h (nuages ou buée).",
+                    "No favorable window between 21:00 and 05:00 (clouds or dew)."
+                )
+                bestItems.size == 1 -> {
+                    val only = bestItems.first()
+                    val scoreFmt = String.format(AppStrings.locale, "%.1f", only.score)
+                    val dewNote = if (only.isDewRisk) AppStrings.tr(" • risque de buée", " • dew risk") else ""
+                    AppStrings.tr(
+                        "Pic d'observation vers ${only.hourLabel} ($scoreFmt/10)$dewNote",
+                        "Best viewing around ${only.hourLabel}:00 ($scoreFmt/10)$dewNote"
+                    )
+                }
+                else -> {
+                    val first = bestItems.first()
+                    val last = bestItems.last()
+                    val scoreFmt = String.format(AppStrings.locale, "%.1f", bestScore)
+                    val anyDew = bestItems.any { it.isDewRisk }
+                    val dewNote = if (anyDew) AppStrings.tr(" • buée possible", " • possible dew") else ""
+                    AppStrings.tr(
+                        "Meilleur créneau : ${first.hourLabel} – ${last.hourLabel} (jusqu'à $scoreFmt/10)$dewNote",
+                        "Best window: ${first.hourLabel}:00 – ${last.hourLabel}:00 (up to $scoreFmt/10)$dewNote"
+                    )
+                }
+            }
+            return finalList to summary
+        }
+
+        private fun evaluateMilkyWay(
         minOpacity: Int,
         avgOpacity: Int,
         bortle: BortleProfile,

@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +50,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,15 +117,53 @@ fun WelcomeOnboardingDialog(
 
     var activeLanguage by remember(initialLanguage) { mutableStateOf(initialLanguage) }
     val defaultCity = if (initialLanguage.resolveIsEnglish()) ONBOARDING_EN_PRESETS.first() else CityLocation.MERU
-    var selectedCities by remember {
+    val selectedCitiesSaver = remember {
+        listSaver<List<CityLocation>, String>(
+            save = { list ->
+                list.map { c ->
+                    listOf(
+                        c.id,
+                        c.name,
+                        c.postalCode,
+                        c.department,
+                        c.region,
+                        c.latitude.toString(),
+                        c.longitude.toString(),
+                        c.countryCode,
+                        c.isDefault.toString()
+                    ).joinToString("\t")
+                }
+            },
+            restore = { encoded ->
+                encoded.mapNotNull { row ->
+                    val parts = row.split("\t")
+                    if (parts.size < 7) return@mapNotNull null
+                    val lat = parts[5].toDoubleOrNull() ?: return@mapNotNull null
+                    val lon = parts[6].toDoubleOrNull() ?: return@mapNotNull null
+                    CityLocation(
+                        id = parts[0],
+                        name = parts[1],
+                        postalCode = parts[2],
+                        department = parts[3],
+                        region = parts[4],
+                        latitude = lat,
+                        longitude = lon,
+                        countryCode = parts.getOrNull(7).orEmpty(),
+                        isDefault = parts.getOrNull(8)?.toBooleanStrictOrNull() ?: false
+                    )
+                }.ifEmpty { listOf(defaultCity) }
+            }
+        )
+    }
+    var selectedCities by rememberSaveable(stateSaver = selectedCitiesSaver) {
         mutableStateOf(
             initialCities.filter { !it.isGps }.distinctBy { it.id }.ifEmpty { listOf(defaultCity) }
         )
     }
-    var hasUserEditedSelection by remember { mutableStateOf(initialCities.any { !it.isGps }) }
-    var useGpsAsStart by remember { mutableStateOf(isGpsPermissionGranted) }
+    var hasUserEditedSelection by rememberSaveable { mutableStateOf(initialCities.any { !it.isGps }) }
+    var useGpsAsStart by rememberSaveable { mutableStateOf(isGpsPermissionGranted) }
     var pendingGpsEnable by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var remoteResults by remember { mutableStateOf<List<CityLocation>>(emptyList()) }
     var isSearchingRemote by remember { mutableStateOf(false) }
 

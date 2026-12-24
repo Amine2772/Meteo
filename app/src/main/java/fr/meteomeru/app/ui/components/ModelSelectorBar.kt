@@ -98,7 +98,10 @@ fun ModelSelectorBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 Box(
                     modifier = Modifier
                         .size(24.dp)
@@ -114,14 +117,53 @@ fun ModelSelectorBar(
                     )
                 }
                 Spacer(modifier = Modifier.width(7.dp))
-                Text(
-                    text = tr("Modèle Météorologique", "Forecast Model"),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.5.sp
-                    ),
-                    color = ext.textPrimary
-                )
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = tr("Modèle Météorologique", "Forecast Model"),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp
+                        ),
+                        color = ext.textPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    if (modelComparison != null && modelComparison.entries.size >= 2) {
+                        val (reliabilityLabel, reliabilityColor) = when {
+                            modelComparison.consensusScore >= 82 ->
+                                tr("Fiabilité élevée", "High confidence") to Color(0xFF10B981)
+                            modelComparison.consensusScore >= 62 ->
+                                tr("Fiabilité modérée", "Moderate confidence") to ext.accentAmber
+                            else ->
+                                tr("Fiabilité incertaine", "Low confidence") to Color(0xFFEF4444)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .testTag("model_reliability_badge")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(reliabilityColor)
+                            )
+                            AutoResizedText(
+                                text = "$reliabilityLabel (${modelComparison.consensusScore}%)",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 9.5.sp
+                                ),
+                                minFontSize = 8.sp,
+                                color = reliabilityColor.readableOnSurface(ext.isDark),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {

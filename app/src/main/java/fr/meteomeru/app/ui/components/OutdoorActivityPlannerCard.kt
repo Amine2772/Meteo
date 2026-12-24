@@ -49,8 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,7 +63,6 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.WeatherFormatters
-import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.isEnglish
@@ -451,8 +448,10 @@ object OutdoorActivityPlanner {
         return nextSlice.any { it.precipitationProbability >= 55 || it.precipitationAmount >= 0.8 }
     }
 
-    private fun isSevereWeatherCode(code: Int): Boolean =
-        code in listOf(56, 57, 66, 67, 75, 82, 86, 95, 96, 99)
+    private fun isSevereWeatherCode(code: Int): Boolean = when (code) {
+        56, 57, 66, 67, 75, 82, 86, 95, 96, 99 -> true
+        else -> false
+    }
 
     private fun parseForecastHour(formatted: String?): Int? {
         if (formatted.isNullOrBlank()) return null
@@ -602,7 +601,6 @@ fun OutdoorActivityPlannerCard(
 ) {
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
-    val haptic = LocalHapticFeedback.current
 
     val isEn = isEnglish()
     val plan = remember(hourly, current, airQuality, todayForecast, units, isEn) {

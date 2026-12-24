@@ -38,6 +38,9 @@ object WeatherNotificationPrefs {
     private val _astroAuroraAlertsFlow = MutableStateFlow(true)
     val astroAuroraAlertsFlow: StateFlow<Boolean> = _astroAuroraAlertsFlow.asStateFlow()
 
+    /** Canonical alias for the "Clear Sky / Aurora Window" alert preference toggle. */
+    val astroAlertsEnabledFlow: StateFlow<Boolean> = _astroAuroraAlertsFlow.asStateFlow()
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val initLock = Any()
@@ -95,6 +98,9 @@ object WeatherNotificationPrefs {
 
     fun setAstroAuroraAlerts(context: Context, enabled: Boolean) =
         updatePrefBool(context, KEY_ASTRO_AURORA, enabled, _astroAuroraAlertsFlow)
+
+    fun setAstroAlertsEnabled(context: Context, enabled: Boolean) =
+        setAstroAuroraAlerts(context, enabled)
 
     fun canNotify(context: Context, alertKey: String, cooldownMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

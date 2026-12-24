@@ -72,6 +72,7 @@ fun MetricsWindSection(
     current: CurrentConditions,
     hourly: List<HourlyForecast>,
     activeSource: WeatherSource = WeatherSource.AROME_HD,
+    timeTravelLabel: String? = null,
     modifier: Modifier = Modifier
 ) {
     val nextHoursRainSum = remember(hourly) {
@@ -84,17 +85,45 @@ fun MetricsWindSection(
             .testTag("metrics_grid"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = tr("Indicateurs Météo & Atmosphère", "Weather & Atmosphere Metrics"),
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.3.sp
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-
         val ext = LocalExtendedColors.current
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = tr("Indicateurs Météo & Atmosphère", "Weather & Atmosphere Metrics"),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.3.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            if (timeTravelLabel != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ext.accentCyan.copy(alpha = 0.16f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .testTag("metrics_time_travel_badge")
+                ) {
+                    Text(
+                        text = "⏱ $timeTravelLabel",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp
+                        ),
+                        color = ext.accentCyan,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
         MetricCard(
             title = tr("Vent & Rafales (${activeSource.localizedShortName()})", "Wind & Gusts (${activeSource.localizedShortName()})"),
             icon = Icons.Rounded.Air,

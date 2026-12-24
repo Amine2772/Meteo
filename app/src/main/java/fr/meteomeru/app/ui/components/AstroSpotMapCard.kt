@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,13 +46,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -72,7 +74,11 @@ import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.tr
 import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val RADIUS_OPTIONS_KM = intArrayOf(15, 30, 50)
 private val RING_DASH_EFFECT = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
@@ -312,8 +318,10 @@ internal fun AstroSpotMapCard(
                 val map = localMap!!
                 val activeSpot = tappedSpot ?: map.bestSpot
                 val heatmapImage = remember(map) { buildViirsHeatmapBitmap(map).asImageBitmap() }
+                val candidateSpots = remember(map) { findTopDarkSpotCandidates(map, maxCount = 3) }
+                val arrowPath = remember { Path() }
 
-                // Isotropic 1:1 square Heatmap Canvas so circular distance rings & bearings match true km
+                // Isotropic 1:1 square Heatmap with drawWithCache (hoisted Strokes & geometry, zero per-frame allocs)
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
@@ -327,111 +335,184 @@ internal fun AstroSpotMapCard(
                             .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
                             .testTag("astro_spot_map_canvas")
                     ) {
-                        Canvas(
+                        Spacer(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(map) {
+                                .pointerInput(map, candidateSpots) {
                                     detectTapGestures { offset ->
                                         if (size.width <= 0 || size.height <= 0) return@detectTapGestures
                                         val nx = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                                         val ny = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
-                                        val probed = LightPollutionAtlasService.sampleGridPoint(map, nx, ny)
+                                        // Snap to a nearby dark spot candidate marker when tapped close to it
+                                        val snapped = candidateSpots.minByOrNull { spot ->
+                                            hypot(spot.normX - nx, spot.normY - ny)
+                                        }?.takeIf { spot ->
+                                            hypot(spot.normX - nx, spot.normY - ny) <= 0.085f
+                                        }
+                                        val probed = snapped ?: LightPollutionAtlasService.sampleGridPoint(map, nx, ny)
                                         if (probed != null) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             tappedSpot = probed
                                         }
                                     }
                                 }
-                        ) {
-                            if (size.width < 1f || size.height < 1f) return@Canvas
-                            val dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-                            drawImage(
-                                image = heatmapImage,
-                                dstOffset = IntOffset.Zero,
-                                dstSize = dstSize,
-                                filterQuality = FilterQuality.Medium
-                            )
+                                .drawWithCache {
+                                    val w = size.width
+                                    val h = size.height
+                                    val dstSize = IntSize(w.roundToInt(), h.roundToInt())
+                                    val cx = w * 0.5f
+                                    val cy = h * 0.5f
+                                    val centerOffset = Offset(cx, cy)
+                                    val side = minOf(w, h)
+                                    val halfRing = side * 0.25f
+                                    val outerRing = side * 0.495f
+                                    val crosshairStrokeW = 1.dp.toPx()
+                                    val routeStrokeW = 2.dp.toPx()
+                                    val ringStroke = Stroke(width = 1.dp.toPx(), pathEffect = RING_DASH_EFFECT)
+                                    val arrowLen = 9.dp.toPx()
+                                    val arrowHalfW = 4.2.dp.toPx()
+                                    val markerOuterR = 14.dp.toPx()
+                                    val markerWhiteR = 6.5.dp.toPx()
+                                    val markerCoreR = 4.5.dp.toPx()
+                                    val cityWhiteR = 6.dp.toPx()
+                                    val cityCoreR = 4.dp.toPx()
+                                    val candidateHaloR = 8.dp.toPx()
+                                    val candidateDotR = 3.8.dp.toPx()
+                                    val candidateRingStroke = Stroke(width = 1.2.dp.toPx())
 
-                            // Subtle dark contrast scrim for crisp overlays
-                            drawRect(color = Color(0x26040914))
+                                    onDrawBehind {
+                                        if (w < 1f || h < 1f) return@onDrawBehind
+                                        drawImage(
+                                            image = heatmapImage,
+                                            dstOffset = IntOffset.Zero,
+                                            dstSize = dstSize,
+                                            filterQuality = FilterQuality.Medium
+                                        )
 
-                            val cx = size.width * 0.5f
-                            val cy = size.height * 0.5f
-                            val side = minOf(size.width, size.height)
+                                        // Subtle dark contrast scrim for crisp overlays
+                                        drawRect(color = Color(0x26040914))
 
-                            // Crosshair N-S / E-W axes
-                            drawLine(
-                                color = Color.White.copy(alpha = 0.16f),
-                                start = Offset(cx, 0f),
-                                end = Offset(cx, size.height),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                            drawLine(
-                                color = Color.White.copy(alpha = 0.16f),
-                                start = Offset(0f, cy),
-                                end = Offset(size.width, cy),
-                                strokeWidth = 1.dp.toPx()
-                            )
+                                        // Crosshair N-S / E-W axes
+                                        drawLine(
+                                            color = Color.White.copy(alpha = 0.16f),
+                                            start = Offset(cx, 0f),
+                                            end = Offset(cx, h),
+                                            strokeWidth = crosshairStrokeW
+                                        )
+                                        drawLine(
+                                            color = Color.White.copy(alpha = 0.16f),
+                                            start = Offset(0f, cy),
+                                            end = Offset(w, cy),
+                                            strokeWidth = crosshairStrokeW
+                                        )
 
-                            // Concentric range rings at exact R/2 and R bounds
-                            val halfRing = side * 0.25f
-                            val outerRing = side * 0.495f
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.28f),
-                                radius = halfRing,
-                                center = Offset(cx, cy),
-                                style = Stroke(width = 1.dp.toPx(), pathEffect = RING_DASH_EFFECT)
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.28f),
-                                radius = outerRing,
-                                center = Offset(cx, cy),
-                                style = Stroke(width = 1.dp.toPx(), pathEffect = RING_DASH_EFFECT)
-                            )
+                                        // Concentric range rings at exact R/2 and R bounds (hoisted Stroke)
+                                        drawCircle(
+                                            color = Color.White.copy(alpha = 0.28f),
+                                            radius = halfRing,
+                                            center = centerOffset,
+                                            style = ringStroke
+                                        )
+                                        drawCircle(
+                                            color = Color.White.copy(alpha = 0.28f),
+                                            radius = outerRing,
+                                            center = centerOffset,
+                                            style = ringStroke
+                                        )
 
-                        // Active trajectory + spot marker
-                        if (activeSpot != null) {
-                            val sx = (activeSpot.normX * size.width).coerceIn(8f, size.width - 8f)
-                            val sy = (activeSpot.normY * size.height).coerceIn(8f, size.height - 8f)
-                            val isProbed = tappedSpot != null
-                            val markerColor = if (isProbed) Color(0xFF38BDF8) else Color(0xFF10B981)
-                            drawLine(
-                                color = markerColor.copy(alpha = 0.90f),
-                                start = Offset(cx, cy),
-                                end = Offset(sx, sy),
-                                strokeWidth = 2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                pathEffect = ROUTE_DASH_EFFECT
-                            )
-                            drawCircle(
-                                color = markerColor.copy(alpha = 0.28f),
-                                radius = 14.dp.toPx(),
-                                center = Offset(sx, sy)
-                            )
-                            drawCircle(
-                                color = Color.White,
-                                radius = 6.5.dp.toPx(),
-                                center = Offset(sx, sy)
-                            )
-                            drawCircle(
-                                color = markerColor,
-                                radius = 4.5.dp.toPx(),
-                                center = Offset(sx, sy)
-                            )
-                        }
+                                        // Secondary tappable dark-spot candidate pins
+                                        for (cand in candidateSpots) {
+                                            val isSelected = activeSpot != null &&
+                                                hypot(cand.normX - activeSpot.normX, cand.normY - activeSpot.normY) < 0.02f
+                                            if (isSelected) continue
+                                            val dx = (cand.normX * w).coerceIn(10f, w - 10f)
+                                            val dy = (cand.normY * h).coerceIn(10f, h - 10f)
+                                            val pos = Offset(dx, dy)
+                                            drawCircle(
+                                                color = Color(0xFF10B981).copy(alpha = 0.22f),
+                                                radius = candidateHaloR,
+                                                center = pos
+                                            )
+                                            drawCircle(
+                                                color = Color.White.copy(alpha = 0.85f),
+                                                radius = candidateDotR,
+                                                center = pos,
+                                                style = candidateRingStroke
+                                            )
+                                            drawCircle(
+                                                color = Color(0xFF10B981),
+                                                radius = candidateDotR * 0.72f,
+                                                center = pos
+                                            )
+                                        }
 
-                        // Center city marker
-                        drawCircle(
-                            color = Color.White,
-                            radius = 6.dp.toPx(),
-                            center = Offset(cx, cy)
+                                        // Active trajectory with bearing arrowhead + spot marker
+                                        if (activeSpot != null) {
+                                            val sx = (activeSpot.normX * w).coerceIn(8f, w - 8f)
+                                            val sy = (activeSpot.normY * h).coerceIn(8f, h - 8f)
+                                            val spotCenter = Offset(sx, sy)
+                                            val isProbed = tappedSpot != null
+                                            val markerColor = if (isProbed) Color(0xFF38BDF8) else Color(0xFF10B981)
+                                            drawLine(
+                                                color = markerColor.copy(alpha = 0.90f),
+                                                start = centerOffset,
+                                                end = spotCenter,
+                                                strokeWidth = routeStrokeW,
+                                                cap = StrokeCap.Round,
+                                                pathEffect = ROUTE_DASH_EFFECT
+                                            )
+
+                                            // Bearing arrowhead just before the target marker
+                                            val segDx = sx - cx
+                                            val segDy = sy - cy
+                                            val segDist = hypot(segDx, segDy)
+                                            if (segDist > markerOuterR * 1.4f) {
+                                                val angle = atan2(segDy, segDx)
+                                                val tipX = sx - cos(angle) * (markerWhiteR + 2f)
+                                                val tipY = sy - sin(angle) * (markerWhiteR + 2f)
+                                                val baseX = tipX - cos(angle) * arrowLen
+                                                val baseY = tipY - sin(angle) * arrowLen
+                                                val perpX = -sin(angle) * arrowHalfW
+                                                val perpY = cos(angle) * arrowHalfW
+                                                arrowPath.rewind()
+                                                arrowPath.moveTo(tipX, tipY)
+                                                arrowPath.lineTo(baseX + perpX, baseY + perpY)
+                                                arrowPath.lineTo(baseX - perpX, baseY - perpY)
+                                                arrowPath.close()
+                                                drawPath(path = arrowPath, color = markerColor)
+                                            }
+
+                                            drawCircle(
+                                                color = markerColor.copy(alpha = 0.28f),
+                                                radius = markerOuterR,
+                                                center = spotCenter
+                                            )
+                                            drawCircle(
+                                                color = Color.White,
+                                                radius = markerWhiteR,
+                                                center = spotCenter
+                                            )
+                                            drawCircle(
+                                                color = markerColor,
+                                                radius = markerCoreR,
+                                                center = spotCenter
+                                            )
+                                        }
+
+                                        // Center city marker
+                                        drawCircle(
+                                            color = Color.White,
+                                            radius = cityWhiteR,
+                                            center = centerOffset
+                                        )
+                                        drawCircle(
+                                            color = Color(0xFF0284C7),
+                                            radius = cityCoreR,
+                                            center = centerOffset
+                                        )
+                                    }
+                                }
                         )
-                        drawCircle(
-                            color = Color(0xFF0284C7),
-                            radius = 4.dp.toPx(),
-                            center = Offset(cx, cy)
-                        )
-                    }
 
                     // Cardinal labels (N / S / E / O)
                     CardinalBadge(text = "N", modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp))
@@ -608,11 +689,13 @@ internal fun AstroSpotMapCard(
                                     imageVector = Icons.Rounded.Navigation,
                                     contentDescription = tr("Itinéraire vers ce spot astro", "Directions to this astro spot"),
                                     tint = spotAccentReadable,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .graphicsLayer { rotationZ = activeSpot.bearingDeg.toFloat() }
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = tr("Y aller", "Go"),
+                                    text = tr("Itinéraire", "Directions"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp
@@ -713,6 +796,40 @@ private fun SpotLegendChip(color: Color, label: String) {
             softWrap = false
         )
     }
+}
+
+private fun findTopDarkSpotCandidates(
+    map: LightPollutionAtlasService.LocalLightPollutionMap,
+    maxCount: Int = 3
+): List<LightPollutionAtlasService.DarkSkySpot> {
+    val n = map.gridSize
+    if (n < 5 || map.lpiGrid.size < n * n || map.sqmGrid.size < n * n) return emptyList()
+    val denom = (n - 1).toDouble()
+    val scored = ArrayList<Pair<Double, Pair<Float, Float>>>()
+    for (row in 1 until n - 1) {
+        val yNorm = 1.0 - (row * 2.0 / denom)
+        val dyKm = yNorm * map.radiusKm
+        for (col in 1 until n - 1) {
+            val xNorm = (col * 2.0 / denom) - 1.0
+            val dxKm = xNorm * map.radiusKm
+            val distKm = hypot(dxKm, dyKm)
+            if (distKm < 3.0 || distKm > map.radiusKm) continue
+            val idx = row * n + col
+            val sqm = map.sqmGrid[idx].toDouble()
+            if (!sqm.isFinite() || sqm < map.centerSample.sqm + 0.15) continue
+            val score = sqm - (distKm / map.radiusKm) * 0.22
+            scored.add(score to ((col / denom).toFloat() to (row / denom).toFloat()))
+        }
+    }
+    scored.sortByDescending { it.first }
+    val picked = ArrayList<LightPollutionAtlasService.DarkSkySpot>(maxCount)
+    for ((_, coords) in scored) {
+        val (nx, ny) = coords
+        if (picked.any { hypot(it.normX - nx, it.normY - ny) < 0.22f }) continue
+        LightPollutionAtlasService.sampleGridPoint(map, nx, ny)?.let { picked.add(it) }
+        if (picked.size >= maxCount) break
+    }
+    return picked
 }
 
 private fun buildViirsHeatmapBitmap(map: LightPollutionAtlasService.LocalLightPollutionMap): Bitmap {

@@ -18,7 +18,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
-import okhttp3.Response
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -200,16 +199,6 @@ object MeteoFranceVigilanceService {
 
     private val FRENCH_DEPT_NAME_ENTRIES_BY_LENGTH by lazy {
         FRENCH_DEPT_NAME_TO_CODE.entries.sortedByDescending { it.key.length }
-    }
-
-    private fun readBoundedBody(response: Response, maxBytes: Long = MAX_VIGILANCE_BODY_BYTES): String? {
-        val body = response.body ?: return null
-        val contentLength = body.contentLength()
-        if (contentLength > maxBytes) return null
-        val source = body.source()
-        source.request(maxBytes + 1)
-        if (source.buffer.size > maxBytes) return null
-        return body.string()
     }
 
     private fun isFrenchGeoRegion(latitude: Double, longitude: Double): Boolean {
@@ -474,7 +463,7 @@ object MeteoFranceVigilanceService {
             val call = NetworkClient.okHttpClient.newCall(request)
             with(NetworkClient) { call.awaitResponse() }.use { response ->
                 if (!response.isSuccessful) return VigilanceFetchResult.Failure
-                val body = readBoundedBody(response) ?: return VigilanceFetchResult.Failure
+                val body = NetworkClient.readResponseBodyBounded(response, MAX_VIGILANCE_BODY_BYTES) ?: return VigilanceFetchResult.Failure
                 if (body.isBlank()) return VigilanceFetchResult.Failure
                 parseMeteoFranceOpenDataResult(body, deptCode, deptName, cityName, liveStormName)
             }
@@ -764,7 +753,7 @@ object MeteoFranceVigilanceService {
                         }
                         val call = NetworkClient.okHttpClient.newCall(reqBuilder.build())
                         val fetchedXml = with(NetworkClient) { call.awaitResponse() }.use { resp ->
-                            if (resp.isSuccessful) readBoundedBody(resp) else null
+                            if (resp.isSuccessful) NetworkClient.readResponseBodyBounded(resp, MAX_VIGILANCE_BODY_BYTES) else null
                         }
                         if (!fetchedXml.isNullOrBlank()) {
                             cachedMeteoAlarmXml = recheckNow to fetchedXml

@@ -351,6 +351,7 @@ object NetworkClient {
     private var warmedUp = false
 
     private val dnsPrewarmed = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val dnsPrewarmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * Resolves primary weather API hostnames asynchronously off the UI thread so the first TLS
@@ -358,7 +359,7 @@ object NetworkClient {
      */
     fun prewarmDnsAsync() {
         if (!dnsPrewarmed.compareAndSet(false, true)) return
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        dnsPrewarmScope.launch {
             runCatching { java.net.InetAddress.getAllByName("api.open-meteo.com") }
             runCatching { java.net.InetAddress.getAllByName("air-quality-api.open-meteo.com") }
         }

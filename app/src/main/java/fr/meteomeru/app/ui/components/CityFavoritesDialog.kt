@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -707,11 +708,11 @@ fun CityFavoritesDialog(
                                         focusManager.clearFocus()
                                         if (isAlreadyAdded) {
                                             onSelectCity(existingIndex)
-                                            onDismiss()
+                                            requestDismiss()
                                         } else {
                                             onAddCity(suggestion)
                                             searchQuery = ""
-                                            onDismiss()
+                                            requestDismiss()
                                         }
                                     }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -861,10 +862,10 @@ fun CityFavoritesDialog(
                             Spacer(modifier = Modifier.height(4.dp))
                         }
 
-                        items(
-                            items = cities.mapIndexed { idx, item -> Pair(idx, item) },
-                            key = { (_, city) -> "fav_${city.id}" }
-                        ) { (idx, city) ->
+                        itemsIndexed(
+                            items = cities,
+                            key = { _, city -> "fav_${city.id}" }
+                        ) { idx, city ->
                             val isSelected = idx == selectedCityIndex
                             val liveReport = cityReports[city.id]
                             val liveTempStr = remember(liveReport?.current?.temperature, units.temperature) {
@@ -905,7 +906,7 @@ fun CityFavoritesDialog(
                                     )
                                     .clickable {
                                         onSelectCity(idx)
-                                        onDismiss()
+                                        requestDismiss()
                                     }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                                     .testTag("city_item_${city.id}"),
@@ -1131,7 +1132,7 @@ fun CityFavoritesDialog(
                                         .border(1.dp, ext.subtleBorder, RoundedCornerShape(12.dp))
                                         .clickable {
                                             onAddCity(suggestion)
-                                            onDismiss()
+                                            requestDismiss()
                                         }
                                         .padding(horizontal = 12.dp, vertical = 9.dp)
                                         .testTag("suggestion_item_${suggestion.id}"),

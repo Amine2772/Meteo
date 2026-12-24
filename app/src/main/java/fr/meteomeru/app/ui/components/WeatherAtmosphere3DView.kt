@@ -1,5 +1,10 @@
 package fr.meteomeru.app.ui.components
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -8,10 +13,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -23,9 +30,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import kotlinx.coroutines.delay
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Full-screen cinema-grade dynamic weather atmosphere engine.
@@ -49,7 +60,10 @@ fun FullScreenWeatherAtmosphereView(
     isPaused: Boolean = false,
     modifier: Modifier = Modifier,
     currentTimeFormatted: String? = null,
-    visibilityMeters: Double = 10000.0
+    visibilityMeters: Double = 10000.0,
+    cloudCoverLow: Int? = null,
+    cloudCoverMid: Int? = null,
+    cloudCoverHigh: Int? = null
 ) {
     val isDarkTheme = LocalExtendedColors.current.isDark
     val isMotionAllowed = rememberAreAnimationsAllowed()
@@ -133,7 +147,10 @@ fun FullScreenWeatherAtmosphereView(
                 visibilityMeters = visibilityMeters,
                 skyTopColor = moonSkyColor,
                 preResolvedScene = scene,
-                isMotionAllowed = isMotionAllowed
+                isMotionAllowed = isMotionAllowed,
+                cloudCoverLow = cloudCoverLow,
+                cloudCoverMid = cloudCoverMid,
+                cloudCoverHigh = cloudCoverHigh
             )
         }
     }
@@ -177,7 +194,10 @@ fun WeatherAtmosphere3DView(
     visibilityMeters: Double = 10000.0,
     skyTopColor: Color = if (isLightTheme) Color(0xFFD5E1F2) else Color(0xFF091426),
     preResolvedScene: WeatherAtmosphereScene? = null,
-    isMotionAllowed: Boolean = rememberAreAnimationsAllowed()
+    isMotionAllowed: Boolean = rememberAreAnimationsAllowed(),
+    cloudCoverLow: Int? = null,
+    cloudCoverMid: Int? = null,
+    cloudCoverHigh: Int? = null
 ) {
     val scene = preResolvedScene ?: remember(
         weatherCode, isDay, precipitationMm, currentTimeFormatted, sunrise, sunset, visibilityMeters
@@ -214,12 +234,127 @@ fun WeatherAtmosphere3DView(
     val starfield = remember { CosmosStarfield(count = 85) }
     val lightningPool = remember { FractalLightningPool(variantCount = 8) }
     val lightningPath = remember { Path() }
+    val stormFlashState = remember { StormFlashState() }
+    val colorFilterCache = remember { AtmosphereColorFilterCache() }
 
     val agslSurface = remember { AtmosphereAgslShader.tryCreateSurface() }
     val bokehSprite = remember { createSoftBokehSprite(32) }
     val cloudPuffSprite = remember(agslSurface == null) {
         if (agslSurface == null) createSoftCloudPuffSprite(64) else null
     }
+
+    val isRobolectric = remember {
+        Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
+            Build.HARDWARE.equals("robolectric", ignoreCase = true)
+    }
+
+    // Ultra-smooth optional gyroscope micro-parallax (disabled on Robolectric, Power Save, or missing sensor).
+    // Stored in a plain non-Snapshot FloatArray(2) so sensor callbacks never wake Compose/HWUI on calm 30 fps LTPO scenes.
+    val context = LocalContext.current
+    val parallaxXY = remember { FloatArray(2) }
+    DisposableEffect(context, isPaused, isMotionAllowed, isRobolectric) {
+        if (isPaused || !isMotionAllowed || isRobolectric) {
+            parallaxXY[0] = 0f
+            parallaxXY[1] = 0f
+            return@DisposableEffect onDispose { }
+        }
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        if (sensorManager == null || rotationSensor == null) {
+            parallaxXY[0] = 0f
+            parallaxXY[1] = 0f
+            return@DisposableEffect onDispose { }
+        }
+
+        val rotMatrix = FloatArray(9)
+        val orientation = FloatArray(3)
+        var hasBaseline = false
+        var basePitch = 0f
+        var baseRoll = 0f
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                val values = event?.values ?: return
+                if (values.size < 3) return
+                SensorManager.getRotationMatrixFromVector(rotMatrix, values)
+                SensorManager.getOrientation(rotMatrix, orientation)
+                val pitch = orientation[1]
+                val roll = orientation[2]
+                if (!pitch.isFinite() || !roll.isFinite()) return
+                if (!hasBaseline) {
+                    basePitch = pitch
+                    baseRoll = roll
+                    hasBaseline = true
+                    return
+                }
+                val rawRollDelta = roll - baseRoll
+                val rawPitchDelta = pitch - basePitch
+                val wrappedRoll = atan2(sin(rawRollDelta), cos(rawRollDelta))
+                val wrappedPitch = atan2(sin(rawPitchDelta), cos(rawPitchDelta))
+                val targetX = (wrappedRoll / 0.42f).coerceIn(-1f, 1f)
+                val targetY = (wrappedPitch / 0.42f).coerceIn(-1f, 1f)
+                val alpha = 0.08f
+                parallaxXY[0] += (targetX - parallaxXY[0]) * alpha
+                parallaxXY[1] += (targetY - parallaxXY[1]) * alpha
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+
+        sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_UI)
+        onDispose {
+            sensorManager.unregisterListener(listener)
+        }
+    }
+
+    // Reactive celestial position & 3-layer shader params so Time-Travel drags update live without re-allocating
+    val celestialNormPos = remember(currentTimeFormatted, sunrise, sunset, isDay, scene) {
+        if (scene == WeatherAtmosphereScene.GOLDEN_HOUR && currentTimeFormatted.isNullOrBlank()) {
+            Offset(0.78f, 0.36f)
+        } else {
+            computeCelestialScreenPosition(
+                currentTimeFormatted = currentTimeFormatted,
+                sunrise = sunrise,
+                sunset = sunset,
+                isDay = isDay
+            )
+        }
+    }
+    val celestialNormPosState = rememberUpdatedState(celestialNormPos)
+
+    val isFreezingFog = weatherCode == 48
+    val isDenseFog = weatherCode == 45 || weatherCode == 48 ||
+        (visibilityMeters > 0.0 && visibilityMeters < 1000.0)
+    val isHeavySnow = weatherCode == 75 || weatherCode == 86 || precipitationMm >= 2.0
+    val isStormHail = weatherCode == 96 || weatherCode == 99
+    val isDenseOvercastNight = weatherCode == 3
+
+    val resolvedShaderParams = remember(
+        scene,
+        isDay,
+        isLightTheme,
+        isDenseFog,
+        isFreezingFog,
+        isDenseOvercastNight,
+        rainIntensityTier,
+        cloudCoverLow,
+        cloudCoverMid,
+        cloudCoverHigh
+    ) {
+        AtmosphereAgslShader.computeSceneShaderParams(
+            scene = scene,
+            isDay = isDay,
+            isLightTheme = isLightTheme,
+            isDenseFog = isDenseFog,
+            isFreezingFog = isFreezingFog,
+            isDenseOvercastNight = isDenseOvercastNight,
+            rainIntensityTier = rainIntensityTier,
+            cloudCoverLow = cloudCoverLow,
+            cloudCoverMid = cloudCoverMid,
+            cloudCoverHigh = cloudCoverHigh
+        )
+    }
+    val shaderParamsState = rememberUpdatedState(resolvedShaderParams)
 
     val previousSceneState = remember { mutableStateOf(scene) }
     val sceneFadeAlpha = remember { Animatable(1f) }
@@ -245,8 +380,6 @@ fun WeatherAtmosphere3DView(
 
     LaunchedEffect(scene.requiresHighFps, isPaused, isMotionAllowed) {
         if (isPaused || !isMotionAllowed) return@LaunchedEffect
-        val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
-            Build.HARDWARE.equals("robolectric", ignoreCase = true)
         val minStepNanos = if (scene.requiresHighFps) 0L else 33_000_000L
         var lastFrameNanos = 0L
         while (true) {
@@ -282,29 +415,10 @@ fun WeatherAtmosphere3DView(
                 val d = density.coerceIn(0.75f, 5.0f)
                 val strokes = AtmosphereStrokeCache(d)
 
-                val isFreezingFog = weatherCode == 48
-                val isDenseFog = weatherCode == 45 || weatherCode == 48 ||
-                    (visibilityMeters > 0.0 && visibilityMeters < 1000.0)
-                val isHeavySnow = weatherCode == 75 || weatherCode == 86 || precipitationMm >= 2.0
-                val isStormHail = weatherCode == 96 || weatherCode == 99
-                val isDenseOvercastNight = weatherCode == 3
-
-                val shaderParams = AtmosphereAgslShader.computeSceneShaderParams(
-                    scene = scene,
-                    isDay = isDay,
-                    isLightTheme = isLightTheme,
-                    isDenseFog = isDenseFog,
-                    isFreezingFog = isFreezingFog,
-                    isDenseOvercastNight = isDenseOvercastNight,
-                    rainIntensityTier = rainIntensityTier
-                )
-
-                val lightPos = when (scene) {
-                    WeatherAtmosphereScene.GOLDEN_HOUR -> Offset(width * 0.78f, height * 0.30f)
-                    WeatherAtmosphereScene.PARTLY_CLOUDY_DAY -> Offset(width * 0.78f, height * 0.24f)
-                    else -> Offset(width * 0.80f, height * 0.23f)
-                }
-                val moonCenter = Offset(width * 0.80f, height * 0.23f)
+                val shaderParams = shaderParamsState.value
+                val normPos = celestialNormPosState.value
+                val lightPos = Offset(width * normPos.x, height * normPos.y)
+                val moonCenter = if (!isDay) lightPos else Offset(width * 0.80f, height * 0.23f)
                 val moonRadiusPx = 14.5f * d
 
                 // Pre-cached feathered vertical brushes (zero hard horizontal bars!)
@@ -399,8 +513,10 @@ fun WeatherAtmosphere3DView(
                 onDrawBehind {
                     if (width <= 0f || height <= 0f) return@onDrawBehind
                     val elapsed = clockSecondsState.floatValue
+                    val px = parallaxXY[0]
+                    val py = parallaxXY[1]
                     val flashState = if (scene == WeatherAtmosphereScene.THUNDERSTORM_3D) {
-                        evaluateStormFlash(elapsed)
+                        evaluateStormFlashInto(elapsed, stormFlashState)
                     } else null
                     val flashPos = if (flashState != null) {
                         Offset(width * flashState.originXFrac, height * 0.22f)
@@ -423,6 +539,8 @@ fun WeatherAtmosphere3DView(
                             lightPos = lightPos,
                             flashPos = flashPos,
                             flashIntensity = flashState?.sheetGlow ?: 0f,
+                            parallaxX = px,
+                            parallaxY = py,
                             params = shaderParams
                         )
                     } else {
@@ -439,7 +557,10 @@ fun WeatherAtmosphere3DView(
                             bokehPool = bokehPool,
                             windSpeedKmh = windSpeedKmh,
                             params = shaderParams,
-                            flashState = flashState
+                            flashState = flashState,
+                            colorFilterCache = colorFilterCache,
+                            parallaxX = px,
+                            parallaxY = py
                         )
                     }
 
@@ -453,7 +574,9 @@ fun WeatherAtmosphere3DView(
                             bokehPool = bokehPool,
                             isGoldenHour = false,
                             isLightTheme = isLightTheme,
-                            horizonGlowBrush = null
+                            horizonGlowBrush = null,
+                            parallaxX = px,
+                            parallaxY = py
                         )
                         WeatherAtmosphereScene.GOLDEN_HOUR -> drawCinematicSunOverlay(
                             width = width,
@@ -463,7 +586,9 @@ fun WeatherAtmosphere3DView(
                             bokehPool = bokehPool,
                             isGoldenHour = true,
                             isLightTheme = isLightTheme,
-                            horizonGlowBrush = goldenHorizonBrush
+                            horizonGlowBrush = goldenHorizonBrush,
+                            parallaxX = px,
+                            parallaxY = py
                         )
                         WeatherAtmosphereScene.PARTLY_CLOUDY_DAY,
                         WeatherAtmosphereScene.OVERCAST_DAY,
@@ -542,7 +667,9 @@ fun WeatherAtmosphere3DView(
                                 moonPhaseFraction = moonPhaseFraction,
                                 isCloudyNight = false,
                                 isDenseOvercastNight = false,
-                                isLightTheme = isLightTheme
+                                isLightTheme = isLightTheme,
+                                parallaxX = px,
+                                parallaxY = py
                             )
                         }
                         WeatherAtmosphereScene.CLOUDY_NIGHT -> if (moonGlowBrush != null && moonClipPath != null) {
@@ -560,7 +687,9 @@ fun WeatherAtmosphere3DView(
                                 moonPhaseFraction = moonPhaseFraction,
                                 isCloudyNight = true,
                                 isDenseOvercastNight = isDenseOvercastNight,
-                                isLightTheme = isLightTheme
+                                isLightTheme = isLightTheme,
+                                parallaxX = px,
+                                parallaxY = py
                             )
                         }
                     }

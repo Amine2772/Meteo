@@ -190,6 +190,12 @@ internal fun LazyListScope.weatherDashboardItems(
         null
     }
 
+    val timeTravelLabel = previewSlot?.let {
+        val localizedHour = fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedHour(it.hourLabel)
+        fr.meteomeru.app.util.AppStrings.tr("Prévision $localizedHour", "Preview $localizedHour")
+    }
+    val todayForecast = report.daily.firstOrNull()
+
     if (isWideLayout) {
         // First Screen Hierarchy: Hero temperature & Smart Briefing lead immediately at the top
         item(key = "${city.id}_hero_briefing_wide", contentType = "hero_briefing_wide") {
@@ -201,14 +207,14 @@ internal fun LazyListScope.weatherDashboardItems(
                 Box(modifier = Modifier.weight(1.1f)) {
                     WeatherHeroCard(
                         current = heroConditions,
-                        todayForecast = report.daily.firstOrNull(),
+                        todayForecast = todayForecast,
                         activeSource = report.activeSource,
                         lastUpdated = report.lastUpdated,
                         effects3DEnabled = effects3DEnabled,
                         freezeHeroMotion = freezeHeroMotionProvider(),
                         city = city,
                         isGpsPermissionGranted = isGpsPermissionGranted,
-                        timeTravelLabel = previewSlot?.let { tr("Prévision ${it.hourLabel}", "Preview ${it.hourLabel}") },
+                        timeTravelLabel = timeTravelLabel,
                         onExitTimeTravel = exitTimeTravel,
                         onRefresh = onRefresh
                     )
@@ -217,10 +223,14 @@ internal fun LazyListScope.weatherDashboardItems(
                     SmartDailyBriefingCard(
                         current = report.current,
                         hourly = report.hourly,
-                        todayForecast = report.daily.firstOrNull(),
+                        todayForecast = todayForecast,
                         cityName = report.cityName,
                         uvIndex = report.airQuality.uvIndex,
-                        isFromCache = report.isFromCache
+                        isFromCache = report.isFromCache,
+                        alerts = report.alerts,
+                        minutely15Rain = report.minutely15Rain,
+                        todaySunrise = todayForecast?.sunrise,
+                        todaySunset = todayForecast?.sunset
                     )
                 }
             }
@@ -296,10 +306,14 @@ internal fun LazyListScope.weatherDashboardItems(
             SmartDailyBriefingCard(
                 current = report.current,
                 hourly = report.hourly,
-                todayForecast = report.daily.firstOrNull(),
+                todayForecast = todayForecast,
                 cityName = report.cityName,
                 uvIndex = report.airQuality.uvIndex,
-                isFromCache = report.isFromCache
+                isFromCache = report.isFromCache,
+                alerts = report.alerts,
+                minutely15Rain = report.minutely15Rain,
+                todaySunrise = todayForecast?.sunrise,
+                todaySunset = todayForecast?.sunset
             )
         }
         item(key = "${city.id}_model_selector", contentType = "model_selector") {
@@ -320,6 +334,8 @@ internal fun LazyListScope.weatherDashboardItems(
         HourlyForecastRow(
             hourly = report.hourly,
             activeTimeTravelIndex = timeTravelHourIndex,
+            sunrise = todayForecast?.sunrise,
+            sunset = todayForecast?.sunset,
             onSelectTimeTravelIndex = onSelectTimeTravelIndex,
             onInteractionActiveChange = onNestedGestureActiveChange
         )
@@ -330,6 +346,7 @@ internal fun LazyListScope.weatherDashboardItems(
         WeatherCurvesCard(
             hourly = report.hourly,
             activeSource = report.activeSource,
+            timeTravelHourIndex = timeTravelHourIndex,
             onInteractionActiveChange = onNestedGestureActiveChange
         )
     }
@@ -342,6 +359,8 @@ internal fun LazyListScope.weatherDashboardItems(
                 isActivePage = isPageSettledProvider(),
                 minutely15Rain = report.minutely15Rain,
                 currentPrecipMm = report.current.precipitation,
+                windSpeedKmh = heroConditions.windSpeed,
+                windDirectionDeg = heroConditions.windDirection,
                 onInteractionActiveChange = onNestedGestureActiveChange
             )
         }
@@ -363,18 +382,19 @@ internal fun LazyListScope.weatherDashboardItems(
         }
     }
 
-    // SECTION 2: Mobility & Wind
+    // SECTION 2: Mobility & Wind (reacts live to Time-Travel projected heroConditions)
     item(key = "${city.id}_metrics_wind", contentType = "metrics_wind") {
         MetricsWindSection(
-            current = report.current,
+            current = heroConditions,
             hourly = report.hourly,
-            activeSource = report.activeSource
+            activeSource = report.activeSource,
+            timeTravelLabel = timeTravelLabel
         )
     }
 
     item(key = "${city.id}_metrics_precip_hum", contentType = "metrics_precip_humidity_row") {
         MetricsPrecipHumidityRow(
-            current = report.current,
+            current = heroConditions,
             hourly = report.hourly,
             isLocalGpsCity = city.isGps && isGpsPermissionGranted
         )
@@ -382,9 +402,9 @@ internal fun LazyListScope.weatherDashboardItems(
 
     item(key = "${city.id}_metrics_dew_vis", contentType = "metrics_dew_visibility_row") {
         MetricsDewVisibilityRow(
-            current = report.current,
+            current = heroConditions,
             hourly = report.hourly,
-            todayForecast = report.daily.firstOrNull()
+            todayForecast = todayForecast
         )
     }
 
@@ -445,7 +465,6 @@ internal fun LazyListScope.weatherDashboardItems(
     }
 
     // SECTION 3 & 4: Adaptive Day / Night Ordering (strictly matches QuickJumpAnchorBar)
-    val todayForecast = report.daily.firstOrNull()
     if (!report.current.isDay) {
         if (modulesConfig.showAstroSpace) {
             if (isWideLayout) {
@@ -496,7 +515,7 @@ internal fun LazyListScope.weatherDashboardItems(
                     verticalAlignment = Alignment.Top
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
-                        UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = report.current.isDay)
+                        UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = heroConditions.isDay)
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         AirQualityMetricCard(airQuality = report.airQuality, onOpenAirQualityDetails = onOpenAirQuality)
@@ -505,7 +524,7 @@ internal fun LazyListScope.weatherDashboardItems(
             }
         } else {
             item(key = "${city.id}_uv_card", contentType = "uv_card") {
-                UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = report.current.isDay)
+                UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = heroConditions.isDay)
             }
             item(key = "${city.id}_aqi_card", contentType = "aqi_card") {
                 AirQualityMetricCard(airQuality = report.airQuality, onOpenAirQualityDetails = onOpenAirQuality)
@@ -532,7 +551,7 @@ internal fun LazyListScope.weatherDashboardItems(
                     verticalAlignment = Alignment.Top
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
-                        UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = report.current.isDay)
+                        UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = heroConditions.isDay)
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         AirQualityMetricCard(airQuality = report.airQuality, onOpenAirQualityDetails = onOpenAirQuality)
@@ -541,7 +560,7 @@ internal fun LazyListScope.weatherDashboardItems(
             }
         } else {
             item(key = "${city.id}_uv_card", contentType = "uv_card") {
-                UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = report.current.isDay)
+                UvIndexCard(airQuality = report.airQuality, todayForecast = todayForecast, isDay = heroConditions.isDay)
             }
             item(key = "${city.id}_aqi_card", contentType = "aqi_card") {
                 AirQualityMetricCard(airQuality = report.airQuality, onOpenAirQualityDetails = onOpenAirQuality)

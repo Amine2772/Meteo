@@ -62,12 +62,12 @@ object WeatherNotificationHelper {
             },
             NotificationChannel(
                 CHANNEL_ASTRO,
-                AppStrings.tr("Soirée Astro", "Astro Night"),
+                AppStrings.tr("Ciel clair / Fenêtre Aurore", "Clear Sky / Aurora Window"),
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = AppStrings.tr(
-                    "Alerte ciel nocturne clair favorable à l'observation des étoiles",
-                    "Clear night sky alerts favorable for stargazing"
+                    "Alerte fenêtre d'observation céleste claire et conditions d'aurores",
+                    "Clear sky stargazing window and aurora condition alerts"
                 )
             },
             NotificationChannel(

@@ -1197,6 +1197,7 @@ class WeatherRepository @JvmOverloads constructor(
         val probDewPointByTime = HashMap<String, Double>(hourlyTimes.size)
         val probVisibilityByTime = HashMap<String, Double>(hourlyTimes.size)
         val probPressureMslByTime = HashMap<String, Double>(hourlyTimes.size)
+        val probWindDirectionByTime = HashMap<String, Int>(hourlyTimes.size)
         val probTimes = probDto?.hourly?.time
         val probValues = probDto?.hourly?.precipitationProbability
         val probIsDayValues = probDto?.hourly?.isDay
@@ -1207,6 +1208,7 @@ class WeatherRepository @JvmOverloads constructor(
         val probDewPointValues = probDto?.hourly?.dewPoint
         val probVisibilityValues = probDto?.hourly?.visibility
         val probPressureMslValues = probDto?.hourly?.pressureMsl
+        val probWindDirectionValues = probDto?.hourly?.windDirection
         if (probTimes != null) {
             for (idx in probTimes.indices) {
                 val t = probTimes.getOrNull(idx) ?: continue
@@ -1219,6 +1221,7 @@ class WeatherRepository @JvmOverloads constructor(
                 probDewPointValues?.getOrNull(idx)?.let { probDewPointByTime[t] = it }
                 probVisibilityValues?.getOrNull(idx)?.let { probVisibilityByTime[t] = it }
                 probPressureMslValues?.getOrNull(idx)?.let { probPressureMslByTime[t] = it }
+                probWindDirectionValues?.getOrNull(idx)?.let { probWindDirectionByTime[t] = it }
             }
         }
 
@@ -1301,6 +1304,7 @@ class WeatherRepository @JvmOverloads constructor(
             val cloudHighVal = hourlyDto?.cloudCoverHigh?.getOrNull(i) ?: probCloudHighByTime[isoTime]
             val dewPointVal = hourlyDto?.dewPoint?.getOrNull(i) ?: probDewPointByTime[isoTime]
             val visibilityVal = hourlyDto?.visibility?.getOrNull(i) ?: probVisibilityByTime[isoTime]
+            val windDirVal = hourlyDto?.windDirection?.getOrNull(i) ?: probWindDirectionByTime[isoTime]
 
             val slot = HourlyForecast(
                 timeFormatted = isoTime,
@@ -1319,7 +1323,8 @@ class WeatherRepository @JvmOverloads constructor(
                 cloudCoverMidPercent = cloudMidVal?.coerceIn(0, 100),
                 cloudCoverHighPercent = cloudHighVal?.coerceIn(0, 100),
                 dewPoint = dewPointVal,
-                visibilityMeters = visibilityVal?.takeIf { it > 0.0 }
+                visibilityMeters = visibilityVal?.takeIf { it > 0.0 },
+                windDirection = windDirVal
             )
             if (hourlyList.size < 28) {
                 hourlyList.add(slot)
@@ -1549,7 +1554,8 @@ class WeatherRepository @JvmOverloads constructor(
                 windGusts = maxOf(first.windGusts, currentConditions.windGusts),
                 humidity = currentConditions.humidity,
                 precipitationAmount = maxOf(first.precipitationAmount, currentConditions.precipitation),
-                isDay = currentConditions.isDay
+                isDay = currentConditions.isDay,
+                windDirection = if (currentConditions.isWindDirectionAvailable) currentConditions.windDirection else first.windDirection
             )
             hourlyList[0] = syncedFirst
             if (dailyList.isNotEmpty() && dailyList[0].hourlyBreakdown.isNotEmpty() &&
