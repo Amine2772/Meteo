@@ -200,14 +200,14 @@
 <body>
   <main class="container">
     <div class="header-badges">
-      <span class="badge">Météo Méru • v3.9.1</span>
+      <span class="badge">Météo Méru • v4.1.0</span>
       <span class="badge ok">Zéro compte • Zéro pistage</span>
       <span class="badge ok">Conforme RGPD &amp; Google Play</span>
     </div>
 
     <h1>Politique de Confidentialité — Météo Méru</h1>
     <p class="meta">
-      <strong>Dernière mise à jour :</strong> 21 décembre 2026 &nbsp;•&nbsp;
+      <strong>Dernière mise à jour :</strong> 24 décembre 2026 &nbsp;•&nbsp;
       <strong>Package :</strong> <code>com.aistudio.meteomeru.vjklra</code> &nbsp;•&nbsp;
       <strong>Éditeur :</strong> Amine
     </p>
@@ -271,6 +271,12 @@
             <td><code>api.rainviewer.com</code>, <code>tilecache.rainviewer.com</code></td>
             <td>Indices de tuiles cartographiques autour de la ville affichée</td>
             <td>Flux temporel et calques radar de précipitations en direct</td>
+          </tr>
+          <tr>
+            <td><strong>EUMETSAT &amp; NASA GIBS</strong></td>
+            <td><code>view.eumetsat.int</code>, <code>gibs.earthdata.nasa.gov</code></td>
+            <td>Indices de tuiles cartographiques / emprise géographique autour de la ville affichée</td>
+            <td>Couche satellite nuages infrarouge temps réel (Meteosat en Europe/Afrique/Atlantique, MODIS ailleurs dans le monde, sans clé API)</td>
           </tr>
           <tr>
             <td><strong>Esri / ArcGIS Online</strong></td>
@@ -338,7 +344,12 @@
           <tr>
             <td><code>POST_NOTIFICATIONS</code></td>
             <td>Facultative</td>
-            <td>Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique, soir&eacute;e Astro &amp; aurores bor&eacute;ales)</td>
+            <td>Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique, soir&eacute;e Astro &amp; aurores bor&eacute;ales) et la notification discrète du lecteur audio</td>
+          </tr>
+          <tr>
+            <td><code>FOREGROUND_SERVICE</code> / <code>FOREGROUND_SERVICE_MEDIA_PLAYBACK</code></td>
+            <td>Facultative</td>
+            <td>Maintenir l'ambiance météo synthétisée en arrière-plan écran éteint uniquement si vous activez l'option « Lecture écran éteint »</td>
           </tr>
         </tbody>
       </table>
@@ -348,7 +359,7 @@
     <ul>
       <li><strong>Base locale Room SQLite &amp; caches locaux :</strong> conservent temporairement les derniers bulletins météo et tuiles de pollution lumineuse de vos villes enregistrées (jamais les coordonnées GPS) pour une consultation hors-ligne rapide. Vous pouvez purger ce cache à tout moment depuis <strong>Paramètres &rarr; Vider le cache</strong>.</li>
       <li><strong>Pr&eacute;f&eacute;rences locales (<code>SharedPreferences</code>) &amp; Sauvegarde Android (Auto Backup) :</strong> m&eacute;morise vos villes favorites non-GPS, unit&eacute;s (&deg;C/&deg;F, km/h/m/s/mph, hPa/mmHg), th&egrave;me (Clair/Sombre/Syst&egrave;me), modules du tableau de bord, mod&egrave;le actif, pr&eacute;f&eacute;rences d'alertes, ic&ocirc;ne dynamique et r&eacute;glages audio. Seuls ces r&eacute;glages non sensibles et favoris manuels peuvent &ecirc;tre inclus dans Android Auto Backup ; la base Room, les coordonn&eacute;es GPS, l'&eacute;tat WorkManager/widgets/notifications, l'ic&ocirc;ne dynamique et le cache VIIRS en sont strictement exclus.</li>
-      <li><strong>Ambiance sonore météo (DSP 4 couches) :</strong> les ambiances sonores (pluie, vent, neige, tonnerre, oiseaux) sont <strong>synthétisées procéduralement à 100 % sur l'appareil</strong>. L'application n'accède jamais au microphone et ne télécharge aucun fichier audio tiers.</li>
+      <li><strong>Ambiance sonore météo (DSP 32 kHz, 4 pistes) :</strong> les ambiances sonores (pluie, vent, neige, tonnerre, oiseaux, grillons) sont <strong>synthétisées procéduralement à 100 % sur l'appareil</strong>. L'application n'accède jamais au microphone et ne télécharge aucun fichier audio tiers.</li>
       <li><strong>Widget écran d'accueil (Jetpack Glance) &amp; Alertes locales (WorkManager) :</strong> le widget et les vérifications périodiques d'alertes s'exécutent localement pour la ville configurée et n'utilisent pas votre GPS en arrière-plan.</li>
       <li><strong>Partage de bulletin météo :</strong> la génération d'une image PNG temporaire via <code>FileProvider</code> n'est déclenchée que lorsque vous appuyez explicitement sur le bouton <strong>Partager</strong>.</li>
     </ul>

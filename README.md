@@ -1,27 +1,37 @@
 # Météo Méru
 
-Application météo Android native ultra-locale conçue pour **Méru (60110, Oise)**, le **Vexin**, la **France** et le **monde entier**, développée en **Kotlin 2.2** et **Jetpack Compose** avec un moteur graphique optimisé pour **120 Hz**.
+Application météo Android native ultra-locale conçue pour **Méru (60110, Oise)**, le **Vexin**, la **France** et le **monde entier**. Entièrement **bilingue Français / Anglais**, habillée d'un design **Liquid Glass (iOS 26)** et propulsée par **Kotlin 2.5**, **Jetpack Compose** et des shaders **AGSL 120 Hz (LTPO adaptatif)**.
 
-![Android](https://img.shields.io/badge/Android-API%2024%E2%80%9336-3DDC84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
-![Version](https://img.shields.io/badge/Version-3.9.1%20(Build%2034)-06B6D4)
-![Confidentialité](https://img.shields.io/badge/Cl%C3%A9s%20API-0%20requise-10B981)
-![Licence](https://img.shields.io/badge/Licence-MIT-blue.svg)
+[![Android](https://img.shields.io/badge/Android-API%2024%E2%80%9337%20(7.0%20%E2%86%92%2017)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
+[![Version](https://img.shields.io/badge/Version-4.1.0%20(Build%2043)-06B6D4)](https://github.com/Amine2772/Meteo/releases/latest)
+[![Langues](https://img.shields.io/badge/Langues-FR%20%2F%20EN-8B5CF6)](#fonctionnalit%C3%A9s-principales)
+[![Confidentialité](https://img.shields.io/badge/Cl%C3%A9s%20API-0%20requise-10B981)](#confidentialit%C3%A9)
+[![CI](https://github.com/Amine2772/Meteo/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Amine2772/Meteo/actions/workflows/android-ci.yml)
+[![Licence](https://img.shields.io/badge/Licence-MIT-blue.svg)](LICENSE)
+
+---
+
+## Téléchargement & Installation
+
+- **Dernière version (APK signé)** : téléchargez l'APK prêt à installer sur [GitHub Releases](https://github.com/Amine2772/Meteo/releases/latest) *(compatible Android 7.0 à Android 17)*.
+- **Mises à jour automatiques (Obtainium)** : ajoutez l'URL du dépôt `https://github.com/Amine2772/Meteo` dans **Obtainium** pour recevoir automatiquement les nouvelles versions signées.
+- **Vérification manuelle intégrée** : ouvrez *Paramètres → Vérifier les mises à jour* dans l'application.
 
 ---
 
 ## Fonctionnalités principales
 
-- **Prévisions haute précision multi-modèles & Consensus** : bascule instantanée entre **AROME HD 1.3 km / ARPEGE 10 km** (Météo-France), **Fusion Multi-Sources** et **ECMWF IFS 25 km**, avec comparateur 3 modèles côte à côte et score de consensus.
-- **Pluie dans l'heure (15 min) & Radar Pluie Plein Écran** : bandeau contextuel *nowcast* par tranches de 15 minutes et superposition **RainViewer** sur fond de carte **ArcGIS Canvas** (Dark / Light) avec vue modale plein écran, glisser illimité, pincement, double-tap, contrôle de vitesse (`1×` / `2×`) et sur-zoom précis jusqu'au niveau 11.
-- **Carrousel horaire 24h & Courbes interactives** : inspection tactile par heure (température, humidité, probabilité et cumul de pluie, rafales, pression) avec marqueur minuit (`J+1`), retour haptique et splines de Bézier.
-- **Prévisions 7 jours détaillées** : répartition Matin / Après-midi / Soir, découpage heure par heure sur 72h (J0–J+2), cumuls, rafales, éphéméride solaire, indice UV max et taux de fiabilité par modèle.
-- **Planificateur d'Activités (24h) & Garde-Robe Intelligente** : calcul automatique des meilleurs créneaux horaires pour **Course, Vélo, Séchage du linge, Jardin/Auto et Photo (Golden Hour)**, accompagné de micro-badges vestimentaires contextuels.
-- **Vigilance officielle & Santé** : alertes départementales **Météo-France / MeteoAlarm**, détection des tempêtes nommées, qualité de l'air européenne (**EAQI**) et pollens **Copernicus CAMS** (6 taxons, indice RAEP).
-- **Mobilité, Habitat & Micro-climat** : conseils vélo/route, conseiller d'aération VMC (humidité absolue en g/m³), alerte fenêtres de toit, état des sentiers forestiers et détection d'inversion thermique dans la cuvette de l'Esches.
-- **Astronomie, Espace & Climat** : trajectoire solaire, Lune 3D procédurale, frise de vraie nuit noire, classe de Bortle et carte interactive **Spot Astro** (VIIRS mondial 15–50 km avec détection du meilleur ciel noir et itinéraire), météo spatiale **NOAA SWPC** (indice Kp, alertes **Nuit Astro & Aurores** automatiques) et archives climatiques **ERA5 (1991–2020)**.
-- **Immersion, Personnalisation & Partage Studio** : tableau de bord modulable par carte, onglets villes avec températures en direct et rafraîchissement global des favoris, atmosphère 3D adaptative, synthétiseur d'ambiance sonore **DSP 4 couches** 100 % local, icône d'application dynamique, widget **Jetpack Glance** adaptatif (2×2 / 4×2 / 4×3) sur la ville de votre choix, alertes locales **WorkManager** et partage d'image PNG enrichie (qualité de l'air + prévisions 6h).
+- **Design Liquid Glass (iOS 26) & Ergonomie** : sélecteurs tactiles glissables à effet verre liquide (`LiquidGlassSelector`), physique ressorts (`IosMotion`), modales fluides, thème clair/sombre/système, **100 % bilingue Français / Anglais** avec assistant de bienvenue au premier lancement.
+- **Voyage dans le Temps Live (24h)** : curseur tactile temporel synchronisé en direct avec le ciel 3D, les températures, l'orientation et la force du vent, les courbes interactives et l'aperçu sonore DSP.
+- **Atmosphère 3D AGSL & Météo physique** : ciel procédural GPU (Android 13+) avec positions astronomiques réelles du Soleil et de la Lune, 3 étages nuageux (`bas / moyen / élevé`), précipitations, éclairs synchronisés, micro-parallaxe gyroscope et cadence **LTPO adaptative (30 / 120 Hz)** avec mise en pause automatique hors écran.
+- **Radar Pluie Hybride & Satellite IR animé** : bascule `Pluie ↔ Hybride ↔ Satellite`, superposition **RainViewer** + boucle satellite infrarouge 6 tranches **EUMETSAT Meteosat (10.8 µm)** (fallback mondial **NASA GIBS MODIS**) sur fond **ArcGIS Canvas**, sonde d'arrivée de la pluie (*nowcast* 15 min), anneaux de distance `10 / 25 / 50 km`, vecteur vent, plein écran, pincement et sur-zoom.
+- **Prévisions multi-modèles & Indice de Confiance** : **AROME HD 1.3 km / ARPEGE 10 km** (Météo-France), **Fusion Multi-Sources** et **ECMWF IFS 25 km**, comparateur 3 modèles côte à côte, badge de confiance consensus, briefing contextuel intelligent et prévisions 7 jours détaillées (découpage horaire 72h).
+- **Audio DSP Pro 32 kHz (100 % synthétisé localement)** : moteur procédural sans aucun fichier audio ni micro (gouttes Minnaert, grêle, tonnerre stéréo 2 phases synchronisé aux éclairs AGSL, chants d'oiseaux et grillons, réflexions précoces), **3 modes acoustiques** (`Extérieur ↔ Fenêtre ↔ Intérieur`), **Mixage avec votre musique** (ne coupe pas Spotify/YouTube), **Minuterie sommeil** (`15 / 30 / 60 min` avec fondu 2 min), **lecture écran éteint** optionnelle (`ForegroundService`) et **mini-mixeur 4 pistes**.
+- **Astronomie 21h–05h, Espace & Climat** : frise de fenêtre nocturne 21h–05h, Lune 3D procédurale, indice Bortle / SQM **World Atlas VIIRS**, carte interactive des spots sombres cliquables avec itinéraire Maps, météo spatiale **NOAA SWPC** (Kp & alertes Ciel Clair / Aurores) et archives climatiques **ERA5 (1991–2020)**.
+- **Vigilance officielle, Santé & Mobilité** : alertes départementales **Météo-France / OpenDataSoft / MeteoAlarm** (parser CAP), qualité de l'air **EAQI** & pollens **Copernicus CAMS** (6 taxons), planificateur d'activités 24h, garde-robe alignée sur le ressenti, conseils vélo/route, VMC (humidité absolue g/m³), sentiers et inversion thermique.
+- **Widget Glance v2, Alertes & Partage Studio** : widget **Jetpack Glance** adaptatif (2×2 / 4×2 / 4×3) bilingue instantané avec barre de pluie 2h, alertes locales **WorkManager**, icône dynamique et partage de carte PNG enrichie.
 
 ---
 
@@ -30,20 +40,24 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 | Service | Usage dans l'application |
 | :--- | :--- |
 | **Open-Meteo** | Prévisions Météo-France (AROME HD / ARPEGE), ECMWF IFS, Qualité de l'air & pollens CAMS, Archives ERA5, Géocodage mondial |
-| **Météo-France / OpenDataSoft / MeteoAlarm** | Vigilance météorologique officielle par département et bulletins tempêtes/orages |
+| **Météo-France / OpenDataSoft / MeteoAlarm** | Vigilance météorologique officielle par département et bulletins tempêtes/orages (CAP) |
 | **RainViewer** | Flux temporel et tuiles radar de précipitations en direct |
+| **EUMETSAT Meteosat IR (`view.eumetsat.int`)** | Boucle satellite infrarouge 10.8 µm animée en 6 tranches (Europe, Afrique, Atlantique) |
+| **NASA GIBS MODIS (`gibs.earthdata.nasa.gov`)** | Couche satellite nuages mondiale en secours hors couverture Meteosat |
 | **Esri / ArcGIS Online** | Fonds de carte publics *Dark/Light Gray Canvas* et calques d'étiquettes géographiques |
 | **API Géo (`geo.api.gouv.fr`)** | Recherche instantanée et géocodage inverse arrondi des communes françaises |
 | **NOAA SWPC** | Indice géomagnétique planétaire Kp et vitesse du vent solaire |
 | **World Atlas VIIRS (`djlorenz.github.io`)** | Luminosité artificielle du ciel nocturne (SQM & équivalent Bortle indicatif) |
+| **GitHub Releases (`api.github.com`)** | Vérification manuelle optionnelle d'une nouvelle version APK depuis les paramètres |
 
 ---
 
-## Architecture & Performances
+## Architecture & Stack Technique
 
-- **UI 100 % Jetpack Compose (Material 3)** : thème clair / sombre adaptatif, physiques ressorts inspirées iOS (`IosMotion`), `Modifier.drawWithCache` et rendu GPU (`graphicsLayer`) sans allocations parasites.
-- **Résilience hors-ligne** : cache local **Room SQLite** isolé par ville et modèle avec politique *Stale-While-Revalidate* (10 min) et déduplication des requêtes réseau concurrentes.
-- **Réseau optimisé** : **OkHttp 5** (HTTP/2) + **Retrofit 3** + **Moshi Codegen**, avec cache mémoire borné pour les tuiles radar, l'atlas VIIRS et les icônes vectorielles.
+- **Langage & Build** : **Kotlin 2.5.0**, **AGP 9.5.3**, **Gradle 9.9.4**, **KSP 2.3.16**, **Compile SDK 37.1 (Android 17)**, **Target SDK 36**, **Min SDK 24 (Android 7.0)**.
+- **UI 100 % Jetpack Compose** : **Compose BOM 2026.12.00** (Compose `1.13.1`, Material 3 `1.5.0`), shaders **AGSL**, physiques ressorts iOS (`IosMotion`), `Modifier.drawWithCache` et rendu GPU (`graphicsLayer`) sans allocations parasites.
+- **Données, Réseau & Hors-ligne** : **Room SQLite** (cache *Stale-While-Revalidate* isolé par ville et modèle avec déduplication des requêtes), **OkHttp 5.5.1** (HTTP/2) + **Retrofit 3.0.0** + **Moshi Codegen**, **Jetpack Glance** et **WorkManager 2.12.0**.
+- **Qualité & CI** : pipeline GitHub Actions automatisé exécutant `testDebugUnitTest`, `lintVitalRelease`, minification **R8** et vérification de signature `apksigner` à chaque build.
 
 ---
 
@@ -60,24 +74,24 @@ Météo Méru est **100 % gratuite et sans publicité** : **sans création de co
 
 ```text
 Meteo/
-├── app/                     # Module Android principal (Kotlin, Compose, Room, Glance, WorkManager)
-│   ├── src/main/            # Code source, ressources, AndroidManifest.xml
-│   ├── src/test/            # Tests unitaires JVM & Robolectric
-│   └── src/androidTest/     # Tests instrumentés Android
-├── gradle/                  # Version catalog (libs.versions.toml) & Gradle Wrapper
-├── public/assets/aistudio/  # Ressources de synchronisation Google AI Studio
-├── PRIVACY_POLICY.md        # Politique de confidentialité (Markdown)
-├── privacy-policy.html      # Politique de confidentialité (HTML prêt pour GitHub Pages / Play Store)
-├── metadata.json            # Métadonnées du projet
-├── .env.example             # Exemple de configuration locale (aucune clé obligatoire)
-└── build.gradle.kts         # Configuration Gradle racine
+├── app/                         # Module Android principal (Kotlin, Compose, Room, Glance, WorkManager)
+│   ├── src/main/java/.../       # Architecture modulaire : audio/, data/, ui/components/{radar,astro,atmosphere}, widget/, worker/
+│   ├── src/test/                # Tests unitaires JVM & Robolectric
+│   └── src/androidTest/         # Tests instrumentés Android
+├── gradle/                      # Version catalog (libs.versions.toml) & Gradle Wrapper
+├── .github/workflows/           # Pipelines CI/CD Android (tests, lint, R8, release signée)
+├── PRIVACY_POLICY.md            # Politique de confidentialité (Markdown)
+├── privacy-policy.html          # Politique de confidentialité (HTML prêt pour GitHub Pages / Play Store)
+├── metadata.json                # Métadonnées du projet
+├── .env.example                 # Exemple de configuration locale (aucune clé obligatoire)
+└── build.gradle.kts             # Configuration Gradle racine
 ```
 
 ---
 
 ## Compilation & Tests locaux
 
-Prérequis : **JDK 17+** et **Android SDK (API 36)**.
+Prérequis : **JDK 21** et **Android SDK (API 37.1)**.
 
 ```bash
 # Compiler l'APK de débogage

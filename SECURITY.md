@@ -10,8 +10,8 @@ Seule la branche courante publiée est maintenue avec des correctifs de sécurit
 
 | Version | Prise en charge |
 | :--- | :---: |
-| `3.9.x` | ✅ Oui |
-| `< 3.9.0` | ❌ Non |
+| `4.1.x` | ✅ Oui |
+| `< 4.1.0` | ❌ Non |
 
 ---
 
@@ -26,7 +26,7 @@ Si vous découvrez une faille de sécurité, une fuite potentielle de données o
 
 Merci d'inclure autant de détails que possible pour faciliter la reproduction et la correction :
 
-- Version de l'application concernée (ex. `3.9.1`) et version d'Android ;
+- Version de l'application concernée (ex. `4.1.0`) et version d'Android ;
 - Composant ou fichier source concerné ;
 - Étapes de reproduction ou preuve de concept ;
 - Impact potentiel évalué.
@@ -44,7 +44,7 @@ Merci d'inclure autant de détails que possible pour faciliter la reproduction e
 
 Les zones considérées comme sensibles dans ce projet incluent notamment :
 
-- Chiffrement strict HTTPS/TLS et validation des hôtes/URLs distantes (`Open-Meteo`, `MeteoAlarm`/`OpenDataSoft`, `RainViewer`, `Esri`, `API Géo`, `NOAA SWPC`, `World Atlas VIIRS`) ;
-- Gestion des permissions Android (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` au premier plan uniquement, `POST_NOTIFICATIONS`) ;
+- Chiffrement strict HTTPS/TLS et validation des hôtes/URLs distantes (`Open-Meteo`, `MeteoAlarm`/`OpenDataSoft`, `RainViewer`, `EUMETSAT`, `NASA GIBS`, `Esri`, `API Géo`, `NOAA SWPC`, `World Atlas VIIRS`, `GitHub Releases`) ;
+- Gestion des permissions Android (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` au premier plan uniquement, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` optionnel écran éteint) ;
 - Stockage local (Room SQLite, `SharedPreferences`, règles `backup_rules.xml` / `data_extraction_rules.xml`, `FileProvider`) et absence de persistance GPS ;
 - Validation et bornage des entrées réseau (JSON, XML, GZIP, images/tuiles PNG) contre le déni de service ou les dépassements mémoire.
