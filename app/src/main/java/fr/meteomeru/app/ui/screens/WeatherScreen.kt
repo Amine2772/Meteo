@@ -1074,6 +1074,14 @@ fun WeatherScreen(
                             val onPageRetry = remember(viewModel, pageCity) {
                                 { viewModel.loadWeatherForCity(pageCity, forceRefresh = true) }
                             }
+                            val isActivePage = pageCity.id == settledCity.id
+                            val onSelectTimeTravelCallback = remember(pageCity.id, isActivePage) {
+                                { idx: Int? ->
+                                    if (isActivePage) {
+                                        timeTravelHourIndex = idx
+                                    }
+                                }
+                            }
                             val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
                             LazyColumn(
@@ -1117,14 +1125,6 @@ fun WeatherScreen(
                                         }
                                     }
 
-                                    val isActivePage = pageCity.id == settledCity.id
-                                    val onSelectTimeTravelCallback = remember(pageCity.id, isActivePage) {
-                                        { idx: Int? ->
-                                            if (isActivePage) {
-                                                timeTravelHourIndex = idx
-                                            }
-                                        }
-                                    }
                                     weatherDashboardItems(
                                         city = pageCity,
                                         report = pageReport,

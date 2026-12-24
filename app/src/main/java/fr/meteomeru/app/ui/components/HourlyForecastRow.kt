@@ -69,6 +69,7 @@ import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.roundToInt
 import kotlin.math.round
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign

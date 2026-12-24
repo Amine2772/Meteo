@@ -434,7 +434,7 @@ fun WeatherAtmosphere3DView(
                             sunCoronaBrush = sunCoronaBrush,
                             fogOrbBrush = fogOrbBrush,
                             fogBankBrush = fogBankBrush,
-                            cloudPuffSprite = cloudPuffSprite,
+                            cloudPuffSprite = cloudPuffSprite ?: bokehSprite,
                             clouds = cloudPool,
                             bokehPool = bokehPool,
                             windSpeedKmh = windSpeedKmh,

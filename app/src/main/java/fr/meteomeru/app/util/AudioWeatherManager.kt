@@ -766,10 +766,9 @@ object AudioWeatherManager {
                     val resolvedType = WeatherAmbianceType.resolveForWeather(
                         weatherCode = snap.weatherCode,
                         isDay = snap.isDay,
-                        windSpeedKmh = snap.windSpeedKmh,
                         precipitationMm = snap.precipitationMm,
-                        temperatureC = snap.temperatureC,
-                        cloudCover = snap.cloudCover
+                        windSpeedKmh = snap.windSpeedKmh,
+                        windGustsKmh = snap.windGustsKmh
                     )
                     if (KEY_MANUAL_AMBIANCE !in dirtySnapshot) {
                         _activeAmbianceFlow.value = resolvedType
