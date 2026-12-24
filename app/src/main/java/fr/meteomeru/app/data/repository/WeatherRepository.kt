@@ -29,6 +29,7 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.ln
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /**
  * Coalesces concurrent identical in-flight coroutine requests by key (`cityId_sourceId`)
