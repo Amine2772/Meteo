@@ -155,12 +155,21 @@ class WeatherAlertWorker(
                 WeatherNotificationPrefs.resetVigilanceLevelIfCalm(ctx, anchorCity.id)
             }
 
+            val effectiveVigilanceOrdinal = if (
+                report.officialVigilance == VigilanceLevel.ORANGE ||
+                report.officialVigilance == VigilanceLevel.ROUGE
+            ) {
+                report.officialVigilance.ordinal
+            } else {
+                report.generalVigilance.ordinal
+            }
+
             triggers.forEach { trigger ->
                 val canFire = if (trigger.type == AlertTriggerType.VIGILANCE) {
                     WeatherNotificationPrefs.canNotifyVigilance(
                         context = ctx,
                         cityId = anchorCity.id,
-                        levelOrdinal = report.generalVigilance.ordinal,
+                        levelOrdinal = effectiveVigilanceOrdinal,
                         cooldownMs = trigger.type.cooldownMs
                     )
                 } else {
@@ -194,7 +203,7 @@ class WeatherAlertWorker(
                             WeatherNotificationPrefs.markVigilanceNotified(
                                 context = ctx,
                                 cityId = anchorCity.id,
-                                levelOrdinal = report.generalVigilance.ordinal
+                                levelOrdinal = effectiveVigilanceOrdinal
                             )
                         } else {
                             WeatherNotificationPrefs.markNotified(ctx, "${trigger.type.key}_${anchorCity.id}")
@@ -233,7 +242,17 @@ class WeatherAlertWorker(
             val isOfficialVig = report.officialVigilance == VigilanceLevel.ORANGE || report.officialVigilance == VigilanceLevel.ROUGE
             val isAnySevere = isOfficialVig || report.generalVigilance == VigilanceLevel.ORANGE || report.generalVigilance == VigilanceLevel.ROUGE
             if (enableVigilance && isAnySevere) {
-                val topAlert = report.alerts.firstOrNull()
+                val officialAlerts = report.alerts.filter {
+                    it.sourceLabel.contains("Météo-France", ignoreCase = true)
+                }
+                val topAlert = if (isOfficialVig) {
+                    officialAlerts.firstOrNull { it.level == report.officialVigilance }
+                        ?: officialAlerts.firstOrNull()
+                        ?: report.alerts.firstOrNull()
+                } else {
+                    report.alerts.firstOrNull { it.level == report.generalVigilance }
+                        ?: report.alerts.firstOrNull()
+                }
                 val title = if (isOfficialVig) {
                     "${report.officialVigilance.localizedShortTitle()} • ${report.department}"
                 } else {

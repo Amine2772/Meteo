@@ -474,6 +474,57 @@ object MeteoFranceVigilanceService {
         }
     }
 
+    private const val MAX_OPENDATA_PRODUCT_AGE_MS = 48L * 60L * 60L * 1000L // 48 hours
+
+    private fun isOpenDataSoftPayloadStale(
+        records: org.json.JSONArray,
+        deptCode: String,
+        nowMillis: Long
+    ): Boolean {
+        val coastalDomain = "${deptCode}10"
+        var matchingCount = 0
+        var withEndTimeCount = 0
+        var expiredCount = 0
+        var withProductTimeCount = 0
+        var freshProductTimeCount = 0
+
+        for (i in 0 until records.length()) {
+            val rec = records.optJSONObject(i) ?: continue
+            val domain = rec.optString("domain_id")
+            if (!domain.equals(deptCode, ignoreCase = true) && !domain.equals(coastalDomain, ignoreCase = true)) {
+                continue
+            }
+            matchingCount++
+
+            val productIso = if (rec.isNull("product_datetime")) null else {
+                rec.optString("product_datetime", "").takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+            }
+            val productMs = parseIsoTimestampToEpochMillis(productIso)
+            if (productMs != null) {
+                withProductTimeCount++
+                if (nowMillis - productMs <= MAX_OPENDATA_PRODUCT_AGE_MS) {
+                    freshProductTimeCount++
+                }
+            }
+
+            val endIso = if (rec.isNull("end_time")) null else {
+                rec.optString("end_time", "").takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+            }
+            val endMs = parseIsoTimestampToEpochMillis(endIso)
+            if (endMs != null) {
+                withEndTimeCount++
+                if (endMs < nowMillis) {
+                    expiredCount++
+                }
+            }
+        }
+
+        if (matchingCount == 0) return false
+        val allProductTimesStale = withProductTimeCount > 0 && freshProductTimeCount == 0
+        val allEndTimesExpired = withEndTimeCount > 0 && expiredCount == withEndTimeCount
+        return allProductTimesStale || allEndTimesExpired
+    }
+
     private fun parseMeteoFranceOpenDataResult(
         jsonStr: String,
         deptCode: String,
@@ -484,7 +535,11 @@ object MeteoFranceVigilanceService {
     ): VigilanceFetchResult {
         return try {
             val root = JSONObject(jsonStr)
-            if (root.has("error_code") || root.optJSONArray("results") == null) {
+            val records = if (root.has("error_code")) null else root.optJSONArray("results")
+            if (records == null) {
+                return VigilanceFetchResult.Failure
+            }
+            if (isOpenDataSoftPayloadStale(records, deptCode, nowMillis)) {
                 return VigilanceFetchResult.Failure
             }
             VigilanceFetchResult.Success(
@@ -857,7 +912,7 @@ object MeteoFranceVigilanceService {
                                     "onset", "effective" -> if (onsetIsoBuf.isEmpty()) onsetIsoBuf.append(text)
                                     "expires" -> expiresIsoBuf.append(text)
                                     "status" -> statusBuf.append(text)
-                                    "msgtype" -> msgTypeBuf.append(text)
+                                    "msgtype", "message_type" -> msgTypeBuf.append(text)
                                     "valuename" -> paramNameBuf.append(text)
                                     "value" -> paramValueBuf.append(text)
                                 }

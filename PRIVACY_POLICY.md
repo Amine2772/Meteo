@@ -1,7 +1,7 @@
 # Politique de Confidentialité — Météo Méru
 
-- **Dernière mise à jour :** 21 décembre 2026
-- **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v3.9.1)
+- **Dernière mise à jour :** 24 décembre 2026
+- **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v4.0.1)
 - **Éditeur / Développeur :** Amine
 - **Contact :** [amineaboudrar48@gmail.com](mailto:amineaboudrar48@gmail.com)
 
@@ -41,6 +41,7 @@ Pour afficher des bulletins météorologiques scientifiques et un radar en direc
 | **Open-Meteo** | `api.open-meteo.com`, `air-quality-api.open-meteo.com`, `archive-api.open-meteo.com`, `geocoding-api.open-meteo.com` | Coordonnées de la ville consultée ou terme de recherche | Prévisions AROME HD / ARPEGE (Météo-France), ECMWF IFS, qualité de l'air & pollens Copernicus CAMS, archives ERA5, recherche mondiale |
 | **Météo-France / OpenDataSoft / MeteoAlarm** | `public.opendatasoft.com`, `feeds.meteoalarm.org` | Aucune donnée personnelle (code département uniquement / flux publics) | Alertes officielles de vigilance météorologique et bulletins tempêtes/orages |
 | **RainViewer** | `api.rainviewer.com`, `tilecache.rainviewer.com` | Indices de tuiles cartographiques autour de la ville affichée | Flux temporel et calques radar de précipitations en direct |
+| **EUMETSAT & NASA GIBS** | `view.eumetsat.int`, `gibs.earthdata.nasa.gov` | Indices de tuiles cartographiques / emprise géographique autour de la ville affichée | Couche satellite nuages infrarouge temps réel (Meteosat en Europe/Afrique/Atlantique, MODIS ailleurs dans le monde, sans clé API) |
 | **Esri / ArcGIS Online** | `services.arcgisonline.com` | Indices de tuiles cartographiques autour de la ville affichée | Fonds de carte *Dark/Light Gray Canvas* et noms de villes (sans clé API) |
 | **API Géo (Gouvernement Français)** | `geo.api.gouv.fr` | Nom de commune, code postal ou coordonnées GPS arrondies (~110 m) pour le géocodage inverse en France | Recherche et identification des 35 000 communes françaises |
 | **NOAA SWPC** | `services.swpc.noaa.gov` | Aucune coordonnée personnelle (flux global planétaire) | Indice géomagnétique planétaire Kp et vitesse du vent solaire |

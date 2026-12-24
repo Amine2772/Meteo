@@ -244,8 +244,8 @@ fun SunCyclesAndMoonCard(
             ) {
                 Text(
                     text = tr(
-                        "🔭 Easter Egg : La Lune s'éloigne de nous de 3,8 cm par an ! Mais elle illumine toujours fidèlement le ciel de ${city.name} 🌙✨",
-                        "🔭 Easter Egg: The Moon drifts 3.8 cm away from Earth every year! Yet it still lights up the sky over ${city.name} 🌙✨"
+                        "🔭 Easter Egg : La Lune s'éloigne de nous de 3,8 cm par an ! Mais elle illumine toujours fidèlement le ciel de ${city.localizedDisplayName()} 🌙✨",
+                        "🔭 Easter Egg: The Moon drifts 3.8 cm away from Earth every year! Yet it still lights up the sky over ${city.localizedDisplayName()} 🌙✨"
                     ),
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 11.5.sp,

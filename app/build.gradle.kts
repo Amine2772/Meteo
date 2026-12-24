@@ -12,8 +12,8 @@ android {
     applicationId = "com.aistudio.meteomeru.vjklra"
     minSdk = 24
     targetSdk = 36
-    versionCode = 39
-    versionName = "4.0.0"
+    versionCode = 40
+    versionName = "4.0.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

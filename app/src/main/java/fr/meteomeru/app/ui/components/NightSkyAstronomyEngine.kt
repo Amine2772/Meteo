@@ -113,7 +113,8 @@ data class HourlyNightWindowScore(
     val isMoonUp: Boolean,
     val dewSpreadC: Double?,
     val isDewRisk: Boolean,
-    val isBestHour: Boolean = false
+    val isBestHour: Boolean = false,
+    val hasForecastData: Boolean = true
 )
 
 @Immutable
@@ -291,8 +292,14 @@ object NightSkyAstronomyEngine {
 
         val (ra, dec) = eclipticToEquatorial(lonDeg, latDeg, t)
         val (geoAlt, az) = equatorialToHorizontal(ra, dec, latitude, longitude, jd)
-        // Topocentric parallax (-0.9507° * cos(alt)) + standard horizon refraction/semi-diameter (+0.83°)
-        val apparentAlt = geoAlt - 0.9507 * cos(geoAlt.coerceAtLeast(0.0) * DEG2RAD) + 0.83
+        // Topocentric parallax (-0.9507° * cos(alt)) + altitude-scaled atmospheric refraction (0.58° horizon -> 0° zenith) + lunar semi-diameter (+0.26°)
+        val altClamped = geoAlt.coerceAtLeast(0.0)
+        val refractionDeg = if (altClamped >= 89.5) {
+            0.0
+        } else {
+            (0.017 / tan((altClamped + 10.3 / (altClamped + 5.11)) * DEG2RAD)).coerceIn(0.0, 0.58)
+        }
+        val apparentAlt = geoAlt - 0.9507 * cos(altClamped * DEG2RAD) + refractionDeg + 0.26
         return apparentAlt to az
     }
 
@@ -1553,16 +1560,40 @@ object NightSkyAstronomyEngine {
                 val isMoonUp = moonAlt > 0.0 && moonIlluminationPct > 12
 
                 val slot = hourSlotByHourOfDay[h]
-                val effectiveCloud = slot?.let { effectiveSlotOpacity(it) } ?: 50
-                val low = slot?.cloudCoverLowPercent
-                val mid = slot?.cloudCoverMidPercent
-                val high = slot?.cloudCoverHighPercent
-                val dewSpread = slot?.let {
-                    val td = it.dewPoint ?: magnusDewPointC(it.temperature, it.humidity)
-                    (it.temperature - td).coerceAtLeast(0.0)
+                val hLabel = if (AppStrings.isEn) {
+                    String.format(AppStrings.locale, "%02d", h)
+                } else {
+                    String.format(AppStrings.locale, "%02dh", h)
                 }
-                val isDewRisk = slot != null && ((dewSpread ?: 99.0) <= 2.5 || slot.humidity >= 85)
-                val isPrecip = slot != null && (slot.precipitationProbability >= 35 || slot.precipitationAmount >= 0.1)
+                if (slot == null) {
+                    tempScores.add(
+                        HourlyNightWindowScore(
+                            hourLabel = hLabel,
+                            hourOfDay = h,
+                            score = 0.0,
+                            cloudLowPct = null,
+                            cloudMidPct = null,
+                            cloudHighPct = null,
+                            effectiveCloudPct = 0,
+                            isMoonUp = isMoonUp,
+                            dewSpreadC = null,
+                            isDewRisk = false,
+                            isBestHour = false,
+                            hasForecastData = false
+                        )
+                    )
+                    continue
+                }
+                val effectiveCloud = effectiveSlotOpacity(slot)
+                val low = slot.cloudCoverLowPercent
+                val mid = slot.cloudCoverMidPercent
+                val high = slot.cloudCoverHighPercent
+                val dewSpread = run {
+                    val td = slot.dewPoint ?: magnusDewPointC(slot.temperature, slot.humidity)
+                    (slot.temperature - td).coerceAtLeast(0.0)
+                }
+                val isDewRisk = (dewSpread <= 2.5 || slot.humidity >= 85)
+                val isPrecip = (slot.precipitationProbability >= 35 || slot.precipitationAmount >= 0.1)
 
                 var s = when {
                     effectiveCloud <= 10 -> 9.6
@@ -1582,7 +1613,7 @@ object NightSkyAstronomyEngine {
                         else -> 0.5
                     }
                 }
-                if (isDewRisk) s -= 0.9 else if (dewSpread != null && dewSpread >= 4.0) s += 0.2
+                if (isDewRisk) s -= 0.9 else if (dewSpread >= 4.0) s += 0.2
                 when {
                     sunAlt > 0.0 -> s = minOf(s, 1.0) // Full daylight: impossible to stargaze
                     sunAlt > -6.0 -> s = minOf(s, 2.5) // Civil twilight: only brightest stars/planets
@@ -1591,11 +1622,6 @@ object NightSkyAstronomyEngine {
                 }
 
                 val clamped = (round(s.coerceIn(0.5, 9.9) * 10.0) / 10.0)
-                val hLabel = if (AppStrings.isEn) {
-                    String.format(AppStrings.locale, "%02d", h)
-                } else {
-                    String.format(AppStrings.locale, "%02dh", h)
-                }
                 tempScores.add(
                     HourlyNightWindowScore(
                         hourLabel = hLabel,
@@ -1608,14 +1634,15 @@ object NightSkyAstronomyEngine {
                         isMoonUp = isMoonUp,
                         dewSpreadC = dewSpread,
                         isDewRisk = isDewRisk,
-                        isBestHour = false
+                        isBestHour = false,
+                        hasForecastData = true
                     )
                 )
             }
 
-            val bestScore = tempScores.maxOfOrNull { it.score } ?: 0.0
+            val bestScore = tempScores.filter { it.hasForecastData }.maxOfOrNull { it.score } ?: 0.0
             val finalList = tempScores.map { item ->
-                item.copy(isBestHour = bestScore >= 4.0 && item.score >= bestScore - 0.25)
+                item.copy(isBestHour = item.hasForecastData && bestScore >= 4.0 && item.score >= bestScore - 0.25)
             }
             val bestItems = finalList.filter { it.isBestHour }
             val summary = when {

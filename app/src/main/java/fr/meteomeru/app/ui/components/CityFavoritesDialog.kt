@@ -726,7 +726,7 @@ fun CityFavoritesDialog(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
-                                            text = suggestion.name,
+                                            text = suggestion.localizedDisplayName(),
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
@@ -1039,7 +1039,7 @@ fun CityFavoritesDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.KeyboardArrowUp,
-                                                contentDescription = tr("Monter ${city.name}", "Move ${city.name} up"),
+                                                contentDescription = tr("Monter ${city.localizedDisplayName()}", "Move ${city.localizedDisplayName()} up"),
                                                 tint = if (canMoveUp) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1059,7 +1059,7 @@ fun CityFavoritesDialog(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                                                contentDescription = tr("Descendre ${city.name}", "Move ${city.name} down"),
+                                                contentDescription = tr("Descendre ${city.localizedDisplayName()}", "Move ${city.localizedDisplayName()} down"),
                                                 tint = if (canMoveDown) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1145,7 +1145,7 @@ fun CityFavoritesDialog(
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
-                                                text = suggestion.name,
+                                                text = suggestion.localizedDisplayName(),
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,

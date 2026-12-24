@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "4.0.1",
+            buildNumber = 40,
+            releaseDate = "24 Décembre 2026",
+            releaseDateEn = "December 24, 2026",
+            title = "Audit Complet v4.0.1 : Alertes Fiables, Batterie, i18n & Accessibilité",
+            titleEn = "Full Audit v4.0.1: Reliable Alerts, Battery, i18n & Accessibility",
+            isMajor = false,
+            changes = listOf(
+                "🔴 [ALERTES & DONNÉES] Rejet d'un flux OpenDataSoft périmé (zéro faux Vert en cache), prise en charge de <cap:message_type> Cancel/Error, garde modèle Room au démarrage, runSuspendCatching, alignement ERA5 aujourd'hui et PoP ECMWF réactivée.",
+                "⚡ [BATTERIE, GPU & SATELLITE] Pause lifecycle (ON_START/ON_STOP) du gyroscope et des boucles visuelles, décodage RGB_565 (-50 % RAM) + disque circulaire EUMETSAT et court-circuits AGSL/radar.",
+                "🌍 [i18n, A11Y & RGPD] Heures localisées (EN/FR) et noms de villes sur toute l'interface, carte VIIRS accessible TalkBack, cibles tactiles agrandies, onboarding adaptatif et politique de confidentialité v4.0.1 synchronisée (EUMETSAT & NASA GIBS)."
+            ),
+            changesEn = listOf(
+                "🔴 [ALERTS & DATA] Reject stale OpenDataSoft payloads (no false-Green cache poisoning), parse <cap:message_type> Cancel/Error, fix Room cold-start source mismatch, runSuspendCatching, ERA5 today-date alignment, and re-enabled ECMWF PoP.",
+                "⚡ [BATTERY, GPU & SATELLITE] Lifecycle-gated (ON_START/ON_STOP) gyroscope & background animation loops, EUMETSAT RGB_565 decoding (-50% RAM) + circular disk coverage, and AGSL/radar short-circuits.",
+                "🌍 [i18n, A11Y & GDPR] Localized hours (EN/FR) and city names across all surfaces, TalkBack semantics on VIIRS spot map, larger touch targets, responsive onboarding bars, and synced v4.0.1 privacy policy (EUMETSAT & NASA GIBS)."
+            )
+        ),
+        VersionRelease(
             version = "4.0.0",
             buildNumber = 39,
             releaseDate = "24 Décembre 2026",

@@ -1036,14 +1036,14 @@ class WeatherRepository @JvmOverloads constructor(
                 cCode
             }
         }
-        val currentStartProb = probDto?.hourly?.precipitationProbability?.getOrNull(startProbIdx)
+        val currentStartProbRaw = probDto?.hourly?.precipitationProbability?.getOrNull(startProbIdx)
             ?: hourlyDto?.precipitationProbability?.getOrNull(startHourIndex)
-            ?: 0
+        val currentStartProb = currentStartProbRaw ?: 0
         val coherentCurrentCode = harmonizeWeatherCodeWithRain(
             rawCode = rawCurrentCode,
             precipMm = rawCurrentPrecip,
             probPercent = currentStartProb,
-            hasProbData = source != WeatherSource.ECMWF,
+            hasProbData = currentStartProbRaw != null || source != WeatherSource.ECMWF,
             temperatureC = tempVal
         )
 
@@ -1246,7 +1246,8 @@ class WeatherRepository @JvmOverloads constructor(
             if (i - startHourIndex >= 72) break
             val isoTime = hourlyTimes.getOrNull(i) ?: continue
             val hourLabel = formatHourLabel(isoTime, cityTz)
-            val rawProb = probHourlyByTime[isoTime] ?: probHourlyList?.getOrNull(i) ?: 0
+            val rawProbNullable = probHourlyByTime[isoTime] ?: probHourlyList?.getOrNull(i)
+            val rawProb = rawProbNullable ?: 0
             val precip = hourlyDto?.precipitation?.getOrNull(i) ?: 0.0
             val temp = hourlyDto?.temperature?.getOrNull(i) ?: 15.0
             val rawCode = hourlyDto?.weatherCode?.getOrNull(i) ?: 1
@@ -1281,7 +1282,7 @@ class WeatherRepository @JvmOverloads constructor(
                 rawCode = rawCode,
                 precipMm = precip,
                 probPercent = rawProb,
-                hasProbData = source != WeatherSource.ECMWF,
+                hasProbData = rawProbNullable != null || source != WeatherSource.ECMWF,
                 temperatureC = temp
             )
             val prob = harmonizeRainProbability(
@@ -1485,7 +1486,7 @@ class WeatherRepository @JvmOverloads constructor(
                     rawCode = c,
                     precipMm = pMm,
                     probPercent = pPctRaw ?: 0,
-                    hasProbData = pPctRaw != null && source != WeatherSource.ECMWF,
+                    hasProbData = pPctRaw != null,
                     temperatureC = slotTemp
                 )
             }
@@ -1498,15 +1499,61 @@ class WeatherRepository @JvmOverloads constructor(
             val aCode = resolveSlotHarmonizedCode(aIdx)
             val eCode = resolveSlotHarmonizedCode(eIdx)
 
-            val reliability = when (dayOffset) {
-                0 -> 96
-                1 -> 92
-                2 -> 87
-                3 -> 82
-                4 -> 76
-                5 -> 71
-                else -> 66
+            val baseReliability = when (source) {
+                WeatherSource.AROME_HD -> when (dayOffset) {
+                    0 -> 96
+                    1 -> 92
+                    2 -> 86
+                    3 -> 80
+                    4 -> 74
+                    5 -> 69
+                    else -> 64
+                }
+                WeatherSource.ECMWF -> when (dayOffset) {
+                    0 -> 94
+                    1 -> 91
+                    2 -> 88
+                    3 -> 84
+                    4 -> 79
+                    5 -> 74
+                    else -> 69
+                }
+                WeatherSource.BEST_MATCH -> when (dayOffset) {
+                    0 -> 95
+                    1 -> 91
+                    2 -> 87
+                    3 -> 82
+                    4 -> 77
+                    5 -> 72
+                    else -> 67
+                }
             }
+            val regimePenalty = when {
+                effectiveCode in 95..99 -> 8
+                effectiveCode in CRITICAL_PRECIP_CODES || effectiveCode in 80..86 -> 5
+                effectiveCode in 51..65 -> 2
+                else -> 0
+            } + when {
+                gMax >= 65.0 -> 4
+                gMax >= 45.0 -> 2
+                else -> 0
+            } + if (effectiveProbMax in 30..70) 3 else 0
+
+            val pDailyTMax = pIdx?.let { probDto?.daily?.temperatureMax?.getOrNull(it) }
+            val pDailyPrecip = pIdx?.let { probDto?.daily?.precipitationSum?.getOrNull(it) }
+            val dDailyPrecip = dIdx?.let { dailyDto?.precipitationSum?.getOrNull(it) }
+            val tempSpreadPenalty = if (rawDailyTMax != null && pDailyTMax != null) {
+                (kotlin.math.abs(rawDailyTMax - pDailyTMax) * 2.5).roundToInt().coerceAtMost(10)
+            } else {
+                0
+            }
+            val precipSpreadPenalty = if (dDailyPrecip != null && pDailyPrecip != null) {
+                (kotlin.math.abs(dDailyPrecip - pDailyPrecip) * 1.2).roundToInt().coerceAtMost(8)
+            } else {
+                0
+            }
+            val reliability = (baseReliability - regimePenalty - tempSpreadPenalty - precipSpreadPenalty)
+                .coerceIn(0, 100)
             val usedDailyProbFallback = rawDailyTMax == null && pIdx != null
             val modelLabel = resolveDailyModelName(
                 source = source,

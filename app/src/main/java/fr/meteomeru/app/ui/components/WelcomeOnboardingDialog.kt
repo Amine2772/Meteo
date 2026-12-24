@@ -267,7 +267,7 @@ fun WelcomeOnboardingDialog(
                 // Language & Quick Units Bar at top
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val langOptions = remember { listOf(AppLanguage.FRENCH, AppLanguage.ENGLISH) }
@@ -287,7 +287,7 @@ fun WelcomeOnboardingDialog(
                                 }
                             }
                         },
-                        modifier = Modifier.width(102.dp),
+                        modifier = Modifier.weight(0.38f),
                         cornerRadius = 12.dp,
                         innerCornerRadius = 9.dp,
                         trackPadding = 3.dp,
@@ -319,7 +319,7 @@ fun WelcomeOnboardingDialog(
                                 onUnitsPresetChange(TemperatureUnit.FAHRENHEIT, WindSpeedUnit.MPH)
                             }
                         },
-                        modifier = Modifier.width(160.dp),
+                        modifier = Modifier.weight(0.62f),
                         cornerRadius = 12.dp,
                         innerCornerRadius = 9.dp,
                         trackPadding = 3.dp,
@@ -530,7 +530,7 @@ fun WelcomeOnboardingDialog(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = suggestion.name,
+                                                text = suggestion.localizedDisplayName(),
                                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
@@ -595,9 +595,9 @@ fun WelcomeOnboardingDialog(
                                         )
                                         Text(
                                             text = if (idx == 0) {
-                                                "${city.name} • ${tr("Principale", "Primary")}"
+                                                "${city.localizedDisplayName()} • ${tr("Principale", "Primary")}"
                                             } else {
-                                                city.name
+                                                city.localizedDisplayName()
                                             },
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -655,7 +655,7 @@ fun WelcomeOnboardingDialog(
                                             modifier = Modifier.size(12.dp)
                                         )
                                         Text(
-                                            text = preset.name,
+                                            text = preset.localizedDisplayName(),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSurface

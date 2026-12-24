@@ -150,7 +150,7 @@ half4 main(float2 fragCoord) {
 
         // Layer A: High translucent cirrus wisps (slowest drift, smallest parallax, upper altitude)
         float highMask = 0.0;
-        if (uCloudHigh > 0.02) {
+        if (uCloudHigh > 0.02 && uv.y < 0.66) {
             float2 pHigh = float2(pAspect.x * 2.25, uv.y * 4.9) + drift * 0.46 - uParallax * 0.028;
             float nHigh = fbm(pHigh + float2(3.1, 1.4));
             highMask = smoothstep(0.62 - uCloudHigh * 0.26, 0.88, nHigh) * smoothstep(0.66, 0.08, uv.y);
@@ -160,7 +160,7 @@ half4 main(float2 fragCoord) {
 
         // Layer B: Mid volumetric altocumulus / stratocumulus deck with Beer-Lambert self-shadowing
         float midDensity = 0.0;
-        if (uCloudMid > 0.02) {
+        if (uCloudMid > 0.02 && uv.y > 0.02 && uv.y < 0.82) {
             float2 pMid = float2(pAspect.x * 1.65, uv.y * 3.25) + drift * 1.00 - uParallax * 0.056;
             float nMid = fbm(pMid);
             float midThresh = mix(0.68, 0.26, clamp(uCloudMid, 0.0, 1.0));
@@ -168,32 +168,35 @@ half4 main(float2 fragCoord) {
             float vertFade = smoothstep(0.02, 0.16, uv.y) * smoothstep(0.82, 0.20, uv.y);
             midDensity *= vertFade;
 
-            float2 dirToLight = normalize(lightAspect - pAspect + float2(0.0001, -0.0001));
-            float nLitSample = fbm2(pMid + dirToLight * 0.16);
-            float litAmount = clamp(0.52 + (nMid - nLitSample) * 2.4, 0.0, 1.0);
-            float silverLining = exp(-distLight * 3.2) * smoothstep(0.05, 0.45, midDensity) * (1.0 - midDensity * 0.55);
+            if (midDensity > 0.001) {
+                float2 dirToLight = normalize(lightAspect - pAspect + float2(0.0001, -0.0001));
+                float nLitSample = fbm2(pMid + dirToLight * 0.16);
+                float litAmount = clamp(0.52 + (nMid - nLitSample) * 2.4, 0.0, 1.0);
+                float silverLining = exp(-distLight * 3.2) * smoothstep(0.05, 0.45, midDensity) * (1.0 - midDensity * 0.55);
 
-            float3 midCol = mix(uCloudShadow.rgb, uCloudLit.rgb, litAmount);
-            midCol = mix(midCol, uSunColor.rgb, clamp(silverLining * (uIsNight > 0.5 ? 0.22 : 0.42), 0.0, 0.55));
-            midCol *= mix(1.0, 0.62, uCloudDarkness);
+                float3 midCol = mix(uCloudShadow.rgb, uCloudLit.rgb, litAmount);
+                midCol = mix(midCol, uSunColor.rgb, clamp(silverLining * (uIsNight > 0.5 ? 0.22 : 0.42), 0.0, 0.55));
+                midCol *= mix(1.0, 0.62, uCloudDarkness);
 
-            if (uFlashIntensity > 0.002) {
-                float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
-                float fDist = length(pAspect - flashAspect);
-                float cloudGlow = exp(-fDist * fDist * 4.5) * uFlashIntensity * (0.35 + midDensity * 0.95);
-                midCol += float3(0.78, 0.84, 1.0) * cloudGlow * 1.15;
-                sky += float3(0.68, 0.76, 1.0) * exp(-fDist * 2.1) * uFlashIntensity * 0.22;
+                if (uFlashIntensity > 0.002) {
+                    float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
+                    float fDist = length(pAspect - flashAspect);
+                    float cloudGlow = exp(-fDist * fDist * 4.5) * uFlashIntensity * (0.35 + midDensity * 0.95);
+                    midCol += float3(0.78, 0.84, 1.0) * cloudGlow * 1.15;
+                    sky += float3(0.68, 0.76, 1.0) * exp(-fDist * 2.1) * uFlashIntensity * 0.22;
+                }
+
+                sky = mix(sky, midCol, midDensity * (uIsLightTheme > 0.5 ? 0.58 : 0.74));
             }
-
-            sky = mix(sky, midCol, midDensity * (uIsLightTheme > 0.5 ? 0.58 : 0.74));
-        } else if (uFlashIntensity > 0.002) {
+        }
+        if (midDensity <= 0.001 && uFlashIntensity > 0.002) {
             float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
             float fDist = length(pAspect - flashAspect);
             sky += float3(0.72, 0.80, 1.0) * exp(-fDist * 2.2) * uFlashIntensity * 0.30;
         }
 
         // Layer C: Low stratus / cumulus deck (fastest drift, deepest parallax, lower altitude, darker underside)
-        if (uCloudLow > 0.02) {
+        if (uCloudLow > 0.02 && uv.y > 0.20 && uv.y < 0.95) {
             float2 pLow = float2(pAspect.x * 1.38, uv.y * 2.75) + drift * 1.62 - uParallax * 0.092;
             float nLow = fbm2(pLow + float2(7.4, 2.9));
             float lowThresh = mix(0.70, 0.28, clamp(uCloudLow, 0.0, 1.0));
@@ -221,7 +224,7 @@ half4 main(float2 fragCoord) {
     }
 
     // 5. Volumetric rolling fog / valley mist banks
-    if (uFogDensity > 0.01) {
+    if (uFogDensity > 0.01 && uv.y > 0.14) {
         float fogDrift = uTime * (0.016 + clamp(uWindSpeed / 40.0, 0.0, 1.0) * 0.022);
         float fA = fbm2(float2(pAspect.x * 1.45 + fogDrift, uv.y * 3.8 + 2.2));
         float fB = fbm2(float2(pAspect.x * 2.35 - fogDrift * 0.68, uv.y * 5.2 + 7.1));

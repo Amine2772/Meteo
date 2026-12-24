@@ -162,7 +162,7 @@ object WeatherWidgetUpdater {
 
         return WeatherWidgetSnapshot(
             cityId = city.id,
-            cityName = city.name,
+            cityName = city.localizedDisplayName(),
             department = report.department,
             temperatureC = current.temperature,
             minTempC = today?.tempMin ?: current.temperature,

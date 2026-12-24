@@ -15,11 +15,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -248,12 +253,31 @@ fun WeatherAtmosphere3DView(
             Build.HARDWARE.equals("robolectric", ignoreCase = true)
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isLifecycleStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> isLifecycleStarted = true
+                Lifecycle.Event.ON_STOP -> isLifecycleStarted = false
+                else -> Unit
+            }
+        }
+        isLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     // Ultra-smooth optional gyroscope micro-parallax (disabled on Robolectric, Power Save, or missing sensor).
     // Stored in a plain non-Snapshot FloatArray(2) so sensor callbacks never wake Compose/HWUI on calm 30 fps LTPO scenes.
     val context = LocalContext.current
     val parallaxXY = remember { FloatArray(2) }
-    DisposableEffect(context, isPaused, isMotionAllowed, isRobolectric) {
-        if (isPaused || !isMotionAllowed || isRobolectric) {
+    DisposableEffect(context, isPaused, isLifecycleStarted, isMotionAllowed, isRobolectric) {
+        if (isPaused || !isLifecycleStarted || !isMotionAllowed || isRobolectric) {
             parallaxXY[0] = 0f
             parallaxXY[1] = 0f
             return@DisposableEffect onDispose { }
@@ -378,8 +402,8 @@ fun WeatherAtmosphere3DView(
 
     val clockSecondsState = remember { mutableFloatStateOf(14.2f) }
 
-    LaunchedEffect(scene.requiresHighFps, isPaused, isMotionAllowed) {
-        if (isPaused || !isMotionAllowed) return@LaunchedEffect
+    LaunchedEffect(scene.requiresHighFps, isPaused, isLifecycleStarted, isMotionAllowed) {
+        if (isPaused || !isLifecycleStarted || !isMotionAllowed) return@LaunchedEffect
         val minStepNanos = if (scene.requiresHighFps) 0L else 33_000_000L
         var lastFrameNanos = 0L
         while (true) {

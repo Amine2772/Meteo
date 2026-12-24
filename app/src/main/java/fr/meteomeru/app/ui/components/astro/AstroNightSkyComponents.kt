@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
+import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.tr
 
@@ -250,12 +251,17 @@ internal fun AstroPrimeWindowTimelineCard(
         ) {
             scores.forEach { slot ->
                 val barColor = when {
+                    !slot.hasForecastData -> ext.cardBorder.copy(alpha = 0.5f)
                     slot.score >= 7.5 -> Color(0xFF10B981)
                     slot.score >= 5.2 -> Color(0xFF06B6D4)
                     slot.score >= 3.2 -> WeatherAmber
                     else -> Color(0xFFEF4444)
                 }
-                val barHeightDp = (10f + (slot.score.toFloat() / 10f) * 28f).dp
+                val barHeightDp = if (!slot.hasForecastData) {
+                    8.dp
+                } else {
+                    (10f + (slot.score.toFloat() / 10f) * 28f).dp
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -274,12 +280,20 @@ internal fun AstroPrimeWindowTimelineCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = String.format(AppStrings.locale, "%.0f", slot.score),
+                        text = if (slot.hasForecastData) {
+                            String.format(AppStrings.locale, "%.0f", slot.score)
+                        } else {
+                            "—"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 8.5.sp,
                             fontWeight = if (slot.isBestHour) FontWeight.Bold else FontWeight.Medium
                         ),
-                        color = barColor.readableOnSurface(ext.isDark),
+                        color = if (slot.hasForecastData) {
+                            barColor.readableOnSurface(ext.isDark)
+                        } else {
+                            ext.textTertiary.copy(alpha = 0.65f)
+                        },
                         maxLines = 1,
                         softWrap = false
                     )
@@ -294,7 +308,10 @@ internal fun AstroPrimeWindowTimelineCard(
                                 .fillMaxWidth()
                                 .height(barHeightDp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(barColor.copy(alpha = if (slot.isBestHour) 0.92f else 0.65f))
+                                .background(
+                                    if (!slot.hasForecastData) ext.cardBorder.copy(alpha = 0.35f)
+                                    else barColor.copy(alpha = if (slot.isBestHour) 0.92f else 0.65f)
+                                )
                         )
                     }
                     // Status icons: Moon glare / Dew risk
@@ -321,12 +338,16 @@ internal fun AstroPrimeWindowTimelineCard(
                         }
                     }
                     Text(
-                        text = slot.hourLabel,
+                        text = WeatherFormatters.formatLocalizedHour(slot.hourLabel),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 8.5.sp,
                             fontWeight = if (slot.isBestHour) FontWeight.Bold else FontWeight.Normal
                         ),
-                        color = if (slot.isBestHour) ext.textPrimary else ext.textSecondary,
+                        color = when {
+                            !slot.hasForecastData -> ext.textTertiary.copy(alpha = 0.7f)
+                            slot.isBestHour -> ext.textPrimary
+                            else -> ext.textSecondary
+                        },
                         maxLines = 1,
                         softWrap = false
                     )

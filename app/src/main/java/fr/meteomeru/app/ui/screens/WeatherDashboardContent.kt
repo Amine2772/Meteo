@@ -278,7 +278,7 @@ internal fun LazyListScope.weatherDashboardItems(
                 freezeHeroMotion = freezeHeroMotionProvider(),
                 city = city,
                 isGpsPermissionGranted = isGpsPermissionGranted,
-                timeTravelLabel = previewSlot?.let { tr("Prévision ${it.hourLabel}", "Preview ${it.hourLabel}") },
+                timeTravelLabel = timeTravelLabel,
                 onExitTimeTravel = exitTimeTravel,
                 onRefresh = onRefresh
             )

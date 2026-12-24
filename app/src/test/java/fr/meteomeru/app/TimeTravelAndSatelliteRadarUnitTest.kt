@@ -104,8 +104,11 @@ class TimeTravelAndSatelliteRadarUnitTest {
         val wrappedOverflow = RainViewerService.buildSatelliteCloudTileUrl(6, 65, 22, 10.0, 179.0)
         assertTrue(wrappedOverflow.endsWith("/6/22/1.jpg"))
         assertTrue(RainViewerService.isOpaqueSatelliteUrl(wrappedNeg))
-        assertFalse(RainViewerService.isOpaqueSatelliteUrl(
+        assertTrue(RainViewerService.isOpaqueSatelliteUrl(
             RainViewerService.buildSatelliteCloudTileUrl(6, 32, 22, 49.2372, 2.1350)
+        ))
+        assertFalse(RainViewerService.isOpaqueSatelliteUrl(
+            "https://tilecache.rainviewer.com/v2/radar/1234/256/6/32/22/2/1_1.png"
         ))
 
         val (cx, cy, frac) = RainViewerService.tileCenterAndFraction(49.2372, 2.1350, 9)

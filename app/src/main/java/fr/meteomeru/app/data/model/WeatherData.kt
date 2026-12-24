@@ -528,7 +528,7 @@ data class ModelConsensusSummary(
                     todayWindGustsMax = today?.windGustsMax ?: rep.current.windGusts,
                     weatherCode = rep.current.weatherCode,
                     isDay = rep.current.isDay,
-                    hasPopData = rep.activeSource != WeatherSource.ECMWF && today != null
+                    hasPopData = today != null && (rep.activeSource != WeatherSource.ECMWF || today.precipitationProbability > 0)
                 )
             }
             if (entries.size < 2) {

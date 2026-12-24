@@ -144,8 +144,8 @@ class WeatherViewModel @JvmOverloads constructor(
                     val dao = db.weatherCacheDao()
                     repository = WeatherRepository(cacheDao = dao)
                     // Prune SQLite cache entries older than 48h (matching maxCacheAgeMs) + purge legacy GPS cache rows
-                    runCatching { dao.clearExpired(System.currentTimeMillis() - 48L * 3600_000L) }
-                    runCatching { dao.deleteGpsRows() }
+                    fr.meteomeru.app.util.runSuspendCatching { dao.clearExpired(System.currentTimeMillis() - 48L * 3600_000L) }
+                    fr.meteomeru.app.util.runSuspendCatching { dao.deleteGpsRows() }
                     fr.meteomeru.app.data.api.NetworkClient.initHttpCache(appContext)
                     fr.meteomeru.app.data.api.NetworkClient.warmUp()
                 }
@@ -177,27 +177,43 @@ class WeatherViewModel @JvmOverloads constructor(
             // and trigger a silent background network refresh ONLY if missing or older than 10 min.
             val activeCity = mergedSaved.getOrNull(validIdx)
             if (activeCity != null) {
-                val activeCached = withContext(Dispatchers.IO) {
-                    repository.getCachedReportForLocation(activeCity, _selectedSource.value)
+                val targetSource = _selectedSource.value
+                val effectiveExpectedSource = if (
+                    targetSource == WeatherSource.AROME_HD &&
+                    !fr.meteomeru.app.data.repository.WeatherRepository.isMetropolitanFrance(activeCity)
+                ) {
+                    WeatherSource.BEST_MATCH
+                } else {
+                    targetSource
                 }
+                val activeCached = withContext(Dispatchers.IO) {
+                    repository.getCachedReportForLocation(activeCity, targetSource)
+                }
+                val hasMatchingSource = activeCached != null && activeCached.activeSource == effectiveExpectedSource
                 if (activeCached != null) {
                     val initialMap = _cityReports.value.toMutableMap()
                     initialMap[activeCity.id] = activeCached
                     _cityReports.value = initialMap
                     _uiState.value = WeatherUiState.Success(activeCached)
-                    activeCached.cacheTimestamp?.let { ts ->
-                        lastFetchTimes[fetchKey(activeCity.id, _selectedSource.value.id)] = ts
+                    if (hasMatchingSource) {
+                        activeCached.cacheTimestamp?.let { ts ->
+                            lastFetchTimes[fetchKey(activeCity.id, targetSource.id)] = ts
+                        }
                     }
                 }
                 val needsLayerUpgrade = activeCached != null &&
                     activeCached.hourly.any { !it.isDay && it.cloudCoverLowPercent == null }
-                if (activeCached == null || needsLayerUpgrade || shouldRevalidateCache(
+                if (activeCached == null || !hasMatchingSource || needsLayerUpgrade || shouldRevalidateCache(
                         cacheTimestampMs = activeCached.cacheTimestamp,
                         nowMs = System.currentTimeMillis(),
                         forceRefresh = false
                     )
                 ) {
-                    loadWeatherForCity(activeCity, forceRefresh = false, bypassCacheTtl = needsLayerUpgrade)
+                    loadWeatherForCity(
+                        activeCity,
+                        forceRefresh = false,
+                        bypassCacheTtl = !hasMatchingSource || needsLayerUpgrade
+                    )
                 } else if (!activeCached.spaceWeather.isLiveData) {
                     refreshLiveSpaceWeatherSilently()
                 }
@@ -261,7 +277,7 @@ class WeatherViewModel @JvmOverloads constructor(
         if (isCustomRepository || spaceWeatherRefreshJob?.isActive == true) return
         spaceWeatherRefreshJob = viewModelScope.launch {
             val liveSpace = withContext(Dispatchers.IO) {
-                runCatching {
+                fr.meteomeru.app.util.runSuspendCatching {
                     fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
                 }.getOrNull()
             }
@@ -332,7 +348,7 @@ class WeatherViewModel @JvmOverloads constructor(
         val appCtx = context.applicationContext ?: context
         viewModelScope.launch {
             delay(450)
-            val loc = runCatching {
+            val loc = fr.meteomeru.app.util.runSuspendCatching {
                 fr.meteomeru.app.util.LocationServiceHelper.getCurrentLocation(appCtx)
             }.getOrNull()
             if (loc != null) {
@@ -709,7 +725,7 @@ class WeatherViewModel @JvmOverloads constructor(
         CityFavoritesManager.saveFavoriteCitiesAsync(appCtx, updated)
         if (!isCustomRepository) {
             viewModelScope.launch(Dispatchers.IO) {
-                runCatching {
+                fr.meteomeru.app.util.runSuspendCatching {
                     fr.meteomeru.app.data.local.AppDatabase.getInstance(appCtx)
                         .weatherCacheDao()
                         .deleteByCityId(cityId)

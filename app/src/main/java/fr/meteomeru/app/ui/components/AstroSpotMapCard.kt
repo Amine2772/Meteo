@@ -61,6 +61,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -181,7 +189,7 @@ internal fun AstroSpotMapCard(
                     Text(
                         text = localMap?.let {
                             tr("Atlas satellite ${it.atlasYear} • Rayon $radiusKm km", "Satellite atlas ${it.atlasYear} • Radius $radiusKm km")
-                        } ?: tr("Pollution lumineuse autour de ${city.name}", "Light pollution around ${city.name}"),
+                        } ?: tr("Pollution lumineuse autour de ${city.localizedDisplayName()}", "Light pollution around ${city.localizedDisplayName()}"),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                         color = ext.textSecondary,
                         maxLines = 1,
@@ -194,37 +202,41 @@ internal fun AstroSpotMapCard(
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 RADIUS_OPTIONS_KM.forEach { optionKm ->
-                    val selected = radiusKm == optionKm
+                    val isSelectedRadius = radiusKm == optionKm
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(
-                                if (selected) ext.accentCyan.copy(alpha = 0.22f)
+                                if (isSelectedRadius) ext.accentCyan.copy(alpha = 0.22f)
                                 else ext.pillBackground
                             )
                             .border(
                                 width = 1.dp,
-                                color = if (selected) ext.accentCyan.copy(alpha = 0.55f) else ext.cardBorder,
+                                color = if (isSelectedRadius) ext.accentCyan.copy(alpha = 0.55f) else ext.cardBorder,
                                 shape = RoundedCornerShape(8.dp)
                             )
+                            .semantics {
+                                role = Role.Tab
+                                selected = isSelectedRadius
+                            }
                             .clickable {
-                                if (!selected) {
+                                if (!isSelectedRadius) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     radiusKm = optionKm
                                     tappedSpot = null
                                 }
                             }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .padding(horizontal = 9.dp, vertical = 7.dp)
                             .testTag("astro_map_radius_$optionKm"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "${optionKm}km",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 9.5.sp
+                                fontWeight = if (isSelectedRadius) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 10.sp
                             ),
-                            color = if (selected) ext.accentCyan else ext.textSecondary,
+                            color = if (isSelectedRadius) ext.accentCyan else ext.textSecondary,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -237,8 +249,8 @@ internal fun AstroSpotMapCard(
             !isWithinCoverage -> {
                 Text(
                     text = tr(
-                        "L'atlas satellite VIIRS couvre les latitudes 65°S à 75°N (zone polaire hors grille pour ${city.name}).",
-                        "The VIIRS satellite atlas covers latitudes 65°S to 75°N (polar zone out of grid for ${city.name})."
+                        "L'atlas satellite VIIRS couvre les latitudes 65°S à 75°N (zone polaire hors grille pour ${city.localizedDisplayName()}).",
+                        "The VIIRS satellite atlas covers latitudes 65°S to 75°N (polar zone out of grid for ${city.localizedDisplayName()})."
                     ),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
                     color = ext.textSecondary
@@ -335,9 +347,60 @@ internal fun AstroSpotMapCard(
                             .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
                             .testTag("astro_spot_map_canvas")
                     ) {
+                        val mapSemanticsDesc = tr(
+                            "Carte de pollution lumineuse VIIRS autour de ${city.localizedDisplayName()}, rayon $radiusKm km",
+                            "VIIRS light pollution map around ${city.localizedDisplayName()}, radius $radiusKm km"
+                        )
+                        val mapSemanticsState = activeSpot?.let { spot ->
+                            val dir = spot.localizedCompassDirection()
+                            val distKm = String.format(AppStrings.locale, "%.1f km", spot.distanceKm)
+                            val sqm = String.format(AppStrings.locale, "%.2f", spot.sqm)
+                            if (tappedSpot != null) {
+                                tr(
+                                    "Point sondé $dir à $distKm, Bortle ${spot.bortleClass}, SQM $sqm",
+                                    "Sampled point $dir at $distKm, Bortle ${spot.bortleClass}, SQM $sqm"
+                                )
+                            } else {
+                                tr(
+                                    "Meilleur spot $dir à $distKm, Bortle ${spot.bortleClass}, SQM $sqm",
+                                    "Best spot $dir at $distKm, Bortle ${spot.bortleClass}, SQM $sqm"
+                                )
+                            }
+                        } ?: tr("Bortle ${map.centerSample.bortleClass} au centre", "Bortle ${map.centerSample.bortleClass} at center")
+                        val mapActions = buildList {
+                            candidateSpots.forEachIndexed { idx, spot ->
+                                val dir = spot.localizedCompassDirection()
+                                val distStr = String.format(AppStrings.locale, "%.1f km", spot.distanceKm)
+                                val label = tr(
+                                    "Sélectionner le spot ${idx + 1} ($dir, $distStr, Bortle ${spot.bortleClass})",
+                                    "Select spot ${idx + 1} ($dir, $distStr, Bortle ${spot.bortleClass})"
+                                )
+                                add(
+                                    CustomAccessibilityAction(label) {
+                                        tappedSpot = spot
+                                        true
+                                    }
+                                )
+                            }
+                            if (tappedSpot != null) {
+                                add(
+                                    CustomAccessibilityAction(tr("Réinitialiser au meilleur spot", "Reset to best spot")) {
+                                        tappedSpot = null
+                                        true
+                                    }
+                                )
+                            }
+                        }
                         Spacer(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .semantics {
+                                    contentDescription = mapSemanticsDesc
+                                    stateDescription = mapSemanticsState
+                                    if (mapActions.isNotEmpty()) {
+                                        customActions = mapActions
+                                    }
+                                }
                                 .pointerInput(map, candidateSpots) {
                                     detectTapGestures { offset ->
                                         if (size.width <= 0 || size.height <= 0) return@detectTapGestures
@@ -661,6 +724,7 @@ internal fun AstroSpotMapCard(
                                 .clip(RoundedCornerShape(9.dp))
                                 .background(spotAccent.copy(alpha = 0.22f))
                                 .border(1.dp, spotAccent.copy(alpha = 0.50f), RoundedCornerShape(9.dp))
+                                .semantics { role = Role.Button }
                                 .clickable {
                                     if (!activeSpot.latitude.isFinite() || !activeSpot.longitude.isFinite()) return@clickable
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -681,7 +745,7 @@ internal fun AstroSpotMapCard(
                                         runCatching { context.startActivity(webIntent) }
                                     }
                                 }
-                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                                .padding(horizontal = 11.dp, vertical = 9.dp)
                                 .testTag("astro_spot_directions_button")
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -727,8 +791,8 @@ internal fun AstroSpotMapCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = tr(
-                                "Ciel déjà très sombre sur place à ${city.name} (Bortle $centerBortle • SQM ${String.format(AppStrings.locale, "%.2f", map.centerSample.sqm)}) — inutile de vous déplacer !",
-                                "Already very dark on site in ${city.name} (Bortle $centerBortle • SQM ${String.format(AppStrings.locale, "%.2f", map.centerSample.sqm)}) — no need to travel!"
+                                "Ciel déjà très sombre sur place à ${city.localizedDisplayName()} (Bortle $centerBortle • SQM ${String.format(AppStrings.locale, "%.2f", map.centerSample.sqm)}) — inutile de vous déplacer !",
+                                "Already very dark on site in ${city.localizedDisplayName()} (Bortle $centerBortle • SQM ${String.format(AppStrings.locale, "%.2f", map.centerSample.sqm)}) — no need to travel!"
                             ),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontSize = 10.5.sp,

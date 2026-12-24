@@ -60,6 +60,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -226,11 +229,30 @@ internal fun FullscreenRainRadarDialog(
             return@LaunchedEffect
         }
         val tl = timeline ?: return@LaunchedEffect
-        val framesToLoad = buildList {
-            tl.frames.getOrNull(frameIndex)?.let { add(it) }
-            if (tl.frames.size > 1) {
-                add(tl.frames[(frameIndex + 1) % tl.frames.size])
+        val currFrame = tl.frames.getOrNull(frameIndex)
+        val nextFrame = if (tl.frames.size > 1) tl.frames[(frameIndex + 1) % tl.frames.size] else null
+        var allRadarLoaded = true
+        for (dy in -2..2) {
+            if (!allRadarLoaded) break
+            val ty = viewCenterY + dy
+            if (!RainViewerService.isValidTileY(ty, fsZoom)) continue
+            for (dx in -2..2) {
+                val tx = viewCenterX + dx
+                if (currFrame != null && fsTiles[RainViewerService.buildRadarTileUrl(tl.host, currFrame.path, fsZoom, tx, ty)] == null) {
+                    allRadarLoaded = false
+                    break
+                }
+                if (nextFrame != null && fsTiles[RainViewerService.buildRadarTileUrl(tl.host, nextFrame.path, fsZoom, tx, ty)] == null) {
+                    allRadarLoaded = false
+                    break
+                }
             }
+        }
+        if (allRadarLoaded) return@LaunchedEffect
+
+        val framesToLoad = buildList {
+            currFrame?.let { add(it) }
+            nextFrame?.let { add(it) }
         }
         val retainFrames = buildList {
             tl.frames.getOrNull(frameIndex)?.let { add(it) }
@@ -300,13 +322,40 @@ internal fun FullscreenRainRadarDialog(
             }
             return@LaunchedEffect
         }
-        val satTimesToLoad: List<String?> = if (fsIsEumetsat && activeSatTimeline.isNotEmpty()) {
-            val safeIdx = satFrameIndex.coerceIn(0, activeSatTimeline.lastIndex)
-            buildList {
-                activeSatTimeline.getOrNull(safeIdx)?.isoUtc?.let { add(it) }
-                if (activeSatTimeline.size > 1) {
-                    add(activeSatTimeline[(safeIdx + 1) % activeSatTimeline.size].isoUtc)
+        val safeIdx = if (activeSatTimeline.isNotEmpty()) satFrameIndex.coerceIn(0, activeSatTimeline.lastIndex) else 0
+        val currSatIso: String? = if (fsIsEumetsat && activeSatTimeline.isNotEmpty()) {
+            activeSatTimeline.getOrNull(safeIdx)?.isoUtc
+        } else {
+            null
+        }
+        val nextSatIso: String? = if (fsIsEumetsat && activeSatTimeline.size > 1) {
+            activeSatTimeline[(safeIdx + 1) % activeSatTimeline.size].isoUtc
+        } else {
+            null
+        }
+        var allSatLoaded = true
+        for (dy in -2..2) {
+            if (!allSatLoaded) break
+            val ty = viewCenterY + dy
+            if (!RainViewerService.isValidTileY(ty, fsZoom)) continue
+            for (dx in -2..2) {
+                val tx = viewCenterX + dx
+                if (fsTiles[RainViewerService.buildSatelliteTileUrlForMapZoom(fsZoom, tx, ty, viewCenterLatLon.first, viewCenterLatLon.second, currSatIso)] == null) {
+                    allSatLoaded = false
+                    break
                 }
+                if (nextSatIso != null && fsTiles[RainViewerService.buildSatelliteTileUrlForMapZoom(fsZoom, tx, ty, viewCenterLatLon.first, viewCenterLatLon.second, nextSatIso)] == null) {
+                    allSatLoaded = false
+                    break
+                }
+            }
+        }
+        if (allSatLoaded) return@LaunchedEffect
+
+        val satTimesToLoad: List<String?> = if (fsIsEumetsat && activeSatTimeline.isNotEmpty()) {
+            buildList {
+                currSatIso?.let { add(it) }
+                nextSatIso?.let { add(it) }
             }
         } else {
             listOf(null)
@@ -715,7 +764,7 @@ internal fun FullscreenRainRadarDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = tr("Radar Plein Écran • ${city.name}", "Fullscreen Radar • ${city.name}"),
+                                text = tr("Radar Plein Écran • ${city.localizedDisplayName()}", "Fullscreen Radar • ${city.localizedDisplayName()}"),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White,
                                 maxLines = 1,
@@ -757,20 +806,27 @@ internal fun FullscreenRainRadarDialog(
 
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xCC091426))
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                                .bounceClick(pressedScale = 0.88f) { requestDismiss() }
+                                .bounceClick(pressedScale = 0.88f, role = Role.Button) { requestDismiss() }
                                 .testTag("radar_fullscreen_close_button"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = tr("Fermer le plein écran", "Close fullscreen"),
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xCC091426))
+                                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = tr("Fermer le plein écran", "Close fullscreen"),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -828,7 +884,7 @@ internal fun FullscreenRainRadarDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MyLocation,
-                            contentDescription = tr("Recentrer sur ${city.name}", "Recenter on ${city.name}"),
+                            contentDescription = tr("Recentrer sur ${city.localizedDisplayName()}", "Recenter on ${city.localizedDisplayName()}"),
                             tint = if (isPanned) Color(0xFFFBBF24) else WeatherCyan
                         )
                     }
@@ -902,24 +958,39 @@ internal fun FullscreenRainRadarDialog(
                             modifier = Modifier.weight(1f).height(34.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        val fsSpeedDesc = if (isFastPlayback) {
+                            tr("Vitesse de lecture 2 fois, toucher pour passer à 1 fois", "Playback speed 2x, tap to switch to 1x")
+                        } else {
+                            tr("Vitesse de lecture 1 fois, toucher pour passer à 2 fois", "Playback speed 1x, tap to switch to 2x")
+                        }
                         Box(
                             modifier = Modifier
-                                .height(34.dp)
-                                .width(38.dp)
+                                .size(44.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isFastPlayback) WeatherCyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.10f))
-                                .border(1.dp, if (isFastPlayback) WeatherCyan.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.20f), RoundedCornerShape(10.dp))
-                                .bounceClick(pressedScale = 0.94f) {
+                                .semantics {
+                                    contentDescription = fsSpeedDesc
+                                }
+                                .bounceClick(pressedScale = 0.94f, role = Role.Button) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleSpeed()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = if (isFastPlayback) "2×" else "1×",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                                color = if (isFastPlayback) WeatherCyan else Color.White
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .width(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isFastPlayback) WeatherCyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.10f))
+                                    .border(1.dp, if (isFastPlayback) WeatherCyan.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.20f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isFastPlayback) "2×" else "1×",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                                    color = if (isFastPlayback) WeatherCyan else Color.White
+                                )
+                            }
                         }
                     }
 

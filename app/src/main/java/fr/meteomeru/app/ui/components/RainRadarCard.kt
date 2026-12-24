@@ -66,6 +66,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -196,7 +199,8 @@ fun RainRadarCard(
     val isEumetsat = remember(city.latitude, city.longitude) {
         RainViewerService.isWithinEumetsatCoverage(city.latitude, city.longitude)
     }
-    val satelliteTimeline = remember(timeline?.fetchedAtMs, isEumetsat) {
+    val satBucket15m = System.currentTimeMillis() / (15L * 60_000L)
+    val satelliteTimeline = remember(satBucket15m, isEumetsat) {
         if (isEumetsat) RainViewerService.buildEumetsatTimeline() else emptyList()
     }
 
@@ -325,11 +329,30 @@ fun RainRadarCard(
             return@LaunchedEffect
         }
         val tl = currentTimeline ?: return@LaunchedEffect
-        val framesToLoad = buildList {
-            tl.frames.getOrNull(frameIndex)?.let { add(it) }
-            if (tl.frames.size > 1) {
-                add(tl.frames[(frameIndex + 1) % tl.frames.size])
+        val currFrame = tl.frames.getOrNull(frameIndex)
+        val nextFrame = if (tl.frames.size > 1) tl.frames[(frameIndex + 1) % tl.frames.size] else null
+        var allRadarLoaded = true
+        for (dy in -1..1) {
+            if (!allRadarLoaded) break
+            val ty = centerTileY + dy
+            if (!RainViewerService.isValidTileY(ty, zoom)) continue
+            for (dx in -1..1) {
+                val tx = centerTileX + dx
+                if (currFrame != null && loadedTiles[RainViewerService.buildRadarTileUrl(tl.host, currFrame.path, zoom, tx, ty)] == null) {
+                    allRadarLoaded = false
+                    break
+                }
+                if (nextFrame != null && loadedTiles[RainViewerService.buildRadarTileUrl(tl.host, nextFrame.path, zoom, tx, ty)] == null) {
+                    allRadarLoaded = false
+                    break
+                }
             }
+        }
+        if (allRadarLoaded) return@LaunchedEffect
+
+        val framesToLoad = buildList {
+            currFrame?.let { add(it) }
+            nextFrame?.let { add(it) }
         }
         val keepRadarKeys = HashSet<String>(36)
         val retainFrames = buildList {
@@ -403,12 +426,39 @@ fun RainRadarCard(
             }
             return@LaunchedEffect
         }
+        val currSatIso: String? = if (isEumetsat && satelliteTimeline.isNotEmpty()) {
+            satelliteTimeline.getOrNull(effectiveSatFrameIndex)?.isoUtc
+        } else {
+            null
+        }
+        val nextSatIso: String? = if (isEumetsat && satelliteTimeline.size > 1) {
+            satelliteTimeline[(effectiveSatFrameIndex + 1) % satelliteTimeline.size].isoUtc
+        } else {
+            null
+        }
+        var allSatLoaded = true
+        for (dy in -1..1) {
+            if (!allSatLoaded) break
+            val ty = centerTileY + dy
+            if (!RainViewerService.isValidTileY(ty, zoom)) continue
+            for (dx in -1..1) {
+                val tx = centerTileX + dx
+                if (loadedTiles[RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, tx, ty, city.latitude, city.longitude, currSatIso)] == null) {
+                    allSatLoaded = false
+                    break
+                }
+                if (nextSatIso != null && loadedTiles[RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, tx, ty, city.latitude, city.longitude, nextSatIso)] == null) {
+                    allSatLoaded = false
+                    break
+                }
+            }
+        }
+        if (allSatLoaded) return@LaunchedEffect
+
         val satTimesToLoad: List<String?> = if (isEumetsat && satelliteTimeline.isNotEmpty()) {
             buildList {
-                satelliteTimeline.getOrNull(effectiveSatFrameIndex)?.isoUtc?.let { add(it) }
-                if (satelliteTimeline.size > 1) {
-                    add(satelliteTimeline[(effectiveSatFrameIndex + 1) % satelliteTimeline.size].isoUtc)
-                }
+                currSatIso?.let { add(it) }
+                nextSatIso?.let { add(it) }
             }
         } else {
             listOf(null)
@@ -593,9 +643,9 @@ fun RainRadarCard(
                         )
                         Text(
                             text = when (selectedLayer) {
-                                RadarMapLayer.HYBRID -> tr("Hybride Radar + Satellite • ${city.name}", "Hybrid Radar + Satellite • ${city.name}")
-                                RadarMapLayer.SATELLITE_IR -> tr("Satellite IR • ${city.name}", "Satellite IR • ${city.name}")
-                                RadarMapLayer.RAIN_RADAR -> tr("Précipitations RainViewer • ${city.name}", "RainViewer precipitation • ${city.name}")
+                                RadarMapLayer.HYBRID -> tr("Hybride Radar + Satellite • ${city.localizedDisplayName()}", "Hybrid Radar + Satellite • ${city.localizedDisplayName()}")
+                                RadarMapLayer.SATELLITE_IR -> tr("Satellite IR • ${city.localizedDisplayName()}", "Satellite IR • ${city.localizedDisplayName()}")
+                                RadarMapLayer.RAIN_RADAR -> tr("Précipitations RainViewer • ${city.localizedDisplayName()}", "RainViewer precipitation • ${city.localizedDisplayName()}")
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -957,9 +1007,9 @@ fun RainRadarCard(
                     ) {
                         Text(
                             text = if (isPanned) {
-                                tr("${city.name} • Zoom $zoom • Recentrer", "${city.name} • Zoom $zoom • Recenter")
+                                tr("${city.localizedDisplayName()} • Zoom $zoom • Recentrer", "${city.localizedDisplayName()} • Zoom $zoom • Recenter")
                             } else {
-                                "${city.name} • Zoom $zoom"
+                                "${city.localizedDisplayName()} • Zoom $zoom"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
@@ -993,24 +1043,31 @@ fun RainRadarCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(8.dp)
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xC2091426))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                        .bounceClick(pressedScale = 0.94f) {
+                        .padding(4.dp)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .bounceClick(pressedScale = 0.94f, role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showFullscreen = true
                         }
                         .testTag("radar_fullscreen_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Fullscreen,
-                        contentDescription = tr("Agrandir le radar en plein écran", "Open radar fullscreen"),
-                        tint = Color.White,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xC2091426))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = tr("Agrandir le radar en plein écran", "Open radar fullscreen"),
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
 
                 // Right-side Map Controls (Zoom + / - / Recenter)
@@ -1080,7 +1137,7 @@ fun RainRadarCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MyLocation,
-                            contentDescription = tr("Recentrer sur ${city.name}", "Recenter on ${city.name}"),
+                            contentDescription = tr("Recentrer sur ${city.localizedDisplayName()}", "Recenter on ${city.localizedDisplayName()}"),
                             tint = if (isPanned) Color(0xFFFBBF24) else WeatherCyan,
                             modifier = Modifier.size(17.dp)
                         )
@@ -1180,31 +1237,46 @@ fun RainRadarCard(
                 Spacer(modifier = Modifier.width(6.dp))
 
                 // Playback Speed Toggle Pill (1x / 2x)
+                val speedDesc = if (isFastPlayback) {
+                    tr("Vitesse de lecture 2 fois, toucher pour passer à 1 fois", "Playback speed 2x, tap to switch to 1x")
+                } else {
+                    tr("Vitesse de lecture 1 fois, toucher pour passer à 2 fois", "Playback speed 1x, tap to switch to 2x")
+                }
                 Box(
                     modifier = Modifier
-                        .height(34.dp)
-                        .width(38.dp)
+                        .size(width = 44.dp, height = 44.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isFastPlayback) accentCyan.copy(alpha = 0.22f) else ext.pillBackground)
-                        .border(
-                            1.dp,
-                            if (isFastPlayback) accentCyan.copy(alpha = 0.55f) else ext.cardBorder,
-                            RoundedCornerShape(10.dp)
-                        )
-                        .bounceClick(pressedScale = 0.94f) {
+                        .semantics {
+                            contentDescription = speedDesc
+                        }
+                        .bounceClick(pressedScale = 0.94f, role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             isFastPlayback = !isFastPlayback
                         }
                         .testTag("radar_speed_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (isFastPlayback) "2×" else "1×",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                        color = if (isFastPlayback) accentCyan else ext.textSecondary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .width(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isFastPlayback) accentCyan.copy(alpha = 0.22f) else ext.pillBackground)
+                            .border(
+                                1.dp,
+                                if (isFastPlayback) accentCyan.copy(alpha = 0.55f) else ext.cardBorder,
+                                RoundedCornerShape(10.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isFastPlayback) "2×" else "1×",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                            color = if (isFastPlayback) accentCyan else ext.textSecondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
 

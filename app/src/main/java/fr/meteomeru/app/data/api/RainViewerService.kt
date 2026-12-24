@@ -122,12 +122,13 @@ object RainViewerService {
     }
 
     /**
-     * True when coordinates fall within EUMETSAT Meteosat FDK disk (Europe, UK, Africa, Atlantic).
+     * True when coordinates fall within EUMETSAT Meteosat FDK geostationary circular disk (Europe, UK, Africa, Atlantic).
      */
     fun isWithinEumetsatCoverage(latitude: Double, longitude: Double): Boolean =
-        latitude in -65.0..65.0 && longitude in -65.0..65.0
+        (latitude * latitude + longitude * longitude) <= (65.0 * 65.0)
 
-    fun isOpaqueSatelliteUrl(url: String): Boolean = url.contains("gibs.earthdata.nasa.gov")
+    fun isOpaqueSatelliteUrl(url: String): Boolean =
+        url.contains("gibs.earthdata.nasa.gov") || url.contains("view.eumetsat.int")
 
     fun isSatelliteTileUrl(url: String): Boolean =
         url.contains("eumetsat.int") || url.contains("gibs.earthdata.nasa.gov")
@@ -159,8 +160,8 @@ object RainViewerService {
 
     /**
      * Returns a free, keyless live satellite cloud/imagery tile URL:
-     * - EUMETSAT Meteosat IR 10.8 µm transparent cloud overlay across Europe/Africa/Atlantic
-     *   (optionally pinned to a specific ISO UTC [isoUtcTime] for animated ~2.5h playback).
+     * - EUMETSAT Meteosat IR 10.8 µm opaque 24-bit RGB satellite cloud imagery across Europe/Africa/Atlantic
+     *   (decoded as RGB_565; optionally pinned to a specific ISO UTC [isoUtcTime] for animated ~2.5h playback).
      * - NASA GIBS MODIS Terra true-color satellite tiles everywhere else worldwide (live single-layer fallback).
      */
     fun buildSatelliteCloudTileUrl(
@@ -459,8 +460,8 @@ object RainViewerService {
 
     /**
      * Loads and decodes a tile into the 28 MB LRU cache.
-     * - Opaque ArcGIS canvas basemaps and NASA GIBS JPEGs (`isOpaqueBasemap = true`) are decoded in `RGB_565` (2x less RAM).
-     * - Transparent RainViewer precipitation, EUMETSAT IR & reference label tiles (`isOpaqueBasemap = false`) preserve alpha in `ARGB_8888`.
+     * - Opaque ArcGIS canvas basemaps, EUMETSAT IR RGB PNGs & NASA GIBS JPEGs (`isOpaqueBasemap = true`) are decoded in `RGB_565` (2x less RAM).
+     * - Transparent RainViewer precipitation & reference label tiles (`isOpaqueBasemap = false`) preserve alpha in `ARGB_8888`.
      */
     suspend fun loadTile(url: String, isOpaqueBasemap: Boolean = false): ImageBitmap? {
         getCachedTile(url)?.let { return it }

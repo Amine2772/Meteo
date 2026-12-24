@@ -102,7 +102,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.ui.components.AppBrandLogoBadge
@@ -372,17 +375,20 @@ internal fun WeatherTopAppBar(
                             }
                             if (isSoundEnabled) {
                                 val soundAnimAllowed = rememberAreAnimationsAllowed() && effects3DEnabled
+                                val lifecycleOwner = LocalLifecycleOwner.current
                                 val pulseState = remember { mutableFloatStateOf(1f) }
-                                LaunchedEffect(isSoundEnabled, soundAnimAllowed) {
+                                LaunchedEffect(isSoundEnabled, soundAnimAllowed, lifecycleOwner) {
                                     if (!soundAnimAllowed) {
                                         pulseState.floatValue = 1f
                                         return@LaunchedEffect
                                     }
-                                    var phaseRad = 0f
-                                    while (true) {
-                                        pulseState.floatValue = 1f + 0.22f * kotlin.math.sin(phaseRad)
-                                        phaseRad = (phaseRad + 0.314f) % (2f * Math.PI.toFloat())
-                                        delay(60L)
+                                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                        var phaseRad = 0f
+                                        while (true) {
+                                            pulseState.floatValue = 1f + 0.22f * kotlin.math.sin(phaseRad)
+                                            phaseRad = (phaseRad + 0.314f) % (2f * Math.PI.toFloat())
+                                            delay(60L)
+                                        }
                                     }
                                 }
                                 Box(

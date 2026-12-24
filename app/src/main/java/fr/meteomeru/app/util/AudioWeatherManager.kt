@@ -1243,14 +1243,16 @@ object AudioWeatherManager {
             return
         }
 
-        activeAudioTrack = audioTrack
         val pcmBuffer = ShortArray(BUFFER_FRAMES * CHANNELS)
         val dsp = FourLayerWeatherDsp(SAMPLE_RATE)
 
         var writeFailed = false
         var trackPausedForMute = false
         try {
-            audioTrack.play()
+            synchronized(audioTrackLock) {
+                activeAudioTrack = audioTrack
+                audioTrack.play()
+            }
             while (coroutineContext.isActive && _isSoundEnabledFlow.value && isAppInForeground) {
                 val prof = targetProfile
                 val masterVol = _volumeFlow.value
@@ -1712,6 +1714,9 @@ private class FourLayerWeatherDsp(private val sampleRate: Int) {
             if (!masterLpL.isFinite() || !masterLpR.isFinite()) {
                 masterLpL = 0f; masterLpR = 0f
                 windLpL = 0f; windBpL = 0f; windLpR = 0f; windBpR = 0f
+                shelterLpL = 0f; shelterLpR = 0f
+                shelterResLpL = 0f; shelterResBpL = 0f
+                shelterResLpR = 0f; shelterResBpR = 0f
             }
             val rawOutL = fastTanh(finalL * masterG * 1.35f)
             val rawOutR = fastTanh(finalR * masterG * 1.35f)

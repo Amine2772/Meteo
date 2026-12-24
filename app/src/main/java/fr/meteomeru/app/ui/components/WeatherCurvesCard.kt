@@ -542,8 +542,9 @@ fun WeatherCurvesCard(
                                 animated = false
                             )
                             Spacer(modifier = Modifier.width(6.dp))
+                            val localizedItemHour = WeatherFormatters.formatLocalizedHour(item.hourLabel)
                             Text(
-                                text = if (!isScrubbing) tr("Actuel (${item.hourLabel})", "Now (${item.hourLabel})") else item.hourLabel,
+                                text = if (!isScrubbing) tr("Actuel ($localizedItemHour)", "Now ($localizedItemHour)") else localizedItemHour,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp
@@ -565,22 +566,29 @@ fun WeatherCurvesCard(
                         }
 
                         if (isScrubbing) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(22.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(ext.cardBackground)
                                     .clickable { selectedIndex = null }
                                     .testTag("curves_scrub_reset_button"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = tr("Revenir à l'heure actuelle", "Reset to current hour"),
-                                    tint = ext.textSecondary,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(ext.cardBackground),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = tr("Revenir à l'heure actuelle", "Reset to current hour"),
+                                        tint = ext.textSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1141,7 +1149,7 @@ fun WeatherCurvesCard(
                 ) {
                     xLabelIndices.forEach { idx ->
                         Text(
-                            text = data24h[idx].hourLabel,
+                            text = WeatherFormatters.formatLocalizedHour(data24h[idx].hourLabel),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

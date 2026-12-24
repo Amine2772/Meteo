@@ -340,10 +340,18 @@ object ClimateArchiveService {
             return@withContext null
         }
 
-        val todayRainMm = forecastDto?.daily?.precipitationSum?.firstOrNull()
+        val todayIsoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTimeZone }
+        val todayIsoDate = todayIsoFmt.format(cal.time)
+        val forecastTodayIdx = forecastDto?.daily?.time?.indexOf(todayIsoDate)?.takeIf { it >= 0 }
+        val probTodayIdx = probDto?.daily?.time?.indexOf(todayIsoDate)?.takeIf { it >= 0 }
+        val todayRainMm = forecastTodayIdx?.let { forecastDto.daily?.precipitationSum?.getOrNull(it) }
+            ?: probTodayIdx?.let { probDto.daily?.precipitationSum?.getOrNull(it) }
+            ?: forecastDto?.daily?.precipitationSum?.firstOrNull()
             ?: probDto?.daily?.precipitationSum?.firstOrNull()
             ?: 0.0
-        val todaySunSec = probDto?.daily?.sunshineDuration?.firstOrNull()
+        val todaySunSec = probTodayIdx?.let { probDto.daily?.sunshineDuration?.getOrNull(it) }
+            ?: forecastTodayIdx?.let { forecastDto.daily?.sunshineDuration?.getOrNull(it) }
+            ?: probDto?.daily?.sunshineDuration?.firstOrNull()
             ?: forecastDto?.daily?.sunshineDuration?.firstOrNull()
             ?: 0.0
 

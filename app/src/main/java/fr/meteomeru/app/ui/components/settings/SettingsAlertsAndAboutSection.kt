@@ -57,6 +57,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -351,10 +355,12 @@ internal fun SettingsAlertsNotificationCard() {
                                 val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                                     Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                                         putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
                                 } else {
                                     Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                                         data = android.net.Uri.fromParts("package", context.packageName, null)
+                                        if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
                                 }
                                 runCatching { context.startActivity(intent) }
@@ -566,6 +572,14 @@ private fun ChangelogItem(
                 if (isCurrent) ext.accentCyan.copy(alpha = 0.35f) else ext.subtleBorder,
                 RoundedCornerShape(14.dp)
             )
+            .semantics {
+                role = Role.Button
+                stateDescription = if (isExpanded) {
+                    AppStrings.tr("Déplié", "Expanded")
+                } else {
+                    AppStrings.tr("Replié", "Collapsed")
+                }
+            }
             .clickable { onToggle() }
             .padding(14.dp)
             .testTag("changelog_item_${release.version}")
@@ -759,10 +773,12 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                     text = tr("Politique de Confidentialité", "Privacy Policy"),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
+                val releaseDate = AppVersionInfo.releaseHistory.firstOrNull()?.localizedReleaseDate()
+                    ?: tr("24 décembre 2026", "December 24, 2026")
                 Text(
                     text = tr(
-                        "Mise à jour : 21 décembre 2026 • v${AppVersionInfo.currentVersionName}",
-                        "Updated: December 21, 2026 • v${AppVersionInfo.currentVersionName}"
+                        "Mise à jour : $releaseDate • v${AppVersionInfo.currentVersionName}",
+                        "Updated: $releaseDate • v${AppVersionInfo.currentVersionName}"
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant

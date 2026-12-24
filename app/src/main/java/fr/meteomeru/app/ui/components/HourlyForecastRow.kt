@@ -58,7 +58,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -418,7 +421,7 @@ private fun TimeTravelLiquidScrubber(
     val displayLabel = if (safeActive == 0) {
         tr("Direct", "Live")
     } else {
-        displaySlot?.hourLabel ?: ""
+        displaySlot?.hourLabel?.let { WeatherFormatters.formatLocalizedHour(it) } ?: ""
     }
     val scrubberSemanticsDesc = tr(
         "Voyage dans le temps 24 heures",
@@ -797,7 +800,8 @@ private fun HourlyDetailStrip(
         isTomorrow -> tr("Demain • ", "Tomorrow • ")
         else -> tr("Aujourd'hui • ", "Today • ")
     }
-    val timeTitle = if (isCurrent) "$dayPrefix${forecast.hourLabel})" else "$dayPrefix${forecast.hourLabel}"
+    val localizedHour = WeatherFormatters.formatLocalizedHour(forecast.hourLabel)
+    val timeTitle = if (isCurrent) "$dayPrefix$localizedHour)" else "$dayPrefix$localizedHour"
     val isEn = isEnglish()
     val conditionDesc = remember(forecast.weatherCode, forecast.isDay, forecast.cloudCoverPercent, isEn) {
         val base = WeatherFormatters.getWeatherDescription(forecast.weatherCode, forecast.isDay)
@@ -1032,6 +1036,10 @@ private fun HourlyItemCard(
             .width(cardWidth)
             .height(142.dp)
             .clip(RoundedCornerShape(18.dp))
+            .semantics {
+                role = Role.Button
+                selected = isSelected
+            }
             .bounceClick(pressedScale = 0.95f, onClick = onClick)
             .drawWithCache {
                 val cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
@@ -1063,7 +1071,7 @@ private fun HourlyItemCard(
         val headerText = when {
             isFirst -> tr("Actuel", "Now")
             isMidnightMarker -> tr("00h J+1", "00:00 +1d")
-            else -> forecast.hourLabel
+            else -> WeatherFormatters.formatLocalizedHour(forecast.hourLabel)
         }
         val headerColor = when {
             isSelected || isFirst -> ext.accentCyan

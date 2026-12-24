@@ -653,7 +653,9 @@ fun WeatherScreen(
                 .padding(bottom = if (showBackToTop) 74.dp else 18.dp, start = 16.dp, end = 16.dp)
                 .zIndex(98f)
         ) {
-            val slotLabel = activeTimeTravelSlot?.hourLabel.orEmpty()
+            val slotLabel = activeTimeTravelSlot?.hourLabel?.let {
+                fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedHour(it)
+            }.orEmpty()
             Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
