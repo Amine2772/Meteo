@@ -38,9 +38,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
+import fr.meteomeru.app.util.WeatherSoundscapeManager
 import kotlinx.coroutines.delay
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 /**
@@ -401,6 +403,25 @@ fun WeatherAtmosphere3DView(
     }
 
     val clockSecondsState = remember { mutableFloatStateOf(14.2f) }
+    // Primitive holders for zero-alloc audio-synced lightning boost
+    val audioThunderTriggerSec = remember { FloatArray(1) { -10f } }
+    val audioThunderOriginFrac = remember { FloatArray(1) { 0.5f } }
+    val audioThunderVariant = remember { IntArray(1) { 0 } }
+
+    LaunchedEffect(scene, isPaused, isLifecycleStarted, isMotionAllowed) {
+        if (scene != WeatherAtmosphereScene.THUNDERSTORM_3D || isPaused || !isLifecycleStarted || !isMotionAllowed) {
+            return@LaunchedEffect
+        }
+        var seen = WeatherSoundscapeManager.thunderFlashSignalFlow.value
+        WeatherSoundscapeManager.thunderFlashSignalFlow.collect { signal ->
+            if (signal != seen && signal > 0L) {
+                seen = signal
+                audioThunderTriggerSec[0] = clockSecondsState.floatValue
+                audioThunderVariant[0] = (signal and 7L).toInt()
+                audioThunderOriginFrac[0] = 0.22f + (((signal * 37L) % 56L) / 100f)
+            }
+        }
+    }
 
     LaunchedEffect(scene.requiresHighFps, isPaused, isLifecycleStarted, isMotionAllowed) {
         if (isPaused || !isLifecycleStarted || !isMotionAllowed) return@LaunchedEffect
@@ -540,7 +561,22 @@ fun WeatherAtmosphere3DView(
                     val px = parallaxXY[0]
                     val py = parallaxXY[1]
                     val flashState = if (scene == WeatherAtmosphereScene.THUNDERSTORM_3D) {
-                        evaluateStormFlashInto(elapsed, stormFlashState)
+                        val evaluated = evaluateStormFlashInto(elapsed, stormFlashState)
+                        val dtAudioFlash = elapsed - audioThunderTriggerSec[0]
+                        if (dtAudioFlash in 0f..0.75f) {
+                            val boost = exp(-dtAudioFlash * 5.2f)
+                            val boostedGlow = maxOf(evaluated.sheetGlow, boost * 0.85f)
+                            val boostedIntensity = maxOf(evaluated.intensity, boost * 0.95f)
+                            val showBoltNow = evaluated.showBolt || dtAudioFlash < 0.22f
+                            evaluated.set(
+                                intensity = boostedIntensity,
+                                sheetGlow = boostedGlow,
+                                showBolt = showBoltNow,
+                                boltVariant = if (evaluated.showBolt) evaluated.boltVariant else audioThunderVariant[0],
+                                originXFrac = if (evaluated.showBolt) evaluated.originXFrac else audioThunderOriginFrac[0]
+                            )
+                        }
+                        evaluated
                     } else null
                     val flashPos = if (flashState != null) {
                         Offset(width * flashState.originXFrac, height * 0.22f)

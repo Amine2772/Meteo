@@ -66,6 +66,9 @@
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
+# Weather Soundscape Foreground Service
+-keep class fr.meteomeru.app.util.audio.WeatherSoundscapeService { *; }
+
 # Strip verbose/debug/info logs & their StringBuilder allocations in release builds
 -assumenosideeffects class android.util.Log {
     public static int v(...);

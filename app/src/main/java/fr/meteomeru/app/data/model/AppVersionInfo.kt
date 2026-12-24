@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "4.1.0",
+            buildNumber = 43,
+            releaseDate = "24 Décembre 2026",
+            releaseDateEn = "December 24, 2026",
+            title = "Audio DSP Pro v4.1 — Réalisme 32 kHz & Mixeur",
+            titleEn = "Audio DSP Pro v4.1 — 32 kHz Realism & Mixer",
+            isMajor = true,
+            changes = listOf(
+                "🎧 [MOTEUR DSP 32 kHz] Réécriture du synthétiseur 4 couches zéro-allocation (PRNG XorShift32, LUT sinus 2048, pool 8 gouttes/bulles de Minnaert, tonnerre stéréo 2 phases, 4 motifs d'oiseaux, grillons stéréo désaccordés et matrice de réflexions précoces 4 taps).",
+                "🪟 [MODE FENÊTRE & ANTI-CLIC] Nouvelle perspective « Près d'une fenêtre » (impacts sur vitre & résonance douce 3,6 kHz) et fondu anti-clic 50 ms à l'arrêt ou en pause.",
+                "🎚️ [MIXEUR & CONFORTS] Mixeur 4 couches dépliable (Pluie / Vent / Fond / Événements), bascule « Mixer avec ma musique », lecture écran éteint (ForegroundService mediaPlayback), minuterie sommeil (15/30/60 min avec fondu 2 min) et synchronisation éclair/tonnerre AGSL."
+            ),
+            changesEn = listOf(
+                "🎧 [32 kHz DSP ENGINE] Rewrote the zero-allocation 4-layer synthesizer (XorShift32 PRNG, 2048-point sine LUT, 8-slot Minnaert droplet pool, 2-phase stereo thunder, 4 bird motifs, detuned stereo crickets, and 4-tap early reflections matrix).",
+                "🪟 [WINDOW MODE & ANTI-CLICK] Added 'By a window' acoustic perspective (glass tap impacts & soft 3.6 kHz resonance) and a 50 ms anti-click fade-out on stop/pause.",
+                "🎚️ [MIXER & PLAYBACK] Collapsible 4-layer mixer (Rain / Wind / Bed / Events), 'Mix with my music' toggle, screen-off playback (mediaPlayback ForegroundService), sleep timer (15/30/60m with 2 min fade), and AGSL lightning/thunder sync."
+            )
+        ),
+        VersionRelease(
             version = "4.0.3",
             buildNumber = 42,
             releaseDate = "24 Décembre 2026",

@@ -4,7 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Référentiel des 10 ambiances météo stéréo 44,1 kHz (utilisées comme préréglages d'écoute
+ * Référentiel des 10 ambiances météo stéréo 32 kHz (utilisées comme préréglages d'écoute
  * et correspondances visuelles du moteur DSP temps réel 4 couches).
  */
 enum class WeatherAmbianceType(
@@ -225,7 +225,7 @@ enum class WeatherAmbianceType(
 
 /**
  * Façade publique du moteur audio météo 4 couches temps réel [AudioWeatherManager]
- * (stéréo 44,1 kHz, 100 % hors Main Thread, avec AudioFocus natif et mode Extérieur / Sous abri).
+ * (stéréo 32 kHz, 100 % hors Main Thread, avec AudioFocus natif et mode Extérieur / Fenêtre / Sous abri).
  */
 object WeatherSoundscapeManager {
     const val DEFAULT_DISCREET_VOLUME = AudioWeatherManager.DEFAULT_DISCREET_VOLUME
@@ -237,6 +237,11 @@ object WeatherSoundscapeManager {
     val activeAmbianceFlow: StateFlow<WeatherAmbianceType> get() = AudioWeatherManager.activeAmbianceFlow
     val mixProfileFlow: StateFlow<SoundscapeMixProfile> get() = AudioWeatherManager.mixProfileFlow
     val playbackStatusFlow: StateFlow<AudioPlaybackStatus> get() = AudioWeatherManager.playbackStatusFlow
+    val mixWithMusicFlow: StateFlow<Boolean> get() = AudioWeatherManager.mixWithMusicFlow
+    val backgroundPlaybackFlow: StateFlow<Boolean> get() = AudioWeatherManager.backgroundPlaybackFlow
+    val sleepTimerRemainingSecFlow: StateFlow<Int> get() = AudioWeatherManager.sleepTimerRemainingSecFlow
+    val layerMixFlow: StateFlow<SoundscapeLayerMix> get() = AudioWeatherManager.layerMixFlow
+    val thunderFlashSignalFlow: StateFlow<Long> get() = AudioWeatherManager.thunderFlashSignalFlow
 
     fun init(context: Context) = AudioWeatherManager.init(context)
 
@@ -252,6 +257,24 @@ object WeatherSoundscapeManager {
 
     fun setAcousticsMode(context: Context, mode: AudioAcousticsMode) =
         AudioWeatherManager.setAcousticsMode(context, mode)
+
+    fun setMixWithMusic(context: Context, enabled: Boolean) =
+        AudioWeatherManager.setMixWithMusic(context, enabled)
+
+    fun setBackgroundPlayback(context: Context, enabled: Boolean) =
+        AudioWeatherManager.setBackgroundPlayback(context, enabled)
+
+    fun setSleepTimerMinutes(context: Context, minutes: Int) =
+        AudioWeatherManager.setSleepTimerMinutes(context, minutes)
+
+    fun setLayerMixLive(mix: SoundscapeLayerMix) =
+        AudioWeatherManager.setLayerMixLive(mix)
+
+    fun setLayerMix(context: Context, mix: SoundscapeLayerMix) =
+        AudioWeatherManager.setLayerMix(context, mix)
+
+    fun resetLayerMix(context: Context) =
+        AudioWeatherManager.resetLayerMix(context)
 
     fun selectManualAmbiance(context: Context, type: WeatherAmbianceType, autoEnableSound: Boolean = true) =
         AudioWeatherManager.selectManualAmbiance(context, type, autoEnableSound)

@@ -1,7 +1,7 @@
 # Politique de Confidentialité — Météo Méru
 
 - **Dernière mise à jour :** 24 décembre 2026
-- **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v4.0.3)
+- **Application :** Météo Méru (`com.aistudio.meteomeru.vjklra` — v4.1.0)
 - **Éditeur / Développeur :** Amine
 - **Contact :** [amineaboudrar48@gmail.com](mailto:amineaboudrar48@gmail.com)
 
@@ -59,7 +59,8 @@ Comme pour toute connexion Internet, ces serveurs tiers reçoivent techniquement
 | `INTERNET` | Automatique | Télécharger les bulletins météo, vigilances, tuiles radar et recherches de communes |
 | `ACCESS_NETWORK_STATE` | Automatique | Détecter le passage hors-ligne et basculer automatiquement sur le cache local |
 | `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | Facultative | Obtenir les prévisions pour votre position actuelle dans l'onglet GPS (premier plan uniquement) |
-| `POST_NOTIFICATIONS` | Facultative | Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique, soirée Astro & aurores boréales) |
+| `POST_NOTIFICATIONS` | Facultative | Afficher les alertes locales configurées par vos soins (vigilance, pluie imminente, inversion thermique, soirée Astro & aurores boréales) et la notification discrète du lecteur audio |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Facultative | Maintenir l'ambiance météo synthétisée en arrière-plan écran éteint uniquement si vous activez l'option « Lecture écran éteint » |
 
 ---
 

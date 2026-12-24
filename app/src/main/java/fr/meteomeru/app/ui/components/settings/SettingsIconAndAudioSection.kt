@@ -1,5 +1,10 @@
 package fr.meteomeru.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -29,13 +36,17 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -255,10 +266,33 @@ internal fun SettingsSoundscapeCard() {
     val acousticsMode by WeatherSoundscapeManager.acousticsModeFlow.collectAsStateWithLifecycle()
     val mixProfile by WeatherSoundscapeManager.mixProfileFlow.collectAsStateWithLifecycle()
     val playbackStatus by WeatherSoundscapeManager.playbackStatusFlow.collectAsStateWithLifecycle()
+    val mixWithMusic by WeatherSoundscapeManager.mixWithMusicFlow.collectAsStateWithLifecycle()
+    val backgroundPlayback by WeatherSoundscapeManager.backgroundPlaybackFlow.collectAsStateWithLifecycle()
+    val sleepTimerRemainingSec by WeatherSoundscapeManager.sleepTimerRemainingSecFlow.collectAsStateWithLifecycle()
+    val layerMix by WeatherSoundscapeManager.layerMixFlow.collectAsStateWithLifecycle()
+    var isMixerExpanded by remember { mutableStateOf(false) }
 
     val isEn = isEnglish()
     val windUnit = LocalWeatherUnits.current.windSpeed
     val activeLayersSummary = remember(mixProfile, isEn, windUnit) { mixProfile.activeLayersSummary(windUnit) }
+    val sleepTimerOptions = remember { listOf(0, 15, 30, 60) }
+    val selectedSleepIndex = remember(sleepTimerRemainingSec) {
+        when {
+            sleepTimerRemainingSec <= 0 -> 0
+            sleepTimerRemainingSec <= 15 * 60 -> 1
+            sleepTimerRemainingSec <= 30 * 60 -> 2
+            else -> 3
+        }
+    }
+    val sleepCountdownLabel = remember(sleepTimerRemainingSec, isEn) {
+        if (sleepTimerRemainingSec <= 0) {
+            null
+        } else {
+            val mins = sleepTimerRemainingSec / 60
+            val secs = sleepTimerRemainingSec % 60
+            String.format(if (isEn) java.util.Locale.ENGLISH else java.util.Locale.FRENCH, "%d:%02d", mins, secs)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -375,8 +409,8 @@ internal fun SettingsSoundscapeCard() {
 
             Text(
                 text = tr(
-                    "Moteur 4 couches continu sans boucle répétitive • Fondu fluide & AudioFocus Android",
-                    "Seamless 4-layer continuous synthesis • Smooth crossfade & Android AudioFocus"
+                    "Moteur DSP 4 couches • 32 kHz continu sans boucle • Fondu 50 ms & AudioFocus Android",
+                    "4-layer DSP engine • Seamless 32 kHz synthesis • 50 ms fade & Android AudioFocus"
                 ),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 9.5.sp,
@@ -470,6 +504,132 @@ internal fun SettingsSoundscapeCard() {
                 )
             }
 
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tr("Mixer avec ma musique", "Mix with my music"),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = tr(
+                            "Laisse Spotify, YouTube ou podcasts jouer simultanément",
+                            "Lets Spotify, YouTube or podcasts play simultaneously"
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = mixWithMusic,
+                    onCheckedChange = { enabled ->
+                        WeatherSoundscapeManager.setMixWithMusic(context, enabled)
+                    },
+                    modifier = Modifier.testTag("toggle_mix_with_music_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = accentCyan,
+                        checkedTrackColor = accentCyan.copy(alpha = 0.35f)
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tr("Lecture écran éteint", "Play with screen off"),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = tr(
+                            "Maintient l'ambiance en arrière-plan via une notification discrète",
+                            "Keeps playback running in the background with a quiet notification"
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = backgroundPlayback,
+                    onCheckedChange = { enabled ->
+                        WeatherSoundscapeManager.setBackgroundPlayback(context, enabled)
+                    },
+                    modifier = Modifier.testTag("toggle_background_playback_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = accentAmber,
+                        checkedTrackColor = accentAmber.copy(alpha = 0.35f)
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = tr("Minuterie sommeil :", "Sleep timer:"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
+                if (sleepCountdownLabel != null) {
+                    Text(
+                        text = tr("Arrêt dans $sleepCountdownLabel", "Stops in $sleepCountdownLabel"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentAmber
+                        ),
+                        modifier = Modifier.testTag("sleep_timer_countdown")
+                    )
+                }
+            }
+
+            LiquidGlassSegmentedBar(
+                items = sleepTimerOptions,
+                selectedIndex = selectedSleepIndex,
+                onSelect = { idx ->
+                    sleepTimerOptions.getOrNull(idx)?.let { mins ->
+                        WeatherSoundscapeManager.setSleepTimerMinutes(context, mins)
+                    }
+                },
+                cornerRadius = 12.dp,
+                innerCornerRadius = 9.dp,
+                trackPadding = 3.dp,
+                itemSpacing = 4.dp,
+                itemMinHeight = 36.dp,
+                accentColor = accentAmber,
+                itemTestTag = { _, mins -> "sleep_timer_${mins}" }
+            ) { _, mins, isHighlighted ->
+                Text(
+                    text = if (mins == 0) tr("Off", "Off") else "${mins}m",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (isHighlighted) accentAmber else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 6.dp)
+                )
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
@@ -493,27 +653,147 @@ internal fun SettingsSoundscapeCard() {
                 innerCornerRadius = 9.dp,
                 trackPadding = 3.dp,
                 itemSpacing = 4.dp,
-                itemMinHeight = 44.dp,
+                itemMinHeight = 46.dp,
                 accentColor = accentCyan,
                 itemTestTag = { _, mode -> "acoustics_mode_${mode.name.lowercase()}" }
             ) { _, mode, isHighlighted ->
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp)
+                    modifier = Modifier.padding(vertical = 5.dp, horizontal = 4.dp)
                 ) {
                     Text(
-                        text = mode.localizedLabel(),
+                        text = when (mode) {
+                            AudioAcousticsMode.EXTERIOR -> tr("Extérieur", "Outdoors")
+                            AudioAcousticsMode.WINDOW -> tr("Fenêtre", "Window")
+                            AudioAcousticsMode.SHELTERED -> tr("Sous abri", "Sheltered")
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium
                         ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                         color = if (isHighlighted) accentCyan else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = mode.localizedSubtitle(),
+                        text = when (mode) {
+                            AudioAcousticsMode.EXTERIOR -> tr("Air libre", "Open air")
+                            AudioAcousticsMode.WINDOW -> tr("Sur vitre", "On glass")
+                            AudioAcousticsMode.SHELTERED -> tr("Feutré", "Muffled")
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                         color = if (isHighlighted) accentCyan.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Accordéon pliable : Mini-mixeur 4 couches
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ext.subtleSurface)
+                    .border(1.dp, ext.subtleBorder, RoundedCornerShape(12.dp))
+                    .testTag("soundscape_mixer_accordion")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { isMixerExpanded = !isMixerExpanded }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = tr("Mixeur 4 couches (avancé)", "4-layer mixer (advanced)"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Icon(
+                        imageVector = if (isMixerExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (isMixerExpanded) tr("Replier le mixeur", "Collapse mixer") else tr("Ouvrir le mixeur", "Expand mixer"),
+                        tint = accentCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = isMixerExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Text(
+                                text = tr("Réinitialiser (100%)", "Reset (100%)"),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accentCyan
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        WeatherSoundscapeManager.resetLayerMix(context)
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("mixer_reset_button")
+                            )
+                        }
+
+                        MixerLayerSlider(
+                            label = tr("Pluie / Précipitations", "Rain / Precipitation"),
+                            value = layerMix.precipLevel,
+                            accentColor = accentCyan,
+                            trackColor = ext.trackBackground,
+                            testTag = "mixer_slider_precip",
+                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(layerMix.copy(precipLevel = it)) },
+                            onFinishChange = { WeatherSoundscapeManager.setLayerMix(context, WeatherSoundscapeManager.layerMixFlow.value) }
+                        )
+                        MixerLayerSlider(
+                            label = tr("Vent & Rafales", "Wind & Gusts"),
+                            value = layerMix.windLevel,
+                            accentColor = accentCyan,
+                            trackColor = ext.trackBackground,
+                            testTag = "mixer_slider_wind",
+                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(layerMix.copy(windLevel = it)) },
+                            onFinishChange = { WeatherSoundscapeManager.setLayerMix(context, WeatherSoundscapeManager.layerMixFlow.value) }
+                        )
+                        MixerLayerSlider(
+                            label = tr("Fond atmosphérique", "Atmospheric bed"),
+                            value = layerMix.bedLevel,
+                            accentColor = accentAmber,
+                            trackColor = ext.trackBackground,
+                            testTag = "mixer_slider_bed",
+                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(layerMix.copy(bedLevel = it)) },
+                            onFinishChange = { WeatherSoundscapeManager.setLayerMix(context, WeatherSoundscapeManager.layerMixFlow.value) }
+                        )
+                        MixerLayerSlider(
+                            label = tr("Événements (tonnerre, oiseaux)", "Events (thunder, birds)"),
+                            value = layerMix.eventsLevel,
+                            accentColor = accentAmber,
+                            trackColor = ext.trackBackground,
+                            testTag = "mixer_slider_events",
+                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(layerMix.copy(eventsLevel = it)) },
+                            onFinishChange = { WeatherSoundscapeManager.setLayerMix(context, WeatherSoundscapeManager.layerMixFlow.value) }
+                        )
+                    }
                 }
             }
 
@@ -571,5 +851,53 @@ internal fun SettingsSoundscapeCard() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MixerLayerSlider(
+    label: String,
+    value: Float,
+    accentColor: androidx.compose.ui.graphics.Color,
+    trackColor: androidx.compose.ui.graphics.Color,
+    testTag: String,
+    onLiveChange: (Float) -> Unit,
+    onFinishChange: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "${(value * 100f).roundToInt()}%",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Slider(
+            value = value.coerceIn(0f, 1.5f),
+            onValueChange = onLiveChange,
+            onValueChangeFinished = onFinishChange,
+            valueRange = 0f..1.5f,
+            colors = SliderDefaults.colors(
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = trackColor
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .testTag(testTag)
+        )
     }
 }

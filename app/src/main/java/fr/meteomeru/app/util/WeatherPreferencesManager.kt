@@ -61,26 +61,6 @@ enum class AppThemeMode(val label: String) {
     }
 }
 
-enum class AudioAcousticsMode(val label: String, val subtitle: String) {
-    EXTERIOR("Extérieur", "Air libre et perspective naturelle ouverte"),
-    SHELTERED("Sous abri", "Filtre doux chaleureux, effet vitre & toiture");
-
-    fun localizedLabel(): String = when (this) {
-        EXTERIOR -> AppStrings.tr("Extérieur", "Outdoors")
-        SHELTERED -> AppStrings.tr("Sous abri", "Sheltered")
-    }
-
-    fun localizedSubtitle(): String = when (this) {
-        EXTERIOR -> AppStrings.tr("Air libre et perspective naturelle ouverte", "Open air and natural spatial perspective")
-        SHELTERED -> AppStrings.tr("Filtre doux chaleureux, effet vitre & toiture", "Warm soft low-pass filter, window & roof acoustics")
-    }
-
-    companion object {
-        fun fromKey(key: String?): AudioAcousticsMode =
-            entries.firstOrNull { it.name == key } ?: EXTERIOR
-    }
-}
-
 @Immutable
 data class WeatherUnits(
     val temperature: TemperatureUnit = TemperatureUnit.CELSIUS,
@@ -116,6 +96,12 @@ object WeatherPreferencesManager {
     private const val KEY_WEATHER_SOURCE = "pref_weather_source"
     private const val KEY_AUDIO_ACOUSTICS = "pref_audio_acoustics_mode"
     private const val KEY_AUDIO_VOLUME = "pref_audio_sound_volume"
+    private const val KEY_AUDIO_MIX_WITH_MUSIC = "pref_audio_mix_with_music"
+    private const val KEY_AUDIO_BACKGROUND_PLAYBACK = "pref_audio_background_playback"
+    private const val KEY_AUDIO_LAYER_BED = "pref_audio_layer_bed"
+    private const val KEY_AUDIO_LAYER_WIND = "pref_audio_layer_wind"
+    private const val KEY_AUDIO_LAYER_PRECIP = "pref_audio_layer_precip"
+    private const val KEY_AUDIO_LAYER_EVENTS = "pref_audio_layer_events"
     private const val KEY_MOD_RAIN_1H = "pref_mod_rain_next_hour"
     private const val KEY_MOD_RADAR = "pref_mod_radar"
     private const val KEY_MOD_ARCHIVE = "pref_mod_climate_archive"
@@ -153,6 +139,15 @@ object WeatherPreferencesManager {
     private val _audioVolumeFlow = MutableStateFlow(DEFAULT_AUDIO_VOLUME)
     val audioVolumeFlow: StateFlow<Float> = _audioVolumeFlow.asStateFlow()
 
+    private val _audioMixWithMusicFlow = MutableStateFlow(false)
+    val audioMixWithMusicFlow: StateFlow<Boolean> = _audioMixWithMusicFlow.asStateFlow()
+
+    private val _audioBackgroundPlaybackFlow = MutableStateFlow(false)
+    val audioBackgroundPlaybackFlow: StateFlow<Boolean> = _audioBackgroundPlaybackFlow.asStateFlow()
+
+    private val _audioLayerMixFlow = MutableStateFlow(SoundscapeLayerMix.DEFAULT)
+    val audioLayerMixFlow: StateFlow<SoundscapeLayerMix> = _audioLayerMixFlow.asStateFlow()
+
     private val _dashboardModulesFlow = MutableStateFlow(DashboardModulesConfig())
     val dashboardModulesFlow: StateFlow<DashboardModulesConfig> = _dashboardModulesFlow.asStateFlow()
 
@@ -182,6 +177,14 @@ object WeatherPreferencesManager {
             val source = WeatherSource.entries.firstOrNull { it.name == savedSourceName } ?: WeatherSource.AROME_HD
             val acoustics = AudioAcousticsMode.fromKey(prefs.getString(KEY_AUDIO_ACOUSTICS, null))
             val volume = prefs.getFloat(KEY_AUDIO_VOLUME, DEFAULT_AUDIO_VOLUME).coerceIn(0f, 1f)
+            val mixWithMusic = prefs.getBoolean(KEY_AUDIO_MIX_WITH_MUSIC, false)
+            val backgroundPlayback = prefs.getBoolean(KEY_AUDIO_BACKGROUND_PLAYBACK, false)
+            val layerMix = SoundscapeLayerMix(
+                bedLevel = prefs.getFloat(KEY_AUDIO_LAYER_BED, 1f),
+                windLevel = prefs.getFloat(KEY_AUDIO_LAYER_WIND, 1f),
+                precipLevel = prefs.getFloat(KEY_AUDIO_LAYER_PRECIP, 1f),
+                eventsLevel = prefs.getFloat(KEY_AUDIO_LAYER_EVENTS, 1f)
+            ).clamped()
             val modules = DashboardModulesConfig(
                 showRainNextHour = prefs.getBoolean(KEY_MOD_RAIN_1H, true),
                 showRadar = prefs.getBoolean(KEY_MOD_RADAR, true),
@@ -225,6 +228,9 @@ object WeatherPreferencesManager {
             if (KEY_WEATHER_SOURCE !in modifiedBeforeInit) _weatherSourceFlow.value = source
             if (KEY_AUDIO_ACOUSTICS !in modifiedBeforeInit) _audioAcousticsModeFlow.value = acoustics
             if (KEY_AUDIO_VOLUME !in modifiedBeforeInit) _audioVolumeFlow.value = volume
+            if (KEY_AUDIO_MIX_WITH_MUSIC !in modifiedBeforeInit) _audioMixWithMusicFlow.value = mixWithMusic
+            if (KEY_AUDIO_BACKGROUND_PLAYBACK !in modifiedBeforeInit) _audioBackgroundPlaybackFlow.value = backgroundPlayback
+            if (KEY_AUDIO_LAYER_BED !in modifiedBeforeInit) _audioLayerMixFlow.value = layerMix
             if (KEY_MOD_RAIN_1H !in modifiedBeforeInit) _dashboardModulesFlow.value = modules
             if (KEY_WIDGET_ALERT_CITY_ID !in modifiedBeforeInit) _widgetAlertCityIdFlow.value = savedWidgetCityId
             if (KEY_APP_LANGUAGE !in modifiedBeforeInit) {
@@ -304,6 +310,66 @@ object WeatherPreferencesManager {
             init(appContext)
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putFloat(KEY_AUDIO_VOLUME, clamped)
+            }
+        }
+    }
+
+    fun getAudioMixWithMusic(context: Context): Boolean {
+        init(context)
+        return _audioMixWithMusicFlow.value
+    }
+
+    fun setAudioMixWithMusic(context: Context, enabled: Boolean) {
+        markDirtyIfUninitialized(KEY_AUDIO_MIX_WITH_MUSIC)
+        _audioMixWithMusicFlow.value = enabled
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            init(appContext)
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putBoolean(KEY_AUDIO_MIX_WITH_MUSIC, enabled)
+            }
+        }
+    }
+
+    fun getAudioBackgroundPlayback(context: Context): Boolean {
+        init(context)
+        return _audioBackgroundPlaybackFlow.value
+    }
+
+    fun setAudioBackgroundPlayback(context: Context, enabled: Boolean) {
+        markDirtyIfUninitialized(KEY_AUDIO_BACKGROUND_PLAYBACK)
+        _audioBackgroundPlaybackFlow.value = enabled
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            init(appContext)
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putBoolean(KEY_AUDIO_BACKGROUND_PLAYBACK, enabled)
+            }
+        }
+    }
+
+    fun getAudioLayerMix(context: Context): SoundscapeLayerMix {
+        init(context)
+        return _audioLayerMixFlow.value
+    }
+
+    fun setAudioLayerMixLive(mix: SoundscapeLayerMix) {
+        markDirtyIfUninitialized(KEY_AUDIO_LAYER_BED)
+        _audioLayerMixFlow.value = mix.clamped()
+    }
+
+    fun setAudioLayerMix(context: Context, mix: SoundscapeLayerMix) {
+        val clamped = mix.clamped()
+        markDirtyIfUninitialized(KEY_AUDIO_LAYER_BED)
+        _audioLayerMixFlow.value = clamped
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            init(appContext)
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putFloat(KEY_AUDIO_LAYER_BED, clamped.bedLevel)
+                putFloat(KEY_AUDIO_LAYER_WIND, clamped.windLevel)
+                putFloat(KEY_AUDIO_LAYER_PRECIP, clamped.precipLevel)
+                putFloat(KEY_AUDIO_LAYER_EVENTS, clamped.eventsLevel)
             }
         }
     }
