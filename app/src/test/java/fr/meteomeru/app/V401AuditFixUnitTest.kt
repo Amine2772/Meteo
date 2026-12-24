@@ -178,7 +178,7 @@ class V401AuditFixUnitTest {
             today = null,
             cityName = "Saint-Gratien"
         )
-        val chillyBadges = fr.meteomeru.app.ui.components.SmartOutfitAdvisor.computeBadges(
+        val chillyBadges = fr.meteomeru.app.ui.components.SmartOutfitAdvisor.compute(
             current = chillyWind,
             hourly = emptyList(),
             today = null
@@ -193,7 +193,7 @@ class V401AuditFixUnitTest {
             today = null,
             cityName = "Saint-Gratien"
         )
-        val mildBadges = fr.meteomeru.app.ui.components.SmartOutfitAdvisor.computeBadges(
+        val mildBadges = fr.meteomeru.app.ui.components.SmartOutfitAdvisor.compute(
             current = mildWind,
             hourly = emptyList(),
             today = null
