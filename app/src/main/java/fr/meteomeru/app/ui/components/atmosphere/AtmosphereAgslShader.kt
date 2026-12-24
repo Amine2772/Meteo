@@ -600,6 +600,16 @@ half4 main(float2 fragCoord) {
     internal class AgslAtmosphereSurface {
         private val shader = RuntimeShader(ATMOSPHERE_AGSL_SOURCE)
         private val paint = Paint().apply { isAntiAlias = false }
+        private var lastWidth = -1f
+        private var lastHeight = -1f
+        private var lastWindSpeed = Float.NaN
+        private var lastWindDir = Int.MIN_VALUE
+        private var lastLightX = Float.NaN
+        private var lastLightY = Float.NaN
+        private var lastFlashX = Float.NaN
+        private var lastFlashY = Float.NaN
+        private var lastFlashIntensity = Float.NaN
+        private var lastParams: SceneShaderParams? = null
 
         fun draw(
             canvas: Canvas,
@@ -615,29 +625,60 @@ half4 main(float2 fragCoord) {
         ) {
             val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 10f
             val wrappedTime = elapsed % 3600f
+            val safeW = width.coerceAtLeast(1f)
+            val safeH = height.coerceAtLeast(1f)
+            val lx = lightPos.x / safeW
+            val ly = lightPos.y / safeH
+            val fx = flashPos.x / safeW
+            val fy = flashPos.y / safeH
 
-            shader.setFloatUniform("uResolution", width, height)
             shader.setFloatUniform("uTime", wrappedTime)
-            shader.setFloatUniform("uWindSpeed", safeWind)
-            shader.setFloatUniform("uWindDir", windDirectionDegrees.toFloat())
-            shader.setFloatUniform("uCloudCover", params.cloudCover)
-            shader.setFloatUniform("uCloudDarkness", params.cloudDarkness)
-            shader.setFloatUniform("uFogDensity", params.fogDensity)
-            shader.setFloatUniform("uSunIntensity", params.sunIntensity)
-            shader.setFloatUniform("uIsGoldenHour", params.isGoldenHour)
-            shader.setFloatUniform("uIsNight", params.isNight)
-            shader.setFloatUniform("uIsLightTheme", params.isLightTheme)
-            shader.setFloatUniform("uMilkyWay", params.milkyWay)
-            shader.setFloatUniform("uLightPos", lightPos.x / width.coerceAtLeast(1f), lightPos.y / height.coerceAtLeast(1f))
-            shader.setFloatUniform("uFlashPos", flashPos.x / width.coerceAtLeast(1f), flashPos.y / height.coerceAtLeast(1f))
-            shader.setFloatUniform("uFlashIntensity", flashIntensity)
 
-            setColorUniform("uSkyTop", params.skyTop)
-            setColorUniform("uSkyMid", params.skyMid)
-            setColorUniform("uSkyBot", params.skyBot)
-            setColorUniform("uCloudLit", params.cloudLit)
-            setColorUniform("uCloudShadow", params.cloudShadow)
-            setColorUniform("uSunColor", params.sunColor)
+            if (width != lastWidth || height != lastHeight) {
+                lastWidth = width
+                lastHeight = height
+                shader.setFloatUniform("uResolution", width, height)
+            }
+            if (safeWind != lastWindSpeed) {
+                lastWindSpeed = safeWind
+                shader.setFloatUniform("uWindSpeed", safeWind)
+            }
+            if (windDirectionDegrees != lastWindDir) {
+                lastWindDir = windDirectionDegrees
+                shader.setFloatUniform("uWindDir", windDirectionDegrees.toFloat())
+            }
+            if (lx != lastLightX || ly != lastLightY) {
+                lastLightX = lx
+                lastLightY = ly
+                shader.setFloatUniform("uLightPos", lx, ly)
+            }
+            if (fx != lastFlashX || fy != lastFlashY) {
+                lastFlashX = fx
+                lastFlashY = fy
+                shader.setFloatUniform("uFlashPos", fx, fy)
+            }
+            if (flashIntensity != lastFlashIntensity) {
+                lastFlashIntensity = flashIntensity
+                shader.setFloatUniform("uFlashIntensity", flashIntensity)
+            }
+            if (params != lastParams) {
+                lastParams = params
+                shader.setFloatUniform("uCloudCover", params.cloudCover)
+                shader.setFloatUniform("uCloudDarkness", params.cloudDarkness)
+                shader.setFloatUniform("uFogDensity", params.fogDensity)
+                shader.setFloatUniform("uSunIntensity", params.sunIntensity)
+                shader.setFloatUniform("uIsGoldenHour", params.isGoldenHour)
+                shader.setFloatUniform("uIsNight", params.isNight)
+                shader.setFloatUniform("uIsLightTheme", params.isLightTheme)
+                shader.setFloatUniform("uMilkyWay", params.milkyWay)
+
+                setColorUniform("uSkyTop", params.skyTop)
+                setColorUniform("uSkyMid", params.skyMid)
+                setColorUniform("uSkyBot", params.skyBot)
+                setColorUniform("uCloudLit", params.cloudLit)
+                setColorUniform("uCloudShadow", params.cloudShadow)
+                setColorUniform("uSunColor", params.sunColor)
+            }
 
             // Re-assign shader reference so HWUI snapshots updated uniforms cleanly
             paint.shader = shader

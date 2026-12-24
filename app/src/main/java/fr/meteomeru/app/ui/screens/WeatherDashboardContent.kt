@@ -98,6 +98,7 @@ internal fun LazyListScope.weatherDashboardItems(
     isFrenchCityPrecomputed: Boolean? = null,
     isGpsPermissionGranted: Boolean = true,
     timeTravelHourIndex: Int? = null,
+    projectedHeroConditionsPrecomputed: fr.meteomeru.app.data.model.CurrentConditions? = null,
     onSelectTimeTravelIndex: (Int?) -> Unit = {},
     isPageSettledProvider: () -> Boolean = { true },
     selectedSource: WeatherSource,
@@ -178,7 +179,7 @@ internal fun LazyListScope.weatherDashboardItems(
     val hasRainNextHour = hasRainNextHourPrecomputed
         ?: (modulesConfig.showRainNextHour && RainNextHourAnalyzer.analyze(report.minutely15Rain) != null)
     val previewSlot = timeTravelHourIndex?.takeIf { it in 1 until report.hourly.size }?.let { report.hourly[it] }
-    val heroConditions = if (previewSlot != null) {
+    val heroConditions = projectedHeroConditionsPrecomputed ?: if (previewSlot != null) {
         TimeTravelWeatherHelper.projectConditions(report.current, previewSlot)
     } else {
         report.current
@@ -371,7 +372,7 @@ internal fun LazyListScope.weatherDashboardItems(
         )
     }
 
-    item(key = "${city.id}_metrics_precip_hum", contentType = "metrics_pair") {
+    item(key = "${city.id}_metrics_precip_hum", contentType = "metrics_precip_humidity_row") {
         MetricsPrecipHumidityRow(
             current = report.current,
             hourly = report.hourly,
@@ -379,7 +380,7 @@ internal fun LazyListScope.weatherDashboardItems(
         )
     }
 
-    item(key = "${city.id}_metrics_dew_vis", contentType = "metrics_pair") {
+    item(key = "${city.id}_metrics_dew_vis", contentType = "metrics_dew_visibility_row") {
         MetricsDewVisibilityRow(
             current = report.current,
             hourly = report.hourly,
@@ -400,7 +401,7 @@ internal fun LazyListScope.weatherDashboardItems(
     }
 
     if (modulesConfig.showThermalInversion) {
-        item(key = "${city.id}_thermal_inversion", contentType = "telemetry_card") {
+        item(key = "${city.id}_thermal_inversion", contentType = "thermal_inversion_card") {
             ThermalInversionCard(
                 current = report.current,
                 hourly = report.hourly,
@@ -430,10 +431,10 @@ internal fun LazyListScope.weatherDashboardItems(
                 }
             }
         } else {
-            item(key = "${city.id}_home_comfort", contentType = "telemetry_card") {
+            item(key = "${city.id}_home_comfort", contentType = "home_comfort_card") {
                 HomeComfortCard(current = report.current, hourly = report.hourly)
             }
-            item(key = "${city.id}_forest_trails", contentType = "telemetry_card") {
+            item(key = "${city.id}_forest_trails", contentType = "forest_trails_card") {
                 ForestTrailsCard(
                     current = report.current,
                     hourly = report.hourly,

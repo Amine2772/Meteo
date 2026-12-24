@@ -349,12 +349,6 @@ data class SpaceWeatherInfo(
         return fr.meteomeru.app.data.api.NoaaSpaceWeatherService.formatGeomagStatus(kpIndex)
     }
 
-    fun localizedSourceLabel(): String = if (isLiveData) {
-        AppStrings.tr("NOAA SWPC (Direct)", "NOAA SWPC (Live)")
-    } else {
-        AppStrings.tr("NOAA SWPC (hors-ligne)", "NOAA SWPC (offline)")
-    }
-
     companion object {
         fun unavailable(): SpaceWeatherInfo = SpaceWeatherInfo(
             kpIndex = 0.0,

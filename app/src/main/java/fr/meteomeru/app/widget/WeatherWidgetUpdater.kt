@@ -58,7 +58,8 @@ object WeatherWidgetUpdater {
     private const val PREFS_NAME = "meteo_meru_widget_prefs"
     private const val KEY_SNAPSHOT_JSON = "widget_snapshot_json"
 
-    private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     private val _snapshotFlow = MutableStateFlow<WeatherWidgetSnapshot?>(null)
     val snapshotFlow: StateFlow<WeatherWidgetSnapshot?> = _snapshotFlow.asStateFlow()

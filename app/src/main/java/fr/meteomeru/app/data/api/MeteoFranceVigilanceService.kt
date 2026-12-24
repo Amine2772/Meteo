@@ -325,9 +325,6 @@ object MeteoFranceVigilanceService {
         if (!forceRefresh && cached != null && (now - cached.timestamp) < CACHE_VALIDITY_MS) {
             return@withContext cached.alerts
         }
-        if (forceRefresh) {
-            cachedMeteoAlarmXml = null
-        }
         try {
             // Use department name (not first city name) in shared departmentCache so Méru never bleeds onto Beauvais
             val deptCityLabel = deptName.ifBlank { location.name }
@@ -335,7 +332,7 @@ object MeteoFranceVigilanceService {
                 key = cacheKey,
                 bypassExisting = forceRefresh
             ) {
-                fetchLiveMeteoFranceVigilance(deptCode, deptName, deptCityLabel)
+                fetchLiveMeteoFranceVigilance(deptCode, deptName, deptCityLabel, forceRefresh = forceRefresh)
             }
             when (result) {
                 is VigilanceFetchResult.Success -> {
@@ -392,15 +389,16 @@ object MeteoFranceVigilanceService {
     private suspend fun fetchLiveMeteoFranceVigilance(
         deptCode: String,
         deptName: String,
-        cityName: String
+        cityName: String,
+        forceRefresh: Boolean = false
     ): VigilanceFetchResult {
         // Run both official sources concurrently (cuts vigilance latency ~40-50% inside 4.5s timeout)
         val (openDataResult, meteoAlarmResult) = coroutineScope {
             val openDataDeferred = async {
-                fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null)
+                fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null, forceRefresh = forceRefresh)
             }
             val meteoAlarmDeferred = async {
-                fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null)
+                fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null, forceRefresh = forceRefresh)
             }
             openDataDeferred.await() to meteoAlarmDeferred.await()
         }
@@ -454,7 +452,8 @@ object MeteoFranceVigilanceService {
         deptCode: String,
         deptName: String,
         cityName: String,
-        liveStormName: String?
+        liveStormName: String?,
+        forceRefresh: Boolean = false
     ): VigilanceFetchResult {
         val url = "https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/weatherref-france-vigilance-meteo-departement/records"
             .toHttpUrl()
@@ -463,11 +462,14 @@ object MeteoFranceVigilanceService {
             .addQueryParameter("limit", "50")
             .build()
         return try {
-            val request = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
                 .header("User-Agent", "MeteoMeru/${fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName} (Android)")
-                .build()
+            if (forceRefresh) {
+                reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+            }
+            val request = reqBuilder.build()
 
             val call = NetworkClient.okHttpClient.newCall(request)
             with(NetworkClient) { call.awaitResponse() }.use { response ->
@@ -738,25 +740,29 @@ object MeteoFranceVigilanceService {
         deptCode: String,
         deptName: String,
         cityName: String,
-        liveStormName: String? = null
+        liveStormName: String? = null,
+        forceRefresh: Boolean = false
     ): VigilanceFetchResult {
         return try {
             val now = System.currentTimeMillis()
+            val minTtlMs = if (forceRefresh) 5_000L else CACHE_VALIDITY_MS
             val cachedXml = cachedMeteoAlarmXml
-            val xmlContent = if (cachedXml != null && (now - cachedXml.first) < CACHE_VALIDITY_MS) {
+            val xmlContent = if (cachedXml != null && (now - cachedXml.first) < minTtlMs) {
                 cachedXml.second
             } else {
                 meteoAlarmMutex.withLock {
                     val recheckNow = System.currentTimeMillis()
                     val recheck = cachedMeteoAlarmXml
-                    if (recheck != null && (recheckNow - recheck.first) < CACHE_VALIDITY_MS) {
+                    if (recheck != null && (recheckNow - recheck.first) < minTtlMs) {
                         recheck.second
                     } else {
-                        val request = Request.Builder()
+                        val reqBuilder = Request.Builder()
                             .url(METEOALARM_FRANCE_FEED_URL)
                             .header("Accept", "application/atom+xml, application/xml, text/xml")
-                            .build()
-                        val call = NetworkClient.okHttpClient.newCall(request)
+                        if (forceRefresh) {
+                            reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+                        }
+                        val call = NetworkClient.okHttpClient.newCall(reqBuilder.build())
                         val fetchedXml = with(NetworkClient) { call.awaitResponse() }.use { resp ->
                             if (resp.isSuccessful) readBoundedBody(resp) else null
                         }

@@ -600,11 +600,14 @@ object LightPollutionAtlasService {
         }
     }
 
+    private val prefsLoadLock = Any()
+
     private fun loadPersistedCacheIfNeeded(context: Context) {
         if (prefsLoaded) return
-        synchronized(memoryLock) {
+        synchronized(prefsLoadLock) {
             if (prefsLoaded) return
             val minAcceptedYear = ATLAS_YEARS.lastOrNull() ?: 2024
+            val loadedEntries = HashMap<String, SkyBrightnessSample>()
             runCatching {
                 val all = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).all
                 for ((key, value) in all) {
@@ -614,7 +617,14 @@ object LightPollutionAtlasService {
                     val lpi = parts[0].toDoubleOrNull() ?: continue
                     val year = parts[1].toIntOrNull() ?: continue
                     if (!lpi.isFinite() || lpi < 0.0 || year < minAcceptedYear) continue
-                    memoryCache.putIfAbsent(key, SkyBrightnessSample(lpi, year))
+                    loadedEntries[key] = SkyBrightnessSample(lpi, year)
+                }
+            }
+            if (loadedEntries.isNotEmpty()) {
+                synchronized(memoryLock) {
+                    for ((key, sample) in loadedEntries) {
+                        memoryCache.putIfAbsent(key, sample)
+                    }
                 }
             }
             prefsLoaded = true

@@ -610,21 +610,20 @@ object AudioWeatherManager {
     private var activeRenderJob: Job? = null
     @Volatile
     private var activeAudioTrack: AudioTrack? = null
+    private val audioTrackLock = Any()
     private var audioFocusRequest: AudioFocusRequest? = null
     private var noisyReceiverRegistered: Boolean = false
 
     private fun silenceTrackImmediate() {
-        val track = activeAudioTrack ?: return
         // Never invoke AudioTrack.pause()/flush() Binder IPC synchronously on the Main Thread
         ioScope.launch {
-            synchronized(engineLock) {
-                if (activeAudioTrack === track) {
-                    runCatching {
-                        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                            track.pause()
-                        }
-                        track.flush()
+            synchronized(audioTrackLock) {
+                val track = activeAudioTrack ?: return@synchronized
+                runCatching {
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        track.pause()
                     }
+                    track.flush()
                 }
             }
         }
@@ -764,6 +763,17 @@ object AudioWeatherManager {
 
             val initialProfile = lastLiveWeatherSnapshot?.let { snap ->
                 if (resolvedAutoSync) {
+                    val resolvedType = WeatherAmbianceType.resolveForWeather(
+                        weatherCode = snap.weatherCode,
+                        isDay = snap.isDay,
+                        windSpeedKmh = snap.windSpeedKmh,
+                        precipitationMm = snap.precipitationMm,
+                        temperatureC = snap.temperatureC,
+                        cloudCover = snap.cloudCover
+                    )
+                    if (KEY_MANUAL_AMBIANCE !in dirtySnapshot) {
+                        _activeAmbianceFlow.value = resolvedType
+                    }
                     SoundscapeMixProfile.fromWeather(
                         weatherCode = snap.weatherCode,
                         isDay = snap.isDay,
@@ -1283,17 +1293,19 @@ object AudioWeatherManager {
             Log.e(TAG, "DSP audio loop error", t)
             writeFailed = true
         } finally {
-            if (activeAudioTrack === audioTrack) {
-                activeAudioTrack = null
-            }
-            runCatching {
-                if (audioTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    audioTrack.pause()
+            synchronized(audioTrackLock) {
+                if (activeAudioTrack === audioTrack) {
+                    activeAudioTrack = null
                 }
+                runCatching {
+                    if (audioTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        audioTrack.pause()
+                    }
+                }
+                runCatching { audioTrack.flush() }
+                runCatching { audioTrack.stop() }
+                runCatching { audioTrack.release() }
             }
-            runCatching { audioTrack.flush() }
-            runCatching { audioTrack.stop() }
-            runCatching { audioTrack.release() }
             synchronized(engineLock) {
                 if (renderJob === coroutineContext[Job]) {
                     renderJob = null

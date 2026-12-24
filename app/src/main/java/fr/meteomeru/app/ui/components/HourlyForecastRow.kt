@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,12 +51,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.ui.util.LiquidGlassDragMath
@@ -113,18 +119,23 @@ object TimeTravelWeatherHelper {
         return base.copy(
             temperature = slot.temperature,
             apparentTemperature = apparent,
+            plateauTemperature = slot.temperature,
+            hasLivePlateauProbe = false,
             humidity = slot.humidity,
             windSpeed = slot.windSpeed,
             windGusts = maxOf(slot.windSpeed, slot.windGusts),
             precipitation = slot.precipitationAmount,
             weatherCode = slot.weatherCode,
             surfacePressure = slot.surfacePressure,
+            visibilityMeters = slot.visibilityMeters ?: base.visibilityMeters,
             isDay = slot.isDay,
             timeFormatted = slot.timeFormatted,
             dewPoint = slot.dewPoint ?: base.dewPoint
         )
     }
 }
+
+private val TIME_TRAVEL_TICKS = intArrayOf(0, 6, 12, 18, 23)
 
 @Composable
 fun HourlyForecastRow(
@@ -152,9 +163,13 @@ fun HourlyForecastRow(
     }
 
     var selectedSlotKey by remember(firstTimeKey) { mutableStateOf<String?>(null) }
+    var lastTimeTravelIndex by remember(firstTimeKey) { mutableStateOf<Int?>(null) }
     LaunchedEffect(activeTimeTravelIndex, hourlyItems) {
         if (activeTimeTravelIndex == null) {
-            // Only clear detail strip if it was synced externally to live
+            if (lastTimeTravelIndex != null && lastTimeTravelIndex!! > 0) {
+                selectedSlotKey = null
+                runCatching { rowListState.animateScrollToItem(0) }
+            }
         } else if (activeTimeTravelIndex in hourlyItems.indices) {
             val targetKey = "${hourlyItems[activeTimeTravelIndex].timeFormatted}_$activeTimeTravelIndex"
             if (selectedSlotKey != targetKey) {
@@ -164,6 +179,7 @@ fun HourlyForecastRow(
                 runCatching { rowListState.animateScrollToItem((activeTimeTravelIndex - 1).coerceAtLeast(0)) }
             }
         }
+        lastTimeTravelIndex = activeTimeTravelIndex
     }
     val selectedEntry = remember(hourlyItems, selectedSlotKey) {
         val key = selectedSlotKey ?: return@remember null
@@ -257,6 +273,7 @@ fun HourlyForecastRow(
                 activeIndex = (activeTimeTravelIndex ?: 0).coerceIn(0, hourlyItems.lastIndex),
                 onScrubIndex = { idx ->
                     if (idx <= 0) {
+                        selectedSlotKey = null
                         latestOnSelectTimeTravel(null)
                     } else {
                         selectedSlotKey = "${hourlyItems[idx].timeFormatted}_$idx"
@@ -310,11 +327,13 @@ private fun TimeTravelLiquidScrubber(
 
     val count = hourlyItems.size
     val safeActive = activeIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
+    val latestSafeActive by rememberUpdatedState(safeActive)
     val latestOnScrub by rememberUpdatedState(onScrubIndex)
     val latestOnInteraction by rememberUpdatedState(onInteractionChange)
 
     var trackSize by remember { mutableStateOf(IntSize.Zero) }
     var isScrubbing by remember { mutableStateOf(false) }
+    var liveDragFrac by remember { mutableFloatStateOf(safeActive.toFloat()) }
     var lastHapticIdx by remember { mutableIntStateOf(safeActive) }
 
     val thumbPos = remember { Animatable(safeActive.toFloat()) }
@@ -343,6 +362,15 @@ private fun TimeTravelLiquidScrubber(
     } else {
         displaySlot?.hourLabel ?: ""
     }
+    val scrubberSemanticsDesc = tr(
+        "Voyage dans le temps 24 heures",
+        "24-hour time travel scrubber"
+    )
+    val scrubberStateDesc = if (safeActive == 0) {
+        tr("En direct", "Live")
+    } else {
+        tr("Prévision $displayLabel", "Forecast $displayLabel")
+    }
 
     Column(
         modifier = modifier
@@ -354,6 +382,16 @@ private fun TimeTravelLiquidScrubber(
                 .fillMaxWidth()
                 .height(34.dp)
                 .onSizeChanged { trackSize = it }
+                .semantics {
+                    contentDescription = scrubberSemanticsDesc
+                    stateDescription = scrubberStateDesc
+                    setProgress { value ->
+                        val maxIdx = (count - 1).coerceAtLeast(1)
+                        val target = (value.coerceIn(0f, 1f) * maxIdx).roundToInt()
+                        latestOnScrub(target)
+                        true
+                    }
+                }
                 .pointerInput(count, padPx, thumbWidthPx, animationsAllowed) {
                     val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
@@ -368,13 +406,18 @@ private fun TimeTravelLiquidScrubber(
                         val downY = down.position.y
                         var engaged = false
                         var abortedVert = false
-                        lastHapticIdx = safeActive
+                        var completedNormally = false
+                        lastHapticIdx = latestSafeActive
 
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                                if (change == null || !change.pressed) break
+                                if (change == null) break
+                                if (!change.pressed) {
+                                    completedNormally = !change.isConsumed
+                                    break
+                                }
                                 val dx = change.position.x - downX
                                 val dy = change.position.y - downY
                                 if (!engaged) {
@@ -382,9 +425,10 @@ private fun TimeTravelLiquidScrubber(
                                         abortedVert = true
                                         break
                                     }
-                                    if (abs(dx) > touchSlop * 0.35f) {
+                                    if (abs(dx) > touchSlop * 0.75f && abs(dx) > abs(dy) * 1.15f) {
                                         engaged = true
                                         isScrubbing = true
+                                        liveDragFrac = xToIdx(change.position.x)
                                         latestOnInteraction(true)
                                         if (animationsAllowed) {
                                             scope.launch { thumbLift.animateTo(1f, IosMotion.PressInSpring) }
@@ -399,7 +443,7 @@ private fun TimeTravelLiquidScrubber(
                                     }
                                     val frac = xToIdx(change.position.x)
                                     val idx = LiquidGlassDragMath.fractionToSlotIndex(frac, count)
-                                    scope.launch { thumbPos.snapTo(frac) }
+                                    liveDragFrac = frac
                                     if (idx != lastHapticIdx) {
                                         lastHapticIdx = idx
                                         PremiumHaptics.tick(view)
@@ -408,23 +452,31 @@ private fun TimeTravelLiquidScrubber(
                                 }
                             }
                         } finally {
-                            if (!abortedVert) {
+                            if (completedNormally && !abortedVert) {
                                 val finalIdx = if (engaged) {
                                     lastHapticIdx.coerceIn(0, count - 1)
                                 } else {
                                     LiquidGlassDragMath.fractionToSlotIndex(xToIdx(downX), count)
                                 }
-                                if (!engaged) {
+                                if (!engaged && finalIdx != latestSafeActive) {
                                     PremiumHaptics.tick(view)
                                     latestOnScrub(finalIdx)
+                                } else if (engaged && finalIdx == 0 && latestSafeActive != 0) {
+                                    latestOnScrub(0)
                                 }
                                 isScrubbing = false
                                 latestOnInteraction(false)
+                                scope.launch {
+                                    thumbPos.snapTo(if (engaged) liveDragFrac else thumbPos.value)
+                                    if (animationsAllowed) {
+                                        thumbPos.animateTo(finalIdx.toFloat(), IosMotion.LiquidMorphSpring)
+                                    } else {
+                                        thumbPos.snapTo(finalIdx.toFloat())
+                                    }
+                                }
                                 if (animationsAllowed) {
-                                    scope.launch { thumbPos.animateTo(finalIdx.toFloat(), IosMotion.LiquidMorphSpring) }
                                     scope.launch { thumbLift.animateTo(0f, IosMotion.PressReleaseSpring) }
                                 } else {
-                                    scope.launch { thumbPos.snapTo(finalIdx.toFloat()) }
                                     scope.launch { thumbLift.snapTo(0f) }
                                 }
                             } else if (engaged) {
@@ -442,6 +494,12 @@ private fun TimeTravelLiquidScrubber(
                     val tickColor = ext.textTertiary.copy(alpha = 0.40f)
                     val usableW = (size.width - 2f * padPx - thumbWidthPx).coerceAtLeast(1f)
                     val progressMax = (count - 1).coerceAtLeast(1).toFloat()
+                    val fillBrush = Brush.horizontalGradient(
+                        colors = listOf(accent.copy(alpha = 0.14f), accent.copy(alpha = 0.38f)),
+                        startX = padPx,
+                        endX = size.width - padPx
+                    )
+                    val thumbFillColor = if (isDark) Color(0xE6183D5E) else Color(0xF5E0F2FE)
 
                     onDrawBehind {
                         // Outer glass rail
@@ -455,7 +513,7 @@ private fun TimeTravelLiquidScrubber(
                         )
 
                         // Subtle 6h landmark ticks
-                        for (tick in listOf(0, 6, 12, 18, 23)) {
+                        for (tick in TIME_TRAVEL_TICKS) {
                             if (tick >= count) continue
                             val tx = padPx + thumbWidthPx * 0.5f + (tick / progressMax) * usableW
                             drawLine(
@@ -467,18 +525,15 @@ private fun TimeTravelLiquidScrubber(
                         }
 
                         // Active progress fill
-                        val pos = thumbPos.value.coerceIn(0f, progressMax)
+                        val rawPos = if (isScrubbing) liveDragFrac else thumbPos.value
+                        val pos = rawPos.coerceIn(0f, progressMax)
                         val lift = thumbLift.value.coerceIn(0f, 1f)
                         val frac = pos / progressMax
                         val thumbX = padPx + frac * usableW
 
                         if (frac > 0.01f) {
                             drawRoundRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(accent.copy(alpha = 0.14f), accent.copy(alpha = 0.38f)),
-                                    startX = padPx,
-                                    endX = thumbX + thumbWidthPx * 0.5f
-                                ),
+                                brush = fillBrush,
                                 topLeft = Offset(padPx, padPx),
                                 size = Size((thumbX - padPx + thumbWidthPx * 0.5f).coerceAtLeast(0f), size.height - 2f * padPx),
                                 cornerRadius = cr
@@ -503,7 +558,7 @@ private fun TimeTravelLiquidScrubber(
                             )
                         }
                         drawRoundRect(
-                            color = if (isDark) Color(0xE6183D5E) else Color(0xF5E0F2FE),
+                            color = thumbFillColor,
                             topLeft = Offset(lLeft, lTop),
                             size = Size(lW, lH),
                             cornerRadius = lCr
@@ -523,18 +578,30 @@ private fun TimeTravelLiquidScrubber(
                         )
                     }
                 },
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.CenterStart
         ) {
-            Text(
-                text = "⏱ $displayLabel",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = if (safeActive > 0) accent else ext.textSecondary,
-                maxLines = 1,
-                softWrap = false
-            )
+            Box(
+                modifier = Modifier
+                    .width(54.dp)
+                    .graphicsLayer {
+                        val usableW = (trackSize.width - 2f * padPx - thumbWidthPx).coerceAtLeast(0f)
+                        val progressMax = (count - 1).coerceAtLeast(1).toFloat()
+                        val rawPos = if (isScrubbing) liveDragFrac else thumbPos.value
+                        translationX = padPx + (rawPos.coerceIn(0f, progressMax) / progressMax) * usableW
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = displayLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = if (safeActive > 0) accent else ext.textPrimary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
         Row(
             modifier = Modifier

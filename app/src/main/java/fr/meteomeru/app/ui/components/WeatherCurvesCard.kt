@@ -203,24 +203,6 @@ fun WeatherCurvesCard(
         }
     }
 
-    // Sliding mode indicator states read strictly inside onDrawBehind (0 layout passes!)
-    val animatedModeIndex = animateFloatAsState(
-        targetValue = selectedMode.ordinal.toFloat(),
-        animationSpec = IosMotion.SnappyFloatSpring,
-        label = "curve_mode_slide"
-    )
-    val targetModeColor = when (selectedMode) {
-        CurveMode.TEMPERATURE -> WeatherAmber
-        CurveMode.HUMIDITY -> HUMIDITY_COLOR
-        CurveMode.PRECIPITATION -> RAIN_BAR_COLOR
-        CurveMode.COMBINED -> Color(0xFF818CF8)
-    }
-    val animatedModeColor = animateColorAsState(
-        targetValue = targetModeColor,
-        animationSpec = IosMotion.ColorSpring,
-        label = "curve_mode_color"
-    )
-
     // Smooth spring-gliding scrubbing cursor index read strictly inside Layer 2's onDrawBehind
     val animatedCursorIndex = animateFloatAsState(
         targetValue = (selectedIndex ?: 0).toFloat(),

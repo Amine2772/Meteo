@@ -140,12 +140,13 @@ internal fun computeRadarArrivalBadge(
     minutely15Rain: List<MinutelyRainSlot>,
     currentPrecipMm: Double
 ): RadarArrivalBadge {
-    val wetThreshold = 0.05
+    val wetThreshold = 0.08
     val window = minutely15Rain.take(8)
     val firstWetIdx = window.indexOfFirst { it.precipitationMm >= wetThreshold }
     val lastWetIdx = window.indexOfLast { it.precipitationMm >= wetThreshold }
+    val wetCount = window.count { it.precipitationMm >= wetThreshold }
     return when {
-        firstWetIdx == 0 && lastWetIdx == window.lastIndex && window.isNotEmpty() -> RadarArrivalBadge(
+        window.size >= 2 && firstWetIdx == 0 && wetCount >= window.size - 1 -> RadarArrivalBadge(
             label = AppStrings.tr("Pluie continue sur ta zone", "Continuous rain at your location"),
             isWet = true
         )
@@ -212,7 +213,8 @@ fun RainRadarCard(
     var panOffsetX by remember(city.id) { mutableFloatStateOf(0f) }
     var panOffsetY by remember(city.id) { mutableFloatStateOf(0f) }
     var showFullscreen by remember(city.id) { mutableStateOf(false) }
-    val arrivalBadge = remember(minutely15Rain, currentPrecipMm, AppStrings.isEn) {
+    val isEn = isEnglish()
+    val arrivalBadge = remember(minutely15Rain, currentPrecipMm, isEn) {
         computeRadarArrivalBadge(minutely15Rain, currentPrecipMm)
     }
     val layerOptions = remember { listOf(RadarMapLayer.RAIN_RADAR, RadarMapLayer.SATELLITE_IR) }
@@ -306,11 +308,11 @@ fun RainRadarCard(
         }
     }
 
-    // Preload radar tiles strictly when this page is active & not occluded by fullscreen
+    // Preload radar precipitation tiles strictly in RAIN_RADAR mode
     val currentTimeline = timeline
     val activeFrame = currentTimeline?.frames?.getOrNull(frameIndex)
     LaunchedEffect(isActivePage, showFullscreen, currentTimeline, frameIndex, centerTileX, centerTileY, zoom, selectedLayer) {
-        if (!isActivePage || showFullscreen) return@LaunchedEffect
+        if (!isActivePage || showFullscreen || selectedLayer != RadarMapLayer.RAIN_RADAR) return@LaunchedEffect
         val tl = currentTimeline ?: return@LaunchedEffect
         val framesToLoad = buildList {
             tl.frames.getOrNull(frameIndex)?.let { add(it) }
@@ -336,36 +338,22 @@ fun RainRadarCard(
                 }
             }
         }
-        val satUrls = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
-            buildList {
-                for (dy in -1..1) {
-                    for (dx in -1..1) {
-                        val ty = centerTileY + dy
-                        if (RainViewerService.isValidTileY(ty, zoom)) {
-                            add(RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, centerTileX + dx, ty, city.latitude, city.longitude))
-                        }
-                    }
-                }
-            }.distinct()
-        } else emptyList()
         try {
             val loaded = coroutineScope {
                 val sem = Semaphore(6)
-                val radarUrls = if (selectedLayer == RadarMapLayer.RAIN_RADAR) {
-                    framesToLoad.flatMap { frame ->
-                        buildList {
-                            for (dy in -1..1) {
-                                for (dx in -1..1) {
-                                    val ty = centerTileY + dy
-                                    if (RainViewerService.isValidTileY(ty, zoom)) {
-                                        add(RainViewerService.buildRadarTileUrl(tl.host, frame.path, zoom, centerTileX + dx, ty))
-                                    }
+                val radarUrls = framesToLoad.flatMap { frame ->
+                    buildList {
+                        for (dy in -1..1) {
+                            for (dx in -1..1) {
+                                val ty = centerTileY + dy
+                                if (RainViewerService.isValidTileY(ty, zoom)) {
+                                    add(RainViewerService.buildRadarTileUrl(tl.host, frame.path, zoom, centerTileX + dx, ty))
                                 }
                             }
                         }
-                    }.distinct()
-                } else emptyList()
-                (radarUrls + satUrls).map { url ->
+                    }
+                }.distinct()
+                radarUrls.map { url ->
                     async {
                         sem.withPermit {
                             val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
@@ -380,17 +368,59 @@ fun RainRadarCard(
             }
         } finally {
             // Always prune distant radar frames even if playback/zoom cancels mid-load
-            val satSet = satUrls.toHashSet()
             loadedTiles.keys.toList().forEach { key ->
-                if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadarKeys && key !in satSet) {
+                if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadarKeys) {
                     loadedTiles.remove(key)
                 }
             }
         }
     }
 
-    // Smooth playback loop across past radar frames (supports 1x / 2x speed, pauses briefly on last frame)
-    LaunchedEffect(isPlaying, isFastPlayback, isActivePage, areAnimationsAllowed, currentTimeline) {
+    // Independent live Satellite IR loading (never blocked by RainViewer outage or cancelled by playback ticks)
+    LaunchedEffect(isActivePage, showFullscreen, centerTileX, centerTileY, zoom, selectedLayer, city.latitude, city.longitude) {
+        if (!isActivePage || showFullscreen || selectedLayer != RadarMapLayer.SATELLITE_IR) return@LaunchedEffect
+        val satUrls = buildList {
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    val ty = centerTileY + dy
+                    if (RainViewerService.isValidTileY(ty, zoom)) {
+                        add(RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, centerTileX + dx, ty, city.latitude, city.longitude))
+                    }
+                }
+            }
+        }.distinct()
+        val satSet = satUrls.toHashSet()
+        try {
+            val loaded = coroutineScope {
+                val sem = Semaphore(6)
+                satUrls.map { url ->
+                    async {
+                        sem.withPermit {
+                            val isOpaque = RainViewerService.isOpaqueSatelliteUrl(url)
+                            val bmp = RainViewerService.getCachedTile(url)
+                                ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
+                            if (bmp != null) url to bmp else null
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            val updates = loaded.filter { (url, bmp) -> loadedTiles[url] !== bmp }
+            if (updates.isNotEmpty()) {
+                loadedTiles.putAll(updates.toMap())
+            }
+        } finally {
+            // Immediately release unused radar bitmaps when viewing live Satellite IR
+            loadedTiles.keys.toList().forEach { key ->
+                if (!RainViewerService.isBasemapTileUrl(key) && key !in satSet) {
+                    loadedTiles.remove(key)
+                }
+            }
+        }
+    }
+
+    // Smooth playback loop across past radar frames (paused automatically in live Satellite IR mode)
+    LaunchedEffect(isPlaying, isFastPlayback, isActivePage, areAnimationsAllowed, currentTimeline, selectedLayer) {
+        if (selectedLayer != RadarMapLayer.RAIN_RADAR) return@LaunchedEffect
         val tl = currentTimeline ?: return@LaunchedEffect
         if (!isPlaying || !isActivePage || !areAnimationsAllowed || tl.frames.size <= 1) return@LaunchedEffect
         val stepDelayMs = if (isFastPlayback) 340L else 680L
@@ -402,14 +432,19 @@ fun RainRadarCard(
         }
     }
 
-    val isEn = isEnglish()
     val frameTimeFormatter = remember(timezoneId, isEn) {
         val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
         SimpleDateFormat("HH:mm", AppStrings.locale).apply { timeZone = tz }
     }
 
-    val frameTimeLabel = remember(activeFrame, currentTimeline, frameTimeFormatter, isEn) {
-        if (activeFrame == null || currentTimeline == null) {
+    val frameTimeLabel = remember(activeFrame, currentTimeline, frameTimeFormatter, isEn, selectedLayer, isEumetsat) {
+        if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+            if (isEumetsat) {
+                AppStrings.tr("EUMETSAT IR • Direct", "EUMETSAT IR • Live")
+            } else {
+                AppStrings.tr("NASA MODIS • Direct", "NASA MODIS • Live")
+            }
+        } else if (activeFrame == null || currentTimeline == null) {
             AppStrings.tr("Chargement...", "Loading...")
         } else {
             val hhmm = frameTimeFormatter.format(Date(activeFrame.timestampSec * 1000L))
@@ -658,6 +693,9 @@ fun RainRadarCard(
                 val inlineCropCacheW = remember(inlineTileSpecs) { IntArray(inlineTileSpecs.size) }
                 val inlineCropCacheH = remember(inlineTileSpecs) { IntArray(inlineTileSpecs.size) }
                 val inlineCropCache = remember(inlineTileSpecs) { arrayOfNulls<RadarSubTileCrop>(inlineTileSpecs.size) }
+                val inlineSatCropCacheW = remember(inlineTileSpecs) { IntArray(inlineTileSpecs.size) }
+                val inlineSatCropCacheH = remember(inlineTileSpecs) { IntArray(inlineTileSpecs.size) }
+                val inlineSatCropCache = remember(inlineTileSpecs) { arrayOfNulls<RadarSubTileCrop>(inlineTileSpecs.size) }
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val tilePx = (size.width / 2.25f).coerceAtLeast(256f)
@@ -695,13 +733,19 @@ fun RainRadarCard(
                             val satUrl = spec.satelliteUrl ?: continue
                             val sBmp = loadedTiles[satUrl]
                             if (sBmp != null) {
-                                val crop = RainViewerService.computeSatelliteSubTileCrop(
-                                    tileX = spec.tileX,
-                                    tileY = spec.tileY,
-                                    mapZoom = zoom,
-                                    imageWidth = sBmp.width,
-                                    imageHeight = sBmp.height
-                                )
+                                var crop = inlineSatCropCache[i]
+                                if (crop == null || inlineSatCropCacheW[i] != sBmp.width || inlineSatCropCacheH[i] != sBmp.height) {
+                                    crop = RainViewerService.computeSatelliteSubTileCrop(
+                                        tileX = spec.tileX,
+                                        tileY = spec.tileY,
+                                        mapZoom = zoom,
+                                        imageWidth = sBmp.width,
+                                        imageHeight = sBmp.height
+                                    )
+                                    inlineSatCropCache[i] = crop
+                                    inlineSatCropCacheW[i] = sBmp.width
+                                    inlineSatCropCacheH[i] = sBmp.height
+                                }
                                 val dstOffset = IntOffset(
                                     (centerTileLeft + spec.dx * tilePx).roundToInt(),
                                     (centerTileTop + spec.dy * tilePx).roundToInt()
@@ -1280,6 +1324,12 @@ private fun FullscreenRainRadarDialog(
     val (fracX, fracY) = fracPair
     val viewCenterX = cityTileX + tileShiftX
     val viewCenterY = cityTileY + tileShiftY
+    val viewCenterLatLon = remember(fsZoom, viewCenterX, viewCenterY, fracX, fracY) {
+        RainViewerService.tileCenterLatLon(fsZoom, viewCenterX + fracX, viewCenterY + fracY)
+    }
+    val fsIsEumetsat = remember(viewCenterLatLon) {
+        RainViewerService.isWithinEumetsatCoverage(viewCenterLatLon.first, viewCenterLatLon.second)
+    }
     val activeFrame = timeline?.frames?.getOrNull(frameIndex)
 
     // Dynamic 5x5 basemap & labels loading around panned center
@@ -1322,9 +1372,10 @@ private fun FullscreenRainRadarDialog(
         }
     }
 
-    // Dynamic 5x5 radar precipitation loading for current & next frame
+    // Dynamic 5x5 radar precipitation loading for current & next frame (RAIN_RADAR only)
     val fsLayerOptions = remember { listOf(RadarMapLayer.RAIN_RADAR, RadarMapLayer.SATELLITE_IR) }
     LaunchedEffect(timeline, frameIndex, viewCenterX, viewCenterY, fsZoom, selectedLayer) {
+        if (selectedLayer != RadarMapLayer.RAIN_RADAR) return@LaunchedEffect
         val tl = timeline ?: return@LaunchedEffect
         val framesToLoad = buildList {
             tl.frames.getOrNull(frameIndex)?.let { add(it) }
@@ -1332,19 +1383,7 @@ private fun FullscreenRainRadarDialog(
                 add(tl.frames[(frameIndex + 1) % tl.frames.size])
             }
         }
-        val urls = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
-        buildList {
-            for (dy in -2..2) {
-                for (dx in -2..2) {
-                    val ty = viewCenterY + dy
-                    if (RainViewerService.isValidTileY(ty, fsZoom)) {
-                        add(RainViewerService.buildSatelliteTileUrlForMapZoom(fsZoom, viewCenterX + dx, ty, city.latitude, city.longitude))
-                    }
-                }
-            }
-        }.distinct()
-    } else {
-        framesToLoad.flatMap { frame ->
+        val urls = framesToLoad.flatMap { frame ->
             buildList {
                 for (dy in -2..2) {
                     for (dx in -2..2) {
@@ -1356,7 +1395,6 @@ private fun FullscreenRainRadarDialog(
                 }
             }
         }.distinct()
-    }
         val keepRadar = urls.toHashSet()
         try {
             val loaded = coroutineScope {
@@ -1377,6 +1415,55 @@ private fun FullscreenRainRadarDialog(
         } finally {
             fsTiles.keys.toList().forEach { key ->
                 if (!RainViewerService.isBasemapTileUrl(key) && key !in keepRadar) {
+                    fsTiles.remove(key)
+                }
+            }
+        }
+    }
+
+    // Independent fullscreen 5x5 Satellite IR loading using live panned viewport center
+    LaunchedEffect(viewCenterX, viewCenterY, fsZoom, selectedLayer, viewCenterLatLon) {
+        if (selectedLayer != RadarMapLayer.SATELLITE_IR) return@LaunchedEffect
+        val urls = buildList {
+            for (dy in -2..2) {
+                for (dx in -2..2) {
+                    val ty = viewCenterY + dy
+                    if (RainViewerService.isValidTileY(ty, fsZoom)) {
+                        add(
+                            RainViewerService.buildSatelliteTileUrlForMapZoom(
+                                fsZoom,
+                                viewCenterX + dx,
+                                ty,
+                                viewCenterLatLon.first,
+                                viewCenterLatLon.second
+                            )
+                        )
+                    }
+                }
+            }
+        }.distinct()
+        val keepSat = urls.toHashSet()
+        try {
+            val loaded = coroutineScope {
+                val sem = Semaphore(6)
+                urls.map { url ->
+                    async {
+                        sem.withPermit {
+                            val isOpaque = RainViewerService.isOpaqueSatelliteUrl(url)
+                            val bmp = RainViewerService.getCachedTile(url)
+                                ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
+                            if (bmp != null) url to bmp else null
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+            val updates = loaded.filter { (url, bmp) -> fsTiles[url] !== bmp }
+            if (updates.isNotEmpty()) {
+                fsTiles.putAll(updates.toMap())
+            }
+        } finally {
+            fsTiles.keys.toList().forEach { key ->
+                if (!RainViewerService.isBasemapTileUrl(key) && key !in keepSat) {
                     fsTiles.remove(key)
                 }
             }
@@ -1536,7 +1623,7 @@ private fun FullscreenRainRadarDialog(
                             }
                         }
                 ) {
-                    val fsTileSpecs = remember(viewCenterX, viewCenterY, fsZoom, ext.isDark, timeline?.host, activeFrame?.path, selectedLayer, city.latitude, city.longitude) {
+                    val fsTileSpecs = remember(viewCenterX, viewCenterY, fsZoom, ext.isDark, timeline?.host, activeFrame?.path, selectedLayer, viewCenterLatLon) {
                         val list = ArrayList<RadarTileDrawSpec>(25)
                         for (dy in -2..2) {
                             for (dx in -2..2) {
@@ -1547,7 +1634,7 @@ private fun FullscreenRainRadarDialog(
                                     RainViewerService.buildRadarTileUrl(timeline.host, activeFrame.path, fsZoom, tx, ty)
                                 } else null
                                 val satelliteUrl = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
-                                    RainViewerService.buildSatelliteTileUrlForMapZoom(fsZoom, tx, ty, city.latitude, city.longitude)
+                                    RainViewerService.buildSatelliteTileUrlForMapZoom(fsZoom, tx, ty, viewCenterLatLon.first, viewCenterLatLon.second)
                                 } else null
                                 list.add(
                                     RadarTileDrawSpec(
@@ -1568,6 +1655,9 @@ private fun FullscreenRainRadarDialog(
                     val fsCropCacheW = remember(fsTileSpecs) { IntArray(fsTileSpecs.size) }
                     val fsCropCacheH = remember(fsTileSpecs) { IntArray(fsTileSpecs.size) }
                     val fsCropCache = remember(fsTileSpecs) { arrayOfNulls<RadarSubTileCrop>(fsTileSpecs.size) }
+                    val fsSatCropCacheW = remember(fsTileSpecs) { IntArray(fsTileSpecs.size) }
+                    val fsSatCropCacheH = remember(fsTileSpecs) { IntArray(fsTileSpecs.size) }
+                    val fsSatCropCache = remember(fsTileSpecs) { arrayOfNulls<RadarSubTileCrop>(fsTileSpecs.size) }
 
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val tileIntSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1)
@@ -1592,20 +1682,26 @@ private fun FullscreenRainRadarDialog(
                                 val spec = fsTileSpecs[i]
                                 val satUrl = spec.satelliteUrl ?: continue
                                 fsTiles[satUrl]?.let { sBmp ->
-                                    val crop = RainViewerService.computeSatelliteSubTileCrop(
-                                        tileX = spec.tileX,
-                                        tileY = spec.tileY,
-                                        mapZoom = fsZoom,
-                                        imageWidth = sBmp.width,
-                                        imageHeight = sBmp.height
-                                    )
+                                    var crop = fsSatCropCache[i]
+                                    if (crop == null || fsSatCropCacheW[i] != sBmp.width || fsSatCropCacheH[i] != sBmp.height) {
+                                        crop = RainViewerService.computeSatelliteSubTileCrop(
+                                            tileX = spec.tileX,
+                                            tileY = spec.tileY,
+                                            mapZoom = fsZoom,
+                                            imageWidth = sBmp.width,
+                                            imageHeight = sBmp.height
+                                        )
+                                        fsSatCropCache[i] = crop
+                                        fsSatCropCacheW[i] = sBmp.width
+                                        fsSatCropCacheH[i] = sBmp.height
+                                    }
                                     drawImage(
                                         image = sBmp,
                                         srcOffset = IntOffset(crop.left, crop.top),
                                         srcSize = IntSize(crop.width, crop.height),
                                         dstOffset = IntOffset((viewTileLeft + spec.dx * tilePx).roundToInt(), (viewTileTop + spec.dy * tilePx).roundToInt()),
                                         dstSize = tileIntSize,
-                                        alpha = if (isEumetsat) 0.72f else 0.85f,
+                                        alpha = if (fsIsEumetsat) 0.72f else 0.85f,
                                         filterQuality = FilterQuality.Medium
                                     )
                                 }

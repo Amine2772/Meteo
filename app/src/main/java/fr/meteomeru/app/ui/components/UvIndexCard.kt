@@ -227,10 +227,15 @@ fun UvIndexCard(
                     )
                 }
             }
-            .animateContentSize(animationSpec = IosMotion.AccordionSizeSpring)
             .then(
                 if (!isDay) {
-                    Modifier.clickable {
+                    Modifier.clickable(
+                        onClickLabel = if (expandedAtNight) {
+                            tr("Réduire les détails UV", "Collapse UV details")
+                        } else {
+                            tr("Afficher les détails UV", "Expand UV details")
+                        }
+                    ) {
                         PremiumHaptics.snap(view)
                         expandedAtNight = !expandedAtNight
                     }

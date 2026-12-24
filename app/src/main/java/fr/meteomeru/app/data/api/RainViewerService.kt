@@ -90,12 +90,24 @@ object RainViewerService {
     private const val WEB_MERCATOR_ORIGIN_SHIFT = 20037508.342789244
 
     /**
+     * Converts fractional Slippy Map Web Mercator tile coordinates (z, x, y) back into (lat, lon).
+     */
+    internal fun tileCenterLatLon(z: Int, tileX: Double, tileY: Double): Pair<Double, Double> {
+        val n = 2.0.pow(z)
+        val wrappedX = ((tileX % n) + n) % n
+        val lon = wrappedX / n * 360.0 - 180.0
+        val latRad = kotlin.math.atan(kotlin.math.sinh(PI * (1.0 - 2.0 * (tileY.coerceIn(0.0, n)) / n)))
+        return Math.toDegrees(latRad) to lon
+    }
+
+    /**
      * Converts Slippy Map Web Mercator tile coordinates (z, x, y) into an EPSG:3857 WMS bbox string.
      */
     internal fun tileToMercatorBbox(z: Int, x: Int, y: Int): String {
+        val normX = normalizeTileX(x, z)
         val n = 2.0.pow(z)
         val tileSpan = (2.0 * WEB_MERCATOR_ORIGIN_SHIFT) / n
-        val minX = -WEB_MERCATOR_ORIGIN_SHIFT + x * tileSpan
+        val minX = -WEB_MERCATOR_ORIGIN_SHIFT + normX * tileSpan
         val maxX = minX + tileSpan
         val maxY = WEB_MERCATOR_ORIGIN_SHIFT - y * tileSpan
         val minY = maxY - tileSpan
@@ -108,24 +120,29 @@ object RainViewerService {
     fun isWithinEumetsatCoverage(latitude: Double, longitude: Double): Boolean =
         latitude in -65.0..65.0 && longitude in -65.0..65.0
 
+    fun isOpaqueSatelliteUrl(url: String): Boolean = url.contains("gibs.earthdata.nasa.gov")
+
     /**
      * Returns a free, keyless live satellite cloud/imagery tile URL:
      * - EUMETSAT Meteosat IR 10.8 µm transparent cloud overlay across Europe/Africa/Atlantic.
      * - NASA GIBS MODIS Terra true-color satellite tiles everywhere else worldwide.
      */
-    fun buildSatelliteCloudTileUrl(z: Int, x: Int, y: Int, latitude: Double, longitude: Double): String =
-        if (isWithinEumetsatCoverage(latitude, longitude)) {
-            val bbox = tileToMercatorBbox(z, x, y)
+    fun buildSatelliteCloudTileUrl(z: Int, x: Int, y: Int, latitude: Double, longitude: Double): String {
+        val normX = normalizeTileX(x, z)
+        return if (isWithinEumetsatCoverage(latitude, longitude)) {
+            val bbox = tileToMercatorBbox(z, normX, y)
             "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&request=GetMap&layers=msg_fes:ir108&styles=&bbox=$bbox&width=256&height=256&srs=EPSG:3857&format=image/png&transparent=true"
         } else {
             val safeZ = z.coerceIn(1, 9)
-            "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/$safeZ/$y/$x.jpg"
+            "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/$safeZ/$y/$normX.jpg"
         }
+    }
 
     fun buildSatelliteTileUrlForMapZoom(mapZoom: Int, tileX: Int, tileY: Int, latitude: Double, longitude: Double): String {
         val satZoom = mapZoom.coerceIn(MIN_RADAR_ZOOM, MAX_SATELLITE_ZOOM)
         val shift = (mapZoom - satZoom).coerceAtLeast(0)
-        return buildSatelliteCloudTileUrl(satZoom, tileX shr shift, tileY shr shift, latitude, longitude)
+        val normX = normalizeTileX(tileX, mapZoom)
+        return buildSatelliteCloudTileUrl(satZoom, normX shr shift, tileY shr shift, latitude, longitude)
     }
 
     fun computeSatelliteSubTileCrop(
@@ -137,16 +154,23 @@ object RainViewerService {
     ): RadarSubTileCrop {
         val satZoom = mapZoom.coerceIn(MIN_RADAR_ZOOM, MAX_SATELLITE_ZOOM)
         val shift = (mapZoom - satZoom).coerceAtLeast(0)
-        if (shift == 0) return RadarSubTileCrop(0, 0, imageWidth, imageHeight)
+        if (shift == 0) {
+            return RadarSubTileCrop(0, 0, imageWidth.coerceAtLeast(1), imageHeight.coerceAtLeast(1))
+        }
         val factor = 1 shl shift
         val mask = factor - 1
-        val subW = (imageWidth / factor).coerceAtLeast(1)
-        val subH = (imageHeight / factor).coerceAtLeast(1)
+        val normX = normalizeTileX(tileX, mapZoom)
+        val subX = normX and mask
+        val subY = tileY and mask
+        val left = (subX * imageWidth) / factor
+        val top = (subY * imageHeight) / factor
+        val right = ((subX + 1) * imageWidth) / factor
+        val bottom = ((subY + 1) * imageHeight) / factor
         return RadarSubTileCrop(
-            left = ((tileX and mask) * subW).coerceIn(0, (imageWidth - subW).coerceAtLeast(0)),
-            top = ((tileY and mask) * subH).coerceIn(0, (imageHeight - subH).coerceAtLeast(0)),
-            width = subW,
-            height = subH
+            left = left,
+            top = top,
+            width = (right - left).coerceAtLeast(1),
+            height = (bottom - top).coerceAtLeast(1)
         )
     }
 
@@ -387,9 +411,9 @@ object RainViewerService {
     }
 
     /**
-     * Loads and decodes a tile into the 16 MB LRU cache.
-     * - Opaque ArcGIS canvas basemaps (`isOpaqueBasemap = true`) are decoded in `RGB_565` (2x less RAM).
-     * - Transparent RainViewer precipitation & reference label tiles (`isOpaqueBasemap = false`) preserve alpha in `ARGB_8888`.
+     * Loads and decodes a tile into the 28 MB LRU cache.
+     * - Opaque ArcGIS canvas basemaps and NASA GIBS JPEGs (`isOpaqueBasemap = true`) are decoded in `RGB_565` (2x less RAM).
+     * - Transparent RainViewer precipitation, EUMETSAT IR & reference label tiles (`isOpaqueBasemap = false`) preserve alpha in `ARGB_8888`.
      */
     suspend fun loadTile(url: String, isOpaqueBasemap: Boolean = false): ImageBitmap? {
         getCachedTile(url)?.let { return it }

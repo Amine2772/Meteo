@@ -65,11 +65,6 @@ import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.tr
 import java.util.Locale
 
-private val DarkSegmentSelectedBgTop = Color(0xFF163D5E)
-private val DarkSegmentSelectedBgBottom = Color(0xFF0E2942)
-private val LightSegmentSelectedBgTop = Color(0xFFE0F2FE)
-private val LightSegmentSelectedBgBottom = Color(0xFFBAE6FD)
-
 @Composable
 fun ModelSelectorBar(
     currentSource: WeatherSource,
@@ -86,20 +81,10 @@ fun ModelSelectorBar(
     val dockBg = ext.cardBackground
     val dockBorder = ext.cardBorder
     val idleBorder = ext.divider
-    val segTop = if (ext.isDark) DarkSegmentSelectedBgTop else LightSegmentSelectedBgTop
-    val segBottom = if (ext.isDark) DarkSegmentSelectedBgBottom else LightSegmentSelectedBgBottom
-    val segSelectedBorder = ext.accentCyan.copy(alpha = 0.80f)
 
     var showExplanationDialog by remember { mutableStateOf(false) }
     var showComparisonDrawer by remember(cityName) { mutableStateOf(false) }
     val sources = remember { WeatherSource.entries }
-
-    // Smooth sliding iOS spring indicator index read strictly inside onDrawBehind (0 layout passes!)
-    val animatedSegmentIndex = animateFloatAsState(
-        targetValue = currentSource.ordinal.toFloat(),
-        animationSpec = IosMotion.LiquidMorphSpring,
-        label = "model_sliding_pill"
-    )
 
     Column(
         modifier = modifier

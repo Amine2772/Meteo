@@ -524,7 +524,8 @@ object NoaaSpaceWeatherService {
         fetchMutex.withLock {
             val recheckNow = System.currentTimeMillis()
             val recheck = cachedSpaceWeather
-            if (!forceRefresh && recheck != null && recheck.isLiveData && (recheckNow - cachedAtMillis) < 15 * 60 * 1000L) {
+            val minTtlMs = if (forceRefresh) 5_000L else 15 * 60 * 1000L
+            if (recheck != null && recheck.isLiveData && (recheckNow - cachedAtMillis) < minTtlMs) {
                 return@withLock recheck
             }
 

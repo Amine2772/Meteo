@@ -778,7 +778,7 @@ class WeatherRepository @JvmOverloads constructor(
                                 fr.meteomeru.app.data.local.WeatherCacheEntity(
                                     cacheKey = "${location.id}_${source.id}",
                                     cityId = location.id,
-                                    sourceId = source.id,
+                                    sourceId = effectiveSource.id,
                                     cityName = location.name,
                                     forecastJson = fJson,
                                     probJson = pJson,
@@ -835,19 +835,14 @@ class WeatherRepository @JvmOverloads constructor(
         val maxCacheAgeMs = 48L * 3600_000L
         if (entity != null && entity.cityId == location.id && (nowMs - entity.fetchedAtTimestamp) in 0L..maxCacheAgeMs) {
             try {
-                val forecastDto = forecastAdapter.fromJson(entity.forecastJson)
-                val cachedLat = forecastDto?.latitude
-                val cachedLon = forecastDto?.longitude
-                val rawCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
-                val actualCachedSource = if (rawCachedSource == WeatherSource.AROME_HD && !isMetropolitanFrance(location)) {
-                    WeatherSource.BEST_MATCH
-                } else {
-                    rawCachedSource
-                }
-                val gridTol = if (actualCachedSource == WeatherSource.AROME_HD) 0.06 else 0.20
-                val gpsCoordsMatch = !location.isGps || cachedLat == null || cachedLon == null ||
-                    (kotlin.math.abs(cachedLat - lat) < gridTol && kotlin.math.abs(cachedLon - lon) < gridTol)
-                if (forecastDto != null && gpsCoordsMatch) {
+            val forecastDto = forecastAdapter.fromJson(entity.forecastJson)
+            val rawCachedSource = WeatherSource.entries.firstOrNull { it.id == entity.sourceId } ?: source
+            val actualCachedSource = if (rawCachedSource == WeatherSource.AROME_HD && !isMetropolitanFrance(location)) {
+                WeatherSource.BEST_MATCH
+            } else {
+                rawCachedSource
+            }
+            if (forecastDto != null) {
                     val probDto = entity.probJson?.let { forecastAdapter.fromJson(it) }
                     val aqiDto = entity.aqiJson?.let { aqiAdapter.fromJson(it) }
                     val knownSpaceWeather = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.getLastKnownSpaceWeather()
@@ -1282,7 +1277,9 @@ class WeatherRepository @JvmOverloads constructor(
             val code = harmonizeWeatherCodeWithRain(
                 rawCode = rawCode,
                 precipMm = precip,
-                probPercent = rawProb
+                probPercent = rawProb,
+                hasProbData = source != WeatherSource.ECMWF,
+                temperatureC = temp
             )
             val prob = harmonizeRainProbability(
                 rawProb = rawProb,
@@ -1340,6 +1337,14 @@ class WeatherRepository @JvmOverloads constructor(
         } else {
             probDto?.daily?.time ?: dailyDto?.time ?: emptyList()
         }
+        val dailyIdxByDate = HashMap<String, Int>(dailyDto?.time?.size ?: 0)
+        val dTimes = dailyDto?.time
+        if (dTimes != null) {
+            for (idx in dTimes.indices) {
+                val d = dTimes.getOrNull(idx) ?: continue
+                dailyIdxByDate.putIfAbsent(d, idx)
+            }
+        }
         val probDailyIdxByDate = HashMap<String, Int>(dailyTimes.size)
         val pDailyTimes = probDto?.daily?.time
         if (pDailyTimes != null) {
@@ -1365,52 +1370,53 @@ class WeatherRepository @JvmOverloads constructor(
             val dayOffset = i - dailyLoopStart
             val isoDate = dailyTimes.getOrNull(i) ?: continue
             val (dayOfWeek, dateLabel) = formatDailyDate(isoDate, cityTz)
+            val dIdx = dailyIdxByDate[isoDate]
             val pIdx = probDailyIdxByDate[isoDate]
             val dayHours = hourlyByDate[isoDate]
-            val rawDailyTMax = dailyDto?.temperatureMax?.getOrNull(i)
+            val rawDailyTMax = dIdx?.let { dailyDto?.temperatureMax?.getOrNull(it) }
             val rawTMax = rawDailyTMax
                 ?: pIdx?.let { probDto?.daily?.temperatureMax?.getOrNull(it) }
                 ?: dayHours?.maxOfOrNull { it.temperature }
                 ?: tempVal
-            val rawTMin = dailyDto?.temperatureMin?.getOrNull(i)
+            val rawTMin = dIdx?.let { dailyDto?.temperatureMin?.getOrNull(it) }
                 ?: pIdx?.let { probDto?.daily?.temperatureMin?.getOrNull(it) }
                 ?: dayHours?.minOfOrNull { it.temperature }
                 ?: tempVal
             val tMax = maxOf(rawTMax, rawTMin)
             val tMin = minOf(rawTMax, rawTMin)
             val rawProbMax = pIdx?.let { probDto?.daily?.precipitationProbabilityMax?.getOrNull(it) }
-                ?: dailyDto?.precipitationProbabilityMax?.getOrNull(i)
+                ?: dIdx?.let { dailyDto?.precipitationProbabilityMax?.getOrNull(it) }
                 ?: dayHours?.maxOfOrNull { it.precipitationProbability }
                 ?: 0
-            val precipSum = dailyDto?.precipitationSum?.getOrNull(i)
+            val precipSum = dIdx?.let { dailyDto?.precipitationSum?.getOrNull(it) }
                 ?: pIdx?.let { probDto?.daily?.precipitationSum?.getOrNull(it) }
                 ?: dayHours?.sumOf { it.precipitationAmount }
                 ?: 0.0
-            val wMax = dailyDto?.windSpeedMax?.getOrNull(i)
+            val wMax = dIdx?.let { dailyDto?.windSpeedMax?.getOrNull(it) }
                 ?: pIdx?.let { probDto?.daily?.windSpeedMax?.getOrNull(it) }
                 ?: dayHours?.maxOfOrNull { it.windSpeed }
                 ?: windSpeedVal
-            val gMax = dailyDto?.windGustsMax?.getOrNull(i)
+            val gMax = dIdx?.let { dailyDto?.windGustsMax?.getOrNull(it) }
                 ?: pIdx?.let { probDto?.daily?.windGustsMax?.getOrNull(it) }
                 ?: dayHours?.maxOfOrNull { it.windGusts }
                 ?: (wMax * 1.4)
-            val rawCode = dailyDto?.weatherCode?.getOrNull(i)
+            val rawCode = dIdx?.let { dailyDto?.weatherCode?.getOrNull(it) }
                 ?: pIdx?.let { probDto?.daily?.weatherCode?.getOrNull(it) }
                 ?: dayHours?.maxByOrNull { it.precipitationAmount }?.weatherCode
                 ?: 3
             val sunrise = formatTimeFromIso(
-                dailyDto?.sunrise?.getOrNull(i)?.takeIf { it.isNotBlank() }
+                dIdx?.let { dailyDto?.sunrise?.getOrNull(it)?.takeIf { s -> s.isNotBlank() } }
                     ?: pIdx?.let { probDto?.daily?.sunrise?.getOrNull(it) }
                     ?: "",
                 cityTz
             )
             val sunset = formatTimeFromIso(
-                dailyDto?.sunset?.getOrNull(i)?.takeIf { it.isNotBlank() }
+                dIdx?.let { dailyDto?.sunset?.getOrNull(it)?.takeIf { s -> s.isNotBlank() } }
                     ?: pIdx?.let { probDto?.daily?.sunset?.getOrNull(it) }
                     ?: "",
                 cityTz
             )
-            val rawUv = dailyDto?.uvIndexMax?.getOrNull(i)
+            val rawUv = dIdx?.let { dailyDto?.uvIndexMax?.getOrNull(it) }
                 ?: pIdx?.let { probDto?.daily?.uvIndexMax?.getOrNull(it) }
             val isUvMaxAvailable = rawUv != null
             val uv = rawUv ?: 0.0
@@ -1420,7 +1426,7 @@ class WeatherRepository @JvmOverloads constructor(
             val isRainCode = rawCode in 51..67 || rawCode in 80..82 || rawCode in 95..99
             val isPrecipCode = isRainCode || isSnowCode
             val hasDailyPopData = pIdx?.let { probDto?.daily?.precipitationProbabilityMax?.getOrNull(it) } != null ||
-                dailyDto?.precipitationProbabilityMax?.getOrNull(i) != null ||
+                dIdx?.let { dailyDto?.precipitationProbabilityMax?.getOrNull(it) } != null ||
                 source != WeatherSource.ECMWF
             val (effectiveCode, effectiveProbMax) = when {
                 !isCriticalDailyCode && hasDailyPopData && isPrecipCode && rawProbMax < 25 && precipSum < 0.25 -> 3 to rawProbMax

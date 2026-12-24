@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -188,6 +189,7 @@ fun <T> LiquidGlassSegmentedBar(
 
     var barSize by remember { mutableStateOf(IntSize.Zero) }
     var isScrubbing by remember { mutableStateOf(false) }
+    var liveDragFrac by remember { mutableFloatStateOf(safeSelectedIndex.toFloat()) }
     var hoveredIndex by remember { mutableIntStateOf(safeSelectedIndex) }
     var dragVelocity by remember { mutableFloatStateOf(0f) }
 
@@ -229,6 +231,7 @@ fun <T> LiquidGlassSegmentedBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .selectableGroup()
             .onSizeChanged { barSize = it }
             .pointerInput(items.size, padPx, gapPx, animationsAllowed) {
                 val touchSlop = viewConfiguration.touchSlop
@@ -245,6 +248,7 @@ fun <T> LiquidGlassSegmentedBar(
 
                     var engagedScrub = false
                     var abortedVertical = false
+                    var gestureCompleted = false
                     var lastX = downX
                     var lastEventTimeMs = down.uptimeMillis
                     var smoothedVel = 0f
@@ -257,6 +261,7 @@ fun <T> LiquidGlassSegmentedBar(
                         if (!abortedVertical && !engagedScrub) {
                             engagedScrub = true
                             isScrubbing = true
+                            liveDragFrac = downSlot.toFloat()
                             latestOnInteractionChange?.invoke(true)
                             currentHovered = downSlot
                             hoveredIndex = downSlot
@@ -275,7 +280,9 @@ fun <T> LiquidGlassSegmentedBar(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                            if (change == null || !change.pressed) {
+                            if (change == null) break
+                            if (!change.pressed) {
+                                gestureCompleted = !change.isConsumed
                                 break
                             }
 
@@ -289,10 +296,17 @@ fun <T> LiquidGlassSegmentedBar(
                                     holdJob.cancel()
                                     break
                                 }
-                                if (abs(dx) > touchSlop * 0.45f) {
+                                if (abs(dx) > touchSlop * 0.70f && abs(dx) > abs(dy) * 1.15f) {
                                     holdJob.cancel()
                                     engagedScrub = true
                                     isScrubbing = true
+                                    liveDragFrac = LiquidGlassDragMath.pointerXToFraction(
+                                        xPx = change.position.x,
+                                        totalWidthPx = widthPx,
+                                        count = count,
+                                        padPx = padPx,
+                                        gapPx = gapPx
+                                    )
                                     latestOnInteractionChange?.invoke(true)
                                     if (animationsAllowed) {
                                         scope.launch { lensLift.animateTo(1f, IosMotion.PressInSpring) }
@@ -323,7 +337,7 @@ fun <T> LiquidGlassSegmentedBar(
                                     gapPx = gapPx
                                 )
                                 val nextSlot = LiquidGlassDragMath.fractionToSlotIndex(frac, count)
-                                scope.launch { lensPos.snapTo(frac) }
+                                liveDragFrac = frac
                                 if (nextSlot != currentHovered) {
                                     currentHovered = nextSlot
                                     hoveredIndex = nextSlot
@@ -334,7 +348,7 @@ fun <T> LiquidGlassSegmentedBar(
                     } finally {
                         holdJob.cancel()
                         dragVelocity = 0f
-                        if (!abortedVertical) {
+                        if (gestureCompleted && !abortedVertical) {
                             val targetSlot = if (engagedScrub) {
                                 currentHovered.coerceIn(0, count - 1)
                             } else {
@@ -348,15 +362,17 @@ fun <T> LiquidGlassSegmentedBar(
                             }
                             isScrubbing = false
                             latestOnInteractionChange?.invoke(false)
-                            if (animationsAllowed) {
-                                scope.launch {
+                            scope.launch {
+                                if (engagedScrub) lensPos.snapTo(liveDragFrac)
+                                if (animationsAllowed) {
                                     lensPos.animateTo(targetSlot.toFloat(), IosMotion.LiquidMorphSpring)
+                                } else {
+                                    lensPos.snapTo(targetSlot.toFloat())
                                 }
-                                scope.launch {
-                                    lensLift.animateTo(0f, IosMotion.PressReleaseSpring)
-                                }
+                            }
+                            if (animationsAllowed) {
+                                scope.launch { lensLift.animateTo(0f, IosMotion.PressReleaseSpring) }
                             } else {
-                                scope.launch { lensPos.snapTo(targetSlot.toFloat()) }
                                 scope.launch { lensLift.snapTo(0f) }
                             }
                         } else if (engagedScrub) {
@@ -383,7 +399,15 @@ fun <T> LiquidGlassSegmentedBar(
                 val count = items.size.coerceAtLeast(1)
                 val slotW = ((size.width - 2f * padPx - (count - 1) * gapPx) / count).coerceAtLeast(1f)
                 val slotH = (size.height - 2f * padPx).coerceAtLeast(1f)
-                val activeTopHighlight = if (isDark) Color.White else Color.White
+                val activeTopHighlight = Color.White
+                val sheenBrush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isDark) 0.14f else 0.24f),
+                        Color.Transparent
+                    ),
+                    startY = padPx,
+                    endY = padPx + slotH
+                )
 
                 onDrawBehind {
                     if (drawOuterTrack) {
@@ -410,7 +434,7 @@ fun <T> LiquidGlassSegmentedBar(
                         }
                     }
 
-                    val pos = lensPos.value
+                    val pos = if (isScrubbing) liveDragFrac else lensPos.value
                     val lift = lensLift.value
                     val accent = animatedAccent.value
                     val rect = LiquidGlassDragMath.computeInteractiveLensGeometry(
@@ -438,18 +462,16 @@ fun <T> LiquidGlassSegmentedBar(
                         )
                     }
 
-                    // 2. Translucent crystalline glass body gradient (brightens smoothly when lifted)
-                    val bodyAlphaTop = (if (isDark) 0.26f else 0.22f) + 0.12f * lift
-                    val bodyAlphaBot = (if (isDark) 0.16f else 0.12f) + 0.08f * lift
+                    // 2. Translucent crystalline glass body gradient (hoisted sheen brush, zero per-frame Brush alloc)
+                    val bodyAlpha = ((if (isDark) 0.21f else 0.17f) + 0.10f * lift).coerceAtMost(0.40f)
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                accent.copy(alpha = bodyAlphaTop.coerceAtMost(0.45f)),
-                                accent.copy(alpha = bodyAlphaBot.coerceAtMost(0.32f))
-                            ),
-                            startY = rect.top,
-                            endY = rect.top + rect.height
-                        ),
+                        color = accent.copy(alpha = bodyAlpha),
+                        topLeft = Offset(rect.left, rect.top),
+                        size = Size(rect.width, rect.height),
+                        cornerRadius = lensCr
+                    )
+                    drawRoundRect(
+                        brush = sheenBrush,
                         topLeft = Offset(rect.left, rect.top),
                         size = Size(rect.width, rect.height),
                         cornerRadius = lensCr
@@ -501,6 +523,7 @@ fun <T> LiquidGlassSegmentedBar(
                         role = Role.Tab
                         selected = isSelected
                         onClick {
+                            PremiumHaptics.snap(view)
                             latestOnSelect(index)
                             true
                         }

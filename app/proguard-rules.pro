@@ -18,7 +18,7 @@
 -if interface * { @retrofit2.http.* <methods>; }
 -keep,allowobfuscation interface <1>
 -if interface * { @retrofit2.http.* <methods>; }
--keep,allowobfuscation interface <1> extends <1>
+-keep,allowobfuscation interface * extends <1>
 
 # Moshi Codegen (@JsonClass(generateAdapter = true)) — zero reflection, full R8 shrinking on unused model/service code
 -keep class * extends com.squareup.moshi.JsonAdapter {
@@ -48,7 +48,6 @@
 -dontwarn org.openjsse.**
 
 # Jetpack Glance & WorkManager (keep only reflection-instantiated entry points)
--keep class fr.meteomeru.app.widget.MeteoMeruWidgetReceiver { *; }
 -keep class fr.meteomeru.app.widget.RefreshWeatherWidgetAction {
     public <init>();
 }

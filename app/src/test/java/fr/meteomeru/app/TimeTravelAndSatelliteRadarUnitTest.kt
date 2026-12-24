@@ -46,6 +46,8 @@ class TimeTravelAndSatelliteRadarUnitTest {
 
         val projected = TimeTravelWeatherHelper.projectConditions(base, nightStormSlot)
         assertEquals(7.0, projected.temperature, 0.01)
+        assertEquals(7.0, projected.plateauTemperature, 0.01)
+        assertFalse("Time-travel must never trigger fake plateau thermal inversion", projected.hasLivePlateauProbe)
         assertEquals(95, projected.weatherCode)
         assertFalse(projected.isDay)
         assertEquals(4.2, projected.precipitation, 0.01)
@@ -54,6 +56,79 @@ class TimeTravelAndSatelliteRadarUnitTest {
         assertEquals(998.0, projected.surfacePressure, 0.01)
         assertEquals(5.8, projected.dewPoint, 0.01)
         assertTrue("Apparent temp should be colder during windy night storm", projected.apparentTemperature < projected.temperature)
+    }
+
+    @Test
+    fun timeTravelWeatherHelper_projectsVisibilityToClearMorningFog() {
+        val foggyBase = CurrentConditions(
+            temperature = 6.0,
+            apparentTemperature = 5.0,
+            humidity = 98,
+            windSpeed = 4.0,
+            windGusts = 8.0,
+            windDirection = 180,
+            precipitation = 0.0,
+            weatherCode = 45,
+            surfacePressure = 1020.0,
+            visibilityMeters = 400.0,
+            isDay = true,
+            timeFormatted = "07:00",
+            dewPoint = 5.8,
+            plateauTemperature = 9.0,
+            hasLivePlateauProbe = true
+        )
+        val sunnyAfternoon = HourlyForecast(
+            timeFormatted = "2026-12-23T15:00",
+            hourLabel = "15h",
+            temperature = 14.0,
+            precipitationProbability = 0,
+            precipitationAmount = 0.0,
+            weatherCode = 0,
+            windSpeed = 10.0,
+            windGusts = 15.0,
+            humidity = 55,
+            surfacePressure = 1022.0,
+            isDay = true,
+            visibilityMeters = 18000.0
+        )
+        val projected = TimeTravelWeatherHelper.projectConditions(foggyBase, sunnyAfternoon)
+        assertEquals(18000.0, projected.visibilityMeters, 0.1)
+        assertEquals(14.0, projected.plateauTemperature, 0.01)
+        assertFalse(projected.hasLivePlateauProbe)
+    }
+
+    @Test
+    fun rainViewerService_satelliteWrapsAntimeridianAndInvertsMercator() {
+        val wrappedNeg = RainViewerService.buildSatelliteCloudTileUrl(6, -1, 22, 10.0, -179.0)
+        assertTrue(wrappedNeg.endsWith("/6/22/63.jpg"))
+        val wrappedOverflow = RainViewerService.buildSatelliteCloudTileUrl(6, 65, 22, 10.0, 179.0)
+        assertTrue(wrappedOverflow.endsWith("/6/22/1.jpg"))
+        assertTrue(RainViewerService.isOpaqueSatelliteUrl(wrappedNeg))
+        assertFalse(RainViewerService.isOpaqueSatelliteUrl(
+            RainViewerService.buildSatelliteCloudTileUrl(6, 32, 22, 49.2372, 2.1350)
+        ))
+
+        val (cx, cy, frac) = RainViewerService.tileCenterAndFraction(49.2372, 2.1350, 9)
+        val (lat, lon) = RainViewerService.tileCenterLatLon(9, cx + frac.first, cy + frac.second)
+        assertEquals(49.2372, lat, 0.01)
+        assertEquals(2.1350, lon, 0.01)
+    }
+
+    @Test
+    fun radarArrivalBadge_ignoresDryMiddleGapAndAlignsThreshold() {
+        val gappedSlots = List(8) { i ->
+            val mm = if (i == 0 || i == 7) 0.5 else 0.0
+            MinutelyRainSlot("2026-12-23T22:00", "+${i * 15}m", i * 15, mm)
+        }
+        val gappedBadge = computeRadarArrivalBadge(gappedSlots, currentPrecipMm = 0.5)
+        assertTrue(gappedBadge.isWet)
+        assertFalse("Dry gap in the middle must not report continuous rain", gappedBadge.label.contains("continue", ignoreCase = true) || gappedBadge.label.contains("Continuous", ignoreCase = true))
+
+        val traceSlots = List(8) { i ->
+            MinutelyRainSlot("2026-12-23T22:00", "+${i * 15}m", i * 15, 0.06)
+        }
+        val traceBadge = computeRadarArrivalBadge(traceSlots, currentPrecipMm = 0.0)
+        assertFalse("0.06 mm trace must align with 0.08 mm RainNextHourAnalyzer threshold", traceBadge.isWet)
     }
 
     @Test

@@ -33,7 +33,7 @@ object WeatherNotificationScheduler {
         fr.meteomeru.app.util.WeatherPreferencesManager.init(appContext)
         WeatherNotificationPrefs.init(appContext)
         val alertsEnabled = WeatherNotificationPrefs.alertsEnabledFlow.value
-        val hasActiveWidgets = assumeActiveWidget || runCatching {
+        val hasActiveWidgets = assumeActiveWidget || fr.meteomeru.app.util.runSuspendCatching {
             GlanceAppWidgetManager(appContext)
                 .getGlanceIds(MeteoMeruGlanceWidget::class.java)
                 .isNotEmpty()

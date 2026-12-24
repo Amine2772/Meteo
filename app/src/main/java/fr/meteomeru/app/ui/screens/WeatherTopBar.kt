@@ -403,7 +403,7 @@ internal fun WeatherTopAppBar(
                     }
 
                     var settingsGearRotationTarget by remember { mutableFloatStateOf(0f) }
-                    val settingsGearRotation by animateFloatAsState(
+                    val settingsGearRotationState = animateFloatAsState(
                         targetValue = settingsGearRotationTarget,
                         animationSpec = IosMotion.LiquidMorphSpring,
                         label = "settings_gear_nudge"
@@ -426,7 +426,7 @@ internal fun WeatherTopAppBar(
                             tint = ext.accentCyan,
                             modifier = Modifier
                                 .size(18.dp)
-                                .graphicsLayer { rotationZ = settingsGearRotation }
+                                .graphicsLayer { rotationZ = settingsGearRotationState.value }
                         )
                     }
                 }
@@ -594,6 +594,7 @@ internal fun QuickJumpAnchorBar(
 
     var barSize by remember { mutableStateOf(IntSize.Zero) }
     var isScrubbing by remember { mutableStateOf(false) }
+    var liveDragFrac by remember { mutableFloatStateOf(activeSection.toFloat()) }
     var scrubHoveredIdx by remember { mutableIntStateOf(activeSection) }
     val scrubPos = remember { Animatable(activeSection.toFloat()) }
     val scrubLift = remember { Animatable(0f) }
@@ -630,6 +631,7 @@ internal fun QuickJumpAnchorBar(
 
                     var engagedScrub = false
                     var abortedVertical = false
+                    var gestureCompleted = false
                     var currentHovered = latestActiveSection
                     val holdDelayMs = if (downSlot == latestActiveSection) 45L else 115L
 
@@ -638,6 +640,7 @@ internal fun QuickJumpAnchorBar(
                         if (!abortedVertical && !engagedScrub) {
                             engagedScrub = true
                             isScrubbing = true
+                            liveDragFrac = downSlot.toFloat()
                             currentHovered = downSlot
                             scrubHoveredIdx = downSlot
                             if (animationsAllowed) {
@@ -655,7 +658,11 @@ internal fun QuickJumpAnchorBar(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                            if (change == null || !change.pressed) break
+                            if (change == null) break
+                            if (!change.pressed) {
+                                gestureCompleted = !change.isConsumed
+                                break
+                            }
 
                             val dx = change.position.x - downX
                             val dy = change.position.y - downY
@@ -665,10 +672,17 @@ internal fun QuickJumpAnchorBar(
                                     holdJob.cancel()
                                     break
                                 }
-                                if (kotlin.math.abs(dx) > touchSlop * 0.45f) {
+                                if (kotlin.math.abs(dx) > touchSlop * 0.70f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.15f) {
                                     holdJob.cancel()
                                     engagedScrub = true
                                     isScrubbing = true
+                                    liveDragFrac = LiquidGlassDragMath.pointerXToFraction(
+                                        xPx = change.position.x,
+                                        totalWidthPx = widthPx,
+                                        count = count,
+                                        padPx = 0f,
+                                        gapPx = gapPx
+                                    )
                                     if (animationsAllowed) {
                                         scope.launch { scrubLift.animateTo(1f, IosMotion.PressInSpring) }
                                     } else {
@@ -689,7 +703,7 @@ internal fun QuickJumpAnchorBar(
                                     gapPx = gapPx
                                 )
                                 val nextSlot = LiquidGlassDragMath.fractionToSlotIndex(frac, count)
-                                scope.launch { scrubPos.snapTo(frac) }
+                                liveDragFrac = frac
                                 if (nextSlot != currentHovered) {
                                     currentHovered = nextSlot
                                     scrubHoveredIdx = nextSlot
@@ -699,16 +713,22 @@ internal fun QuickJumpAnchorBar(
                         }
                     } finally {
                         holdJob.cancel()
-                        if (!abortedVertical) {
+                        if (gestureCompleted && !abortedVertical) {
                             val targetSlot = if (engagedScrub) currentHovered.coerceIn(0, count - 1) else downSlot
                             PremiumHaptics.snap(view)
                             latestOnSelectSection(targetSlot)
                             isScrubbing = false
+                            scope.launch {
+                                if (engagedScrub) scrubPos.snapTo(liveDragFrac)
+                                if (animationsAllowed) {
+                                    scrubPos.animateTo(targetSlot.toFloat(), IosMotion.LiquidMorphSpring)
+                                } else {
+                                    scrubPos.snapTo(targetSlot.toFloat())
+                                }
+                            }
                             if (animationsAllowed) {
-                                scope.launch { scrubPos.animateTo(targetSlot.toFloat(), IosMotion.LiquidMorphSpring) }
                                 scope.launch { scrubLift.animateTo(0f, IosMotion.PressReleaseSpring) }
                             } else {
-                                scope.launch { scrubPos.snapTo(targetSlot.toFloat()) }
                                 scope.launch { scrubLift.snapTo(0f) }
                             }
                         } else if (engagedScrub) {
@@ -729,7 +749,7 @@ internal fun QuickJumpAnchorBar(
                 val borderStroke = Stroke(width = strokeW)
 
                 onDrawBehind {
-                    val livePos = if (isScrubbing) scrubPos.value else continuousSectionPosProvider()
+                    val livePos = if (isScrubbing) liveDragFrac else continuousSectionPosProvider()
                     val pos = (livePos ?: animatedSectionPos.value).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
                     val lift = scrubLift.value.coerceIn(0f, 1f)
                     val leftIdx = kotlin.math.floor(pos).toInt().coerceIn(0, (count - 1).coerceAtLeast(0))

@@ -385,6 +385,9 @@ fun WeatherHeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    val latestCurrent by rememberUpdatedState(current)
+                    val latestUnits by rememberUpdatedState(units)
+                    val latestCity by rememberUpdatedState(city)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -393,13 +396,13 @@ fun WeatherHeroCard(
                                     eggTapCount++
                                     if (eggTapCount % 3 == 0) {
                                         val activeTempLabel = WeatherFormatters.formatTemperature(
-                                            tempC = current.temperature,
-                                            unit = units.temperature,
+                                            tempC = latestCurrent.temperature,
+                                            unit = latestUnits.temperature,
                                             showUnitSymbol = true
                                         )
-                                        val kelvin = current.temperature + 273.15
+                                        val kelvin = latestCurrent.temperature + 273.15
                                         val kelvinStr = String.format(AppStrings.locale, "%.1f", kelvin)
-                                        val cName = city.localizedDisplayName()
+                                        val cName = latestCity.localizedDisplayName()
                                         eggMessageText = AppStrings.tr(
                                             "✨ Easter Egg : $activeTempLabel = $kelvinStr K ! Climat optimal à $cName ☕",
                                             "✨ Easter Egg: $activeTempLabel = $kelvinStr K! Prime conditions in $cName ☕"

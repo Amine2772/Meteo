@@ -28,6 +28,29 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "3.11.1",
+            buildNumber = 38,
+            releaseDate = "24 Décembre 2026",
+            releaseDateEn = "December 24, 2026",
+            title = "Audit v6 : Fiabilité Satellite IR, Voyage dans le Temps, Audio & Perf 120 Hz",
+            titleEn = "Audit v6: Satellite IR, Time-Travel, Audio Safety & 120 Hz Perf",
+            isMajor = false,
+            changes = listOf(
+                "🛰 [SATELLITE IR] Chargement EUMETSAT/NASA indépendant de RainViewer, pause auto de la boucle radar en mode Satellite, normalisation antiméridien ±180°, bascule dynamique au pan plein écran et décodage RGB_565 (2× moins de RAM).",
+                "🔮 [VOYAGE DANS LE TEMPS] Suppression des fausses alertes d'inversion thermique, projection de la visibilité (brouillard levé en direct), retour à « Direct » synchronisé (carte horaire & scroll), et label du curseur qui suit la capsule avec support TalkBack.",
+                "👆 [GESTES LIQUID GLASS] Annulation propre sans faux clic sur interruption système/scroll parent, seuil horizontal recalibré pour ne plus détourner le scroll vertical, et glissement fluide sans allocation de coroutine par frame.",
+                "🛡 [FIABILITÉ & AUDIO] Élimination de la race condition use-after-release sur AudioTrack, harmonisation horaire ECMWF/neige, alignement journalier par date, cache Room effectiveSource.id, protection onLanguageChanged & widget cible, runSuspendCatching, contention I/O VIIRS supprimée et concurrence bornée sur le rafraîchissement multi-villes.",
+                "⚡ [PERF 120 Hz & LTPO] Veille 30 fps réelle sur scènes calmes, overdraw AGSL supprimé, cache d'uniformes JNI (~3 appels/frame vs 22), ressorts morts retirés et nettoyage R8/code mort."
+            ),
+            changesEn = listOf(
+                "🛰 [SATELLITE IR] Independent EUMETSAT/NASA loading (no longer blocked by RainViewer), playback loop paused in Satellite mode, antimeridian ±180° tileX normalization, dynamic provider switch on fullscreen pan, and RGB_565 decoding (2× less RAM).",
+                "🔮 [TIME-TRAVEL] Fixed false thermal inversion alerts, projected visibilityMeters to clear morning fog, synced return-to-Live state (detail strip & scroll), thumb-following label, and TalkBack semantics.",
+                "👆 [LIQUID GLASS GESTURES] Proper cancellation handling preventing accidental taps on system cancel/parent scroll, tuned horizontal slop so vertical scrolling isn't hijacked, and zero per-touch coroutine allocations.",
+                "🛡 [RELIABILITY & AUDIO] Eliminated AudioTrack use-after-release race, fixed hourly ECMWF/snow harmonization, date-aligned dailyDto indexing, Room effectiveSource.id labeling, onLanguageChanged race & widget target fix, runSuspendCatching, non-blocking VIIRS peek(), and bounded multi-city refresh.",
+                "⚡ [120 Hz & LTPO PERF] True 30 fps pacing on calm scenes, eliminated full-screen AGSL overdraw, cached JNI shader uniforms (~3/frame vs 22), removed dead springs, and R8/dead-code cleanup."
+            )
+        ),
+        VersionRelease(
             version = "3.11.0",
             buildNumber = 37,
             releaseDate = "23 Décembre 2026",

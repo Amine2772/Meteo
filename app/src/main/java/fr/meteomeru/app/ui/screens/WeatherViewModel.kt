@@ -95,6 +95,7 @@ class WeatherViewModel @JvmOverloads constructor(
     private val lastFetchTimes = ConcurrentHashMap<String, Long>()
     private val activeFetchJobs = ConcurrentHashMap<String, Job>()
     private val activeForcedFetchKeys = ConcurrentHashMap.newKeySet<String>()
+    private var languageRebuildJob: Job? = null
     private var neighborPreloadJob: Job? = null
     private var citySwitchFetchJob: Job? = null
     private var manualGpsRefreshJob: Job? = null
@@ -399,17 +400,27 @@ class WeatherViewModel @JvmOverloads constructor(
                 if (targets.isEmpty()) return@launch
 
                 val fetchedPairs = withContext(Dispatchers.IO) {
+                    // Pre-warm global NOAA space weather once before fanning out across cities
+                    fr.meteomeru.app.util.runSuspendCatching {
+                        fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather(forceRefresh = true)
+                    }
+                    val sem = kotlinx.coroutines.sync.Semaphore(3)
                     coroutineScope {
                         targets.map { city ->
                             async {
-                                val rep = try {
-                                    repository.getWeatherForLocation(city, targetSource, forceRefresh = true)
-                                } catch (ce: kotlinx.coroutines.CancellationException) {
-                                    throw ce
-                                } catch (_: Exception) {
-                                    repository.getCachedReportForLocation(city, targetSource)
+                                sem.acquire()
+                                try {
+                                    val rep = try {
+                                        repository.getWeatherForLocation(city, targetSource, forceRefresh = true)
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (_: Exception) {
+                                        repository.getCachedReportForLocation(city, targetSource)
+                                    }
+                                    city to rep
+                                } finally {
+                                    sem.release()
                                 }
-                                city to rep
                             }
                         }.awaitAll()
                     }
@@ -907,7 +918,7 @@ class WeatherViewModel @JvmOverloads constructor(
                     return@launch
                 }
                 // Strict offline cache fallback ONLY for this exact city.id — NEVER reuse another city's report
-                val exactCityCache = runCatching {
+                val exactCityCache = fr.meteomeru.app.util.runSuspendCatching {
                     withContext(Dispatchers.IO) {
                         repository.getCachedReportForLocation(city, targetSource)
                     }
@@ -1048,8 +1059,9 @@ class WeatherViewModel @JvmOverloads constructor(
         }
 
         // Rebuild all loaded cities from Room DTOs immediately (works 100% offline in <50ms)
+        languageRebuildJob?.cancel()
         if (loadedCityIds.isNotEmpty()) {
-            viewModelScope.launch(Dispatchers.IO) {
+            languageRebuildJob = viewModelScope.launch(Dispatchers.IO) {
                 val rebuilt = mutableMapOf<String, MeruWeatherReport>()
                 for (city in snapshotCities) {
                     if (city.id !in loadedCityIds) continue
@@ -1062,15 +1074,20 @@ class WeatherViewModel @JvmOverloads constructor(
                 }
                 if (rebuilt.isNotEmpty()) {
                     withContext(Dispatchers.Main.immediate) {
+                        // Ignore stale rebuild if user switched weather model meanwhile
+                        if (_selectedSource.value != targetSource) return@withContext
                         val updatedMap = _cityReports.updateAndGet { currentMap ->
                             if (currentMap.isEmpty()) currentMap
                             else {
                                 val next = currentMap.toMutableMap()
                                 for ((cityId, report) in rebuilt) {
-                                    // Never resurrect a city removed while rebuilding
-                                    if (cityId in next) {
-                                        next[cityId] = report
-                                    }
+                                    val existing = next[cityId] ?: continue
+                                    // Never overwrite a newer live report with an older cached rebuild
+                                    val existingIsLive = !existing.isFromCache
+                                    val existingTs = existing.cacheTimestamp ?: 0L
+                                    val rebuiltTs = report.cacheTimestamp ?: 0L
+                                    if (existingIsLive && existingTs >= rebuiltTs) continue
+                                    next[cityId] = report
                                 }
                                 next
                             }
@@ -1079,11 +1096,19 @@ class WeatherViewModel @JvmOverloads constructor(
                         current?.id?.let { cid ->
                             updatedMap[cid]?.let { rep ->
                                 _uiState.value = WeatherUiState.Success(rep)
+                            }
+                        }
+                        val widgetTarget = fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(
+                            cities = _cities.value,
+                            preferredCityId = fr.meteomeru.app.util.WeatherPreferencesManager.widgetAlertCityIdFlow.value
+                        )
+                        widgetTarget?.let { targetCity ->
+                            updatedMap[targetCity.id]?.let { widgetRep ->
                                 fr.meteomeru.app.util.runSuspendCatching {
                                     fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidget(
                                         context = appCtx,
-                                        city = current,
-                                        report = rep
+                                        city = targetCity,
+                                        report = widgetRep
                                     )
                                 }
                             }
@@ -1101,6 +1126,7 @@ class WeatherViewModel @JvmOverloads constructor(
     fun selectSource(source: WeatherSource) {
         if (_selectedSource.value != source) {
             _selectedSource.value = source
+            languageRebuildJob?.cancel()
             neighborPreloadJob?.cancel()
             allFavoritesRefreshJob?.cancel()
             citySwitchFetchJob?.cancel()

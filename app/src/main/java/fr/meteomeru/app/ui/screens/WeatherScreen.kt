@@ -602,6 +602,11 @@ fun WeatherScreen(
             }
         )
 
+        val showBackToTop = !activePageHeroVisible &&
+            !showSettingsDialog &&
+            !showCityFavoritesDialog &&
+            !showAirQualityDetails &&
+            !showOnboarding
         AnimatedVisibility(
             visible = activeTimeTravelSlot != null && !showSettingsDialog && !showCityFavoritesDialog && !showOnboarding,
             enter = fadeIn(animationSpec = tween(180)) +
@@ -613,7 +618,7 @@ fun WeatherScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 18.dp)
+                .padding(bottom = if (showBackToTop) 74.dp else 18.dp, start = 16.dp, end = 16.dp)
                 .zIndex(98f)
         ) {
             val slotLabel = activeTimeTravelSlot?.hourLabel.orEmpty()
@@ -1112,6 +1117,14 @@ fun WeatherScreen(
                                         }
                                     }
 
+                                    val isActivePage = pageCity.id == settledCity.id
+                                    val onSelectTimeTravelCallback = remember(pageCity.id, isActivePage) {
+                                        { idx: Int? ->
+                                            if (isActivePage) {
+                                                timeTravelHourIndex = idx
+                                            }
+                                        }
+                                    }
                                     weatherDashboardItems(
                                         city = pageCity,
                                         report = pageReport,
@@ -1121,12 +1134,9 @@ fun WeatherScreen(
                                         hasRainNextHourPrecomputed = hasRainNextHour,
                                         isFrenchCityPrecomputed = pageIsFrenchCity,
                                         isGpsPermissionGranted = currentGpsPermissionGranted,
-                                        timeTravelHourIndex = if (pageCity.id == settledCity.id) timeTravelHourIndex else null,
-                                        onSelectTimeTravelIndex = { idx ->
-                                            if (pageCity.id == settledCity.id) {
-                                                timeTravelHourIndex = idx
-                                            }
-                                        },
+                                        timeTravelHourIndex = if (isActivePage) timeTravelHourIndex else null,
+                                        projectedHeroConditionsPrecomputed = if (isActivePage && timeTravelHourIndex != null) effectiveBackgroundReport?.current else null,
+                                        onSelectTimeTravelIndex = onSelectTimeTravelCallback,
                                         isPageSettledProvider = pageSettledProvider,
                                         selectedSource = pageSelectedSource,
                                         effects3DEnabled = pageEffects3D,

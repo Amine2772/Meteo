@@ -98,12 +98,16 @@ fun FullScreenWeatherAtmosphereView(
         }
     }
 
+    val skipFallbackOverdraw = effects3DEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawWithCache {
                 onDrawBehind {
                     val alpha = skyCrossfade.value
+                    if (skipFallbackOverdraw && alpha >= 0.999f) return@onDrawBehind
                     if (alpha < 0.999f) {
                         drawRect(brush = previousBrushState.value)
                         drawRect(brush = activeBrushState.value, alpha = alpha)
@@ -211,9 +215,11 @@ fun WeatherAtmosphere3DView(
     val lightningPool = remember { FractalLightningPool(variantCount = 8) }
     val lightningPath = remember { Path() }
 
-    val bokehSprite = remember { createSoftBokehSprite(32) }
-    val cloudPuffSprite = remember { createSoftCloudPuffSprite(64) }
     val agslSurface = remember { AtmosphereAgslShader.tryCreateSurface() }
+    val bokehSprite = remember { createSoftBokehSprite(32) }
+    val cloudPuffSprite = remember(agslSurface == null) {
+        if (agslSurface == null) createSoftCloudPuffSprite(64) else null
+    }
 
     val previousSceneState = remember { mutableStateOf(scene) }
     val sceneFadeAlpha = remember { Animatable(1f) }
@@ -246,6 +252,9 @@ fun WeatherAtmosphere3DView(
         while (true) {
             if (isRobolectric) {
                 delay(16L)
+            } else if (!scene.requiresHighFps) {
+                // Allow LTPO displays to drop refresh rate on calm scenes instead of waking Choreographer at 120 Hz
+                delay(32L)
             }
             withFrameNanos { frameNanos ->
                 if (lastFrameNanos == 0L) {
