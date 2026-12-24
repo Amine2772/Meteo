@@ -399,7 +399,15 @@ fun <T> LiquidGlassSegmentedBar(
                 val count = items.size.coerceAtLeast(1)
                 val slotW = ((size.width - 2f * padPx - (count - 1) * gapPx) / count).coerceAtLeast(1f)
                 val slotH = (size.height - 2f * padPx).coerceAtLeast(1f)
-                val activeTopHighlight = Color.White
+                val rimHighlightBrush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = if (isDark) 0.34f else 0.65f),
+                        0.35f to Color.Transparent,
+                        1.0f to Color.Transparent
+                    ),
+                    startY = padPx,
+                    endY = padPx + slotH
+                )
                 val sheenBrush = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = if (isDark) 0.14f else 0.24f),
@@ -477,33 +485,24 @@ fun <T> LiquidGlassSegmentedBar(
                         cornerRadius = lensCr
                     )
 
-                    // 3. Bright refractive glass rim border
+                    // 3. Bright refractive glass rim border + curved top specular rim gradient (no flat white line)
+                    val rimTopLeft = Offset(rect.left + halfStroke, rect.top + halfStroke)
+                    val rimSize = Size((rect.width - strokeW).coerceAtLeast(0f), (rect.height - strokeW).coerceAtLeast(0f))
                     drawRoundRect(
                         color = accent.copy(alpha = (0.68f + 0.28f * lift).coerceAtMost(0.96f)),
-                        topLeft = Offset(rect.left + halfStroke, rect.top + halfStroke),
-                        size = Size((rect.width - strokeW).coerceAtLeast(0f), (rect.height - strokeW).coerceAtLeast(0f)),
+                        topLeft = rimTopLeft,
+                        size = rimSize,
                         cornerRadius = lensCr,
                         style = activeStroke
                     )
-
-                    // 4. Upper specular glass sheen line + subtle bottom bounce reflection
-                    val sheenInset = 8.dp.toPx().coerceAtMost(rect.width * 0.28f)
-                    val sheenStartX = rect.left + sheenInset
-                    val sheenEndX = (rect.left + rect.width - sheenInset).coerceAtLeast(sheenStartX)
-                    drawLine(
-                        color = activeTopHighlight.copy(alpha = ((if (isDark) 0.26f else 0.62f) + 0.26f * lift).coerceAtMost(0.92f)),
-                        start = Offset(sheenStartX, rect.top + strokeW * 1.2f),
-                        end = Offset(sheenEndX, rect.top + strokeW * 1.2f),
-                        strokeWidth = strokeW * (0.9f + 0.45f * lift)
+                    drawRoundRect(
+                        brush = rimHighlightBrush,
+                        topLeft = rimTopLeft,
+                        size = rimSize,
+                        cornerRadius = lensCr,
+                        alpha = (0.72f + 0.28f * lift).coerceAtMost(1f),
+                        style = activeStroke
                     )
-                    if (lift > 0.05f) {
-                        drawLine(
-                            color = activeTopHighlight.copy(alpha = (if (isDark) 0.14f else 0.30f) * lift),
-                            start = Offset(sheenStartX + 2.dp.toPx(), rect.top + rect.height - strokeW * 1.3f),
-                            end = Offset((sheenEndX - 2.dp.toPx()).coerceAtLeast(sheenStartX), rect.top + rect.height - strokeW * 1.3f),
-                            strokeWidth = strokeW * 0.8f
-                        )
-                    }
                 }
             }
             .padding(trackPadding),

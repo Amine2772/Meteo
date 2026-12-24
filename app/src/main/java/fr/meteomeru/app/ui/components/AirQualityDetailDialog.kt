@@ -73,7 +73,8 @@ fun AirQualityDetailDialog(
                 Column {
                     Text(
                         text = tr("Qualité de l'Air à $cityName", "Air Quality in $cityName"),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = ext.textPrimary
                     )
                     Text(
                         text = tr(

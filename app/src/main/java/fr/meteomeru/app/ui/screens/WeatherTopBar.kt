@@ -615,7 +615,6 @@ internal fun QuickJumpAnchorBar(
     val idleBorderColor = ext.cardBorder
     val activeBgColor = if (ext.isDark) Color(0xF21A4064) else ext.accentCyan.copy(alpha = 0.18f)
     val activeBorderColor = ext.accentCyan.copy(alpha = 0.86f)
-    val specularColor = Color.White.copy(alpha = if (ext.isDark) 0.24f else 0.58f)
     val liquidMergePath = remember { Path() }
 
     Row(
@@ -753,6 +752,15 @@ internal fun QuickJumpAnchorBar(
                 val strokeW = 1.dp.toPx()
                 val halfStroke = strokeW / 2f
                 val borderStroke = Stroke(width = strokeW)
+                val rimHighlightBrush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = if (ext.isDark) 0.32f else 0.60f),
+                        0.35f to Color.Transparent,
+                        1.0f to Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = pillH
+                )
 
                 onDrawBehind {
                     val livePos = if (isScrubbing) liveDragFrac else continuousSectionPosProvider()
@@ -855,11 +863,13 @@ internal fun QuickJumpAnchorBar(
                             cornerRadius = corner,
                             style = borderStroke
                         )
-                        drawLine(
-                            color = specularColor.copy(alpha = specularColor.alpha * 0.82f),
-                            start = Offset(activeX + pillR * 0.85f, strokeW * 1.15f),
-                            end = Offset((activeX + pillW - pillR * 0.85f).coerceAtLeast(activeX + pillR * 0.85f), strokeW * 1.15f),
-                            strokeWidth = strokeW * 0.85f
+                        drawRoundRect(
+                            brush = rimHighlightBrush,
+                            topLeft = Offset(activeX + halfStroke, halfStroke),
+                            size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = corner,
+                            alpha = 0.82f,
+                            style = borderStroke
                         )
                     } else {
                         // 3. Settled crisp single Liquid Glass pill (with optical bloom when held/dragged)
@@ -893,11 +903,13 @@ internal fun QuickJumpAnchorBar(
                             cornerRadius = activeCorner,
                             style = borderStroke
                         )
-                        drawLine(
-                            color = specularColor.copy(alpha = (specularColor.alpha * (0.72f + 0.35f * lift)).coerceAtMost(0.95f)),
-                            start = Offset(activeX + pillR * 0.85f, activeY + strokeW * 1.15f),
-                            end = Offset((activeX + activeW - pillR * 0.85f).coerceAtLeast(activeX + pillR * 0.85f), activeY + strokeW * 1.15f),
-                            strokeWidth = strokeW * (0.85f + 0.45f * lift)
+                        drawRoundRect(
+                            brush = rimHighlightBrush,
+                            topLeft = Offset(activeX + halfStroke, activeY + halfStroke),
+                            size = Size((activeW - strokeW).coerceAtLeast(0f), (activeH - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = activeCorner,
+                            alpha = (0.72f + 0.28f * lift).coerceAtMost(1f),
+                            style = borderStroke
                         )
                     }
                 }

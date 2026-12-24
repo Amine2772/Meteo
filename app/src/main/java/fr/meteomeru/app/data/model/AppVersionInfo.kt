@@ -28,6 +28,23 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "4.0.2",
+            buildNumber = 41,
+            releaseDate = "24 Décembre 2026",
+            releaseDateEn = "December 24, 2026",
+            title = "Reflets Liquid Glass naturels & lisibilité Qualité d'Air",
+            titleEn = "Natural Liquid Glass Rims & Air Quality Contrast",
+            isMajor = false,
+            changes = listOf(
+                "✨ [LIQUID GLASS] Remplacement de la barre blanche droite au-dessus des bulles sélectionnées par un reflet vertical dégradé épousant naturellement la courbe de la pilule (sélecteurs, barre rapide et curseur 24h).",
+                "🌬️ [QUALITÉ D'AIR] Correction du titre « Qualité de l'Air à ... » illisible (noir sur fond sombre) via contentColor = textPrimary sur IosLiquidAlertDialog et couleur explicite."
+            ),
+            changesEn = listOf(
+                "✨ [LIQUID GLASS] Replaced the flat white top highlight line on active pills with a subtle vertical rim gradient that naturally follows the rounded border (selectors, quick-jump bar & 24h scrubber).",
+                "🌬️ [AIR QUALITY] Fixed unreadable dark title text in the Air Quality detail dialog by setting contentColor = textPrimary on IosLiquidAlertDialog and an explicit title color."
+            )
+        ),
+        VersionRelease(
             version = "4.0.1",
             buildNumber = 40,
             releaseDate = "24 Décembre 2026",

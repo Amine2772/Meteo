@@ -566,6 +566,15 @@ private fun TimeTravelLiquidScrubber(
                         endX = size.width - padPx
                     )
                     val thumbFillColor = if (isDark) Color(0xE6183D5E) else Color(0xF5E0F2FE)
+                    val thumbRimHighlightBrush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.White.copy(alpha = if (isDark) 0.34f else 0.65f),
+                            0.35f to Color.Transparent,
+                            1.0f to Color.Transparent
+                        ),
+                        startY = padPx,
+                        endY = size.height - padPx
+                    )
 
                     onDrawBehind {
                         // Outer glass rail + solar twilight gradient underlay (real sunrise/sunset)
@@ -642,11 +651,13 @@ private fun TimeTravelLiquidScrubber(
                             cornerRadius = lCr,
                             style = stroke
                         )
-                        drawLine(
-                            color = Color.White.copy(alpha = (if (isDark) 0.30f else 0.72f) + 0.20f * lift),
-                            start = Offset(lLeft + 10.dp.toPx(), lTop + strokeW * 1.15f),
-                            end = Offset((lLeft + lW - 10.dp.toPx()).coerceAtLeast(lLeft + 10.dp.toPx()), lTop + strokeW * 1.15f),
-                            strokeWidth = strokeW
+                        drawRoundRect(
+                            brush = thumbRimHighlightBrush,
+                            topLeft = Offset(lLeft + strokeW / 2f, lTop + strokeW / 2f),
+                            size = Size((lW - strokeW).coerceAtLeast(0f), (lH - strokeW).coerceAtLeast(0f)),
+                            cornerRadius = lCr,
+                            alpha = (0.72f + 0.28f * lift).coerceAtMost(1f),
+                            style = stroke
                         )
                     }
                 },

@@ -134,18 +134,18 @@ class ExampleUnitTest {
   fun testVersionSystem() {
     val version = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName
     val buildCode = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionCode
-    assertEquals("4.0.1", version)
-    assertEquals(40, buildCode)
+    assertEquals("4.0.2", version)
+    assertEquals(41, buildCode)
     assertEquals(BuildConfig.VERSION_NAME, version)
     assertEquals(BuildConfig.VERSION_CODE, buildCode)
     val releases = fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory
     assertNotNull(releases)
-    assertEquals(40, releases.size)
-    assertEquals("4.0.1", releases.first().version)
-    assertEquals(40, releases.first().buildNumber)
-    // Verify builds are strictly sequential from 40 down to 1
+    assertEquals(41, releases.size)
+    assertEquals("4.0.2", releases.first().version)
+    assertEquals(41, releases.first().buildNumber)
+    // Verify builds are strictly sequential from 41 down to 1
     releases.forEachIndexed { index, release ->
-      assertEquals(40 - index, release.buildNumber)
+      assertEquals(41 - index, release.buildNumber)
       assertTrue(release.changes.isNotEmpty())
     }
   }
@@ -3589,19 +3589,22 @@ class ExampleUnitTest {
       assertEquals("North", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(0.0))
       assertEquals("West", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(270.0))
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[0].localizedTitle().contains("Full Audit")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[0].localizedTitle().contains("Liquid Glass")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Deep")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Full Audit")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Audit v6")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Deep")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[3].localizedTitle().contains("Time-Travel")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[3].localizedTitle().contains("Audit v6")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[4].localizedTitle().contains("Liquid Glass")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[4].localizedTitle().contains("Time-Travel")
+      )
+      assertTrue(
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[5].localizedTitle().contains("Liquid Glass")
       )
 
       // 5. NightSkyAstronomyEngine

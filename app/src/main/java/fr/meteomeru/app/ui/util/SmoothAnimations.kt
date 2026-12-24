@@ -576,6 +576,7 @@ fun IosLiquidAlertDialog(
                 .padding(vertical = 12.dp),
             shape = shape,
             color = containerColor,
+            contentColor = fr.meteomeru.app.ui.theme.LocalExtendedColors.current.textPrimary,
             tonalElevation = 6.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
         ) {
