@@ -155,4 +155,50 @@ class V401AuditFixUnitTest {
             assertEquals("Missing hour ${slot.hourLabel} must score 0.0", 0.0, slot.score, 0.001)
         }
     }
+
+    @Test
+    fun smartBriefingAndOutfitBadgesUseConsistentFeelsLikeThresholds() {
+        AppStrings.currentLanguage = AppLanguage.FRENCH
+        val chillyWind = CurrentConditions(
+            temperature = 10.0,
+            apparentTemperature = 7.0,
+            humidity = 75,
+            windSpeed = 13.0,
+            windGusts = 22.0,
+            windDirection = 220,
+            precipitation = 0.0,
+            weatherCode = 3,
+            surfacePressure = 1018.0,
+            isDay = true,
+            timeFormatted = "2026-12-24T16:25"
+        )
+        val chillyAdvice = fr.meteomeru.app.ui.components.computeSmartWeatherAdvice(
+            current = chillyWind,
+            hourly = emptyList(),
+            today = null,
+            cityName = "Saint-Gratien"
+        )
+        val chillyBadges = fr.meteomeru.app.ui.components.SmartOutfitAdvisor.computeBadges(
+            current = chillyWind,
+            hourly = emptyList(),
+            today = null
+        )
+        assertTrue("Expected coat advice at feelsLike=7.0°C, got: ${chillyAdvice.activityAdvice}", chillyAdvice.activityAdvice.contains("manteau", ignoreCase = true))
+        assertTrue("Expected coat badge at feelsLike=7.0°C", chillyBadges.any { it.label.contains("Manteau", ignoreCase = true) })
+
+        val mildWind = chillyWind.copy(temperature = 14.0, apparentTemperature = 12.0)
+        val mildAdvice = fr.meteomeru.app.ui.components.computeSmartWeatherAdvice(
+            current = mildWind,
+            hourly = emptyList(),
+            today = null,
+            cityName = "Saint-Gratien"
+        )
+        val mildBadges = fr.meteomeru.app.ui.components.SmartOutfitAdvisor.computeBadges(
+            current = mildWind,
+            hourly = emptyList(),
+            today = null
+        )
+        assertTrue("Expected light jacket advice at feelsLike=12.0°C, got: ${mildAdvice.activityAdvice}", mildAdvice.activityAdvice.contains("veste légère", ignoreCase = true))
+        assertTrue("Expected light jacket badge at feelsLike=12.0°C", mildBadges.any { it.label.contains("Veste légère", ignoreCase = true) })
+    }
 }

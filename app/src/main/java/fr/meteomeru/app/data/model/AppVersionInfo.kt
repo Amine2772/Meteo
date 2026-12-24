@@ -28,6 +28,23 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
         VersionRelease(
+            version = "4.0.3",
+            buildNumber = 42,
+            releaseDate = "24 Décembre 2026",
+            releaseDateEn = "December 24, 2026",
+            title = "Cohérence Synthèse Live & conseils vestimentaires",
+            titleEn = "Live Briefing Badge & Clothing Advice Consistency",
+            isMajor = false,
+            changes = listOf(
+                "📶 [BADGE CACHE] La carte de synthèse affiche désormais « En cache » lorsque le téléphone est en ligne (et « Hors-ligne » uniquement sans connexion réseau).",
+                "🧥 [CONSEILS TENUE] Alignement des deux pastilles de tenue sur la température ressentie avec les mêmes seuils (plus de contradiction « Veste légère » + « Manteau »)."
+            ),
+            changesEn = listOf(
+                "📶 [CACHE BADGE] Briefing card now shows 'Cached' when online and 'Offline' only when disconnected.",
+                "🧥 [OUTFIT ADVICE] Aligned both clothing pills on apparent temperature with identical thresholds (no more 'Light jacket' + 'Warm coat' contradiction)."
+            )
+        ),
+        VersionRelease(
             version = "4.0.2",
             buildNumber = 41,
             releaseDate = "24 Décembre 2026",

@@ -160,6 +160,7 @@ fun SmartDailyBriefingCard(
     cityName: String = "Méru",
     uvIndex: Double = 0.0,
     isFromCache: Boolean = false,
+    isOnline: Boolean = true,
     alerts: List<WeatherAlert> = emptyList(),
     minutely15Rain: List<MinutelyRainSlot> = emptyList(),
     todaySunrise: String? = null,
@@ -281,7 +282,11 @@ fun SmartDailyBriefingCard(
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     AutoResizedText(
-                        text = if (isFromCache) tr("Hors-ligne", "Cached") else tr("Synthèse live", "Live briefing"),
+                        text = when {
+                            !isOnline && isFromCache -> tr("Hors-ligne", "Offline")
+                            isFromCache -> tr("En cache", "Cached")
+                            else -> tr("Synthèse live", "Live briefing")
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
@@ -544,6 +549,7 @@ internal fun computeSmartWeatherAdvice(
         }
     }
 
+    val feelsC = current.apparentTemperature
     val activityAdvice = when {
         currentGustInt >= 50 || current.windSpeed >= 35.0 -> {
             if (peak12hWindGustInt > currentGustInt + 4) {
@@ -561,20 +567,20 @@ internal fun computeSmartWeatherAdvice(
         isFrostRisk -> {
             AppStrings.tr("Risque de gel ($tempFmt)", "Frost risk ($tempFmt)")
         }
-        temp >= 26 -> {
+        feelsC > 24.5 -> {
             AppStrings.tr("Chaud, s'hydrater", "Warm, stay hydrated")
         }
-        temp in 16..25 && !isWindyNow && (nextRainHour == null || nextRainHour.precipitationProbability < 30) -> {
+        feelsC > 16.5 && !isWindyNow && (nextRainHour == null || nextRainHour.precipitationProbability < 30) -> {
             AppStrings.tr("Idéal pour sortir", "Great time to go out")
         }
-        temp in 8..15 -> {
+        feelsC > 9.5 -> {
             AppStrings.tr("Frais, veste légère", "Crisp, light jacket")
         }
-        temp < 8 -> {
+        feelsC > 2.0 -> {
             AppStrings.tr("Froid, manteau chaud", "Cold, warm coat")
         }
         else -> {
-            AppStrings.tr("Conditions stables", "Steady conditions")
+            AppStrings.tr("Grand froid, bien se couvrir", "Freezing, bundle up")
         }
     }
 
