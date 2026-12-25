@@ -754,7 +754,7 @@ internal fun AstroSpotMapCard(
                                         val webIntent = Intent(Intent.ACTION_VIEW, osmUri).apply {
                                             if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         }
-                                        runCatching { context.startActivity(webIntent) }
+                                        fr.meteomeru.app.util.runSuspendQuietly { context.startActivity(webIntent) }
                                     }
                                 }
                                 .padding(horizontal = 11.dp, vertical = 9.dp)

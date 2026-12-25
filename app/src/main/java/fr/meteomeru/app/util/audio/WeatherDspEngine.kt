@@ -223,8 +223,8 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
         val blockDurationSec = frameCount * invSampleRate
         if (frameCount != cachedBlockFrameCount) {
             cachedBlockFrameCount = frameCount
-            cachedWeatherAlpha = (1.0 - exp((-blockDurationSec / 1.6).toDouble())).toFloat().coerceIn(0.005f, 1f)
-            cachedMasterAlpha = (1.0 - exp((-blockDurationSec / 0.35).toDouble())).toFloat().coerceIn(0.02f, 1f)
+            cachedWeatherAlpha = (1.0 - exp(-blockDurationSec / 1.6)).toFloat().coerceIn(0.005f, 1f)
+            cachedMasterAlpha = (1.0 - exp(-blockDurationSec / 0.35)).toFloat().coerceIn(0.02f, 1f)
         }
         val weatherAlpha = cachedWeatherAlpha
         val masterAlpha = cachedMasterAlpha
@@ -526,7 +526,7 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                         0f
                     }
                     val attack = (progress / 0.08f).coerceIn(0f, 1f)
-                    val decay = exp((-progress * 2.85).toDouble()).toFloat()
+                    val decay = exp(-progress * 2.85).toFloat()
                     val rollMod = 0.70f + 0.30f * fastSin(progress * 16.5f)
                     thunderRumbleEnv = attack * decay * rollMod
                 }
@@ -888,7 +888,7 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
         private const val LUT_SCALE = LUT_SIZE / TWO_PI
 
         private val SIN_LUT: FloatArray = FloatArray(LUT_SIZE) { i ->
-            sin(i * TWO_PI / LUT_SIZE).toFloat()
+            sin(i * TWO_PI / LUT_SIZE)
         }
     }
 }

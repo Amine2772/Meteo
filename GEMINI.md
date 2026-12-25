@@ -1,6 +1,6 @@
 # Météo Méru — Règles du projet
 
-> **Repères rapides (à lire en début de session)** : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (carte des packages et points d'entrée), [docs/WORKPLAN.md](docs/WORKPLAN.md) (plan de travail vivant), [.agents/skills/meteo-meru-dev/SKILL.md](.agents/skills/meteo-meru-dev/SKILL.md) (recettes de dev) et [.agents/skills/meteo-meru-release/SKILL.md](.agents/skills/meteo-meru-release/SKILL.md) (procédure de release).
+> **Repères rapides (à lire en début de session)** : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (carte des packages et points d'entrée), [docs/WORKPLAN.md](docs/WORKPLAN.md) (plan de travail vivant), [.agents/skills/meteo-meru-dev/SKILL.md](.agents/skills/meteo-meru-dev/SKILL.md) (recettes de dev), [.agents/skills/meteo-meru-audit/SKILL.md](.agents/skills/meteo-meru-audit/SKILL.md) (audit 7 piliers) et [.agents/skills/meteo-meru-release/SKILL.md](.agents/skills/meteo-meru-release/SKILL.md) (procédure de release).
 
 ## 1. Sécurité & Secrets
 - Ne jamais commiter, modifier, afficher ni exposer `my-upload-key.jks` ou tout secret/mot de passe de signature.

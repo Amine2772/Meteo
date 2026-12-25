@@ -42,7 +42,7 @@ object AppStrings {
     val appName: String
         get() = if (isEn) "Meteo Meru" else "Météo Méru"
 
-    inline fun tr(fr: String, en: String): String = if (isEn) en else fr
+    fun tr(fr: String, en: String): String = if (isEn) en else fr
 }
 
 val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.FRENCH }

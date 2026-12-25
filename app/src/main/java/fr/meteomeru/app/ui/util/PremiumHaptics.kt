@@ -73,7 +73,7 @@ object PremiumHaptics {
             false
         }
         if (!played) {
-            runCatching { tick(view) }
+            fr.meteomeru.app.util.runQuietly { tick(view) }
         }
     }
 
@@ -96,7 +96,7 @@ object PremiumHaptics {
             false
         }
         if (!played) {
-            runCatching { snap(view) }
+            fr.meteomeru.app.util.runQuietly { snap(view) }
         }
     }
 
@@ -123,6 +123,8 @@ object PremiumHaptics {
         )
     }
 
+    // HAPTIC_FEEDBACK_ENABLED remains the standard system toggle read on API < 33 and fallback paths.
+    @Suppress("DEPRECATION")
     private fun isSystemHapticsEnabled(context: Context): Boolean = runCatching {
         Settings.System.getInt(
             context.contentResolver,

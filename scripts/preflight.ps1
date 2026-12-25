@@ -1,7 +1,10 @@
 ﻿param(
     [switch]$Test,
+    [string]$Filter = '',
+    [switch]$Fast,
     [switch]$Assemble,
-    [switch]$Full
+    [switch]$Full,
+    [switch]$ComposeMetrics
 )
 
 Set-StrictMode -Version Latest
@@ -187,13 +190,57 @@ if ($sleepHits.Count -gt 0) {
     Write-Ok "Aucun Thread.sleep dans app/src/test"
 }
 
+# 7. Security guard (cleartext traffic, exported service, XXE protection, http:// URLs in data/api)
+$manifestPath = Join-Path $repoRoot 'app/src/main/AndroidManifest.xml'
+$manifestText = Read-Utf8 $manifestPath
+if ($manifestText -notmatch 'android:usesCleartextTraffic="false"') {
+    Add-Failure "AndroidManifest.xml doit conserver android:usesCleartextTraffic=`"false`""
+} elseif ($manifestText -notmatch '(?s)WeatherSoundscapeService[^>]*android:exported="false"') {
+    Add-Failure "WeatherSoundscapeService doit conserver android:exported=`"false`""
+} else {
+    $capPath = Join-Path $repoRoot 'app/src/main/java/fr/meteomeru/app/data/api/VigilanceCapParser.kt'
+    $capText = Read-Utf8 $capPath
+    if ($capText -notmatch 'FEATURE_PROCESS_DOCDECL|disallow-doctype-decl') {
+        Add-Failure "VigilanceCapParser.kt doit conserver la protection XXE (FEATURE_PROCESS_DOCDECL / disallow-doctype-decl)"
+    } else {
+        $apiHttpHits = New-Object System.Collections.Generic.List[string]
+        $apiFiles = @(Get-ChildItem -Path (Join-Path $repoRoot 'app/src/main/java/fr/meteomeru/app/data/api') -Filter *.kt -File)
+        foreach ($af in $apiFiles) {
+            $cleanApi = Strip-KotlinComments (Read-Utf8 $af.FullName)
+            if ($cleanApi -match 'http://') {
+                $apiHttpHits.Add($af.Name)
+            }
+        }
+        if ($apiHttpHits.Count -gt 0) {
+            Add-Failure "URL http:// non chiffrée détectée dans data/api : $($apiHttpHits -join ', ')"
+        } else {
+            Write-Ok "Sécurité réseau, Manifest et protection XXE conformes"
+        }
+    }
+}
+
+# 8. Bilingual FR/EN guard (no hardcoded accented French literal directly inside Text("..."))
+$hardcodedTextHits = New-Object System.Collections.Generic.List[string]
+foreach ($file in $mainKtFiles) {
+    $clean = Strip-KotlinComments (Read-Utf8 $file.FullName)
+    if ($clean -match 'Text\(\s*"[^"]*[éèêëàâäîïôöùûüçÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ][^"]*"') {
+        $rel = $file.FullName.Substring($repoRoot.Length + 1)
+        $hardcodedTextHits.Add($rel)
+    }
+}
+if ($hardcodedTextHits.Count -gt 0) {
+    Add-Failure "Text(...) français potentiellement en dur hors tr()/AppStrings.tr() : $($hardcodedTextHits -join ', ')"
+} else {
+    Write-Ok "Aucun Text(...) français accentué en dur hors tr()/AppStrings.tr()"
+}
+
 if ($failures.Count -gt 0) {
     Write-Host "`nPreflight statique ÉCHOUÉ ($($failures.Count) erreur(s))." -ForegroundColor Red
     exit 1
 }
 
 # Optional Gradle steps
-if ($Test -or $Assemble -or $Full) {
+if ($Test -or $Filter -or $Assemble -or $Full -or $ComposeMetrics) {
     $jdk21 = 'C:\Program Files\Java\jdk-21.0.11'
     if ((-not $env:JAVA_HOME) -and (Test-Path $jdk21)) {
         $env:JAVA_HOME = $jdk21
@@ -209,17 +256,34 @@ if ($Test -or $Assemble -or $Full) {
     }
 
     $tasks = @()
+    $extraArgs = @()
     if ($Full) {
         $tasks = @('testDebugUnitTest', 'lintVitalRelease', 'assembleRelease')
     } else {
-        if ($Test) { $tasks += 'testDebugUnitTest' }
+        if ($ComposeMetrics) {
+            $tasks += 'compileDebugKotlin'
+            $extraArgs += '-PenableComposeMetrics=true'
+        }
+        if ($Test -or $Filter) {
+            $tasks += 'testDebugUnitTest'
+            if ($Filter) {
+                $extraArgs += '--tests'
+                $extraArgs += $Filter
+            }
+        }
         if ($Assemble) { $tasks += 'assembleDebug' }
     }
 
-    Write-Host "`n=== Exécution Gradle : $($tasks -join ' ') ===" -ForegroundColor Cyan
+    if ($Fast) {
+        $extraArgs += '--offline'
+    } else {
+        $extraArgs += '--no-daemon'
+    }
+
+    Write-Host "`n=== Exécution Gradle : $($tasks -join ' ') $($extraArgs -join ' ') ===" -ForegroundColor Cyan
     Push-Location $repoRoot
     try {
-        & $gradlew @tasks --no-daemon
+        & $gradlew @tasks @extraArgs
         if ($LASTEXITCODE -ne 0) {
             Write-Host "`nGradle ÉCHOUÉ (code $LASTEXITCODE)." -ForegroundColor Red
             exit $LASTEXITCODE
@@ -227,6 +291,19 @@ if ($Test -or $Assemble -or $Full) {
     } finally {
         Pop-Location
     }
+
+    if ($ComposeMetrics) {
+        $metricsDir = Join-Path $repoRoot 'app/build/compose_compiler'
+        if (Test-Path $metricsDir) {
+            $classesFiles = @(Get-ChildItem -Path $metricsDir -Filter '*-classes.txt' -File)
+            foreach ($cf in $classesFiles) {
+                $unstable = @(Select-String -Path $cf.FullName -Pattern '^unstable class fr\.meteomeru\.app\.' | ForEach-Object { $_.Line })
+                Write-Host "Compose Stability ($($cf.Name)) : $($unstable.Count) classe(s) instable(s)" -ForegroundColor Cyan
+                $unstable | Select-Object -First 25 | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+            }
+        }
+    }
+
     Write-Ok "Gradle terminé avec succès : $($tasks -join ' ')"
 }
 

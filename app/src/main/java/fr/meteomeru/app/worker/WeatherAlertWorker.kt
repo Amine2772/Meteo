@@ -87,7 +87,7 @@ class WeatherAlertWorker(
                 .isNotEmpty()
         }.getOrDefault(true)
         if (!alertsEnabled && !hasActiveWidgets) {
-            runCatching {
+            fr.meteomeru.app.util.runSuspendQuietly {
                 androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork(WeatherNotificationScheduler.UNIQUE_WORK_NAME)
             }
             return Result.success()

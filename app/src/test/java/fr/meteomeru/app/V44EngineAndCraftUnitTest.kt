@@ -214,7 +214,8 @@ class V44EngineAndCraftUnitTest {
         PremiumHaptics.toggle(view, true)
         PremiumHaptics.toggle(view, false)
 
-        // New v4.4 Composition haptics with system haptics enabled
+        // New v4.4 Composition haptics with system haptics enabled (API < 33 toggle compatibility)
+        @Suppress("DEPRECATION")
         Settings.System.putInt(ctx.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1)
         PremiumHaptics.crystallineTick(view)
         PremiumHaptics.magneticSnap(view)
@@ -223,6 +224,7 @@ class V44EngineAndCraftUnitTest {
         PremiumHaptics.thunderRumble(ctx)
 
         // Disabled system haptics must remain silent and safe
+        @Suppress("DEPRECATION")
         Settings.System.putInt(ctx.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 0)
         PremiumHaptics.crystallineTick(view)
         PremiumHaptics.magneticSnap(view)

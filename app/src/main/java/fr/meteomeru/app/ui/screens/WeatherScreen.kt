@@ -578,7 +578,7 @@ fun WeatherScreen(
     LaunchedEffect(isCitiesInitialized, currentReport != null, cityErrors[activeCity.id] != null) {
         if (!hasReportedFullyDrawn && isCitiesInitialized && (currentReport != null || cityErrors[activeCity.id] != null)) {
             hasReportedFullyDrawn = true
-            runCatching { (context as? android.app.Activity)?.reportFullyDrawn() }
+            fr.meteomeru.app.util.runSuspendQuietly { (context as? android.app.Activity)?.reportFullyDrawn() }
         }
     }
 
@@ -910,7 +910,6 @@ fun WeatherScreen(
                         "Loading weather for ${activeCity.localizedDisplayName()}…"
                     )
                 }
-                Unit
             }
         }
         val onToggleSoundCallback = remember(context, soundVolume, activeSoundAmbiance) {

@@ -994,7 +994,7 @@ object NightSkyAstronomyEngine {
             val golden = SolarTwilightCalculator.formatMinutes(twilights.goldenHourEveningStartMins)
             val civil = SolarTwilightCalculator.formatMinutes(twilights.civilDuskMins)
             val nautical = SolarTwilightCalculator.formatMinutes(twilights.nauticalDuskMins)
-            val astro = if (hasAstroNight) formatUtcMsInTz(firstAstroDarkMs!!, tz) else AppStrings.tr("Absente (> -18°)", "None (> -18°)")
+            val astro = if (hasAstroNight) formatUtcMsInTz(firstAstroDarkMs, tz) else AppStrings.tr("Absente (> -18°)", "None (> -18°)")
             AppStrings.tr(
                 "Heure dorée $golden • Civil $civil • Nautique $nautical • Nuit noire $astro",
                 "Golden hour $golden • Civil $civil • Nautical $nautical • True dark $astro"

@@ -970,6 +970,8 @@ internal fun FullscreenRainRadarDialog(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
+                        // Keep value-driven Slider overload for smooth external playback-timer synchronization.
+                        @Suppress("DEPRECATION")
                         Slider(
                             value = activeIdx.toFloat().coerceIn(0f, (activeCount - 1).coerceAtLeast(0).toFloat()),
                             onValueChange = { newVal ->

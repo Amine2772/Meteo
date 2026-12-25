@@ -6,6 +6,7 @@ import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.data.repository.WeatherRepository
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import com.squareup.moshi.Moshi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -19,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RepositoryCacheAndViewModelUnitTest {
   @Test
   fun testMoshiParsingWithNullsInLists() {

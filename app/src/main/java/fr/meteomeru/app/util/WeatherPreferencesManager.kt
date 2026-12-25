@@ -536,7 +536,7 @@ object WeatherPreferencesManager {
         _languageFlow.value = language
         val appContext = context.applicationContext ?: context
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            runCatching {
+            fr.meteomeru.app.util.runSuspendQuietly {
                 val lm = appContext.getSystemService(android.app.LocaleManager::class.java)
                 lm?.applicationLocales = when (language) {
                     AppLanguage.FRENCH -> android.os.LocaleList.forLanguageTags("fr")

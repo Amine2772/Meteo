@@ -463,11 +463,11 @@ private fun DailyItemRow(
                     val hasValidSunSpan = sunriseMin != null && sunsetMin != null && sunriseMin != sunsetMin
                     val morningIsDay = if (hasValidSunSpan) {
                         val target = 8 * 60
-                        if (sunriseMin!! < sunsetMin!!) target in sunriseMin until sunsetMin else (target >= sunriseMin || target < sunsetMin)
+                        if (sunriseMin < sunsetMin) target in sunriseMin until sunsetMin else (target >= sunriseMin || target < sunsetMin)
                     } else true
                     val eveningIsDay = if (hasValidSunSpan) {
                         val target = 20 * 60
-                        if (sunriseMin!! < sunsetMin!!) target in sunriseMin until sunsetMin else (target >= sunriseMin || target < sunsetMin)
+                        if (sunriseMin < sunsetMin) target in sunriseMin until sunsetMin else (target >= sunriseMin || target < sunsetMin)
                     } else false
                     val slotPrefix = if (forecast.hasRealSubDaySlots) "" else "~"
 

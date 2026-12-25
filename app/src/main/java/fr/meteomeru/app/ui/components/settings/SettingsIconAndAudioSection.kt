@@ -451,6 +451,8 @@ internal fun SettingsSoundscapeCard() {
                 )
             }
 
+            // Keep value-driven Slider overload for live DSP StateFlow synchronization.
+            @Suppress("DEPRECATION")
             Slider(
                 value = soundVolume,
                 onValueChange = { newVol ->
@@ -884,6 +886,8 @@ private fun MixerLayerSlider(
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
+        // Keep value-driven Slider overload for live DSP layer mix synchronization.
+        @Suppress("DEPRECATION")
         Slider(
             value = value.coerceIn(0f, 1.5f),
             onValueChange = onLiveChange,

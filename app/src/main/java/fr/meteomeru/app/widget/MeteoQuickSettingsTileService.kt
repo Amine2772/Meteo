@@ -47,7 +47,7 @@ class MeteoQuickSettingsTileService : TileService() {
                     tile.subtitle = presentation.subtitle
                 }
                 tile.state = if (presentation.isAlertOrRainActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                runCatching { tile.updateTile() }
+                fr.meteomeru.app.util.runSuspendQuietly { tile.updateTile() }
             }
         }
     }
@@ -79,10 +79,10 @@ class MeteoQuickSettingsTileService : TileService() {
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            runCatching { startActivityAndCollapse(pi) }
+            fr.meteomeru.app.util.runSuspendQuietly { startActivityAndCollapse(pi) }
         } else {
             @Suppress("DEPRECATION")
-            runCatching { startActivityAndCollapse(launchIntent) }
+            fr.meteomeru.app.util.runSuspendQuietly { startActivityAndCollapse(launchIntent) }
         }
     }
 
@@ -162,7 +162,7 @@ class MeteoQuickSettingsTileService : TileService() {
 
         fun requestTileUpdate(context: Context) {
             val appCtx = context.applicationContext ?: context
-            runCatching {
+            fr.meteomeru.app.util.runSuspendQuietly {
                 requestListeningState(
                     appCtx,
                     ComponentName(appCtx, MeteoQuickSettingsTileService::class.java)

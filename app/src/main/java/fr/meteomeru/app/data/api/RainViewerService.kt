@@ -495,7 +495,7 @@ object RainViewerService {
                         with(NetworkClient) { call.awaitResponse() }
                     }.use { resp ->
                         if (!resp.isSuccessful) return@withContext null
-                        val respBody = resp.body ?: return@withContext null
+                        val respBody = resp.body
                         if (respBody.contentLength() > MAX_TILE_PAYLOAD_BYTES) return@withContext null
                         val src = respBody.source()
                         src.request(MAX_TILE_PAYLOAD_BYTES + 1)

@@ -66,7 +66,7 @@ object WeatherIconSceneCache {
             if (cache.size > MAX_SCENES) {
                 val iter = cache.entries.iterator()
                 if (iter.hasNext()) {
-                    iter.next()
+                    val _unused = iter.next()
                     iter.remove()
                 }
             }

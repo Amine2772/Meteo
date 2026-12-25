@@ -217,7 +217,7 @@ object LightPollutionAtlasService {
     /** Clears both in-memory and persisted disk entries (invoked by "Vider le cache"). */
     fun clearAllCaches(context: Context) {
         clearMemoryCache()
-        runCatching {
+        fr.meteomeru.app.util.runSuspendQuietly {
             context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
@@ -575,7 +575,7 @@ object LightPollutionAtlasService {
     }
 
     private fun persistSampleBounded(context: Context, key: String, sample: SkyBrightnessSample) {
-        runCatching {
+        fr.meteomeru.app.util.runSuspendQuietly {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val editor = prefs.edit()
             val all = prefs.all
@@ -604,7 +604,7 @@ object LightPollutionAtlasService {
             if (prefsLoaded) return
             val minAcceptedYear = ATLAS_YEARS.lastOrNull() ?: 2024
             val loadedEntries = HashMap<String, SkyBrightnessSample>()
-            runCatching {
+            fr.meteomeru.app.util.runSuspendQuietly {
                 val all = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).all
                 for ((key, value) in all) {
                     val raw = value as? String ?: continue
@@ -673,7 +673,7 @@ object LightPollutionAtlasService {
                     else -> {
                         // Note: keep bounded binary readByteArray() here rather than NetworkClient.readResponseBodyBounded,
                         // which decodes UTF-8 String? and would corrupt binary .dat.gz payloads.
-                        val body = response.body ?: return@use TileDownload.Failed
+                        val body = response.body
                         if (body.contentLength() > MAX_DOWNLOAD_BYTES) return@use TileDownload.Failed
                         val source = body.source()
                         source.request(MAX_DOWNLOAD_BYTES + 1)

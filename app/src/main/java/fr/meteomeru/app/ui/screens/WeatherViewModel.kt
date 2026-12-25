@@ -1150,7 +1150,7 @@ class WeatherViewModel @JvmOverloads constructor(
                             cities = _cities.value,
                             preferredCityId = fr.meteomeru.app.util.WeatherPreferencesManager.widgetAlertCityIdFlow.value
                         )
-                        widgetTarget?.let { targetCity ->
+                        widgetTarget.let { targetCity ->
                             updatedMap[targetCity.id]?.let { widgetRep ->
                                 fr.meteomeru.app.util.runSuspendCatching {
                                     fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidget(

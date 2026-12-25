@@ -12,7 +12,7 @@ Carte synthétique du dépôt (**v4.6.0 / Build 51**, 111 fichiers Kotlin en `ma
 | `data/model/` | 4 | Modèles immuables (`WeatherData.kt`, `CityLocation.kt`), historique des versions (`AppVersionInfo.kt`, `AppVersionLegacyHistory.kt`) |
 | `data/repository/` | 3 | `IWeatherRepository.kt`, `WeatherRepository.kt` (SWR, TTL 10 min, déduplication), `WeatherReportAssembler.kt` |
 | `ui/screens/` | 9 | Orchestration UI, pager multi-villes, barre haute, overlays, layout adaptatif 2 colonnes (`≥ 600 dp`) |
-| `ui/components/` | 29 | Cartes météo, prévisions, radar, pollens, qualité de l'air, planning activités, archives ERA5, onboarding, réglages |
+| `ui/components/` | 33 | Cartes météo, prévisions, radar (`RainRadarCard`, `RainRadarArrivalBadge`), pollens, qualité de l'air, planning activités, archives ERA5, onboarding, réglages, accueil/forêt (`HomeAndForestCalculators`, `ThermalInversionCard`, `HomeComfortCard`, `ForestTrailsCard`) |
 | `ui/components/astro/` | 5 | Carte du ciel nocturne, éphémérides, profil Bortle/VIIRS, calculs physiques astronomiques |
 | `ui/components/atmosphere/` | 3 | Shaders AGSL 3D, particules météo, renderers de scènes ciel |
 | `ui/components/radar/` | 2 | Plein écran radar hybride & utilitaires de projection/tuiles |
@@ -44,7 +44,8 @@ Carte synthétique du dépôt (**v4.6.0 / Build 51**, 111 fichiers Kotlin en `ma
 | **Formatage de dates zéro-alloc** | `util/DateFormatCache.kt` (`ThreadLocal` — jamais `SimpleDateFormat(` ailleurs) |
 | **Versioning & releases** | `data/model/AppVersionInfo.kt`, `scripts/bump-version.ps1`, `.github/workflows/release-apk.yml` |
 | **Tests unitaires & Robolectric** | `app/src/test/java/fr/meteomeru/app/` (fixtures partagées : `TestWeatherFixtures.kt`) |
-| **Outillage & CI** | `scripts/preflight.ps1`, `gradlew.bat`, `.github/workflows/android-ci.yml`, `.github/workflows/release-apk.yml` |
+| **Previews Compose (debug uniquement)** | `app/src/debug/java/fr/meteomeru/app/ui/previews/WeatherCorePreviews.kt` (Clair/Sombre, Simple/Expert, 360/600 dp, police XL) |
+| **Outillage, Lint & CI** | `scripts/preflight.ps1` (`-Test`, `-Filter`, `-Fast`, `-ComposeMetrics`), `.githooks/pre-push`, `app/lint.xml`, `gradlew.bat`, `.github/workflows/*` |
 
 ## Conventions clés
 - **Liquid Glass** : cartes principales en `cornerRadius = 22.dp`, contraste lisible sur modales sombres.

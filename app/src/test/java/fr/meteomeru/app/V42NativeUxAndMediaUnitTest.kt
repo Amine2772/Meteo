@@ -65,6 +65,8 @@ import java.util.Locale
 @Config(sdk = [36])
 class V42NativeUxAndMediaUnitTest {
 
+    // Keep UnconfinedTestDispatcher-backed createComposeRule for synchronous Robolectric UI assertions.
+    @Suppress("DEPRECATION")
     @get:Rule
     val composeTestRule = createComposeRule()
 

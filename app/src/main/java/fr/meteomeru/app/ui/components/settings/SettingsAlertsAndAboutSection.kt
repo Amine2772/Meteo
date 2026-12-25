@@ -364,7 +364,7 @@ internal fun SettingsAlertsNotificationCard() {
                                         if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
                                 }
-                                runCatching { context.startActivity(intent) }
+                                fr.meteomeru.app.util.runSuspendQuietly { context.startActivity(intent) }
                             }
                             .padding(vertical = 2.dp)
                     )
@@ -835,7 +835,7 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
         dismissButton = {
             TextButton(
                 onClick = {
-                    runCatching {
+                    fr.meteomeru.app.util.runSuspendQuietly {
                         context.startActivity(
                             Intent(
                                 Intent.ACTION_VIEW,
@@ -998,7 +998,7 @@ internal fun SettingsUpdateCheckerRow() {
                     val targetUrl = (available.apkDownloadUrl ?: available.releaseUrl)
                         .takeIf { it.startsWith("https://") }
                         ?: AppUpdateChecker.DEFAULT_RELEASES_PAGE_URL
-                    runCatching {
+                    fr.meteomeru.app.util.runSuspendQuietly {
                         context.startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

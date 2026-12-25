@@ -280,7 +280,7 @@ internal fun WeatherCityPage(
                         onRequestPermission = onRequestLocationPermission,
                         isPermanentlyDenied = isGpsPermanentlyDenied,
                         onOpenAppSettings = {
-                            runCatching {
+                            fr.meteomeru.app.util.runSuspendQuietly {
                                 context.startActivity(
                                     Intent(
                                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

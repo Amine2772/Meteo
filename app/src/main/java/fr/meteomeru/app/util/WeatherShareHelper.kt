@@ -64,7 +64,7 @@ object WeatherShareHelper {
                     val cutoffMs = System.currentTimeMillis() - 3600_000L
                     dir.listFiles()?.forEach { stale ->
                         if (stale.isFile && stale.lastModified() < cutoffMs) {
-                            runCatching { stale.delete() }
+                            runQuietly { stale.delete() }
                         }
                     }
                     val safeId = city.id.replace(SAFE_FILENAME_REGEX, "_")

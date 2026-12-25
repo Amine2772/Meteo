@@ -382,13 +382,13 @@ internal object WeatherReportAssembler {
         val rawPlateauElev = plateauDto?.elevation?.toInt()
         val hasLivePlateauProbe = apiPlateauTemp != null && rawPlateauElev != null && rawPlateauElev > valleyElev + 20
         val plateauElev = if (hasLivePlateauProbe) rawPlateauElev else valleyElev
-        val resolvedPlateauTemp = if (hasLivePlateauProbe && apiPlateauTemp != null) {
+        val resolvedPlateauTemp = if (hasLivePlateauProbe) {
             round(apiPlateauTemp * 10.0) / 10.0
         } else {
             tempVal
         }
         val resolvedPlateauVisibility = if (hasLivePlateauProbe) {
-            plateauDto?.current?.visibility ?: visibilityVal
+            plateauDto.current.visibility ?: visibilityVal
         } else {
             visibilityVal
         }
@@ -542,7 +542,7 @@ internal object WeatherReportAssembler {
             val rawHourIsDay = hourlyDto?.isDay?.getOrNull(i) ?: probIsDayByTime[isoTime]
             val hourMin = parseMinutesFromIsoStatic(isoTime, cityTz)
             val slotSun = sunTimesByDate[isoTime.take(10)]
-                ?: if (hasValidTodaySun && riseMin != null && setMin != null) riseMin to setMin else null
+                ?: if (hasValidTodaySun) riseMin to setMin else null
             val astroHourIsDay = if (slotSun != null && hourMin != null) {
                 val (slotRise, slotSet) = slotSun
                 if (slotSet > slotRise) {

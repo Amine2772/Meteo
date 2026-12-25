@@ -92,6 +92,10 @@ android {
 
 composeCompiler {
   stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
+  if (providers.gradleProperty("enableComposeMetrics").orNull == "true") {
+    reportsDestination = layout.buildDirectory.dir("compose_compiler")
+    metricsDestination = layout.buildDirectory.dir("compose_compiler")
+  }
 }
 
 dependencies {

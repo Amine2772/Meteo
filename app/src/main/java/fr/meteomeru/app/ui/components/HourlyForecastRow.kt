@@ -178,7 +178,7 @@ fun HourlyForecastRow(
         if (activeTimeTravelIndex == null) {
             if (lastTimeTravelIndex != null && lastTimeTravelIndex!! > 0) {
                 selectedSlotKey = null
-                runCatching { rowListState.animateScrollToItem(0) }
+                fr.meteomeru.app.util.runSuspendQuietly { rowListState.animateScrollToItem(0) }
             }
         } else if (activeTimeTravelIndex in hourlyItems.indices) {
             val targetKey = "${hourlyItems[activeTimeTravelIndex].timeFormatted}_$activeTimeTravelIndex"
@@ -186,7 +186,7 @@ fun HourlyForecastRow(
                 selectedSlotKey = targetKey
             }
             if (activeTimeTravelIndex > 0) {
-                runCatching { rowListState.animateScrollToItem((activeTimeTravelIndex - 1).coerceAtLeast(0)) }
+                fr.meteomeru.app.util.runSuspendQuietly { rowListState.animateScrollToItem((activeTimeTravelIndex - 1).coerceAtLeast(0)) }
             }
         }
         lastTimeTravelIndex = activeTimeTravelIndex

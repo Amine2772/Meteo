@@ -106,7 +106,7 @@ object LocalBarometerSensorHelper {
                 val listener = object : SensorEventListener {
                     override fun onSensorChanged(event: SensorEvent?) {
                         if (!cont.isActive) {
-                            runCatching { sm.unregisterListener(this) }
+                            fr.meteomeru.app.util.runSuspendQuietly { sm.unregisterListener(this) }
                             return
                         }
                         val hpa = event?.values?.firstOrNull() ?: return
@@ -117,7 +117,7 @@ object LocalBarometerSensorHelper {
                             collected.size >= BURST_SAMPLE_COUNT
                         }
                         if (shouldFinish && cont.isActive) {
-                            runCatching { sm.unregisterListener(this) }
+                            fr.meteomeru.app.util.runSuspendQuietly { sm.unregisterListener(this) }
                             val snapshot = synchronized(collectedLock) { collected.toList() }
                             cont.resume(computeMedianValidPressure(snapshot))
                         }
@@ -126,14 +126,14 @@ object LocalBarometerSensorHelper {
                     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
                 }
                 cont.invokeOnCancellation {
-                    runCatching { sm.unregisterListener(listener) }
+                    fr.meteomeru.app.util.runSuspendQuietly { sm.unregisterListener(listener) }
                 }
                 if (!cont.isActive) return@suspendCancellableCoroutine
                 val registered = runCatching {
                     sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
                 }.getOrDefault(false)
                 if (registered && !cont.isActive) {
-                    runCatching { sm.unregisterListener(listener) }
+                    fr.meteomeru.app.util.runSuspendQuietly { sm.unregisterListener(listener) }
                     return@suspendCancellableCoroutine
                 }
                 if (!registered && cont.isActive) {

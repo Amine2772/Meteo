@@ -172,7 +172,7 @@ object AudioWeatherManager {
         ioScope.launch {
             synchronized(audioTrackLock) {
                 val track = activeAudioTrack ?: return@synchronized
-                runCatching {
+                fr.meteomeru.app.util.runSuspendQuietly {
                     if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
                         track.pause()
                     }
@@ -947,7 +947,7 @@ object AudioWeatherManager {
     private fun registerBecomingNoisyReceiverLocked(context: Context) {
         if (noisyReceiverRegistered) return
         val appCtx = context.applicationContext ?: context
-        runCatching {
+        fr.meteomeru.app.util.runSuspendQuietly {
             ContextCompat.registerReceiver(
                 appCtx,
                 becomingNoisyReceiver,
@@ -961,7 +961,7 @@ object AudioWeatherManager {
     private fun unregisterBecomingNoisyReceiverLocked() {
         if (!noisyReceiverRegistered) return
         val appCtx = appContextRef ?: return
-        runCatching {
+        fr.meteomeru.app.util.runSuspendQuietly {
             appCtx.unregisterReceiver(becomingNoisyReceiver)
         }
         noisyReceiverRegistered = false
@@ -1055,7 +1055,7 @@ object AudioWeatherManager {
      * dans `renderBlock`). Vérifie strictement `coroutineContext.isActive` et libère toujours l'AudioTrack.
      */
     private suspend fun runDspAudioLoop(context: Context) {
-        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+        fr.meteomeru.app.util.runSuspendQuietly { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
 
         val minBufBytes = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
@@ -1089,7 +1089,7 @@ object AudioWeatherManager {
             }
             if (created.state != AudioTrack.STATE_INITIALIZED) {
                 Log.e(TAG, "AudioTrack created in uninitialized state (${created.state})")
-                runCatching { created.release() }
+                fr.meteomeru.app.util.runSuspendQuietly { created.release() }
                 return null
             }
             return created
@@ -1128,7 +1128,7 @@ object AudioWeatherManager {
         try {
             synchronized(audioTrackLock) {
                 activeAudioTrack = audioTrack
-                audioTrack?.play()
+                audioTrack.play()
             }
             while (coroutineContext.isActive) {
                 val running = shouldRunNow()
@@ -1156,7 +1156,7 @@ object AudioWeatherManager {
                     val currentTrack = audioTrack
                     if (currentTrack != null && !trackPausedForMute) {
                         synchronized(audioTrackLock) {
-                            runCatching {
+                            fr.meteomeru.app.util.runSuspendQuietly {
                                 if (currentTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
                                     currentTrack.pause()
                                 }
@@ -1169,8 +1169,8 @@ object AudioWeatherManager {
                             if (activeAudioTrack === currentTrack) {
                                 activeAudioTrack = null
                             }
-                            runCatching { currentTrack.stop() }
-                            runCatching { currentTrack.release() }
+                            fr.meteomeru.app.util.runSuspendQuietly { currentTrack.stop() }
+                            fr.meteomeru.app.util.runSuspendQuietly { currentTrack.release() }
                         }
                         audioTrack = null
                     }
@@ -1187,13 +1187,13 @@ object AudioWeatherManager {
                         synchronized(audioTrackLock) {
                             audioTrack = recreated
                             activeAudioTrack = recreated
-                            runCatching { recreated.play() }
+                            fr.meteomeru.app.util.runSuspendQuietly { recreated.play() }
                         }
                         trackPausedForMute = false
                     } else if (trackPausedForMute) {
                         val currentTrack = audioTrack
                         synchronized(audioTrackLock) {
-                            runCatching { currentTrack?.play() }
+                            runQuietly { currentTrack.play() }
                         }
                         trackPausedForMute = false
                     }
@@ -1214,7 +1214,7 @@ object AudioWeatherManager {
                 }
 
                 if (!coroutineContext.isActive) break
-                val currentTrack = audioTrack ?: continue
+                val currentTrack = audioTrack
                 val written = currentTrack.write(pcmBuffer, 0, pcmBuffer.size, AudioTrack.WRITE_BLOCKING)
                 if (written < 0) {
                     Log.w(TAG, "AudioTrack write returned error code $written")
@@ -1237,14 +1237,14 @@ object AudioWeatherManager {
                     if (activeAudioTrack === trackToRelease) {
                         activeAudioTrack = null
                     }
-                    runCatching {
+                    fr.meteomeru.app.util.runSuspendQuietly {
                         if (trackToRelease.playState == AudioTrack.PLAYSTATE_PLAYING) {
                             trackToRelease.pause()
                         }
                     }
-                    runCatching { trackToRelease.flush() }
-                    runCatching { trackToRelease.stop() }
-                    runCatching { trackToRelease.release() }
+                    fr.meteomeru.app.util.runSuspendQuietly { trackToRelease.flush() }
+                    fr.meteomeru.app.util.runSuspendQuietly { trackToRelease.stop() }
+                    fr.meteomeru.app.util.runSuspendQuietly { trackToRelease.release() }
                 }
             }
             synchronized(engineLock) {

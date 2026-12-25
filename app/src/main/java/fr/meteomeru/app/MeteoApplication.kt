@@ -28,11 +28,11 @@ class MeteoApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { NetworkClient.initHttpCache(this) }
+        fr.meteomeru.app.util.runSuspendQuietly { NetworkClient.initHttpCache(this) }
         appScope.launch {
-            runCatching { WeatherPreferencesManager.init(this@MeteoApplication) }
-            runCatching { AppDatabase.getInstance(this@MeteoApplication) }
-            runCatching {
+            fr.meteomeru.app.util.runSuspendQuietly { WeatherPreferencesManager.init(this@MeteoApplication) }
+            fr.meteomeru.app.util.runSuspendQuietly { AppDatabase.getInstance(this@MeteoApplication) }
+            fr.meteomeru.app.util.runSuspendQuietly {
                 NetworkClient.moshi
                 NetworkClient.okHttpClient
             }

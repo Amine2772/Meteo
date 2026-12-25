@@ -86,7 +86,7 @@ object MotionPolicyMonitor {
                         }
                     }
                 }
-                runCatching {
+                fr.meteomeru.app.util.runSuspendQuietly {
                     ContextCompat.registerReceiver(
                         appContext,
                         powerReceiver,

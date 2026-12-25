@@ -29,6 +29,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class ExampleRobolectricTest {
 
+  // Keep UnconfinedTestDispatcher-backed createComposeRule for synchronous Robolectric UI assertions.
+  @Suppress("DEPRECATION")
   @get:Rule
   val composeTestRule = createComposeRule()
 

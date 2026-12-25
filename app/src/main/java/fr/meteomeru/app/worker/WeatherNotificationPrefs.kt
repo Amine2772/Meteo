@@ -77,7 +77,7 @@ object WeatherNotificationPrefs {
         flow.value = value
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            runCatching {
+            fr.meteomeru.app.util.runSuspendQuietly {
                 appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit().putBoolean(key, value).apply()
             }

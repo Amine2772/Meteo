@@ -125,13 +125,13 @@ object NetworkClient {
      */
     internal suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
         cont.invokeOnCancellation {
-            runCatching { cancel() }
+            fr.meteomeru.app.util.runSuspendQuietly { cancel() }
         }
         enqueue(object : Callback {
             override fun onResponse(call: Call, response: Response) {
                 if (cont.isActive) {
                     cont.resume(response) { _, res, _ ->
-                        runCatching { res.close() }
+                        fr.meteomeru.app.util.runSuspendQuietly { res.close() }
                     }
                 } else {
                     response.close()
@@ -147,7 +147,7 @@ object NetworkClient {
     }
 
     internal fun readResponseBodyBounded(response: Response, maxBytes: Long = 1024L * 1024L): String? {
-        val body = response.body ?: return null
+        val body = response.body
         if (body.contentLength() > maxBytes) return null
         val src = body.source()
         src.request(maxBytes + 1)
@@ -156,7 +156,7 @@ object NetworkClient {
     }
 
     internal fun clearHttpDiskCache() {
-        runCatching { okHttpClient.cache?.evictAll() }
+        fr.meteomeru.app.util.runSuspendQuietly { okHttpClient.cache?.evictAll() }
     }
 
     @Volatile
@@ -239,7 +239,7 @@ object NetworkClient {
             .retryOnConnectionFailure(true)
             .apply {
                 httpCacheDir?.let { dir ->
-                    runCatching { cache(Cache(dir, HTTP_CACHE_SIZE_BYTES)) }
+                    fr.meteomeru.app.util.runSuspendQuietly { cache(Cache(dir, HTTP_CACHE_SIZE_BYTES)) }
                 }
             }
             .addInterceptor { chain ->
@@ -360,8 +360,8 @@ object NetworkClient {
     fun prewarmDnsAsync() {
         if (!dnsPrewarmed.compareAndSet(false, true)) return
         dnsPrewarmScope.launch {
-            runCatching { java.net.InetAddress.getAllByName("api.open-meteo.com") }
-            runCatching { java.net.InetAddress.getAllByName("air-quality-api.open-meteo.com") }
+            fr.meteomeru.app.util.runSuspendQuietly { java.net.InetAddress.getAllByName("api.open-meteo.com") }
+            fr.meteomeru.app.util.runSuspendQuietly { java.net.InetAddress.getAllByName("air-quality-api.open-meteo.com") }
         }
     }
 

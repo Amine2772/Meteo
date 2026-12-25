@@ -33,6 +33,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class V45TerminologyModeUnitTest {
 
+    // Keep UnconfinedTestDispatcher-backed createComposeRule for synchronous Robolectric UI assertions.
+    @Suppress("DEPRECATION")
     @get:Rule
     val composeTestRule = createComposeRule()
 

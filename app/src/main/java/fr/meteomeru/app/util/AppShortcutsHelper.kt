@@ -103,7 +103,7 @@ object AppShortcutsHelper {
         if (sig == lastPublishedSignature) return
 
         ioScope.launch {
-            runCatching {
+            fr.meteomeru.app.util.runSuspendQuietly {
                 val shortcuts = specs.map { spec ->
                     val intent = Intent(appCtx, MainActivity::class.java).apply {
                         action = Intent.ACTION_VIEW
