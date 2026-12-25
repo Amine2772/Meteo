@@ -28,6 +28,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.7.1",
+                buildNumber = 53,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Fiabilité Hors-Ligne, Modifier.Node & Modularité v4.7.1",
+                titleEn = "Offline Reliability, Modifier.Node & Modularity v4.7.1",
+                isMajor = false,
+                changes = listOf(
+                    "🛡️ [VIGILANCE HORS-LIGNE ROOM V3] Persistance locale des bulletins officiels Météo-France (MIGRATION_2_3, exportSchema = true) avec restauration automatique sous 30 min hors-ligne. Les positions GPS restent strictement exclues de Room.",
+                    "🔄 [ALERTES RÉACTIVES AUX UNITÉS] Basculer °C ↔ °F, km/h ↔ mph ou hPa ↔ inHg met instantanément à jour les descriptions et badges des bannières d'alerte sans rappel réseau.",
+                    "⚡ [COMPOSE MODIFIER.NODE] Migration complète de LiquidGlassAgslEffect et CardWeatherPhysics vers Modifier.Node (0 usage de Modifier.composed) pour un scroll 120 Hz encore plus léger.",
+                    "🧩 [MODULARITÉ & TESTS] Extraction de CitySearchEngine, DeepSkyAndSpaceWeatherPanel, RainRadarTileController (noStore obligatoire), PollenHealthAnalyzer, NightSkyWindowScorer et WeatherCurvesMath. Ajout des previews debug étendues, tests HTTP réels, tests Compose instrumentés et correction du cache SDK 37.1 CI."
+                ),
+                changesEn = listOf(
+                    "🛡️ [OFFLINE VIGILANCE ROOM V3] Persists official Météo-France bulletins locally (MIGRATION_2_3, exportSchema = true) with automatic restoration within the 30-minute offline window. GPS locations remain strictly excluded from Room.",
+                    "🔄 [LIVE UNIT-REACTIVE ALERTS] Toggling °C ↔ °F, km/h ↔ mph, or hPa ↔ inHg immediately updates alert banner descriptions and badges without re-fetching.",
+                    "⚡ [COMPOSE MODIFIER.NODE] Migrated LiquidGlassAgslEffect and CardWeatherPhysics from deprecated Modifier.composed to Modifier.Node for leaner 120 Hz scrolling.",
+                    "🧩 [MODULARITY & TESTS] Extracted CitySearchEngine, DeepSkyAndSpaceWeatherPanel, RainRadarTileController (mandatory noStore), PollenHealthAnalyzer, NightSkyWindowScorer, and WeatherCurvesMath. Added expanded debug previews, real HTTP tests, Compose instrumented tests, and CI SDK 37.1 cache permission fix."
+                )
+            ),
+            VersionRelease(
                 version = "4.7.0",
                 buildNumber = 52,
                 releaseDate = "25 Décembre 2026",
