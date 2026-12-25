@@ -73,6 +73,7 @@ import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.CityFavoritesManager
 import fr.meteomeru.app.util.TemperatureUnit
+import fr.meteomeru.app.util.WeatherTerminologyMode
 import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.WindSpeedUnit
 import fr.meteomeru.app.util.isEnglish
@@ -110,7 +111,9 @@ fun WelcomeOnboardingDialog(
     onRequestGpsPermission: () -> Unit,
     onComplete: (chosenCities: List<CityLocation>, selectGps: Boolean) -> Unit,
     onSkip: () -> Unit,
-    initialCities: List<CityLocation> = emptyList()
+    initialCities: List<CityLocation> = emptyList(),
+    initialTerminologyMode: WeatherTerminologyMode = WeatherTerminologyMode.SIMPLE,
+    onTerminologyModeChange: (WeatherTerminologyMode) -> Unit = {}
 ) {
     val ext = LocalExtendedColors.current
     val focusManager = LocalFocusManager.current
@@ -120,6 +123,7 @@ fun WelcomeOnboardingDialog(
     val presets = if (english) ONBOARDING_EN_PRESETS else ONBOARDING_FR_PRESETS
 
     var activeLanguage by remember(initialLanguage) { mutableStateOf(initialLanguage) }
+    var activeTerminologyMode by remember(initialTerminologyMode) { mutableStateOf(initialTerminologyMode) }
     val defaultCity = if (initialLanguage.resolveIsEnglish()) ONBOARDING_EN_PRESETS.first() else CityLocation.MERU
     val selectedCitiesSaver = remember {
         listSaver<List<CityLocation>, String>(
@@ -390,6 +394,63 @@ fun WelcomeOnboardingDialog(
                                 ),
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Simple ↔ Expert terminology choice right in onboarding
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ext.subtleSurface)
+                            .border(1.dp, ext.subtleBorder, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = tr("Style d'affichage météo", "Forecast reading style"),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (activeTerminologyMode == WeatherTerminologyMode.SIMPLE) {
+                                    tr("Termes clairs et vue épurée", "Clear wording & clean view")
+                                } else {
+                                    tr("Vocabulaire pro et tous les outils", "Pro terms & full tools")
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        val termOptions = remember { listOf(WeatherTerminologyMode.SIMPLE, WeatherTerminologyMode.EXPERT) }
+                        LiquidGlassSegmentedBar(
+                            items = termOptions,
+                            selectedIndex = termOptions.indexOf(activeTerminologyMode).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                val mode = termOptions[idx]
+                                activeTerminologyMode = mode
+                                onTerminologyModeChange(mode)
+                            },
+                            cornerRadius = 12.dp,
+                            innerCornerRadius = 9.dp,
+                            trackPadding = 3.dp,
+                            itemSpacing = 4.dp,
+                            itemMinHeight = segItemMinHeight,
+                            accentColor = ext.accentCyan,
+                            itemTestTag = { _, mode -> "onboarding_terminology_${mode.name}" }
+                        ) { _, mode, isHighlighted ->
+                            Text(
+                                text = mode.localizedLabel(),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 12.sp
+                                ),
+                                color = if (isHighlighted) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

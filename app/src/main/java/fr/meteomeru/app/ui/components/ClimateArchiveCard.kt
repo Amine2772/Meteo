@@ -1,7 +1,9 @@
 package fr.meteomeru.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
@@ -25,7 +29,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,7 +52,9 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.ClimateArchiveSummary
 import fr.meteomeru.app.data.model.SpaceWeatherInfo
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.term
+import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
@@ -137,6 +146,8 @@ fun ClimateArchiveCard(
     val cardBorder = ext.cardBorder
     val subtleBg = ext.subtleSurface
     val trackBg = if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE2E8F0)
+    val isExpert = isExpertTerminology()
+    var isExpanded by remember(isExpert) { mutableStateOf(isExpert) }
 
     Column(
         modifier = modifier
@@ -161,11 +172,21 @@ fun ClimateArchiveCard(
             }
             .testTag("climate_archive_card")
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isExpanded) 12.dp else 0.dp)
     ) {
             // Header
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        onClickLabel = if (isExpanded) {
+                            tr("Réduire le bilan climatique", "Collapse climate balance")
+                        } else {
+                            tr("Afficher le bilan climatique", "Expand climate balance")
+                        }
+                    ) { isExpanded = !isExpanded }
+                    .testTag("climate_archive_compact_toggle"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -198,33 +219,60 @@ fun ClimateArchiveCard(
                             color = ext.textPrimary
                         )
                         Text(
-                            text = "${archive.localizedNormalsSourceLabel()} • $cityName",
+                            text = if (isExpanded) {
+                                "${archive.localizedNormalsSourceLabel()} • $cityName"
+                            } else {
+                                "${tr("Pluie", "Rain")} $rainSign$rainDeltaPct% • $rainQualif"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = ext.textSecondary
+                            color = ext.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ext.accentCyan.copy(alpha = 0.15f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = if (hasProratedWindow) {
-                            term("30 ans • ${observedDays}j/${totalDays}j", "30-yr • ${observedDays}d/${totalDays}d", "ERA5 • ${observedDays}j/${totalDays}j", "ERA5 • ${observedDays}d/${totalDays}d")
-                        } else {
-                            term("Moy. 30 ans", "30-yr avg", "ERA5 Réel", "Live ERA5")
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        ),
-                        color = ext.accentCyan
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ext.accentCyan.copy(alpha = 0.15f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (hasProratedWindow) {
+                                term("30 ans • ${observedDays}j/${totalDays}j", "30-yr • ${observedDays}d/${totalDays}d", "ERA5 • ${observedDays}j/${totalDays}j", "ERA5 • ${observedDays}d/${totalDays}d")
+                            } else {
+                                term("Moy. 30 ans", "30-yr avg", "ERA5 Réel", "Live ERA5")
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            ),
+                            color = ext.accentCyan
+                        )
+                    }
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = ext.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = IosMotion.AccordionEnter,
+                exit = IosMotion.AccordionExit
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
 
             // 1. Extrêmes réellement observés ce mois-ci via l'archive ERA5
             if (archive.hasHistoricalRecords) {
@@ -522,6 +570,8 @@ fun ClimateArchiveCard(
                                 }
                         )
                     }
+                }
+            }
                 }
             }
         }

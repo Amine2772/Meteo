@@ -113,7 +113,8 @@ fun computeThermalInversionTelemetry(
     current: CurrentConditions,
     hourly: List<HourlyForecast>,
     city: CityLocation = CityLocation.MERU,
-    units: WeatherUnits = WeatherUnits()
+    units: WeatherUnits = WeatherUnits(),
+    isExpert: Boolean = false
 ): ThermalInversionTelemetryData {
     val valleyTemp = current.temperature
     val valleyElev = current.valleyElevationMeters
@@ -237,10 +238,17 @@ fun computeThermalInversionTelemetry(
                 "Air froid et brouillard radiatif plaqués au sol à $cityDisplayName",
                 "Cold air and radiative fog trapped at ground level in $cityDisplayName"
             ),
-            AppStrings.tr(
-                "Vent calme ($windFmt), air quasi saturé (${current.humidity}%, écart rosée $dewSpreadFormatted) : refroidissement radiatif actif près du sol à $cityDisplayName.",
-                "Calm wind ($windFmt), near-saturated air (${current.humidity}%, dew spread $dewSpreadFormatted): active radiative cooling near the ground in $cityDisplayName."
-            ),
+            if (isExpert) {
+                AppStrings.tr(
+                    "Vent calme ($windFmt), air quasi saturé (${current.humidity}%, écart rosée $dewSpreadFormatted) : refroidissement radiatif actif près du sol à $cityDisplayName.",
+                    "Calm wind ($windFmt), near-saturated air (${current.humidity}%, dew spread $dewSpreadFormatted): active radiative cooling near the ground in $cityDisplayName."
+                )
+            } else {
+                AppStrings.tr(
+                    "Vent calme ($windFmt) et air très humide (${current.humidity}%) : l'air se refroidit vite près du sol à $cityDisplayName.",
+                    "Calm wind ($windFmt) and very humid air (${current.humidity}%): air is cooling rapidly near the ground in $cityDisplayName."
+                )
+            },
             WeatherAmber
         )
         isInversionNow && hasMeasuredProbe -> Quadruple(
@@ -282,10 +290,17 @@ fun computeThermalInversionTelemetry(
                     "Overnight cooling near the ground in $cityDisplayName (calm, humid air)"
                 )
             },
-            AppStrings.tr(
-                "Nuit calme ($windFmt) et humidité élevée (${current.humidity}%, rosée à ${WeatherFormatters.formatTemperature(current.dewPoint, units.temperature, showUnitSymbol = true, decimals = 1)}) propices à la stagnation d'air frais près du sol.",
-                "Calm night ($windFmt) and high humidity (${current.humidity}%, dew point ${WeatherFormatters.formatTemperature(current.dewPoint, units.temperature, showUnitSymbol = true, decimals = 1)}) favor stagnant cool air near the ground."
-            ),
+            if (isExpert) {
+                AppStrings.tr(
+                    "Nuit calme ($windFmt) et humidité élevée (${current.humidity}%, rosée à ${WeatherFormatters.formatTemperature(current.dewPoint, units.temperature, showUnitSymbol = true, decimals = 1)}) propices à la stagnation d'air frais près du sol.",
+                    "Calm night ($windFmt) and high humidity (${current.humidity}%, dew point ${WeatherFormatters.formatTemperature(current.dewPoint, units.temperature, showUnitSymbol = true, decimals = 1)}) favor stagnant cool air near the ground."
+                )
+            } else {
+                AppStrings.tr(
+                    "Nuit calme ($windFmt) et air humide (${current.humidity}%) : l'air frais a tendance à stagner près du sol.",
+                    "Calm night ($windFmt) and humid air (${current.humidity}%): cool air tends to linger near the ground."
+                )
+            },
             WeatherCyan
         )
         nextNightMinWind <= 10.0 && nextNightMaxHum >= 86 -> Quadruple(
@@ -346,10 +361,17 @@ fun computeThermalInversionTelemetry(
                     "Wind ($windFmt) is mixing the air mass evenly between $valleyName (~${valleyElev} m: $valleyFmt) and $plateauName (~${plateauElev} m: $plateauFmt)."
                 )
             } else {
-                AppStrings.tr(
-                    "Le vent ($windFmt) et l'écart au point de rosée ($dewSpreadFormatted) assurent un brassage normal de l'air près du sol à $cityDisplayName.",
-                    "Wind ($windFmt) and dew point spread ($dewSpreadFormatted) maintain normal surface air mixing in $cityDisplayName."
-                )
+                if (isExpert) {
+                    AppStrings.tr(
+                        "Le vent ($windFmt) et l'écart au point de rosée ($dewSpreadFormatted) assurent un brassage normal de l'air près du sol à $cityDisplayName.",
+                        "Wind ($windFmt) and dew point spread ($dewSpreadFormatted) maintain normal surface air mixing in $cityDisplayName."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Le vent ($windFmt) et une humidité équilibrée (${current.humidity}%) assurent un brassage normal de l'air à $cityDisplayName.",
+                        "Wind ($windFmt) and balanced humidity (${current.humidity}%) keep surface air well mixed in $cityDisplayName."
+                    )
+                }
             },
             Color(0xFF10B981)
         )
@@ -846,8 +868,9 @@ fun ThermalInversionCard(
     val subtleBorder = ext.divider
 
     val isEn = isEnglish()
-    val thermalInversion = remember(current, hourly, city, units, isEn) {
-        computeThermalInversionTelemetry(current, hourly, city, units)
+    val isExpert = fr.meteomeru.app.ui.theme.isExpertTerminology()
+    val thermalInversion = remember(current, hourly, city, units, isEn, isExpert) {
+        computeThermalInversionTelemetry(current, hourly, city, units, isExpert = isExpert)
     }
     // =========================================================================
     // CARTE 0 : DÉTECTEUR D'INVERSION THERMIQUE & BROUILLARD DE VALLÉE (MÉRU / ESCHES)

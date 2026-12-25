@@ -21,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.ModelConsensusSummary
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherCyanLight
@@ -85,6 +88,8 @@ fun ModelSelectorBar(
 
     var showExplanationDialog by remember { mutableStateOf(false) }
     var showComparisonDrawer by remember(cityName) { mutableStateOf(false) }
+    val isExpert = isExpertTerminology()
+    var isExpanded by remember(isExpert) { mutableStateOf(isExpert) }
     val sources = remember { WeatherSource.entries }
 
     Column(
@@ -92,6 +97,98 @@ fun ModelSelectorBar(
             .fillMaxWidth()
             .testTag("model_selector_bar")
     ) {
+        if (!isExpert) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(dockBg)
+                    .border(1.dp, dockBorder, RoundedCornerShape(16.dp))
+                    .bounceClick(pressedScale = 0.98f) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isExpanded = !isExpanded
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("model_selector_compact_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(ext.accentCyan.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Radar,
+                            contentDescription = null,
+                            tint = ext.accentCyan,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${tr("Source auto", "Auto source")} • ${currentSource.localizedShortName()}",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp
+                        ),
+                        color = ext.textPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    if (modelComparison != null && modelComparison.entries.size >= 2) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        val scoreColor = when {
+                            modelComparison.consensusScore >= 82 -> Color(0xFF10B981)
+                            modelComparison.consensusScore >= 62 -> ext.accentAmber
+                            else -> Color(0xFFEF4444)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(scoreColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${modelComparison.consensusScore}%",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = scoreColor.readableOnSurface(ext.isDark)
+                            )
+                        }
+                    }
+                }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (isExpanded) {
+                        tr("Masquer les sources météo", "Hide forecast sources")
+                    } else {
+                        tr("Choisir la source météo", "Choose forecast source")
+                    },
+                    tint = ext.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = IosMotion.AccordionEnter,
+            exit = IosMotion.AccordionExit
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (isExpert) 0.dp else 8.dp)
+            ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -318,6 +415,8 @@ fun ModelSelectorBar(
                     .fillMaxWidth()
                     .padding(top = 8.dp)
             )
+        }
+            }
         }
     }
 

@@ -110,6 +110,7 @@ fun AstroNightSkyCard(
     }
 
     val isEn = isEnglish()
+    val isExpert = fr.meteomeru.app.ui.theme.isExpertTerminology()
     val nightReport = remember(
         todayForecast?.dateLabel,
         current,
@@ -123,7 +124,8 @@ fun AstroNightSkyCard(
         units.temperature,
         atlasSample,
         atlasPending,
-        isEn
+        isEn,
+        isExpert
     ) {
         NightSkyAstronomyEngine.analyzeTonight(
             current = current,
@@ -134,7 +136,8 @@ fun AstroNightSkyCard(
             activeSource = activeSource,
             units = units,
             atlasSample = atlasSample,
-            atlasPending = atlasPending
+            atlasPending = atlasPending,
+            isExpert = isExpert
         )
     }
 

@@ -28,6 +28,29 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.6.0",
+                buildNumber = 51,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Ergonomie & Modularité v4.6 — Barre haute épurée, Mode Simple repliable & Onboarding",
+                titleEn = "Ergonomics & Modularity v4.6 — Clean Header, Collapsible Simple Mode & Onboarding",
+                isMajor = true,
+                changes = listOf(
+                    "🎯 [EN-TÊTE AÉRÉ] Pilule d'actions réduite à 3 icônes (Son, Partage, Réglages) : le nom complet de la ville respire avec un chevron d'accès direct au gestionnaire de villes.",
+                    "✨ [BARRE DES VILLES REPLIABLE & RETOUR EN HAUT] La barre des villes se replie en douceur au défilement et réapparaît lors du swipe horizontal ; toucher l'onglet actif remonte immédiatement en haut.",
+                    "🪶 [MODE SIMPLE ÉPURÉ] Le sélecteur de modèles (Source auto) et les Archives ERA5 démarrent repliés en mode Simple et dépliés en mode Expert. Dernières formulations techniques (« écart au point de rosée », « nébulosité nocturne ») adaptées.",
+                    "🚀 [ONBOARDING & PRESETS] Choix Simple / Expert intégré dès l'écran de bienvenue, et raccourcis « Essentiel » / « Complet » pour les sections dans les Réglages.",
+                    "🧩 [ARCHITECTURE & OUTILLAGE] Découpage modulaire de WeatherScreen, WeatherTopBar et WeatherViewModel, script centralisé scripts/bump-version.ps1 et tests releaseHistory indépendants des index fixes."
+                ),
+                changesEn = listOf(
+                    "🎯 [CLEANER HEADER] Action pill trimmed to 3 icons (Sound, Share, Settings) so full city names fit cleanly with a chevron tapping straight into the city manager.",
+                    "✨ [COLLAPSIBLE CITY BAR & SCROLL-TO-TOP] City tabs collapse smoothly while scrolling down and reappear during horizontal swipes; tapping the active tab scrolls straight back to top.",
+                    "🪶 [STREAMLINED SIMPLE MODE] Forecast model selector (Auto source) and ERA5 Climate Archives start collapsed in Simple mode and expanded in Expert mode. Remaining technical prose ('dew point spread', 'nighttime cloud cover') adapted.",
+                    "🚀 [ONBOARDING & PRESETS] Simple / Expert choice built into the welcome onboarding, plus one-tap 'Essential' / 'Full' module presets in Settings.",
+                    "🧩 [MODULAR ARCHITECTURE & TOOLING] Split WeatherScreen, WeatherTopBar, and WeatherViewModel into focused files, added scripts/bump-version.ps1, and made releaseHistory tests index-agnostic."
+                )
+            ),
+            VersionRelease(
                 version = "4.5.2",
                 buildNumber = 50,
                 releaseDate = "25 Décembre 2026",

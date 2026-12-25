@@ -104,7 +104,21 @@ data class DashboardModulesConfig(
     val showHomeAndForest: Boolean = true,
     val showAstroSpace: Boolean = true,
     val showPollen: Boolean = true
-)
+) {
+    companion object {
+        val ALL = DashboardModulesConfig()
+        val ESSENTIAL = DashboardModulesConfig(
+            showRainNextHour = true,
+            showRadar = true,
+            showClimateArchive = false,
+            showActivityPlanner = false,
+            showThermalInversion = false,
+            showHomeAndForest = false,
+            showAstroSpace = false,
+            showPollen = false
+        )
+    }
+}
 
 /**
  * Centralized, off-main-thread persisted user preferences for units, theme, weather model,

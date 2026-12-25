@@ -541,6 +541,68 @@ private fun SettingsDashboardModulesCard(
             modifier = Modifier.padding(bottom = 4.dp)
         )
 
+        val isEssential = config == DashboardModulesConfig.ESSENTIAL
+        val isAll = config == DashboardModulesConfig.ALL
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isEssential) accentCyan.copy(alpha = 0.20f) else ext.pillBackground)
+                    .border(
+                        1.dp,
+                        if (isEssential) accentCyan.copy(alpha = 0.72f) else ext.subtleBorder,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .clickable {
+                        WeatherPreferencesManager.updateDashboardModules(context) { DashboardModulesConfig.ESSENTIAL }
+                    }
+                    .padding(vertical = 8.dp)
+                    .testTag("modules_preset_essential"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = tr("Essentiel", "Essential"),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isEssential) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 11.5.sp
+                    ),
+                    color = if (isEssential) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isAll) accentCyan.copy(alpha = 0.20f) else ext.pillBackground)
+                    .border(
+                        1.dp,
+                        if (isAll) accentCyan.copy(alpha = 0.72f) else ext.subtleBorder,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .clickable {
+                        WeatherPreferencesManager.updateDashboardModules(context) { DashboardModulesConfig.ALL }
+                    }
+                    .padding(vertical = 8.dp)
+                    .testTag("modules_preset_all"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = tr("Complet", "Full"),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isAll) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 11.5.sp
+                    ),
+                    color = if (isAll) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         ModuleToggleRow(
             title = tr("Pluie dans l'heure (15 min)", "Rain in Next Hour (15m)"),
             subtitle = tr("Bandeau contextuel si averse sous 2h", "Contextual banner if rain expected within 2h"),

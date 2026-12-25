@@ -235,7 +235,8 @@ object NightSkyAstronomyEngine {
         units: WeatherUnits = WeatherUnits(),
         nowMillis: Long = System.currentTimeMillis(),
         atlasSample: fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample? = null,
-        atlasPending: Boolean = false
+        atlasPending: Boolean = false,
+        isExpert: Boolean = false
     ): CompleteNightSkyReport {
         val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
         val bortle = resolveBortleProfile(city, atlasSample, atlasPending)
@@ -648,7 +649,8 @@ object NightSkyAstronomyEngine {
             coreDirection = coreDir,
             archMaxAltDeg = archMaxAltDeg.roundToInt(),
             latitude = city.latitude,
-            cityName = city.name
+            cityName = city.name,
+            isExpert = isExpert
         )
 
         // 7. Real Visible Naked-Eye Planets Tonight (Keplerian J2000)
@@ -1255,7 +1257,8 @@ object NightSkyAstronomyEngine {
         coreDirection: String?,
         archMaxAltDeg: Int,
         latitude: Double = 49.2372,
-        cityName: String
+        cityName: String,
+        isExpert: Boolean = false
     ): MilkyWayForecast {
         val red = Color(0xFFEF4444)
         val amber = WeatherAmber
@@ -1291,10 +1294,17 @@ object NightSkyAstronomyEngine {
                 status = ObservationStatus.UNAVAILABLE,
                 badge = AppStrings.tr("Non (nuages)", "No (clouds)"),
                 headline = AppStrings.tr("Voie lactée masquée par les nuages", "Milky Way blocked by clouds"),
-                detail = AppStrings.tr(
-                    "La nébulosité nocturne (~$avgOpacity%) bloque la faible lueur galactique.",
-                    "Nighttime cloud cover (~$avgOpacity%) blocks the faint galactic glow."
-                ),
+                detail = if (isExpert) {
+                    AppStrings.tr(
+                        "La nébulosité nocturne (~$avgOpacity%) bloque la faible lueur galactique.",
+                        "Nighttime cloud cover (~$avgOpacity%) blocks the faint galactic glow."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Les nuages cette nuit (~$avgOpacity%) bloquent la faible lueur galactique.",
+                        "Tonight's clouds (~$avgOpacity%) block the faint galactic glow."
+                    )
+                },
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
                 coreWindowLabel = coreWindowLabel,
