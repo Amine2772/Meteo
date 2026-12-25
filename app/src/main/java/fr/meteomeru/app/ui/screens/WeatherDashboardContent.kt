@@ -366,7 +366,7 @@ internal fun LazyListScope.weatherDashboardItems(
 
     // SECTION 1: 24h Interactive Curves + Live Animated Rain Radar + 7-Day Forecast + ERA5 Archive
     item(key = "${city.id}_curves", contentType = "curves") {
-        Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 24.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 22.dp)) {
             WeatherCurvesCard(
                 hourly = report.hourly,
                 activeSource = report.activeSource,
@@ -392,7 +392,7 @@ internal fun LazyListScope.weatherDashboardItems(
     }
 
     item(key = "${city.id}_daily", contentType = "daily") {
-        Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 24.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 22.dp)) {
             DailyForecastSection(
                 daily = report.daily,
                 cityName = report.cityName

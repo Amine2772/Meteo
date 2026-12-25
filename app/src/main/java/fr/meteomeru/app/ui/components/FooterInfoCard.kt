@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
-import fr.meteomeru.app.ui.util.roundedCardSurface
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.util.tr
 
 /**
@@ -52,8 +52,13 @@ fun FooterInfoCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .roundedCardSurface(cardBg, cardBorder, cornerRadius = 22.dp)
-            .padding(18.dp)
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
+            .padding(16.dp)
             .testTag("footer_info_card")
     ) {
         Column(

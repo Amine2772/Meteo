@@ -26,7 +26,7 @@ Si vous découvrez une faille de sécurité, une fuite potentielle de données o
 
 Merci d'inclure autant de détails que possible pour faciliter la reproduction et la correction :
 
-- Version de l'application concernée (ex. `4.4.0`) et version d'Android ;
+- Version de l'application concernée (ex. `4.4.1`) et version d'Android ;
 - Composant ou fichier source concerné ;
 - Étapes de reproduction ou preuve de concept ;
 - Impact potentiel évalué.

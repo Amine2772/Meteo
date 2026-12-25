@@ -58,6 +58,7 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
@@ -143,27 +144,12 @@ fun DailyForecastSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .drawWithCache {
-                    val corner = CornerRadius(20.dp.toPx(), 20.dp.toPx())
-                    val strokeW = 1.dp.toPx()
-                    val halfStroke = strokeW / 2f
-                    val borderStroke = Stroke(width = strokeW)
-                    val borderTopLeft = Offset(halfStroke, halfStroke)
-                    val borderSize = Size(size.width - strokeW, size.height - strokeW)
-                    onDrawBehind {
-                        drawRoundRect(
-                            color = cardBg,
-                            cornerRadius = corner
-                        )
-                        drawRoundRect(
-                            color = cardBorder,
-                            topLeft = borderTopLeft,
-                            size = borderSize,
-                            cornerRadius = corner,
-                            style = borderStroke
-                        )
-                    }
-                }
+                .liquidGlassCard(
+                    backgroundColor = cardBg,
+                    borderColor = cardBorder,
+                    isDark = ext.isDark,
+                    cornerRadius = 22.dp
+                )
                 .padding(vertical = 8.dp, horizontal = 12.dp)
         ) {
             dailyItems.forEachIndexed { index, item ->

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.MinutelyRainSlot
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
@@ -166,32 +167,13 @@ fun RainNextHourCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val cr = CornerRadius(20.dp.toPx())
-                val sw = 1.dp.toPx()
-                val hs = sw / 2f
-                val borderTopLeft = Offset(hs, hs)
-                val borderSize = Size(size.width - sw, size.height - sw)
-                val borderStroke = Stroke(width = sw)
-                val bgTint = Brush.verticalGradient(
-                    listOf(
-                        accentBlue.copy(alpha = if (ext.isDark) 0.16f else 0.10f),
-                        Color.Transparent
-                    )
-                )
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = cr)
-                    drawRoundRect(brush = bgTint, cornerRadius = cr)
-                    drawRoundRect(
-                        color = borderColor,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = cr,
-                        style = borderStroke
-                    )
-                }
-            }
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = borderColor,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
+            .padding(16.dp)
             .testTag("rain_next_hour_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

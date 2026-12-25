@@ -126,10 +126,10 @@ fun SettingsDialog(
                 .displayCutoutPadding()
                 .imePadding()
                 .padding(vertical = 8.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .border(1.dp, ext.cardBorder, RoundedCornerShape(26.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .border(1.dp, ext.cardBorder, RoundedCornerShape(24.dp))
                 .testTag("settings_dialog"),
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(24.dp),
             color = ext.dialogSurface
         ) {
             Column(

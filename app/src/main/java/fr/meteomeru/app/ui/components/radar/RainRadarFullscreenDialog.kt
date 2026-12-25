@@ -936,9 +936,9 @@ internal fun FullscreenRainRadarDialog(
                         .systemBarsPadding()
                         .displayCutoutPadding()
                         .padding(horizontal = 14.dp, vertical = 14.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(24.dp))
                         .background(Color(0xD9091426))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {

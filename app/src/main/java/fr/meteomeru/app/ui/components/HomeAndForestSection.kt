@@ -46,7 +46,7 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.theme.readableOnSurface
-import fr.meteomeru.app.ui.util.roundedCardSurface
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherUnits
@@ -853,14 +853,15 @@ fun ThermalInversionCard(
     Box(
             modifier = modifier
                 .fillMaxWidth()
-                .roundedCardSurface(
+                .liquidGlassCard(
                     backgroundColor = cardBg,
                     borderColor = if (thermalInversion.isInversionActive) {
                         thermalInversion.badgeColor.copy(alpha = 0.45f)
                     } else {
                         cardBorder
                     },
-                    cornerRadius = 20.dp
+                    isDark = ext.isDark,
+                    cornerRadius = 22.dp
                 )
                 .testTag("thermal_inversion_card")
         ) {
@@ -1148,7 +1149,12 @@ fun HomeComfortCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .roundedCardSurface(cardBg, cardBorder, cornerRadius = 20.dp)
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
             .testTag("home_comfort_card")
     ) {
             Column(
@@ -1425,7 +1431,12 @@ fun ForestTrailsCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .roundedCardSurface(cardBg, cardBorder, cornerRadius = 20.dp)
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
             .testTag("forest_trails_card")
     ) {
             Column(

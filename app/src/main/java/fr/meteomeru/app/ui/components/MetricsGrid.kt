@@ -5,10 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +55,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.LocalBarometerSensorHelper
 import fr.meteomeru.app.util.isEnglish
@@ -83,7 +87,7 @@ fun MetricsWindSection(
         modifier = modifier
             .fillMaxWidth()
             .testTag("metrics_grid"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val ext = LocalExtendedColors.current
         Row(
@@ -209,8 +213,10 @@ fun MetricsPrecipHumidityRow(
     val (pressureTrendLabel, pressureRegimeLabel, pressureColor) = barometricTrend
 
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
             // Precise Precipitation & Road Condition Card
             MetricCard(
@@ -219,6 +225,7 @@ fun MetricsPrecipHumidityRow(
                 accentColor = rainAccent,
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .testTag("precipitation_metric_card")
             ) {
                 Column(
@@ -346,6 +353,7 @@ fun MetricsPrecipHumidityRow(
                 accentColor = humidityAccent,
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .testTag("humidity_metric_card")
             ) {
                 Column(
@@ -472,8 +480,10 @@ fun MetricsDewVisibilityRow(
     val ext = LocalExtendedColors.current
     val isEn = isEnglish()
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val dewStats = remember(hourly, current.temperature, current.dewPoint, ext.isDark, isEn) {
             val diff = (current.temperature - current.dewPoint).coerceAtLeast(0.0)
@@ -514,6 +524,7 @@ fun MetricsDewVisibilityRow(
                 accentColor = dewColor,
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .testTag("dew_point_metric_card")
             ) {
                 Column(
@@ -550,23 +561,22 @@ fun MetricsDewVisibilityRow(
 
                     Box(
                         modifier = Modifier
-                            .drawWithCache {
-                                val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                                val bg = dewColor.copy(alpha = 0.16f)
-                                onDrawBehind {
-                                    drawRoundRect(color = bg, cornerRadius = corner)
-                                }
-                            }
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(dewColor.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
                     ) {
                         AutoResizedText(
                             text = dewStatusText,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.sp
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 8.5.sp
                             ),
-                            minFontSize = 8.sp,
-                            color = dewColor
+                            minFontSize = 7.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = dewColor,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 
@@ -622,6 +632,7 @@ fun MetricsDewVisibilityRow(
                 accentColor = visibilityColor,
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .testTag("visibility_metric_card")
             ) {
                 Column(
@@ -637,9 +648,9 @@ fun MetricsDewVisibilityRow(
                             text = visibilityDisplay,
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 23.sp
+                                fontSize = 25.sp
                             ),
-                            minFontSize = 16.sp,
+                            minFontSize = 18.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -656,18 +667,22 @@ fun MetricsDewVisibilityRow(
 
                     Box(
                         modifier = Modifier
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(6.dp))
                             .background(visibilityColor.copy(alpha = 0.16f))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
                     ) {
                         AutoResizedText(
                             text = visibilityStatus,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.sp
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 8.5.sp
                             ),
-                            minFontSize = 8.sp,
-                            color = visibilityColor
+                            minFontSize = 7.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = visibilityColor,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 
@@ -791,32 +806,16 @@ private fun MetricCard(
     content: @Composable () -> Unit
 ) {
     val ext = LocalExtendedColors.current
-    val cardBg = ext.cardBackground
-    val cardBorder = ext.cardBorder
     Column(
         modifier = modifier
-            .drawWithCache {
-                val corner = CornerRadius(20.dp.toPx(), 20.dp.toPx())
-                val strokeW = 1.dp.toPx()
-                val halfStroke = strokeW / 2f
-                val borderStroke = Stroke(width = strokeW)
-                val borderTopLeft = Offset(halfStroke, halfStroke)
-                val borderSize = Size(size.width - strokeW, size.height - strokeW)
-                onDrawBehind {
-                    drawRoundRect(
-                        color = cardBg,
-                        cornerRadius = corner
-                    )
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = corner,
-                        style = borderStroke
-                    )
-                }
-            }
-            .padding(16.dp)
+            .liquidGlassCard(
+                backgroundColor = ext.cardBackground,
+                borderColor = ext.cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -868,7 +867,7 @@ private fun PollutantBadge(
     val badgeBorder = ext.divider
     Column(
         modifier = modifier
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .drawWithCache {
                 val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
                 val strokeW = 0.8.dp.toPx()

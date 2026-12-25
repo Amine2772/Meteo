@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.4.1",
+                buildNumber = 47,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Cohérence Design Liquid Glass v4.4.1",
+                titleEn = "Liquid Glass Design Consistency v4.4.1",
+                isMajor = false,
+                changes = listOf(
+                    "📐 [GRILLE 2×2 ÉQUILIBRÉE] Alignement exact des hauteurs (IntrinsicSize.Max + fillMaxHeight) sur Précipitations/Humidité et Point de rosée/Visibilité : le carré Visibilité est désormais identique aux autres (valeur 25 sp, badges pleine largeur harmonisés).",
+                    "✨ [SURFACE LIQUID GLASS UNIFIÉE] Activation de Modifier.liquidGlassCard sur les cartes principales (Métriques, Courbes, Radar, 7 jours, Briefing, Pluie 1h, Pollen, Habitat/Forêt et Pied de page) pour des reflets spéculaires cohérents partout.",
+                    "🎯 [RAYONS, ESPACEMENTS & PADDING] Échelle stricte 28 dp (Hero/Onboarding) / 22 dp (cartes dashboard) / 24 dp (modales & dialogs), espacements uniformisés à 12 dp, padding interne 16 dp et hauteur minimale adaptative sur les badges polluants."
+                ),
+                changesEn = listOf(
+                    "📐 [BALANCED 2×2 GRID] Exact sibling height alignment (IntrinsicSize.Max + fillMaxHeight) across Precipitation/Humidity and Dew Point/Visibility: Visibility card now matches its siblings (25 sp readout, unified full-width status badges).",
+                    "✨ [UNIFIED LIQUID GLASS SURFACE] Rolled out Modifier.liquidGlassCard across core cards (Metrics, Curves, Radar, 7-day, Briefing, Next-hour Rain, Pollen, Home/Forest, and Footer) for consistent specular highlights everywhere.",
+                    "🎯 [RADII, SPACING & PADDING] Strict 28 dp (Hero/Onboarding) / 22 dp (dashboard cards) / 24 dp (modals & dialogs) corner scale, unified 12 dp spacing, 16 dp card padding, and adaptive min-height on pollutant badges."
+                )
+            ),
+            VersionRelease(
                 version = "4.4.0",
                 buildNumber = 46,
                 releaseDate = "25 Décembre 2026",

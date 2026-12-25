@@ -230,27 +230,33 @@ class V44EngineAndCraftUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 4. AppVersionInfo (4.4.0 / Build 46)
+    // 4. AppVersionInfo (4.4.1 / Build 47 & v4.4.0 preserved)
     // -------------------------------------------------------------------------
 
     @Test
-    fun appVersionInfo_matchesV440Build46() {
-        assertEquals("4.4.0", AppVersionInfo.currentVersionName)
-        assertEquals(46, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_matchesV441Build47AndPreservesV440() {
+        assertEquals("4.4.1", AppVersionInfo.currentVersionName)
+        assertEquals(47, AppVersionInfo.currentVersionCode)
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
+        assertEquals(47, AppVersionInfo.releaseHistory.size)
 
         val latest = AppVersionInfo.releaseHistory.first()
-        assertEquals("4.4.0", latest.version)
-        assertEquals(46, latest.buildNumber)
-        assertEquals(46, AppVersionInfo.releaseHistory.size)
-        assertTrue(latest.isMajor)
+        assertEquals("4.4.1", latest.version)
+        assertEquals(47, latest.buildNumber)
         assertFalse(latest.title.isBlank())
-        assertEquals(
-            "Craft & Engine v4.4 — Full AGSL Glass, Backdrop Blur, Spatial Morph, Haptics & R8",
-            latest.titleEn
-        )
+        assertEquals("Liquid Glass Design Consistency v4.4.1", latest.titleEn)
         assertTrue(latest.changes.isNotEmpty())
         assertFalse(latest.changesEn.isNullOrEmpty())
+
+        val v44 = AppVersionInfo.releaseHistory.first { it.version == "4.4.0" }
+        assertEquals(46, v44.buildNumber)
+        assertTrue(v44.isMajor)
+        assertEquals(
+            "Craft & Engine v4.4 — Full AGSL Glass, Backdrop Blur, Spatial Morph, Haptics & R8",
+            v44.titleEn
+        )
+        assertTrue(v44.changes.isNotEmpty())
+        assertFalse(v44.changesEn.isNullOrEmpty())
     }
 }

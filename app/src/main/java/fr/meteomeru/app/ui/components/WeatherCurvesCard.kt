@@ -75,6 +75,7 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
@@ -268,24 +269,12 @@ fun WeatherCurvesCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val cornerRadius = CornerRadius(24.dp.toPx())
-                val strokeWidth = 1.dp.toPx()
-                val halfStroke = strokeWidth / 2f
-                val borderTopLeft = Offset(halfStroke, halfStroke)
-                val borderSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                val borderStroke = Stroke(width = strokeWidth)
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = cornerRadius,
-                        style = borderStroke
-                    )
-                }
-            }
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
             .testTag("weather_curves_card")
     ) {
         Column(

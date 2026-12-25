@@ -99,6 +99,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.SpatialMorphMath
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.isEnglish
@@ -597,24 +598,12 @@ fun RainRadarCard(
                     radarContainerSizeRef[0] = coords.findRootCoordinates().size
                 }
             }
-            .drawWithCache {
-                val cornerRadius = CornerRadius(24.dp.toPx())
-                val strokeWidth = 1.dp.toPx()
-                val half = strokeWidth / 2f
-                val borderTopLeft = Offset(half, half)
-                val borderSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                val borderStroke = Stroke(width = strokeWidth)
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = cornerRadius,
-                        style = borderStroke
-                    )
-                }
-            }
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
             .testTag("rain_radar_card")
     ) {
         Column(

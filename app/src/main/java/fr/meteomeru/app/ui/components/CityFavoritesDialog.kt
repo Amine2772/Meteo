@@ -481,10 +481,10 @@ fun CityFavoritesDialog(
                 .imePadding()
                 .padding(vertical = 12.dp)
                 .heightIn(min = 200.dp, max = 640.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .border(1.dp, ext.cardBorder, RoundedCornerShape(26.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .border(1.dp, ext.cardBorder, RoundedCornerShape(24.dp))
                 .testTag("city_favorites_dialog"),
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(24.dp),
             color = ext.dialogBackground
         ) {
             Column(

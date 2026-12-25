@@ -854,7 +854,7 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
             }
         },
         containerColor = ext.dialogBackground,
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(24.dp)
     )
 }
 
@@ -1060,6 +1060,6 @@ internal fun DevEasterEggAlertDialog(onDismiss: () -> Unit) {
             }
         },
         containerColor = ext.dialogBackground,
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(24.dp)
     )
 }

@@ -55,6 +55,7 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.isEnglish
@@ -195,30 +196,18 @@ fun SmartDailyBriefingCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx())
-                val strokeWidth = 1.dp.toPx()
-                val halfStroke = strokeWidth / 2f
-                val stroke = Stroke(width = strokeWidth)
-                val borderTopLeft = Offset(halfStroke, halfStroke)
-                val borderSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = cornerRadius)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = cornerRadius,
-                        style = stroke
-                    )
-                }
-            }
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
             .testTag("smart_daily_briefing_card")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(15.dp)
+                .padding(16.dp)
         ) {
             // Header Row: Greeting + Contextual badge
             Row(
