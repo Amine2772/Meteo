@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.5.0",
+                buildNumber = 48,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Mode Simple & Expert v4.5 — Météo lisible pour tous",
+                titleEn = "Simple & Expert Mode v4.5 — Clear Weather for Everyone",
+                isMajor = true,
+                changes = listOf(
+                    "💬 [MODE SIMPLE PAR DÉFAUT] Tous les termes techniques sont remplacés par un langage clair et humain (FR/EN) : « Buée & Givre », « Brouillard & froid de vallée », « Aération & confort maison », « Normales de saison », « Part. fines / Poussières / Trafic », « Perturbation / Temps stable » et « Nuages • Direct ».",
+                    "🧪 [SWITCH SIMPLE ↔ EXPERT] Nouveau sélecteur Liquid Glass persistant dans Paramètres → Affichage pour basculer instantanément entre le langage clair et les termes météo pro (QNH, point de rosée, EAQI, PM2.5/NO₂, Copernicus CAMS, ERA5, inversion thermique, EUMETSAT IR).",
+                    "⚡ [INSTANTANÉ & RÉTROCOMPATIBLE] Propagation via CompositionLocal (LocalTerminologyMode) sans recharger les données ni perdre vos réglages."
+                ),
+                changesEn = listOf(
+                    "💬 [SIMPLE MODE BY DEFAULT] Technical jargon is replaced with clear everyday wording (FR/EN): 'Mist & Frost', 'Valley Fog & Cold Pool', 'Home Ventilation & Comfort', 'Seasonal Normals', 'Fine part. / Dust / Traffic', 'Low / Steady', and 'Clouds • Live'.",
+                    "🧪 [SIMPLE ↔ EXPERT SWITCH] New persistent Liquid Glass selector in Settings → Display to toggle instantly between clear wording and pro meteorology terms (QNH, dew point, EAQI, PM2.5/NO₂, Copernicus CAMS, ERA5, thermal inversion, EUMETSAT IR).",
+                    "⚡ [INSTANT & SEAMLESS] Propagated via CompositionLocal (LocalTerminologyMode) with zero network reload or lost preferences."
+                )
+            ),
+            VersionRelease(
                 version = "4.4.1",
                 buildNumber = 47,
                 releaseDate = "25 Décembre 2026",

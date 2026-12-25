@@ -43,6 +43,8 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.isExpertTerminology
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.theme.readableOnSurface
@@ -889,15 +891,28 @@ fun ThermalInversionCard(
                         ) {
                             Icon(
                                 imageVector = if (thermalInversion.isInversionActive) Icons.Rounded.WarningAmber else Icons.Rounded.Thermostat,
-                                contentDescription = tr("Micro-climat & Inversion thermique", "Microclimate & Thermal inversion"),
+                                contentDescription = term(
+                                    "Brouillard & froid de vallée",
+                                    "Valley fog & cold pool",
+                                    "Micro-climat & Inversion thermique",
+                                    "Microclimate & Thermal inversion"
+                                ),
                                 tint = thermalInversion.badgeColor.readableOnSurface(ext.isDark),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
+                            val isExpert = isExpertTerminology()
+                            val displayInversionTitle = if (isExpert) {
+                                thermalInversion.statusTitle
+                            } else if (thermalInversion.isInversionActive) {
+                                tr("Froid & brouillard en vallée", "Valley cold & fog")
+                            } else {
+                                tr("Température homogène", "Even temperature")
+                            }
                             AutoResizedText(
-                                text = thermalInversion.statusTitle,
+                                text = displayInversionTitle,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
@@ -1190,7 +1205,12 @@ fun HomeComfortCard(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = tr("Habitat, Aération & Toiture", "Home, Ventilation & Roof"),
+                                text = term(
+                                    "Aération & confort maison",
+                                    "Home Ventilation & Comfort",
+                                    "Habitat, Aération & Toiture",
+                                    "Home, Ventilation & Roof"
+                                ),
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.5.sp
@@ -1198,7 +1218,9 @@ fun HomeComfortCard(
                                 color = ext.textPrimary
                             )
                             Text(
-                                text = tr(
+                                text = term(
+                                    "Meilleur moment pour aérer & fenêtre de toit",
+                                    "Best time to air out & roof window advice",
                                     "Humidité absolue (g/m³), Velux & thermique éolienne",
                                     "Absolute humidity (g/m³), skylights & wind chill loss"
                                 ),
@@ -1472,7 +1494,12 @@ fun ForestTrailsCard(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = tr("Sentiers, Sous-Bois & Sols (0–7 cm)", "Trails, Woodlands & Soil (0–7 cm)"),
+                                text = term(
+                                    "Sentiers & état du sol",
+                                    "Trails & Ground Condition",
+                                    "Sentiers, Sous-Bois & Sols (0–7 cm)",
+                                    "Trails, Woodlands & Soil (0–7 cm)"
+                                ),
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.5.sp

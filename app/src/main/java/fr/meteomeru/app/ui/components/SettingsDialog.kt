@@ -100,6 +100,7 @@ fun SettingsDialog(
     val ext = LocalExtendedColors.current
     val accentCyan = ext.accentCyan
     val languageMode by WeatherPreferencesManager.languageFlow.collectAsStateWithLifecycle()
+    val terminologyMode by WeatherPreferencesManager.terminologyModeFlow.collectAsStateWithLifecycle()
     val themeMode by WeatherPreferencesManager.themeModeFlow.collectAsStateWithLifecycle()
     val weatherUnits by WeatherPreferencesManager.unitsFlow.collectAsStateWithLifecycle()
     val modulesConfig by WeatherPreferencesManager.dashboardModulesFlow.collectAsStateWithLifecycle()
@@ -252,6 +253,7 @@ fun SettingsDialog(
                                     title = tr("Langue, Apparence & Unités", "Language, Appearance & Units")
                                 )
                                 SettingsLanguageCard(languageMode = languageMode)
+                                SettingsTerminologyCard(terminologyMode = terminologyMode)
                                 SettingsThemeCard(themeMode = themeMode)
                                 SettingsUnitsCard(weatherUnits = weatherUnits)
                                 Settings3DEffectsCard(

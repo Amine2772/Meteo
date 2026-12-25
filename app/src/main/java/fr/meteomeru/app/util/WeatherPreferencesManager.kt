@@ -44,6 +44,32 @@ enum class PressureUnit(val symbol: String, val label: String) {
     }
 }
 
+enum class WeatherTerminologyMode {
+    SIMPLE,
+    EXPERT;
+
+    fun localizedLabel(): String = when (this) {
+        SIMPLE -> AppStrings.tr("Simple", "Simple")
+        EXPERT -> AppStrings.tr("Expert", "Expert")
+    }
+
+    fun localizedSubtitle(): String = when (this) {
+        SIMPLE -> AppStrings.tr(
+            "Langage clair et accessible au quotidien",
+            "Clear everyday wording for everyone"
+        )
+        EXPERT -> AppStrings.tr(
+            "Termes météo pro (QNH, rosée, EAQI, Bortle, ERA5)",
+            "Pro meteorology terms (QNH, dew point, EAQI, Bortle, ERA5)"
+        )
+    }
+
+    companion object {
+        fun fromKey(key: String?): WeatherTerminologyMode =
+            entries.firstOrNull { it.name == key } ?: SIMPLE
+    }
+}
+
 enum class AppThemeMode(val label: String) {
     DARK("Sombre"),
     LIGHT("Clair"),
@@ -112,6 +138,7 @@ object WeatherPreferencesManager {
     private const val KEY_MOD_POLLEN = "pref_mod_pollen"
     private const val KEY_WIDGET_ALERT_CITY_ID = "pref_widget_alert_city_id"
     private const val KEY_APP_LANGUAGE = "pref_app_language"
+    private const val KEY_TERMINOLOGY_MODE = "pref_terminology_mode"
     private const val KEY_ONBOARDING_COMPLETED = "pref_onboarding_completed"
 
     const val DEFAULT_AUDIO_VOLUME = 0.30f
@@ -159,6 +186,9 @@ object WeatherPreferencesManager {
     private val _languageFlow = MutableStateFlow(AppLanguage.FRENCH)
     val languageFlow: StateFlow<AppLanguage> = _languageFlow.asStateFlow()
 
+    private val _terminologyModeFlow = MutableStateFlow(WeatherTerminologyMode.SIMPLE)
+    val terminologyModeFlow: StateFlow<WeatherTerminologyMode> = _terminologyModeFlow.asStateFlow()
+
     private val _hasCompletedOnboardingFlow = MutableStateFlow(true)
     val hasCompletedOnboardingFlow: StateFlow<Boolean> = _hasCompletedOnboardingFlow.asStateFlow()
 
@@ -199,6 +229,7 @@ object WeatherPreferencesManager {
             )
             val savedWidgetCityId = prefs.getString(KEY_WIDGET_ALERT_CITY_ID, null)?.takeIf { it.isNotBlank() }
             val savedLanguage = AppLanguage.fromKey(prefs.getString(KEY_APP_LANGUAGE, null))
+            val savedTerminology = WeatherTerminologyMode.fromKey(prefs.getString(KEY_TERMINOLOGY_MODE, null))
             val onboardingDone = if (prefs.contains(KEY_ONBOARDING_COMPLETED)) {
                 prefs.getBoolean(KEY_ONBOARDING_COMPLETED, true)
             } else {
@@ -238,6 +269,9 @@ object WeatherPreferencesManager {
             if (KEY_APP_LANGUAGE !in modifiedBeforeInit) {
                 _languageFlow.value = savedLanguage
                 AppStrings.currentLanguage = savedLanguage
+            }
+            if (KEY_TERMINOLOGY_MODE !in modifiedBeforeInit) {
+                _terminologyModeFlow.value = savedTerminology
             }
             if (KEY_ONBOARDING_COMPLETED !in modifiedBeforeInit) {
                 _hasCompletedOnboardingFlow.value = onboardingDone
@@ -504,6 +538,18 @@ object WeatherPreferencesManager {
             }
             fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
             fr.meteomeru.app.worker.WeatherNotificationHelper.ensureChannels(appContext)
+        }
+    }
+
+    fun setTerminologyMode(context: Context, mode: WeatherTerminologyMode) {
+        markDirtyIfUninitialized(KEY_TERMINOLOGY_MODE)
+        _terminologyModeFlow.value = mode
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            init(appContext)
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_TERMINOLOGY_MODE, mode.name)
+            }
         }
     }
 

@@ -97,6 +97,7 @@ import fr.meteomeru.app.ui.components.radar.formatRadarFrameTimeLabel
 import fr.meteomeru.app.ui.components.radar.rememberRadarCrossfade
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.WeatherCyan
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.util.SpatialMorphMath
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.ui.util.liquidGlassCard
@@ -573,14 +574,16 @@ fun RainRadarCard(
         SimpleDateFormat("HH:mm", AppStrings.locale).apply { timeZone = tz }
     }
 
-    val frameTimeLabel = remember(activeFrame, currentTimeline, activeSatFrame, frameTimeFormatter, isEn, selectedLayer, isEumetsat) {
+    val isExpert = isExpertTerminology()
+    val frameTimeLabel = remember(activeFrame, currentTimeline, activeSatFrame, frameTimeFormatter, isEn, selectedLayer, isEumetsat, isExpert) {
         formatRadarFrameTimeLabel(
             selectedLayer = selectedLayer,
             activeFrame = activeFrame,
             currentTimeline = currentTimeline,
             activeSatFrame = activeSatFrame,
             isEumetsat = isEumetsat,
-            formatter = frameTimeFormatter
+            formatter = frameTimeFormatter,
+            isExpert = isExpert
         )
     }
 

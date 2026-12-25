@@ -509,18 +509,22 @@ internal fun formatRadarFrameTimeLabel(
     currentTimeline: RainRadarTimeline?,
     activeSatFrame: SatelliteTimelineFrame?,
     isEumetsat: Boolean,
-    formatter: SimpleDateFormat
+    formatter: SimpleDateFormat,
+    isExpert: Boolean = false
 ): String {
     return when (selectedLayer) {
         RadarMapLayer.SATELLITE_IR -> {
             if (isEumetsat && activeSatFrame != null) {
                 val hhmm = formatter.format(Date(activeSatFrame.timestampSec * 1000L))
                 val diffMin = ((activeSatFrame.timestampSec - System.currentTimeMillis() / 1000L) / 60L).toInt()
-                if (abs(diffMin) <= 22) "$hhmm • IR" else "$hhmm • ${diffMin} min"
+                val tag = if (isExpert) "IR" else AppStrings.tr("Nuages", "Clouds")
+                if (abs(diffMin) <= 22) "$hhmm • $tag" else "$hhmm • ${diffMin} min"
             } else if (isEumetsat) {
-                AppStrings.tr("EUMETSAT IR • Direct", "EUMETSAT IR • Live")
+                if (isExpert) AppStrings.tr("EUMETSAT IR • Direct", "EUMETSAT IR • Live")
+                else AppStrings.tr("Nuages • Direct", "Clouds • Live")
             } else {
-                AppStrings.tr("NASA MODIS • Direct", "NASA MODIS • Live")
+                if (isExpert) AppStrings.tr("NASA MODIS • Direct", "NASA MODIS • Live")
+                else AppStrings.tr("Nuages • Direct", "Clouds • Live")
             }
         }
         RadarMapLayer.HYBRID, RadarMapLayer.RAIN_RADAR -> {

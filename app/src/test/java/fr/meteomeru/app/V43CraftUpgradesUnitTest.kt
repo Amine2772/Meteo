@@ -295,22 +295,23 @@ class V43CraftUpgradesUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 5. AppVersionInfo (current 4.4.1 / Build 47 & v4.3.0 entry preserved)
+    // 5. AppVersionInfo (current 4.5.0 / Build 48 & v4.3.0 entry preserved)
     // -------------------------------------------------------------------------
 
     @Test
-    fun appVersionInfo_matchesV441Build47AndPreservesV430() {
-        assertEquals("4.4.1", AppVersionInfo.currentVersionName)
-        assertEquals(47, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_matchesV450Build48AndPreservesV430() {
+        assertEquals("4.5.0", AppVersionInfo.currentVersionName)
+        assertEquals(48, AppVersionInfo.currentVersionCode)
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
-        assertEquals(47, AppVersionInfo.releaseHistory.size)
+        assertEquals(48, AppVersionInfo.releaseHistory.size)
 
         val latest = AppVersionInfo.releaseHistory.first()
-        assertEquals("4.4.1", latest.version)
-        assertEquals(47, latest.buildNumber)
+        assertEquals("4.5.0", latest.version)
+        assertEquals(48, latest.buildNumber)
+        assertTrue(latest.isMajor)
         assertFalse(latest.title.isBlank())
-        assertTrue(latest.titleEn?.contains("Liquid Glass Design Consistency v4.4.1") == true)
+        assertTrue(latest.titleEn?.contains("Simple & Expert Mode v4.5") == true)
         assertTrue(latest.changes.isNotEmpty())
         assertFalse(latest.changesEn.isNullOrEmpty())
 

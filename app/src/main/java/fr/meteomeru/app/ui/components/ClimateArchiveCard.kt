@@ -45,6 +45,7 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.ClimateArchiveSummary
 import fr.meteomeru.app.data.model.SpaceWeatherInfo
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
@@ -181,7 +182,7 @@ fun ClimateArchiveCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.History,
-                            contentDescription = tr("Archives climatiques ERA5", "ERA5 climate archives"),
+                            contentDescription = term("Normales de saison", "Seasonal normals", "Archives climatiques ERA5", "ERA5 climate archives"),
                             tint = ext.accentAmber,
                             modifier = Modifier.size(18.dp)
                         )
@@ -189,7 +190,7 @@ fun ClimateArchiveCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = tr("Archives ERA5 & Bilan du Mois", "ERA5 Archives & Monthly Balance"),
+                            text = term("Normales de saison", "Seasonal Normals", "Archives ERA5 & Bilan du Mois", "ERA5 Archives & Monthly Balance"),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.5.sp
@@ -212,9 +213,9 @@ fun ClimateArchiveCard(
                 ) {
                     Text(
                         text = if (hasProratedWindow) {
-                            tr("ERA5 • ${observedDays}j/${totalDays}j", "ERA5 • ${observedDays}d/${totalDays}d")
+                            term("30 ans • ${observedDays}j/${totalDays}j", "30-yr • ${observedDays}d/${totalDays}d", "ERA5 • ${observedDays}j/${totalDays}j", "ERA5 • ${observedDays}d/${totalDays}d")
                         } else {
-                            tr("ERA5 Réel", "Live ERA5")
+                            term("Moy. 30 ans", "30-yr avg", "ERA5 Réel", "Live ERA5")
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,

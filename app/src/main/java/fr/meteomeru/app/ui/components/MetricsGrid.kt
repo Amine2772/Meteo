@@ -53,6 +53,8 @@ import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.isExpertTerminology
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.liquidGlassCard
@@ -159,6 +161,7 @@ fun MetricsPrecipHumidityRow(
     val units = LocalWeatherUnits.current
     val ext = LocalExtendedColors.current
     val isEn = isEnglish()
+    val isExpert = isExpertTerminology()
     val localBaro by LocalBarometerSensorHelper.readingFlow.collectAsStateWithLifecycle()
 
     val hourlyMetrics24h = remember(hourly) {
@@ -193,15 +196,23 @@ fun MetricsPrecipHumidityRow(
         }
     }
 
-    val barometricTrend = remember(current.surfacePressure, hourly, units.pressure, ext.isDark, isEn) {
+    val barometricTrend = remember(current.surfacePressure, hourly, units.pressure, ext.isDark, isEn, isExpert) {
         val pNow = current.surfacePressure
         val p3hFuture = hourly.getOrNull(3)?.surfacePressure ?: pNow
         val delta3hHpa = p3hFuture - pNow
         val trendStr = WeatherFormatters.formatPressureDelta3h(delta3hHpa, units.pressure)
-        val regimeStr = when {
-            pNow < 1010.0 -> AppStrings.tr("Dépression", "Low pressure")
-            pNow <= 1020.0 -> AppStrings.tr("Normale", "Normal")
-            else -> AppStrings.tr("Anticyclonique", "High pressure")
+        val regimeStr = if (isExpert) {
+            when {
+                pNow < 1010.0 -> AppStrings.tr("Dépression", "Low pressure")
+                pNow <= 1020.0 -> AppStrings.tr("Normale", "Normal")
+                else -> AppStrings.tr("Anticyclonique", "High pressure")
+            }
+        } else {
+            when {
+                pNow < 1010.0 -> AppStrings.tr("Perturbation", "Low / Unsettled")
+                pNow <= 1020.0 -> AppStrings.tr("Temps stable", "Steady")
+                else -> AppStrings.tr("Beau temps stable", "Fair & stable")
+            }
         }
         val pColor = when {
             pNow < 1000.0 || delta3hHpa.roundToInt() <= -3 -> ext.accentAmber
@@ -440,20 +451,28 @@ fun MetricsPrecipHumidityRow(
                     }
 
                     val pressureText = buildString {
-                        if (current.stationElevationM >= 150 && kotlin.math.abs(current.surfacePressure - current.stationSurfacePressureHpa) >= 5.0) {
+                        if (isExpert) {
                             append(tr("Pression QNH : ", "QNH Pressure: "))
                             append(WeatherFormatters.formatPressure(current.surfacePressure, units.pressure))
-                            append(tr(" (st. ", " (stn. "))
-                            append(WeatherFormatters.formatPressure(current.stationSurfacePressureHpa, units.pressure))
-                            append(")")
+                            if (current.stationElevationM >= 150 && kotlin.math.abs(current.surfacePressure - current.stationSurfacePressureHpa) >= 5.0) {
+                                append(tr(" (st. ", " (stn. "))
+                                append(WeatherFormatters.formatPressure(current.stationSurfacePressureHpa, units.pressure))
+                                append(")")
+                            }
+                            if (isLocalGpsCity) {
+                                localBaro?.let { sensor ->
+                                    append(tr(" • Capteur (station) ", " • Sensor (station) "))
+                                    append(WeatherFormatters.formatPressure(sensor.pressureHpa, units.pressure))
+                                }
+                            }
                         } else {
-                            append(tr("Pression QNH : ", "QNH Pressure: "))
+                            append(tr("Pression : ", "Pressure: "))
                             append(WeatherFormatters.formatPressure(current.surfacePressure, units.pressure))
-                        }
-                        if (isLocalGpsCity) {
-                            localBaro?.let { sensor ->
-                                append(tr(" • Capteur (station) ", " • Sensor (station) "))
-                                append(WeatherFormatters.formatPressure(sensor.pressureHpa, units.pressure))
+                            if (isLocalGpsCity) {
+                                localBaro?.let { sensor ->
+                                    append(tr(" • Capteur ", " • Sensor "))
+                                    append(WeatherFormatters.formatPressure(sensor.pressureHpa, units.pressure))
+                                }
                             }
                         }
                     }
@@ -519,7 +538,7 @@ fun MetricsDewVisibilityRow(
         val dewSubtitle = dewStats.subtitle
 
             MetricCard(
-                title = tr("Point de rosée", "Dew Point"),
+                title = term("Buée & Givre", "Mist & Frost", "Point de rosée", "Dew Point"),
                 icon = Icons.Rounded.DeviceThermostat,
                 accentColor = dewColor,
                 modifier = Modifier
@@ -549,7 +568,7 @@ fun MetricsDewVisibilityRow(
                         Spacer(modifier = Modifier.width(4.dp))
                         val spreadSign = if (dewPointDifference >= 0.05) "-" else ""
                         AutoResizedText(
-                            text = tr("écart : $spreadSign", "spread: $spreadSign") + WeatherFormatters.formatTemperatureDelta(dewPointDifference, units.temperature, decimals = 1, includeSign = false),
+                            text = term("marge : $spreadSign", "margin: $spreadSign", "écart : $spreadSign", "spread: $spreadSign") + WeatherFormatters.formatTemperatureDelta(dewPointDifference, units.temperature, decimals = 1, includeSign = false),
                             style = MaterialTheme.typography.labelSmall,
                             minFontSize = 8.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -712,9 +731,10 @@ fun AirQualityMetricCard(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
+    val isExpert = isExpertTerminology()
     val aqiColor = airQuality.readableBadgeColor(ext.isDark)
     MetricCard(
-        title = tr("Qualité de l'Air (AQI Européen)", "Air Quality (European AQI)"),
+        title = term("Qualité de l'Air", "Air Quality", "Qualité de l'Air (AQI Européen)", "Air Quality (European AQI)"),
         icon = Icons.Rounded.FilterDrama,
         accentColor = aqiColor,
         modifier = modifier.testTag("aqi_metric_card")
@@ -736,7 +756,9 @@ fun AirQualityMetricCard(
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             AutoResizedText(
-                                text = if (airQuality.isAvailable) "EAQI ${airQuality.eaqi}" else tr("N/D", "N/A"),
+                                text = if (airQuality.isAvailable) {
+                                    if (isExpert) "EAQI ${airQuality.eaqi}" else tr("Indice ${airQuality.eaqi}", "Index ${airQuality.eaqi}")
+                                } else tr("N/D", "N/A"),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 minFontSize = 9.sp,
                                 color = aqiColor
@@ -787,10 +809,10 @@ fun AirQualityMetricCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val loc = if (isEnglish()) Locale.US else Locale.FRANCE
-                        PollutantBadge(name = "PM2.5", value = "${String.format(loc, "%.1f", airQuality.pm25)} µg/m³", modifier = Modifier.weight(1f))
-                        PollutantBadge(name = "PM10", value = "${String.format(loc, "%.1f", airQuality.pm10)} µg/m³", modifier = Modifier.weight(1f))
-                        PollutantBadge(name = "NO₂", value = "${String.format(loc, "%.1f", airQuality.no2)} µg/m³", modifier = Modifier.weight(1f))
-                        PollutantBadge(name = "O₃", value = "${String.format(loc, "%.1f", airQuality.o3)} µg/m³", modifier = Modifier.weight(1f))
+                        PollutantBadge(name = term("Part. fines", "Fine part.", "PM2.5", "PM2.5"), value = "${String.format(loc, "%.1f", airQuality.pm25)} µg/m³", modifier = Modifier.weight(1f))
+                        PollutantBadge(name = term("Poussières", "Dust", "PM10", "PM10"), value = "${String.format(loc, "%.1f", airQuality.pm10)} µg/m³", modifier = Modifier.weight(1f))
+                        PollutantBadge(name = term("Trafic", "Traffic", "NO₂", "NO₂"), value = "${String.format(loc, "%.1f", airQuality.no2)} µg/m³", modifier = Modifier.weight(1f))
+                        PollutantBadge(name = term("Ozone", "Ozone", "O₃", "O₃"), value = "${String.format(loc, "%.1f", airQuality.o3)} µg/m³", modifier = Modifier.weight(1f))
                     }
                 }
             }

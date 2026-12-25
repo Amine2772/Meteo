@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.ModelConsensusSummary
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherCyanLight
 import fr.meteomeru.app.ui.theme.readableOnSurface
@@ -119,7 +120,7 @@ fun ModelSelectorBar(
                 Spacer(modifier = Modifier.width(7.dp))
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
-                        text = tr("Modèle Météorologique", "Forecast Model"),
+                        text = term("Source des prévisions", "Forecast Source", "Modèle Météorologique", "Forecast Model"),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp

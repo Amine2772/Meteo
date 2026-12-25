@@ -38,6 +38,7 @@ import fr.meteomeru.app.util.AppThemeMode
 import fr.meteomeru.app.util.PressureUnit
 import fr.meteomeru.app.util.TemperatureUnit
 import fr.meteomeru.app.util.WeatherPreferencesManager
+import fr.meteomeru.app.util.WeatherTerminologyMode
 import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.WindSpeedUnit
 import fr.meteomeru.app.util.tr
@@ -175,6 +176,66 @@ internal fun SettingsLanguageCard(languageMode: AppLanguage) {
                 }
                 Text(
                     text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.sp
+                    ),
+                    color = if (isHighlighted) accentCyan else MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsTerminologyCard(terminologyMode: WeatherTerminologyMode) {
+    val context = LocalContext.current
+    val ext = LocalExtendedColors.current
+    val accentCyan = ext.accentCyan
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ext.subtleSurface)
+            .border(1.dp, ext.subtleBorder, RoundedCornerShape(16.dp))
+            .padding(14.dp)
+            .testTag("terminology_settings_card")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column {
+                Text(
+                    text = tr("Vocabulaire météo", "Weather Terminology"),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = terminologyMode.localizedSubtitle(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            LiquidGlassSegmentedBar(
+                items = WeatherTerminologyMode.entries,
+                selectedIndex = WeatherTerminologyMode.entries.indexOf(terminologyMode).coerceAtLeast(0),
+                onSelect = { idx ->
+                    WeatherTerminologyMode.entries.getOrNull(idx)?.let {
+                        WeatherPreferencesManager.setTerminologyMode(context, it)
+                    }
+                },
+                cornerRadius = 12.dp,
+                innerCornerRadius = 9.dp,
+                trackPadding = 3.dp,
+                itemSpacing = 4.dp,
+                itemMinHeight = 36.dp,
+                accentColor = accentCyan,
+                itemTestTag = { _, mode -> "terminology_mode_${mode.name.lowercase()}" }
+            ) { _, mode, isHighlighted ->
+                Text(
+                    text = mode.localizedLabel(),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.sp

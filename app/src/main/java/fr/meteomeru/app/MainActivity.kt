@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
       val themeMode by WeatherPreferencesManager.themeModeFlow.collectAsStateWithLifecycle()
       val units by WeatherPreferencesManager.unitsFlow.collectAsStateWithLifecycle()
       val appLanguage by WeatherPreferencesManager.languageFlow.collectAsStateWithLifecycle()
+      val terminologyMode by WeatherPreferencesManager.terminologyModeFlow.collectAsStateWithLifecycle()
       val systemDark = isSystemInDarkTheme()
       val isDarkTheme = when (themeMode) {
         AppThemeMode.DARK -> true
@@ -81,7 +82,8 @@ class MainActivity : ComponentActivity() {
       MyApplicationTheme(
         darkTheme = isDarkTheme,
         units = units,
-        language = appLanguage
+        language = appLanguage,
+        terminologyMode = terminologyMode
       ) {
         WeatherScreen(modifier = Modifier.fillMaxSize())
       }

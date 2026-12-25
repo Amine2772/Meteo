@@ -16,7 +16,9 @@ import androidx.core.view.WindowCompat
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.LocalAppLanguage
+import fr.meteomeru.app.util.WeatherTerminologyMode
 import fr.meteomeru.app.util.WeatherUnits
+import fr.meteomeru.app.util.tr
 
 @Immutable
 data class ExtendedColors(
@@ -87,6 +89,18 @@ val LightExtendedColors = ExtendedColors(
 
 val LocalExtendedColors = staticCompositionLocalOf { DarkExtendedColors }
 val LocalWeatherUnits = staticCompositionLocalOf { WeatherUnits() }
+val LocalTerminologyMode = staticCompositionLocalOf { WeatherTerminologyMode.SIMPLE }
+
+@Composable
+fun isExpertTerminology(): Boolean = LocalTerminologyMode.current == WeatherTerminologyMode.EXPERT
+
+@Composable
+fun term(
+    simpleFr: String,
+    simpleEn: String,
+    expertFr: String,
+    expertEn: String
+): String = if (isExpertTerminology()) tr(expertFr, expertEn) else tr(simpleFr, simpleEn)
 
 private val DarkColorScheme = darkColorScheme(
     primary = WeatherCyan,
@@ -133,6 +147,7 @@ fun MyApplicationTheme(
     darkTheme: Boolean = true,
     units: WeatherUnits = WeatherUnits(),
     language: AppLanguage = AppLanguage.FRENCH,
+    terminologyMode: WeatherTerminologyMode = WeatherTerminologyMode.SIMPLE,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
@@ -166,7 +181,8 @@ fun MyApplicationTheme(
     CompositionLocalProvider(
         LocalExtendedColors provides extendedColors,
         LocalWeatherUnits provides units,
-        LocalAppLanguage provides language
+        LocalAppLanguage provides language,
+        LocalTerminologyMode provides terminologyMode
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

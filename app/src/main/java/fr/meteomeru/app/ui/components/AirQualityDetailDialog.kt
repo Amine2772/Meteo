@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
 import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
 import fr.meteomeru.app.util.AppStrings
@@ -134,7 +135,12 @@ fun AirQualityDetailDialog(
                 if (airQuality.isAvailable) {
                     // Pollutant details with verified WHO 2021 short-term guideline references
                     Text(
-                        text = tr("Concentrations horaires (Copernicus CAMS)", "Hourly concentrations (Copernicus CAMS)"),
+                        text = term(
+                            "Mesures de qualité de l'air",
+                            "Air quality measurements",
+                            "Concentrations horaires (Copernicus CAMS)",
+                            "Hourly concentrations (Copernicus CAMS)"
+                        ),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -142,21 +148,21 @@ fun AirQualityDetailDialog(
                     // Uniform WHO 2021 short-term guideline normalization:
                     // ratio 0.50 = 100% of WHO limit; Amber > 0.40 (80% WHO); Red > 0.70 (140% WHO)
                     PollutantRow(
-                        label = tr("Particules fines (PM2.5)", "Fine particles (PM2.5)"),
+                        label = term("Particules fines", "Fine particles", "Particules fines (PM2.5)", "Fine particles (PM2.5)"),
                         value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm25),
                         reference = tr("Seuil OMS 2021 (24h) : < 15 µg/m³", "WHO 2021 limit (24h): < 15 µg/m³"),
                         ratio = (airQuality.pm25 / 30.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
-                        label = tr("Particules (PM10)", "Coarse particles (PM10)"),
+                        label = term("Poussières", "Dust particles", "Particules (PM10)", "Coarse particles (PM10)"),
                         value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm10),
                         reference = tr("Seuil OMS 2021 (24h) : < 45 µg/m³", "WHO 2021 limit (24h): < 45 µg/m³"),
                         ratio = (airQuality.pm10 / 90.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
-                        label = tr("Dioxyde d'azote (NO₂)", "Nitrogen dioxide (NO₂)"),
+                        label = term("Gaz trafic", "Traffic gas", "Dioxyde d'azote (NO₂)", "Nitrogen dioxide (NO₂)"),
                         value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.no2),
                         reference = tr(
                             "Seuil OMS 2021 (24h) : < 25 µg/m³ • Trafic & combustion",
