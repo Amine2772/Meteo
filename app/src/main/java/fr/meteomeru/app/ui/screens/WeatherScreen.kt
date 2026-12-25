@@ -882,7 +882,8 @@ fun WeatherScreen(
                 }
             }
         }
-        val onShareWeatherCallback: () -> Unit = remember(activeCity, currentReport, units, context, coroutineScope, isEnNow) {
+        val terminologyMode = fr.meteomeru.app.ui.theme.LocalTerminologyMode.current
+        val onShareWeatherCallback: () -> Unit = remember(activeCity, currentReport, units, context, coroutineScope, isEnNow, terminologyMode) {
             {
                 val reportToShare = currentReport
                 if (reportToShare != null) {
@@ -891,7 +892,8 @@ fun WeatherScreen(
                             context = context,
                             city = activeCity,
                             report = reportToShare,
-                            units = units
+                            units = units,
+                            terminologyMode = terminologyMode
                         )
                         if (!ok) {
                             easterEggToast = AppStrings.tr(

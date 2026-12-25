@@ -295,23 +295,23 @@ class V43CraftUpgradesUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 5. AppVersionInfo (current 4.5.1 / Build 49 & v4.3.0 entry preserved)
+    // 5. AppVersionInfo (current 4.5.2 / Build 50 & v4.3.0 entry preserved)
     // -------------------------------------------------------------------------
 
     @Test
-    fun appVersionInfo_matchesV451Build49AndPreservesV430() {
-        assertEquals("4.5.1", AppVersionInfo.currentVersionName)
-        assertEquals(49, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_matchesV452Build50AndPreservesV430() {
+        assertEquals("4.5.2", AppVersionInfo.currentVersionName)
+        assertEquals(50, AppVersionInfo.currentVersionCode)
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
-        assertEquals(49, AppVersionInfo.releaseHistory.size)
+        assertEquals(50, AppVersionInfo.releaseHistory.size)
 
         val latest = AppVersionInfo.releaseHistory.first()
-        assertEquals("4.5.1", latest.version)
-        assertEquals(49, latest.buildNumber)
+        assertEquals("4.5.2", latest.version)
+        assertEquals(50, latest.buildNumber)
         assertFalse(latest.isMajor)
         assertFalse(latest.title.isBlank())
-        assertTrue(latest.titleEn?.contains("v4.5.1") == true)
+        assertTrue(latest.titleEn?.contains("v4.5.2") == true)
         assertTrue(latest.changes.isNotEmpty())
         assertFalse(latest.changesEn.isNullOrEmpty())
 

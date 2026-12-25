@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.5.2",
+                buildNumber = 50,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Audit v4.5.2 — Sécurité WMS, Partage Simple/Expert & CI déterministe",
+                titleEn = "Audit v4.5.2 — WMS Security, Simple/Expert Share & Deterministic CI",
+                isMajor = false,
+                changes = listOf(
+                    "🛡️ [SÉCURITÉ RADAR WMS] Validation stricte du paramètre ISO-8601 UTC (TIME=) dans RainViewerService.buildSatelliteCloudTileUrl afin de prévenir toute injection de paramètre de requête EUMETSAT.",
+                    "✨ [PARTAGE SIMPLE ↔ EXPERT] Adaptation dynamique de la carte PNG partagée (WeatherShareHelper) au mode de terminologie actif : « Buée / rosée » en mode Simple et « Point rosée » en mode Expert (FR/EN).",
+                    "🧪 [FIABILITÉ CI] Correction de la cause racine du flake de timing dans ExampleUnitTest.testStaleWhileRevalidate10MinuteTtl (horodatage de cache +1 ms dans le futur déclenchant la garde anti-dérive d'horloge)."
+                ),
+                changesEn = listOf(
+                    "🛡️ [WMS RADAR SECURITY] Strict ISO-8601 UTC validation for the TIME= query parameter in RainViewerService.buildSatelliteCloudTileUrl to prevent EUMETSAT query-parameter injection.",
+                    "✨ [SIMPLE ↔ EXPERT SHARE] Exported PNG share card (WeatherShareHelper) now adapts to the active terminology mode: 'Mist / dew' in Simple mode and 'Dew point' in Expert mode (FR/EN).",
+                    "🧪 [CI RELIABILITY] Fixed root cause of the timing flake in ExampleUnitTest.testStaleWhileRevalidate10MinuteTtl (future +1 ms cacheTimestamp tripping the clock-skew guard)."
+                )
+            ),
+            VersionRelease(
                 version = "4.5.1",
                 buildNumber = 49,
                 releaseDate = "25 Décembre 2026",

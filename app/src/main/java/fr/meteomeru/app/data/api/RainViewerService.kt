@@ -162,6 +162,8 @@ object RainViewerService {
      *   (decoded as RGB_565; optionally pinned to a specific ISO UTC [isoUtcTime] for animated ~2.5h playback).
      * - NASA GIBS MODIS Terra true-color satellite tiles everywhere else worldwide (live single-layer fallback).
      */
+    private val ISO_UTC_TIME_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$")
+
     fun buildSatelliteCloudTileUrl(
         z: Int,
         x: Int,
@@ -173,7 +175,8 @@ object RainViewerService {
         val normX = normalizeTileX(x, z)
         return if (isWithinEumetsatCoverage(latitude, longitude)) {
             val bbox = tileToMercatorBbox(z, normX, y)
-            val timeParam = if (!isoUtcTime.isNullOrBlank()) "&TIME=$isoUtcTime" else ""
+            val safeIsoTime = isoUtcTime?.trim()?.takeIf { ISO_UTC_TIME_REGEX.matches(it) }
+            val timeParam = if (safeIsoTime != null) "&TIME=$safeIsoTime" else ""
             "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&request=GetMap&layers=msg_fes:ir108&styles=&bbox=$bbox&width=256&height=256&srs=EPSG:3857&format=image/png&transparent=true$timeParam"
         } else {
             val safeZ = z.coerceIn(1, 9)

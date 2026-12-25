@@ -425,31 +425,65 @@ class ApiContractParserUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 4. AppVersionInfo (v4.5.1 / Build 49)
+    // 4. AppVersionInfo (v4.5.2 / Build 50)
     // -------------------------------------------------------------------------
 
     @Test
-    fun appVersionInfo_v451Build49IsSequentialAndLocalizedInEnglish() {
-        assertEquals("4.5.1", AppVersionInfo.currentVersionName)
-        assertEquals(49, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_v452Build50IsSequentialAndLocalizedInEnglish() {
+        assertEquals("4.5.2", AppVersionInfo.currentVersionName)
+        assertEquals(50, AppVersionInfo.currentVersionCode)
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
 
         val releases = AppVersionInfo.releaseHistory
-        assertEquals(49, releases.size)
-        assertEquals("4.5.1", releases.first().version)
-        assertEquals(49, releases.first().buildNumber)
+        assertEquals(50, releases.size)
+        assertEquals("4.5.2", releases.first().version)
+        assertEquals(50, releases.first().buildNumber)
 
-        // Strictly descending build sequence 49..1
+        // Strictly descending build sequence 50..1
         releases.forEachIndexed { idx, release ->
-            assertEquals(49 - idx, release.buildNumber)
+            assertEquals(50 - idx, release.buildNumber)
             assertTrue("Release ${release.version} must have FR changes", release.changes.isNotEmpty())
         }
 
-        // English translations must be present for v4.5.1 (Build 49)
+        // English translations must be present for v4.5.2 (Build 50)
         val latest = releases.first()
         assertFalse(latest.releaseDateEn.isNullOrBlank())
         assertFalse(latest.titleEn.isNullOrBlank())
         assertFalse(latest.changesEn.isNullOrEmpty())
+    }
+
+    @Test
+    fun rainViewerService_rejectsMalformedOrInjectedIsoUtcTimeParam() {
+        val validUrl = fr.meteomeru.app.data.api.RainViewerService.buildSatelliteCloudTileUrl(
+            z = 5,
+            x = 16,
+            y = 11,
+            latitude = 49.2372,
+            longitude = 2.1350,
+            isoUtcTime = "2026-12-25T00:00:00Z"
+        )
+        assertTrue(validUrl.contains("&TIME=2026-12-25T00:00:00Z"))
+
+        val injectedUrl = fr.meteomeru.app.data.api.RainViewerService.buildSatelliteCloudTileUrl(
+            z = 5,
+            x = 16,
+            y = 11,
+            latitude = 49.2372,
+            longitude = 2.1350,
+            isoUtcTime = "2026-12-25T00:00:00Z&layers=evil"
+        )
+        assertFalse(injectedUrl.contains("&TIME="))
+        assertFalse(injectedUrl.contains("evil"))
+
+        val malformedUrl = fr.meteomeru.app.data.api.RainViewerService.buildSatelliteCloudTileUrl(
+            z = 5,
+            x = 16,
+            y = 11,
+            latitude = 49.2372,
+            longitude = 2.1350,
+            isoUtcTime = "not-a-timestamp"
+        )
+        assertFalse(malformedUrl.contains("&TIME="))
     }
 }

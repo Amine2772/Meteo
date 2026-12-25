@@ -131,15 +131,51 @@ class V45TerminologyModeUnitTest {
     }
 
     @Test
-    fun appVersionInfo_matchesV451Build49AndPreservesV450() {
-        assertEquals("4.5.1", AppVersionInfo.currentVersionName)
-        assertEquals(49, AppVersionInfo.currentVersionCode)
+    fun weatherShareHelper_dewPointSubLabelAdaptsToTerminologyModeFrAndEn() {
+        val prevLang = AppStrings.currentLanguage
+        try {
+            AppStrings.currentLanguage = AppLanguage.FRENCH
+            val frSimple = fr.meteomeru.app.util.WeatherShareHelper.formatDewPointSubLabel(
+                dewPointC = 8.0,
+                units = fr.meteomeru.app.util.WeatherUnits(),
+                terminologyMode = WeatherTerminologyMode.SIMPLE
+            )
+            val frExpert = fr.meteomeru.app.util.WeatherShareHelper.formatDewPointSubLabel(
+                dewPointC = 8.0,
+                units = fr.meteomeru.app.util.WeatherUnits(),
+                terminologyMode = WeatherTerminologyMode.EXPERT
+            )
+            assertTrue(frSimple.startsWith("Buée / rosée "))
+            assertTrue(frExpert.startsWith("Point rosée "))
+
+            AppStrings.currentLanguage = AppLanguage.ENGLISH
+            val enSimple = fr.meteomeru.app.util.WeatherShareHelper.formatDewPointSubLabel(
+                dewPointC = 8.0,
+                units = fr.meteomeru.app.util.WeatherUnits(),
+                terminologyMode = WeatherTerminologyMode.SIMPLE
+            )
+            val enExpert = fr.meteomeru.app.util.WeatherShareHelper.formatDewPointSubLabel(
+                dewPointC = 8.0,
+                units = fr.meteomeru.app.util.WeatherUnits(),
+                terminologyMode = WeatherTerminologyMode.EXPERT
+            )
+            assertTrue(enSimple.startsWith("Mist / dew "))
+            assertTrue(enExpert.startsWith("Dew point "))
+        } finally {
+            AppStrings.currentLanguage = prevLang
+        }
+    }
+
+    @Test
+    fun appVersionInfo_matchesV452Build50AndPreservesV450() {
+        assertEquals("4.5.2", AppVersionInfo.currentVersionName)
+        assertEquals(50, AppVersionInfo.currentVersionCode)
         val latest = AppVersionInfo.releaseHistory.first()
-        assertEquals("4.5.1", latest.version)
-        assertEquals(49, latest.buildNumber)
+        assertEquals("4.5.2", latest.version)
+        assertEquals(50, latest.buildNumber)
         assertFalse(latest.isMajor)
         assertFalse(latest.titleEn.isNullOrBlank())
-        assertTrue(latest.titleEn!!.contains("v4.5.1"))
+        assertTrue(latest.titleEn!!.contains("v4.5.2"))
 
         val v450 = AppVersionInfo.releaseHistory.first { it.version == "4.5.0" }
         assertEquals(48, v450.buildNumber)

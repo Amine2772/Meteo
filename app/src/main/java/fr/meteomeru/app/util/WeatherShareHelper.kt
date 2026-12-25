@@ -53,11 +53,12 @@ object WeatherShareHelper {
         context: Context,
         city: CityLocation,
         report: MeruWeatherReport,
-        units: WeatherUnits
+        units: WeatherUnits,
+        terminologyMode: WeatherTerminologyMode = WeatherTerminologyMode.SIMPLE
     ): Boolean {
         return try {
             val file = withContext(Dispatchers.IO) {
-                val bitmap = renderWeatherCardBitmap(city, report, units)
+                val bitmap = renderWeatherCardBitmap(city, report, units, terminologyMode)
                 try {
                     val dir = File(context.cacheDir, "shared_weather").apply { mkdirs() }
                     val cutoffMs = System.currentTimeMillis() - 3600_000L
@@ -139,10 +140,24 @@ object WeatherShareHelper {
         }
     }
 
+    internal fun formatDewPointSubLabel(
+        dewPointC: Double,
+        units: WeatherUnits,
+        terminologyMode: WeatherTerminologyMode = WeatherTerminologyMode.SIMPLE
+    ): String {
+        val prefix = if (terminologyMode == WeatherTerminologyMode.EXPERT) {
+            AppStrings.tr("Point rosée ", "Dew point ")
+        } else {
+            AppStrings.tr("Buée / rosée ", "Mist / dew ")
+        }
+        return prefix + WeatherFormatters.formatTemperature(dewPointC, units.temperature)
+    }
+
     private fun renderWeatherCardBitmap(
         city: CityLocation,
         report: MeruWeatherReport,
-        units: WeatherUnits
+        units: WeatherUnits,
+        terminologyMode: WeatherTerminologyMode = WeatherTerminologyMode.SIMPLE
     ): Bitmap {
         val width = 1080
         val height = 1480
@@ -312,7 +327,7 @@ object WeatherShareHelper {
             Triple(
                 AppStrings.tr("HUMIDITÉ", "HUMIDITY"),
                 "${current.humidity}%",
-                AppStrings.tr("Point rosée ", "Dew point ") + WeatherFormatters.formatTemperature(current.dewPoint, units.temperature)
+                formatDewPointSubLabel(current.dewPoint, units, terminologyMode)
             ),
             Triple(
                 AppStrings.tr("PRÉCIPITATIONS", "PRECIPITATION"),
