@@ -280,7 +280,6 @@ fun WeatherCurvesCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             // REPERES VISUELS / LEGENDE INTERACTIVE (Toucher un repère isole ou rétablit la vue combinée)
-            val isLargeFont = LocalDensity.current.fontScale >= 1.3f
             val humidityLabelColor = if (ext.isDark) HUMIDITY_COLOR else Color(0xFF0F766E)
             val rainLabelColor = if (ext.isDark) RAIN_BAR_COLOR else Color(0xFF1D4ED8)
             val legendChips: @Composable () -> Unit = {
