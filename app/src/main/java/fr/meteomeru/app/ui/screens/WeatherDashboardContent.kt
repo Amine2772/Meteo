@@ -45,12 +45,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,6 +120,7 @@ internal fun LazyListScope.weatherDashboardItems(
     if (showOfflineCacheBanner) {
         item(key = "${city.id}_offline_cache_badge", contentType = "offline_cache_badge") {
             val ext = LocalExtendedColors.current
+            val isLargeFont = LocalDensity.current.fontScale >= 1.3f
             val ageMin = if (report.cacheTimestamp != null) {
                 ((System.currentTimeMillis() - report.cacheTimestamp) / 60000).coerceAtLeast(1)
             } else 15L
@@ -153,9 +156,12 @@ internal fun LazyListScope.weatherDashboardItems(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp
                         ),
-                        color = ext.textPrimary
+                        color = ext.textPrimary,
+                        maxLines = if (isLargeFont) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -168,7 +174,10 @@ internal fun LazyListScope.weatherDashboardItems(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.5.sp
                             ),
-                            color = ext.accentAmber
+                            color = ext.accentAmber,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -686,7 +695,9 @@ internal fun LoadingCityCard(cityName: String) {
                     Text(
                         text = tr("Mise à jour météo pour $cityName...", "Updating weather for $cityName..."),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = ext.textSecondary
+                        color = ext.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Box(modifier = Modifier.fillMaxWidth(0.76f).height(13.dp).clip(RoundedCornerShape(6.dp)).background(pillBase))
@@ -893,7 +904,8 @@ internal fun ErrorCityCard(
             Text(
                 text = tr("Données indisponibles pour $cityName", "Data unavailable for $cityName"),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = ext.textPrimary
+                color = ext.textPrimary,
+                textAlign = TextAlign.Center
             )
             Text(
                 text = message,
@@ -918,7 +930,10 @@ internal fun ErrorCityCard(
                 Text(
                     text = tr("Réessayer", "Retry"),
                     color = if (ext.isDark) Color(0xFF0B192C) else Color.White,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

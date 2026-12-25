@@ -134,18 +134,18 @@ class ExampleUnitTest {
   fun testVersionSystem() {
     val version = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName
     val buildCode = fr.meteomeru.app.data.model.AppVersionInfo.currentVersionCode
-    assertEquals("4.1.0", version)
-    assertEquals(43, buildCode)
+    assertEquals("4.2.0", version)
+    assertEquals(44, buildCode)
     assertEquals(BuildConfig.VERSION_NAME, version)
     assertEquals(BuildConfig.VERSION_CODE, buildCode)
     val releases = fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory
     assertNotNull(releases)
-    assertEquals(43, releases.size)
-    assertEquals("4.1.0", releases.first().version)
-    assertEquals(43, releases.first().buildNumber)
-    // Verify builds are strictly sequential from 43 down to 1
+    assertEquals(44, releases.size)
+    assertEquals("4.2.0", releases.first().version)
+    assertEquals(44, releases.first().buildNumber)
+    // Verify builds are strictly sequential from 44 down to 1
     releases.forEachIndexed { index, release ->
-      assertEquals(43 - index, release.buildNumber)
+      assertEquals(44 - index, release.buildNumber)
       assertTrue(release.changes.isNotEmpty())
     }
   }

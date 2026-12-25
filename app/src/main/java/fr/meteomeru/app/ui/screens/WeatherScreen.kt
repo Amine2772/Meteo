@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -488,6 +490,20 @@ fun WeatherScreen(
 
     // Live "Voyage dans le Temps" preview index (auto-resets to null/live on city change)
     var timeTravelHourIndex by remember(settledCity.id) { mutableStateOf<Int?>(null) }
+
+    // Predictive Back navigation (compatible enableOnBackInvokedCallback="true"):
+    // (1) Close Time-Travel preview, (2) Return to Synthèse tab, (3) Let Android handle back.
+    val hasActiveOverlay = showSettingsDialog ||
+        showCityFavoritesDialog ||
+        showAirQualityDetails ||
+        showOnboarding
+    BackHandler(enabled = !hasActiveOverlay && (timeTravelHourIndex != null || activePageSectionIndex != 0)) {
+        if (timeTravelHourIndex != null) {
+            timeTravelHourIndex = null
+        } else if (activePageSectionIndex != 0) {
+            activePageSelectSectionRef[0](0)
+        }
+    }
     val activeTimeTravelSlot = remember(settledBackgroundReport, timeTravelHourIndex) {
         val idx = timeTravelHourIndex ?: return@remember null
         settledBackgroundReport?.hourly?.getOrNull(idx)
@@ -839,7 +855,7 @@ fun WeatherScreen(
                     .padding(innerPadding)
             ) {
                 val isWideLayout = maxWidth >= 600.dp
-                val horizontalContentPadding = if (maxWidth > 920.dp) (maxWidth - 888.dp) / 2f else 16.dp
+                val horizontalContentPadding = 16.dp
 
                 TopHeaderAtmosphericScrim(
                     modifier = Modifier.align(Alignment.TopCenter)
@@ -864,7 +880,12 @@ fun WeatherScreen(
                     .only(WindowInsetsSides.Horizontal)
                     .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
 
-                Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .widthIn(max = 1040.dp)
+                        .fillMaxSize()
+                ) {
                     // Single shared CityTabBar pinned once above HorizontalPager:
                     // - Zero nested horizontal LazyRow inside vertical LazyColumn inside HorizontalPager
                     // - Zero CityTabBar destruction/recreation on every city switch

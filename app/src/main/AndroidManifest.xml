@@ -31,7 +31,7 @@
             android:icon="@mipmap/ic_launcher"
             android:launchMode="singleTop"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:theme="@style/Theme.MyApplication" />
+            android:theme="@style/Theme.MeteoMeru.Splash" />
 
         <!-- Dynamic Launcher Icons (9 activity-aliases, only 1 enabled at a time) -->
         <activity-alias

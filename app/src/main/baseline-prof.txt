@@ -1,0 +1,28 @@
+# Météo Méru — Baseline Profile (Human-Readable Format)
+# Targets cold startup and primary hot user journeys.
+
+# Cold startup entry points
+HSPLfr/meteomeru/app/MeteoApplication;->onCreate()V
+Lfr/meteomeru/app/MeteoApplication;
+HSPLfr/meteomeru/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
+Lfr/meteomeru/app/MainActivity;
+HSPLfr/meteomeru/app/util/WeatherPreferencesManager;->init(Landroid/content/Context;)V
+Lfr/meteomeru/app/util/WeatherPreferencesManager;
+
+# Core data & repository layers
+Lfr/meteomeru/app/data/model/CityLocation;
+Lfr/meteomeru/app/data/model/MeruWeatherReport;
+Lfr/meteomeru/app/data/model/CurrentConditions;
+Lfr/meteomeru/app/data/model/HourlyForecast;
+Lfr/meteomeru/app/data/model/DailyForecast;
+Lfr/meteomeru/app/data/model/WeatherSource;
+Lfr/meteomeru/app/data/repository/WeatherRepository;
+
+# Primary UI & state holder
+Lfr/meteomeru/app/ui/screens/WeatherViewModel;
+Lfr/meteomeru/app/ui/screens/WeatherScreenKt;
+Lfr/meteomeru/app/ui/screens/WeatherDashboardContentKt;
+Lfr/meteomeru/app/ui/util/LiquidGlassSelectorKt;
+
+# Audio DSP engine hot path
+Lfr/meteomeru/app/util/FourLayerWeatherDsp;

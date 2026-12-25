@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -172,6 +173,7 @@ fun <T> LiquidGlassSegmentedBar(
     drawIdleSlotBorders: Boolean = false,
     onInteractionChange: ((Boolean) -> Unit)? = null,
     itemTestTag: ((Int, T) -> String)? = null,
+    itemContentDescription: ((Int, T) -> String)? = null,
     itemContent: @Composable BoxScope.(index: Int, item: T, isHighlighted: Boolean) -> Unit
 ) {
     if (items.isEmpty()) return
@@ -225,6 +227,8 @@ fun <T> LiquidGlassSegmentedBar(
     val isDark = ext.isDark
 
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val isLargeFont = density.fontScale >= 1.3f
+    val effectiveItemMinHeight = if (isLargeFont) itemMinHeight.coerceAtLeast(42.dp) else itemMinHeight
     val padPx = with(density) { trackPadding.toPx() }
     val gapPx = with(density) { itemSpacing.toPx() }
 
@@ -513,14 +517,18 @@ fun <T> LiquidGlassSegmentedBar(
             val isHighlighted = index == activeIndexForVisual
             val isSelected = index == safeSelectedIndex
             val tag = itemTestTag?.invoke(index, item)
+            val customDescription = itemContentDescription?.invoke(index, item)
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = itemMinHeight)
+                    .heightIn(min = effectiveItemMinHeight)
                     .clip(RoundedCornerShape(innerCornerRadius))
                     .semantics {
                         role = Role.Tab
                         selected = isSelected
+                        if (!customDescription.isNullOrBlank()) {
+                            contentDescription = customDescription
+                        }
                         onClick {
                             PremiumHaptics.snap(view)
                             latestOnSelect(index)

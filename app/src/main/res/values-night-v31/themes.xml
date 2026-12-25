@@ -6,4 +6,10 @@
         <item name="android:windowSplashScreenBackground">#FF07101E</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
     </style>
+
+    <style name="Theme.MeteoMeru.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FF07101E</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
+        <item name="postSplashScreenTheme">@style/Theme.MyApplication</item>
+    </style>
 </resources>

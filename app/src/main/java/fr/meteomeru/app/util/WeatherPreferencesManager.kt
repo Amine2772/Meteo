@@ -122,7 +122,9 @@ object WeatherPreferencesManager {
     private val modifiedBeforeInit = HashSet<String>()
 
     @Volatile
-    private var isInitialized = false
+    private var _isInitialized = false
+    val isInitialized: Boolean
+        get() = _isInitialized
 
     private val _unitsFlow = MutableStateFlow(WeatherUnits())
     val unitsFlow: StateFlow<WeatherUnits> = _unitsFlow.asStateFlow()
@@ -241,7 +243,7 @@ object WeatherPreferencesManager {
                 _hasCompletedOnboardingFlow.value = onboardingDone
             }
             modifiedBeforeInit.clear()
-            isInitialized = true
+            _isInitialized = true
             _isInitializedFlow.value = true
         }
     }

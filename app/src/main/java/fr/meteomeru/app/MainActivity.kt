@@ -4,10 +4,12 @@ import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +40,11 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val splashScreen = installSplashScreen()
+    val splashStartMs = SystemClock.uptimeMillis()
+    splashScreen.setKeepOnScreenCondition {
+      !WeatherPreferencesManager.isInitialized && (SystemClock.uptimeMillis() - splashStartMs) < 250L
+    }
     super.onCreate(savedInstanceState)
     if (savedInstanceState == null) {
       consumeDeepLinkIntent(intent)

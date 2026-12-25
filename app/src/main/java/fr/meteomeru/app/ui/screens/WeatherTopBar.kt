@@ -296,12 +296,15 @@ internal fun WeatherTopAppBar(
                             .width(42.dp)
                             .height(48.dp)
                             .clip(CircleShape)
+                            .semantics {
+                                contentDescription = tr("Gérer mes villes et communes favorites", "Manage favorite cities")
+                            }
                             .bounceClick(pressedScale = 0.88f, role = androidx.compose.ui.semantics.Role.Button, onClick = onOpenCityManager)
                             .testTag("manage_cities_top_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.LocationCity,
-                            contentDescription = tr("Gérer mes villes et communes favorites", "Manage favorite cities"),
+                            contentDescription = null,
                             tint = ext.accentCyan,
                             modifier = Modifier.size(18.dp)
                         )
@@ -313,12 +316,15 @@ internal fun WeatherTopAppBar(
                             .width(42.dp)
                             .height(48.dp)
                             .clip(CircleShape)
+                            .semantics {
+                                contentDescription = tr("Partager le bulletin météo", "Share weather forecast")
+                            }
                             .bounceClick(pressedScale = 0.88f, enabled = displayReport != null, role = androidx.compose.ui.semantics.Role.Button, onClick = onShareWeather)
                             .testTag("share_weather_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
-                            contentDescription = tr("Partager le bulletin météo", "Share weather forecast"),
+                            contentDescription = null,
                             tint = if (displayReport != null) ext.accentCyan else ext.accentCyan.copy(alpha = 0.32f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -420,6 +426,9 @@ internal fun WeatherTopAppBar(
                             .width(42.dp)
                             .height(48.dp)
                             .clip(CircleShape)
+                            .semantics {
+                                contentDescription = tr("Paramètres de l'application", "App settings")
+                            }
                             .bounceClick(pressedScale = 0.88f, role = androidx.compose.ui.semantics.Role.Button) {
                                 settingsGearRotationTarget += 45f
                                 onOpenSettings()
@@ -428,7 +437,7 @@ internal fun WeatherTopAppBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
-                            contentDescription = tr("Paramètres de l'application", "App settings"),
+                            contentDescription = null,
                             tint = ext.accentCyan,
                             modifier = Modifier
                                 .size(18.dp)
@@ -596,6 +605,7 @@ internal fun QuickJumpAnchorBar(
     val animationsAllowed = rememberAreAnimationsAllowed()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val isLargeFont = density.fontScale >= 1.3f
     val gapPx = with(density) { 6.dp.toPx() }
 
     var barSize by remember { mutableStateOf(IntSize.Zero) }
@@ -929,18 +939,19 @@ internal fun QuickJumpAnchorBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 42.dp)
+                    .heightIn(min = if (isLargeFont) 46.dp else 42.dp)
                     .clip(RoundedCornerShape(50))
                     .semantics {
                         role = androidx.compose.ui.semantics.Role.Tab
                         selected = activeSection == idx
+                        contentDescription = label
                         onClick {
                             PremiumHaptics.snap(view)
                             latestOnSelectSection(idx)
                             true
                         }
                     }
-                    .padding(horizontal = 6.dp, vertical = 8.dp)
+                    .padding(horizontal = if (isLargeFont) 4.dp else 6.dp, vertical = 8.dp)
                     .then(if (enableTestTags) Modifier.testTag("quick_jump_pill_$idx") else Modifier),
                 contentAlignment = Alignment.Center
             ) {
@@ -953,7 +964,8 @@ internal fun QuickJumpAnchorBar(
                     minFontSize = 8.5.sp,
                     color = pillText,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

@@ -4,4 +4,10 @@
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">#FFEBF5FF</item>
     </style>
+
+    <style name="Theme.MeteoMeru.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFEBF5FF</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
+        <item name="postSplashScreenTheme">@style/Theme.MyApplication</item>
+    </style>
 </resources>
