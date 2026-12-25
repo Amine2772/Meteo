@@ -3627,10 +3627,10 @@ class ExampleUnitTest {
         fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[8].localizedTitle().contains("Liquid Glass")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[8].localizedTitle().contains("Full Audit")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[9].localizedTitle().contains("Full Audit")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[9].localizedTitle().contains("Deep")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[10].localizedTitle().contains("Deep")
       )
 
       // 5. NightSkyAstronomyEngine
