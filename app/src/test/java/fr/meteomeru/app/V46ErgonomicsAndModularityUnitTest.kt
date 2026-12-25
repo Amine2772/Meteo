@@ -145,13 +145,15 @@ class V46ErgonomicsAndModularityUnitTest {
     fun appVersionInfo_structuralInvariantsHoldForV460() {
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
-        assertEquals("4.6.0", AppVersionInfo.currentVersionName)
-        assertEquals(51, AppVersionInfo.currentVersionCode)
 
         val releases = AppVersionInfo.releaseHistory
-        assertEquals(51, releases.size)
-        assertEquals((51 downTo 1).toList(), releases.map { it.buildNumber })
+        val expectedCount = BuildConfig.VERSION_CODE
+        assertEquals(expectedCount, releases.size)
+        assertEquals(AppVersionInfo.currentVersionName, releases.first().version)
+        assertEquals(AppVersionInfo.currentVersionCode, releases.first().buildNumber)
+        assertEquals((expectedCount downTo 1).toList(), releases.map { it.buildNumber })
         assertEquals(releases.size, releases.map { it.version }.toSet().size)
+        assertEquals(51, releases.first { it.version == "4.6.0" }.buildNumber)
         assertTrue(releases.all { !it.titleEn.isNullOrBlank() && !it.changesEn.isNullOrEmpty() })
     }
 

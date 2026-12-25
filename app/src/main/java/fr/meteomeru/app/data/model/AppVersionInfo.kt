@@ -28,6 +28,29 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.7.0",
+                buildNumber = 52,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Audit 360° v4.7 — Fiabilité Hors-Ligne, Vie Privée GPS, Audio DSP & 120 Hz LTPO",
+                titleEn = "360° Audit v4.7 — Offline Reliability, GPS Privacy, DSP Audio & 120 Hz LTPO",
+                isMajor = true,
+                changes = listOf(
+                    "🛡️ [FIABILITÉ & VIE PRIVÉE GPS] Fallback hors-ligne Room réparé dans un contexte sain, isolation stricte des clés de cache par modèle/pays, tolérance GPS approximatif Android 12+ (≤ 10 km), mode no-store complet sur tuiles radar / VIIRS / vigilance GPS (redirections cross-origin bloquées) et allowlist APK GitHub durcie.",
+                    "🎧 [AUDIO DSP, CYCLE DE VIE & WIDGETS] Lecture en arrière-plan préservée lors de la pause notification ou d'une perte de focus transitoire, suppression des courses critiques DSP/service (AtomicLong + IPC hors Main Thread), tuile Quick Settings conforme Android 14+ (PendingIntent) et retries WorkManager fiabilisés.",
+                    "⚡ [FLUIDITÉ 120 HZ LTPO & ACCESSIBILITÉ] Rendu AGSL mis en cache et court-circuité au repos, flou d'arrière-plan limité aux modales, suppression du clignotement 60 ms du voyant audio, 100 % des composables skippables, cibles tactiles ≥ 48 dp, mise en page adaptative police XL (≥ 1,3×) et sémantique TalkBack complète.",
+                    "🌌 [PRÉCISION ASTRONOMIE, CLIMAT & MODE SIMPLE] Correction des crépuscules lors des changements d'heure (DST), fenêtre nocturne d'hiver dynamique, compteurs pluie/soleil ERA5 indépendants, détection de pluie au jardinage > 12 h, parité horaire EN complète et vulgarisation intégrale du mode Simple.",
+                    "🧪 [QUALITÉ & TESTS] Zéro warning Kotlin, zéro erreur Lint, 4 nouvelles suites de tests unitaires et Robolectric couvrant Room, DSP/FGS, LTPO/UI et calculs astronomiques/climatiques."
+                ),
+                changesEn = listOf(
+                    "🛡️ [RELIABILITY & GPS PRIVACY] Fixed Room offline fallback in a healthy coroutine context, strict per-model/country cache key isolation, Android 12+ Approximate Location support (≤ 10 km), full no-store routing on GPS radar / VIIRS / vigilance requests (cross-origin redirects blocked), and hardened GitHub APK allowlist.",
+                    "🎧 [DSP AUDIO, LIFECYCLE & WIDGETS] Background soundscape preserved on notification pause and transient audio-focus loss, eliminated DSP/service race conditions (AtomicLong + off-main-thread IPC), Android 14+ Quick Settings Tile PendingIntent compliance, and reliable WorkManager retries.",
+                    "⚡ [120 HZ LTPO PERFORMANCE & A11Y] Cached and idle-short-circuited AGSL lens effect, backdrop blur restricted to modal overlays, removed 60 ms audio dot loop, 100% skippable composables, ≥ 48 dp touch targets, large-font (≥ 1.3×) adaptive layouts, and full TalkBack semantics.",
+                    "🌌 [ASTRONOMY, CLIMATE & SIMPLE MODE PRECISION] Fixed ±1h DST twilight offset, dynamic winter night prime window, independent ERA5 rain/sun day counters, >12h gardening rain lookahead, full EN hour localization, and complete plain-language Simple mode parity.",
+                    "🧪 [QUALITY & TESTS] Zero Kotlin warnings, zero Lint errors, and 4 new unit/Robolectric test suites covering Room, DSP/FGS, LTPO/UI, and astronomy/climate calculators."
+                )
+            ),
+            VersionRelease(
                 version = "4.6.0",
                 buildNumber = 51,
                 releaseDate = "25 Décembre 2026",

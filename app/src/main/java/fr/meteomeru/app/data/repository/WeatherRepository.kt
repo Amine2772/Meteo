@@ -492,7 +492,8 @@ class WeatherRepository @JvmOverloads constructor(
                         try {
                             fr.meteomeru.app.data.api.MeteoFranceVigilanceService.fetchRemoteDepartmentAlerts(
                                 location = location,
-                                forceRefresh = forceRefresh
+                                forceRefresh = forceRefresh,
+                                noStore = location.isGps
                             )
                         } catch (ce: CancellationException) {
                             throw ce

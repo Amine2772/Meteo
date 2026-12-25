@@ -140,7 +140,8 @@ internal fun AstroSpotMapCard(
             latitude = city.latitude,
             longitude = city.longitude,
             radiusKm = radiusKm.toDouble(),
-            forceRetry = retryCounter > 0
+            forceRetry = retryCounter > 0,
+            noStore = city.isGps
         )
         if (resolved != null) {
             localMap = resolved

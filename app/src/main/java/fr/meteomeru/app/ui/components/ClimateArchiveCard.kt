@@ -83,17 +83,23 @@ fun ClimateArchiveCard(
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
     val observedDays = archive.observedDaysCount.coerceAtLeast(0)
+    val observedRainDays = archive.observedRainDaysCount.coerceAtLeast(0)
+    val observedSunDays = archive.observedSunDaysCount.coerceAtLeast(0)
     val totalDays = archive.daysInMonth.coerceAtLeast(28)
     val hasProratedWindow = observedDays > 0
-    val prorateRatio = if (hasProratedWindow) (observedDays.toDouble() / totalDays.toDouble()).coerceIn(1.0 / 31.0, 1.0) else 1.0
+    val hasRainProratedWindow = observedRainDays > 0
+    val hasSunProratedWindow = observedSunDays > 0
+    val rainProrateRatio = if (hasRainProratedWindow) (observedRainDays.toDouble() / totalDays.toDouble()).coerceIn(1.0 / 31.0, 1.0) else 1.0
+    val sunProrateRatio = if (hasSunProratedWindow) (observedSunDays.toDouble() / totalDays.toDouble()).coerceIn(1.0 / 31.0, 1.0) else 1.0
     val safeRainAcc = if (archive.monthRainAccumulatedMm.isFinite()) archive.monthRainAccumulatedMm.coerceAtLeast(0.0) else 0.0
     val safeRainNorm = if (archive.monthRainNormalMm.isFinite()) archive.monthRainNormalMm.coerceAtLeast(0.0) else 0.0
     val safeSunAcc = if (archive.monthSunshineAccumulatedHours.isFinite()) archive.monthSunshineAccumulatedHours.coerceAtLeast(0.0) else 0.0
     val safeSunNorm = if (archive.monthSunshineNormalHours.isFinite()) archive.monthSunshineNormalHours.coerceAtLeast(0.0) else 0.0
 
-    val expectedRainToDate = if (safeRainNorm > 0.0) safeRainNorm * prorateRatio else 0.0
-    val expectedSunToDate = if (safeSunNorm > 0.0) safeSunNorm * prorateRatio else 0.0
-    val canJudgeMonthlyAnomaly = !hasProratedWindow || observedDays >= 5
+    val expectedRainToDate = if (safeRainNorm > 0.0) safeRainNorm * rainProrateRatio else 0.0
+    val expectedSunToDate = if (safeSunNorm > 0.0) safeSunNorm * sunProrateRatio else 0.0
+    val canJudgeRainAnomaly = if (hasProratedWindow) observedRainDays >= 5 else true
+    val canJudgeSunAnomaly = if (hasProratedWindow) observedSunDays >= 5 else true
 
     val rainDeltaPct = remember(safeRainAcc, expectedRainToDate) {
         if (expectedRainToDate > 0.5) {
@@ -118,7 +124,7 @@ fun ClimateArchiveCard(
         }
     }
     val rainSign = if (rainDeltaPct > 0) "+" else ""
-    val rainTarget = if (hasProratedWindow && observedDays < totalDays && expectedRainToDate > 0.0) {
+    val rainTarget = if (hasRainProratedWindow && observedRainDays < totalDays && expectedRainToDate > 0.0) {
         expectedRainToDate
     } else {
         safeRainNorm
@@ -152,7 +158,7 @@ fun ClimateArchiveCard(
         }
     }
     val sunSign = if (sunDeltaPct > 0) "+" else ""
-    val sunTarget = if (hasProratedWindow && observedDays < totalDays && expectedSunToDate > 0.0) {
+    val sunTarget = if (hasSunProratedWindow && observedSunDays < totalDays && expectedSunToDate > 0.0) {
         expectedSunToDate
     } else {
         safeSunNorm
@@ -239,12 +245,13 @@ fun ClimateArchiveCard(
                         Text(
                             text = if (isExpanded) {
                                 "${archive.localizedNormalsSourceLabel()} • $cityName"
-                            } else if (archive.hasLocalNormals && safeRainNorm > 0.0 && canJudgeMonthlyAnomaly) {
+                            } else if (archive.hasLocalNormals && safeRainNorm > 0.0 && canJudgeRainAnomaly) {
                                 "${tr("Pluie", "Rain")} $rainSign$rainDeltaPct% • $rainQualif"
                             } else {
+                                val headerDays = if (observedRainDays > 0) observedRainDays else observedDays
                                 tr(
-                                    "Début de mois (${observedDays}j) • ${safeRainAcc.roundToInt()} mm",
-                                    "Early month (${observedDays}d) • ${safeRainAcc.roundToInt()} mm"
+                                    "Début de mois (${headerDays}j) • ${safeRainAcc.roundToInt()} mm",
+                                    "Early month (${headerDays}d) • ${safeRainAcc.roundToInt()} mm"
                                 )
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
@@ -375,18 +382,18 @@ fun ClimateArchiveCard(
                             val rainExpInt = expectedRainToDate.roundToInt()
                             val rainNormInt = safeRainNorm.roundToInt()
                             val rainSummary = if (archive.hasLocalNormals && safeRainNorm > 0.0) {
-                                if (hasProratedWindow && observedDays < totalDays) {
+                                if (hasRainProratedWindow && observedRainDays < totalDays) {
                                     if (isSingleYearEra5Ref) {
                                         term(
-                                            "Cumul ${observedDays}j : $rainAccInt mm (att. ~$rainExpInt mm • an dernier)",
-                                            "${observedDays}d total: $rainAccInt mm (exp. ~$rainExpInt mm • last yr)",
-                                            "Cumul ${observedDays}j : $rainAccInt mm (att. ~$rainExpInt mm • réf. N-1)",
-                                            "${observedDays}d total: $rainAccInt mm (exp. ~$rainExpInt mm • prev. yr)"
+                                            "Cumul ${observedRainDays}j : $rainAccInt mm (att. ~$rainExpInt mm • an dernier)",
+                                            "${observedRainDays}d total: $rainAccInt mm (exp. ~$rainExpInt mm • last yr)",
+                                            "Cumul ${observedRainDays}j : $rainAccInt mm (att. ~$rainExpInt mm • réf. N-1)",
+                                            "${observedRainDays}d total: $rainAccInt mm (exp. ~$rainExpInt mm • prev. yr)"
                                         )
                                     } else {
                                         tr(
-                                            "Cumul ${observedDays}j : $rainAccInt mm (att. ~$rainExpInt / $rainNormInt mm)",
-                                            "${observedDays}d total: $rainAccInt mm (exp. ~$rainExpInt / $rainNormInt mm)"
+                                            "Cumul ${observedRainDays}j : $rainAccInt mm (att. ~$rainExpInt / $rainNormInt mm)",
+                                            "${observedRainDays}d total: $rainAccInt mm (exp. ~$rainExpInt / $rainNormInt mm)"
                                         )
                                     }
                                 } else {
@@ -427,16 +434,17 @@ fun ClimateArchiveCard(
                         if (archive.hasLocalNormals && safeRainNorm > 0.0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (canJudgeMonthlyAnomaly) {
+                                text = if (canJudgeRainAnomaly) {
                                     "${rainSign}${rainDeltaPct}% • $rainQualif"
                                 } else {
-                                    tr("Début de mois (${observedDays}j)", "Early month (${observedDays}d)")
+                                    val displayRainDays = if (observedRainDays > 0) observedRainDays else observedDays
+                                    tr("Début de mois (${displayRainDays}j)", "Early month (${displayRainDays}d)")
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = (if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (rainDeltaPct >= 15) ext.accentCyan else if (rainDeltaPct <= -15) ext.accentAmber else Color(0xFF10B981)).readableOnSurface(ext.isDark),
+                                color = (if (!canJudgeRainAnomaly) ext.textSecondary else if (rainDeltaPct >= 15) ext.accentCyan else if (rainDeltaPct <= -15) ext.accentAmber else Color(0xFF10B981)).readableOnSurface(ext.isDark),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -496,18 +504,18 @@ fun ClimateArchiveCard(
                             val sunExpInt = expectedSunToDate.roundToInt()
                             val sunNormInt = safeSunNorm.roundToInt()
                             val sunSummary = if (archive.hasLocalNormals && safeSunNorm > 0.0) {
-                                if (hasProratedWindow && observedDays < totalDays) {
+                                if (hasSunProratedWindow && observedSunDays < totalDays) {
                                     if (isSingleYearEra5Ref) {
                                         term(
-                                            "Soleil ${observedDays}j : $sunAccInt h (att. ~$sunExpInt h • an dernier)",
-                                            "Sun ${observedDays}d: $sunAccInt h (exp. ~$sunExpInt h • last yr)",
-                                            "Soleil ${observedDays}j : $sunAccInt h (att. ~$sunExpInt h • réf. N-1)",
-                                            "Sun ${observedDays}d: $sunAccInt h (exp. ~$sunExpInt h • prev. yr)"
+                                            "Soleil ${observedSunDays}j : $sunAccInt h (att. ~$sunExpInt h • an dernier)",
+                                            "Sun ${observedSunDays}d: $sunAccInt h (exp. ~$sunExpInt h • last yr)",
+                                            "Soleil ${observedSunDays}j : $sunAccInt h (att. ~$sunExpInt h • réf. N-1)",
+                                            "Sun ${observedSunDays}d: $sunAccInt h (exp. ~$sunExpInt h • prev. yr)"
                                         )
                                     } else {
                                         tr(
-                                            "Soleil ${observedDays}j : $sunAccInt h (att. ~$sunExpInt / $sunNormInt h)",
-                                            "Sun ${observedDays}d: $sunAccInt h (exp. ~$sunExpInt / $sunNormInt h)"
+                                            "Soleil ${observedSunDays}j : $sunAccInt h (att. ~$sunExpInt / $sunNormInt h)",
+                                            "Sun ${observedSunDays}d: $sunAccInt h (exp. ~$sunExpInt / $sunNormInt h)"
                                         )
                                     }
                                 } else {
@@ -548,16 +556,17 @@ fun ClimateArchiveCard(
                         if (archive.hasLocalNormals && safeSunNorm > 0.0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (canJudgeMonthlyAnomaly) {
+                                text = if (canJudgeSunAnomaly) {
                                     "${sunSign}${sunDeltaPct}% • $sunQualif"
                                 } else {
-                                    tr("Début de mois (${observedDays}j)", "Early month (${observedDays}d)")
+                                    val displaySunDays = if (observedSunDays > 0) observedSunDays else observedDays
+                                    tr("Début de mois (${displaySunDays}j)", "Early month (${displaySunDays}d)")
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = (if (!canJudgeMonthlyAnomaly) ext.textSecondary else if (sunDeltaPct >= 12) ext.accentAmber else if (sunDeltaPct <= -12) ext.textSecondary else Color(0xFF10B981)).readableOnSurface(ext.isDark),
+                                color = (if (!canJudgeSunAnomaly) ext.textSecondary else if (sunDeltaPct >= 12) ext.accentAmber else if (sunDeltaPct <= -12) ext.textSecondary else Color(0xFF10B981)).readableOnSurface(ext.isDark),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis

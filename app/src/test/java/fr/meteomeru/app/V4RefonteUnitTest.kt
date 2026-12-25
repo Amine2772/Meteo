@@ -166,15 +166,15 @@ class V4RefonteUnitTest {
             nowMillis = juneSolsticeMillis
         )
         val scores = report.timeline.primeWindowScores
-        assertEquals("Expected contiguous 21h->05h (9 slots)", 9, scores.size)
-        val expectedOrder = listOf(21, 22, 23, 0, 1, 2, 3, 4, 5)
+        assertEquals("Expected contiguous solstice night 22h->05h (8 slots, pre-sunset 21h excluded)", 8, scores.size)
+        val expectedOrder = listOf(22, 23, 0, 1, 2, 3, 4, 5)
         assertEquals(expectedOrder, scores.map { it.hourOfDay })
 
-        val slot21 = scores.first { it.hourOfDay == 21 }
+        val slot22 = scores.first { it.hourOfDay == 22 }
         assertTrue(
-            "Daylight 21h in June must be heavily capped, got ${slot21.score}",
-            slot21.score <= 2.5
+            "Civil twilight 22h in June must be heavily capped, got ${slot22.score}",
+            slot22.score <= 2.5
         )
-        assertFalse("Daylight 21h in June must not be flagged best hour", slot21.isBestHour)
+        assertFalse("Civil twilight 22h in June must not be flagged best hour", slot22.isBestHour)
     }
 }

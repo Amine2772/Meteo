@@ -49,11 +49,14 @@ class AuditRemediationUnitTest {
         assertNotNull(
             AppUpdateChecker.sanitizeApkDownloadUrl("https://github.com/Amine2772/Meteo/releases/download/v3.9.2/MeteoMeru-v3.9.2.apk")
         )
-        assertNotNull(
+        assertNull(
             AppUpdateChecker.sanitizeApkDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset-123/Meteo.apk")
         )
-        assertNotNull(
+        assertNull(
             AppUpdateChecker.sanitizeApkDownloadUrl("https://release-assets.githubusercontent.com/assets/Meteo.apk")
+        )
+        assertNull(
+            AppUpdateChecker.sanitizeApkDownloadUrl("https://github.com/Amine2772/Meteo/releases/download/v3.9.2/MeteoMeru-v3.9.2.apk?token=evil")
         )
     }
 

@@ -261,7 +261,7 @@ fun RainRadarCard(
                     async {
                         sem.withPermit {
                             val bmp = RainViewerService.getCachedTile(url)
-                                ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
+                                ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque, noStore = city.isGps)
                             if (bmp != null) url to bmp else null
                         }
                     }
@@ -353,7 +353,7 @@ fun RainRadarCard(
                 radarUrls.map { url ->
                     async {
                         sem.withPermit {
-                            val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url)
+                            val bmp = RainViewerService.getCachedTile(url) ?: RainViewerService.loadTile(url, noStore = city.isGps)
                             if (bmp != null) url to bmp else null
                         }
                     }
@@ -476,7 +476,7 @@ fun RainRadarCard(
                         sem.withPermit {
                             val isOpaque = RainViewerService.isOpaqueSatelliteUrl(url)
                             val bmp = RainViewerService.getCachedTile(url)
-                                ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque)
+                                ?: RainViewerService.loadTile(url, isOpaqueBasemap = isOpaque, noStore = city.isGps)
                             if (bmp != null) url to bmp else null
                         }
                     }

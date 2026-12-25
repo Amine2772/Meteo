@@ -103,7 +103,8 @@ fun AstroNightSkyCard(
                 context = appContext,
                 latitude = city.latitude,
                 longitude = city.longitude,
-                persist = !city.isGps
+                persist = !city.isGps,
+                noStore = city.isGps
             )
         }
         atlasPending = false

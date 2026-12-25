@@ -246,6 +246,7 @@ class LifecycleAudioWorkerV47UnitTest {
         Dispatchers.setMain(testDispatcher)
         try {
             val sample = createTestSampleReport(WeatherSource.AROME_HD)
+            val comparisonEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
             val cancelledCount = AtomicInteger(0)
             val lyon = CityLocation(
                 id = "city_lyon_vm",
@@ -272,6 +273,7 @@ class LifecycleAudioWorkerV47UnitTest {
                     location: CityLocation,
                     source: WeatherSource
                 ): MeruWeatherReport {
+                    comparisonEntered.complete(Unit)
                     try {
                         awaitCancellation()
                     } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -285,17 +287,21 @@ class LifecycleAudioWorkerV47UnitTest {
             vm.registerCitiesForTest(listOf(lyon))
             testDispatcher.scheduler.runCurrent()
 
-            // Start comparison job which suspends until cancelled
+            // Start comparison job and wait deterministically until Dispatchers.IO enters getForecastComparisonReport
             vm.loadModelComparison(lyon)
-            testDispatcher.scheduler.advanceTimeBy(50L)
             testDispatcher.scheduler.runCurrent()
+            runBlocking {
+                withTimeout(2_000L) {
+                    comparisonEntered.await()
+                }
+            }
 
             // Trigger language change -> must cancel comparisonJob and other secondary jobs
             vm.onLanguageChanged(context)
+            testDispatcher.scheduler.runCurrent()
             runBlocking {
                 withTimeout(2_000L) {
                     while (cancelledCount.get() == 0) {
-                        testDispatcher.scheduler.advanceTimeBy(25L)
                         testDispatcher.scheduler.runCurrent()
                         delay(10L)
                     }
