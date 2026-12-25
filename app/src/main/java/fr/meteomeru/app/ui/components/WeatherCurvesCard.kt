@@ -277,21 +277,13 @@ fun WeatherCurvesCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // REPERES VISUELS / LEGENDE INTERACTIVE (Toucher un repère isole ou rétablit la vue combinée)
+            val isLargeFont = LocalDensity.current.fontScale >= 1.3f
             val humidityLabelColor = if (ext.isDark) HUMIDITY_COLOR else Color(0xFF0F766E)
             val rainLabelColor = if (ext.isDark) RAIN_BAR_COLOR else Color(0xFF1D4ED8)
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ext.subtleSurface)
-                    .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+            val legendChips: @Composable () -> Unit = {
                 // Repère Température
                 Row(
                     modifier = Modifier
@@ -300,7 +292,7 @@ fun WeatherCurvesCard(
                             PremiumHaptics.tick(view)
                             selectedMode = if (selectedMode == CurveMode.TEMPERATURE) CurveMode.COMBINED else CurveMode.TEMPERATURE
                         }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -311,12 +303,13 @@ fun WeatherCurvesCard(
                             .background(ext.accentAmber)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text(
+                    AutoResizedText(
                         text = tr("Température (${units.temperature.symbol})", "Temperature (${units.temperature.symbol})"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
                         ),
+                        minFontSize = 8.5.sp,
                         color = ext.accentAmber,
                         maxLines = 1,
                         softWrap = false
@@ -331,7 +324,7 @@ fun WeatherCurvesCard(
                             PremiumHaptics.tick(view)
                             selectedMode = if (selectedMode == CurveMode.HUMIDITY) CurveMode.COMBINED else CurveMode.HUMIDITY
                         }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -342,12 +335,13 @@ fun WeatherCurvesCard(
                             .background(humidityLabelColor)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text(
+                    AutoResizedText(
                         text = tr("Humidité (%)", "Humidity (%)"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
                         ),
+                        minFontSize = 8.5.sp,
                         color = humidityLabelColor,
                         maxLines = 1,
                         softWrap = false
@@ -362,7 +356,7 @@ fun WeatherCurvesCard(
                             PremiumHaptics.tick(view)
                             selectedMode = if (selectedMode == CurveMode.PRECIPITATION) CurveMode.COMBINED else CurveMode.PRECIPITATION
                         }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -372,20 +366,48 @@ fun WeatherCurvesCard(
                             .background(rainLabelColor)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text(
+                    AutoResizedText(
                         text = tr("Pluie (%)", "Rain (%)"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp
                         ),
+                        minFontSize = 8.5.sp,
                         color = rainLabelColor,
                         maxLines = 1,
                         softWrap = false
                     )
                 }
             }
+            if (isLargeFont) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ext.subtleSurface)
+                        .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    legendChips()
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ext.subtleSurface)
+                        .border(1.dp, ext.cardBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    legendChips()
+                }
+            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Mode Selector Tabs — Apple iOS 26 hold-and-drag Liquid Glass bar
             val modes = remember { CurveMode.entries }
@@ -399,7 +421,7 @@ fun WeatherCurvesCard(
                 innerCornerRadius = 11.dp,
                 trackPadding = 3.dp,
                 itemSpacing = 5.dp,
-                itemMinHeight = 38.dp,
+                itemMinHeight = 32.dp,
                 activeColorForIndex = { idx ->
                     when (modes.getOrNull(idx)) {
                         CurveMode.TEMPERATURE -> WeatherAmber
@@ -434,7 +456,7 @@ fun WeatherCurvesCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Interactive Scrubbing Tooltip Card (Haptic-synced, displays Temp, Humidity, Rain %/mm & Wind)
             val item = activeItem
@@ -463,9 +485,9 @@ fun WeatherCurvesCard(
                                 )
                             }
                         }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                         .testTag("curves_scrub_tooltip"),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -510,7 +532,7 @@ fun WeatherCurvesCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
                                     .clickable { selectedIndex = null }
                                     .testTag("curves_scrub_reset_button"),
@@ -518,7 +540,7 @@ fun WeatherCurvesCard(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(24.dp)
+                                        .size(22.dp)
                                         .clip(CircleShape)
                                         .background(ext.cardBackground),
                                     contentAlignment = Alignment.Center

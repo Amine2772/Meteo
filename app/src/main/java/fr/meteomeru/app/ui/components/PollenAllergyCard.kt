@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -92,6 +93,7 @@ fun PollenAllergyCard(
 
     val isEn = isEnglish()
     val isExpert = isExpertTerminology()
+    val isLargeFont = LocalDensity.current.fontScale >= 1.3f
     val assessment = remember(airQuality, current, hourly, city, hasActiveAlert, units, timezoneId, isEn, isExpert) {
         PollenHealthAnalyzer.analyze(
             airQuality = airQuality,
@@ -407,7 +409,7 @@ fun PollenAllergyCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = if (isLargeFont) 48.dp else 40.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .drawWithCache {
                         val cr = CornerRadius(14.dp.toPx(), 14.dp.toPx())
@@ -571,7 +573,7 @@ fun PollenAllergyCard(
                             )
                         }
                     }
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = if (isLargeFont) 48.dp else 40.dp)
                     .semantics {
                         role = Role.Button
                         stateDescription = tipsStateDesc

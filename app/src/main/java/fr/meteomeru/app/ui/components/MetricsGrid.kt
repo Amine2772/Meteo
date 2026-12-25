@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -268,7 +267,7 @@ fun MetricsPrecipHumidityRow(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        minFontSize = 10.sp,
+                        minFontSize = 8.5.sp,
                         color = if (nextHoursRainSum >= 0.1) rainAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .weight(1f, fill = false)
@@ -330,7 +329,7 @@ fun MetricsPrecipHumidityRow(
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        minFontSize = 10.sp,
+                        minFontSize = 7.5.sp,
                         color = rainBadgeColor,
                         maxLines = 1,
                         softWrap = false,
@@ -347,7 +346,7 @@ fun MetricsPrecipHumidityRow(
                         tr("Cumul 24h : $zeroFmt mm (act. $currentPrecipProb%)", "24h total: $zeroFmt mm (now $currentPrecipProb%)")
                     },
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                    minFontSize = 10.sp,
+                    minFontSize = 8.5.sp,
                     maxLines = 1,
                     softWrap = false,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -439,7 +438,7 @@ fun MetricsPrecipHumidityRow(
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        minFontSize = 10.sp,
+                        minFontSize = 7.5.sp,
                         color = pressureColor,
                         maxLines = 1,
                         softWrap = false,
@@ -476,7 +475,7 @@ fun MetricsPrecipHumidityRow(
                 AutoResizedText(
                     text = pressureText,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                    minFontSize = 10.sp,
+                    minFontSize = 8.5.sp,
                     maxLines = 1,
                     softWrap = false,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -585,7 +584,7 @@ fun MetricsDewVisibilityRow(
                             fontWeight = FontWeight.Bold,
                             fontSize = 8.5.sp
                         ),
-                        minFontSize = 10.sp,
+                        minFontSize = 7.5.sp,
                         maxLines = 1,
                         softWrap = false,
                         color = dewColor,
@@ -690,7 +689,7 @@ fun MetricsDewVisibilityRow(
                             fontWeight = FontWeight.Bold,
                             fontSize = 8.5.sp
                         ),
-                        minFontSize = 10.sp,
+                        minFontSize = 7.5.sp,
                         maxLines = 1,
                         softWrap = false,
                         color = visibilityColor,
@@ -882,7 +881,6 @@ private fun PollutantBadge(
     val badgeBorder = ext.divider
     Column(
         modifier = modifier
-            .heightIn(min = 44.dp)
             .drawWithCache {
                 val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
                 val strokeW = 0.8.dp.toPx()
@@ -908,7 +906,7 @@ private fun PollutantBadge(
         AutoResizedText(
             text = name,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-            minFontSize = 10.sp,
+            minFontSize = 8.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             softWrap = false
@@ -916,7 +914,7 @@ private fun PollutantBadge(
         AutoResizedText(
             text = value,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-            minFontSize = 10.sp,
+            minFontSize = 8.5.sp,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false
