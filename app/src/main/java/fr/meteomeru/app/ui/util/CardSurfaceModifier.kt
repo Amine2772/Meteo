@@ -50,7 +50,7 @@ fun Modifier.liquidGlassCard(
     backgroundColor: Color,
     borderColor: Color,
     isDark: Boolean,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = 22.dp,
     borderWidth: Dp = 1.dp,
     specularHighlightAlpha: Float = if (isDark) 0.24f else 0.72f,
     enableWeatherPhysics: Boolean = false

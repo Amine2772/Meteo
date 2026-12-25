@@ -166,7 +166,7 @@ fun <T> LiquidGlassSegmentedBar(
     innerCornerRadius: Dp = 11.dp,
     trackPadding: Dp = 3.dp,
     itemSpacing: Dp = 4.dp,
-    itemMinHeight: Dp = 36.dp,
+    itemMinHeight: Dp = 44.dp,
     accentColor: Color = LocalExtendedColors.current.accentCyan,
     activeColorForIndex: ((Int) -> Color)? = null,
     drawOuterTrack: Boolean = true,
@@ -228,7 +228,7 @@ fun <T> LiquidGlassSegmentedBar(
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val isLargeFont = density.fontScale >= 1.3f
-    val effectiveItemMinHeight = if (isLargeFont) itemMinHeight.coerceAtLeast(42.dp) else itemMinHeight
+    val effectiveItemMinHeight = if (isLargeFont) itemMinHeight.coerceAtLeast(48.dp) else itemMinHeight
     val padPx = with(density) { trackPadding.toPx() }
     val gapPx = with(density) { itemSpacing.toPx() }
 

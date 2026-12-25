@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +57,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,7 +70,9 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.readableOnSurface
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
@@ -325,26 +331,33 @@ fun WeatherHeroCard(
                     if (timeTravelLabel != null && onExitTimeTravel != null) {
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(ext.accentCyan.copy(alpha = 0.24f))
-                                .border(1.2.dp, ext.accentCyan.copy(alpha = 0.80f), RoundedCornerShape(12.dp))
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onExitTimeTravel()
                                 }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                                .testTag("hero_time_travel_badge")
+                                .testTag("hero_time_travel_badge"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "⏱ $timeTravelLabel • ↺",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp
-                                ),
-                                color = ext.accentCyan,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ext.accentCyan.copy(alpha = 0.24f))
+                                    .border(1.2.dp, ext.accentCyan.copy(alpha = 0.80f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "⏱ $timeTravelLabel • ↺",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp
+                                    ),
+                                    color = ext.accentCyan,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     } else {
                         Box(
@@ -467,13 +480,20 @@ fun WeatherHeroCard(
                     Spacer(modifier = Modifier.width(8.dp))
 
                     // Modern High-Fidelity 2.5D Weather Icon with static cached halo
+                    val heroIconDesc = tr(
+                        "Icône météo : $weatherDesc. Toucher pour un message surprise",
+                        "Weather icon: $weatherDesc. Tap for a surprise message"
+                    )
                     Box(
                         modifier = Modifier
                             .size(heroIconBoxSize)
                             .clip(CircleShape)
                             .background(iconHaloBrush)
                             .border(1.dp, ext.cardBorder, CircleShape)
-                            .bounceClick(pressedScale = 0.94f) {
+                            .semantics {
+                                contentDescription = heroIconDesc
+                            }
+                            .bounceClick(pressedScale = 0.94f, role = Role.Button) {
                                 val cName = city.localizedDisplayName()
                                 eggMessageText = when {
                                     city.id.contains("atlantide") -> AppStrings.tr("🧜‍♂️ Easter Egg : Atlantide retrouvée sous les flots ! Pression sous-marine stable 🌊", "🧜‍♂️ Easter Egg: Atlantis found beneath the waves! Subsea pressure steady 🌊")
@@ -541,8 +561,9 @@ fun WeatherHeroCard(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 // Micro-climat : Détecteur d'Inversion Thermique & Brouillard de Vallée (Vallée de l'Esches ~100m vs Plateau ~200m)
-                val inversionInfo = remember(current, city, units, isEn) {
-                    computeThermalInversionTelemetry(current, emptyList(), city, units)
+                val isExpert = isExpertTerminology()
+                val inversionInfo = remember(current, city, units, isEn, isExpert) {
+                    computeThermalInversionTelemetry(current, emptyList(), city, units, isExpert = isExpert)
                 }
                 if (inversionInfo.isInversionActive) {
                     Column(
@@ -602,7 +623,12 @@ fun WeatherHeroCard(
                                             "${WeatherFormatters.formatTemperatureDelta(inversionInfo.deltaTempC.coerceAtLeast(0.0), units.temperature)} ridge"
                                         )
                                     } else {
-                                        tr("Inversion radiative", "Radiative inversion")
+                                        term(
+                                            simpleFr = "Air froid en vallée",
+                                            simpleEn = "Cold air in valley",
+                                            expertFr = "Inversion radiative",
+                                            expertEn = "Radiative inversion"
+                                        )
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 9.5.sp,
@@ -737,10 +763,11 @@ fun WeatherHeroCard(
 
                     Row(
                         modifier = Modifier
+                            .heightIn(min = if (onRefresh != null) 48.dp else 0.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .then(
                                 if (onRefresh != null) {
-                                    Modifier.bounceClick(pressedScale = 0.94f) {
+                                    Modifier.bounceClick(pressedScale = 0.94f, role = Role.Button) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onRefresh()
                                     }

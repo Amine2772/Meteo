@@ -413,7 +413,7 @@ fun WeatherAtmosphere3DView(
     // Primitive holders for zero-alloc audio-synced lightning boost
     val audioThunderTriggerSec = remember { FloatArray(1) { -10f } }
     val audioThunderOriginFrac = remember { FloatArray(1) { 0.5f } }
-    val audioThunderVariant = remember { IntArray(1) { 0 } }
+    val audioThunderVariant = remember { IntArray(1) }
 
     LaunchedEffect(scene, isPaused, isLifecycleStarted, isMotionAllowed) {
         if (scene != WeatherAtmosphereScene.THUNDERSTORM_3D || isPaused || !isLifecycleStarted || !isMotionAllowed) {

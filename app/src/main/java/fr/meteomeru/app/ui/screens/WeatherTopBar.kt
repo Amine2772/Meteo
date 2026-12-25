@@ -59,9 +59,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -71,10 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.ui.components.AppBrandLogoBadge
@@ -91,7 +90,6 @@ import fr.meteomeru.app.util.WeatherAmbianceType
 import fr.meteomeru.app.util.WeatherIconType
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
-import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,11 +136,13 @@ internal fun WeatherTopAppBar(
         }
     }
     val isEn = isEnglish()
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val screenWidthDp = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.width.toDp().value.toInt()
+    }
     val actionBtnWidth = when {
-        screenWidthDp >= 400 -> 44.dp
-        screenWidthDp >= 360 -> 42.dp
-        else -> 38.dp
+        screenWidthDp >= 400 -> 48.dp
+        screenWidthDp >= 360 -> 48.dp
+        else -> 44.dp
     }
     val activeConditionText = remember(displayReport?.current?.weatherCode, displayReport?.current?.isDay, isEn) {
         displayReport?.current?.let { WeatherFormatters.getWeatherDescription(it.weatherCode, it.isDay) }.orEmpty()
@@ -170,7 +170,7 @@ internal fun WeatherTopAppBar(
                             .semantics {
                                 contentDescription = logoSettingsDesc
                             }
-                            .bounceClick(pressedScale = 0.88f, onClick = onLogoTap)
+                            .bounceClick(pressedScale = 0.88f, role = Role.Button, onClick = onLogoTap)
                     )
                     Spacer(modifier = Modifier.width(9.dp))
                     val manageCitiesTitleDesc = tr(
@@ -331,31 +331,23 @@ internal fun WeatherTopAppBar(
                             }
                             if (isSoundEnabled) {
                                 val soundAnimAllowed = rememberAreAnimationsAllowed() && effects3DEnabled
-                                val lifecycleOwner = LocalLifecycleOwner.current
-                                val pulseState = remember { mutableFloatStateOf(1f) }
-                                LaunchedEffect(isSoundEnabled, soundAnimAllowed, lifecycleOwner) {
+                                val pulseScale = remember { androidx.compose.animation.core.Animatable(1f) }
+                                LaunchedEffect(isSoundEnabled, soundAnimAllowed) {
                                     if (!soundAnimAllowed) {
-                                        pulseState.floatValue = 1f
+                                        pulseScale.snapTo(1f)
                                         return@LaunchedEffect
                                     }
-                                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                                        var phaseRad = 0f
-                                        while (true) {
-                                            pulseState.floatValue = 1f + 0.22f * kotlin.math.sin(phaseRad)
-                                            phaseRad = (phaseRad + 0.314f) % (2f * Math.PI.toFloat())
-                                            delay(60L)
-                                        }
-                                    }
+                                    pulseScale.snapTo(1.45f)
+                                    pulseScale.animateTo(1f, animationSpec = IosMotion.LiquidMorphSpring)
                                 }
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .size(5.dp)
                                         .graphicsLayer {
-                                            val s = pulseState.floatValue
+                                            val s = pulseScale.value
                                             scaleX = s
                                             scaleY = s
-                                            alpha = (0.65f + (s - 0.78f) * 0.8f).coerceIn(0.6f, 1f)
                                         }
                                         .clip(CircleShape)
                                         .background(Color(0xFF10B981))

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -176,7 +177,7 @@ fun MyApplicationTheme(
 
     // Keep global AppStrings synchronized with the provided Compose theme language
     // so non-composable helpers/formatters and previews always match tr(...) output.
-    AppStrings.currentLanguage = language
+    SideEffect { AppStrings.currentLanguage = language }
 
     CompositionLocalProvider(
         LocalExtendedColors provides extendedColors,

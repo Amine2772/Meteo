@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -101,7 +102,6 @@ internal fun QuickJumpAnchorBar(
     var liveDragFrac by remember { mutableFloatStateOf(activeSection.toFloat()) }
     var dragVelocity by remember { mutableFloatStateOf(0f) }
     var scrubHoveredIdx by remember { mutableIntStateOf(activeSection) }
-    val scrubPos = remember { Animatable(activeSection.toFloat()) }
     val scrubLift = remember { Animatable(0f) }
 
     val animatedSectionPos = animateFloatAsState(
@@ -119,6 +119,7 @@ internal fun QuickJumpAnchorBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .selectableGroup()
             .onSizeChanged { barSize = it }
             .liquidGlassOpticalLens(
                 lensRect = {
@@ -179,10 +180,8 @@ internal fun QuickJumpAnchorBar(
                             scrubHoveredIdx = downSlot
                             if (animationsAllowed) {
                                 launch { scrubLift.animateTo(1f, IosMotion.PressInSpring) }
-                                launch { scrubPos.animateTo(downSlot.toFloat(), IosMotion.LiquidMorphSpring) }
                             } else {
                                 scrubLift.snapTo(1f)
-                                scrubPos.snapTo(downSlot.toFloat())
                             }
                             PremiumHaptics.crystallineTick(view)
                         }
@@ -264,14 +263,6 @@ internal fun QuickJumpAnchorBar(
                             PremiumHaptics.magneticSnap(view)
                             latestOnSelectSection(targetSlot)
                             isScrubbing = false
-                            scope.launch {
-                                if (engagedScrub) scrubPos.snapTo(liveDragFrac)
-                                if (animationsAllowed) {
-                                    scrubPos.animateTo(targetSlot.toFloat(), IosMotion.LiquidMorphSpring)
-                                } else {
-                                    scrubPos.snapTo(targetSlot.toFloat())
-                                }
-                            }
                             if (animationsAllowed) {
                                 scope.launch { scrubLift.animateTo(0f, IosMotion.PressReleaseSpring) }
                             } else {
@@ -466,7 +457,7 @@ internal fun QuickJumpAnchorBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = if (isLargeFont) 48.dp else 42.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(50))
                     .semantics {
                         role = androidx.compose.ui.semantics.Role.Tab

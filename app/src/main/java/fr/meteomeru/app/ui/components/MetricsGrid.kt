@@ -41,6 +41,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -223,270 +224,266 @@ fun MetricsPrecipHumidityRow(
     }
     val (pressureTrendLabel, pressureRegimeLabel, pressureColor) = barometricTrend
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Max),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    StackableMetricRow(
+        modifier = modifier,
+        stacked = LocalDensity.current.fontScale >= 1.3f
     ) {
-            // Precise Precipitation & Road Condition Card
-            MetricCard(
-                title = tr("Précipitations", "Precipitation"),
-                icon = Icons.Rounded.WaterDrop,
-                accentColor = rainAccent,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .testTag("precipitation_metric_card")
+        // Precise Precipitation & Road Condition Card
+        MetricCard(
+            title = tr("Précipitations", "Precipitation"),
+            icon = Icons.Rounded.WaterDrop,
+            accentColor = rainAccent,
+            modifier = Modifier
+                .cell()
+                .testTag("precipitation_metric_card")
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        AutoResizedText(
-                            text = "$max24hPrecipProb%",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 25.sp
-                            ),
-                            minFontSize = 18.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        AutoResizedText(
-                            text = if (nextHoursRainSum >= 0.1) {
-                                "• ${String.format(AppStrings.locale, "%.1f", nextHoursRainSum)} mm"
-                            } else if (currentPrecipProb > 0 && currentPrecipProb != max24hPrecipProb) {
-                                tr("actuel $currentPrecipProb%", "now $currentPrecipProb%")
-                            } else {
-                                tr("max 24h", "24h peak")
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            minFontSize = 8.5.sp,
-                            color = if (nextHoursRainSum >= 0.1) rainAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .padding(bottom = 3.dp)
-                        )
-                    }
-
-                    // Draw-phase spring progress bar (0 recompositions during city/model switches!)
-                    val animatedPrecipFraction = animateFloatAsState(
-                        targetValue = (max24hPrecipProb / 100f).coerceIn(0f, 1f),
-                        animationSpec = IosMotion.FluidFloatSpring,
-                        label = "precip_bar_fraction"
+                    AutoResizedText(
+                        text = "$max24hPrecipProb%",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 25.sp
+                        ),
+                        minFontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    val trackColor = ext.divider
-                    val precipBarColor = ext.accentCyan
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .drawWithCache {
-                                val corner = CornerRadius(size.height / 2f, size.height / 2f)
-                                onDrawBehind {
-                                    drawRoundRect(
-                                        color = trackColor,
-                                        size = size,
-                                        cornerRadius = corner
-                                    )
-                                    val fillW = size.width * animatedPrecipFraction.value
-                                    if (fillW > 0.5f) {
-                                        drawRoundRect(
-                                            color = precipBarColor,
-                                            size = Size(fillW, size.height),
-                                            cornerRadius = corner
-                                        )
-                                    }
-                                }
-                            }
-                    )
-
-                    // Rain-focused intensity & accumulation badge (never duplicates bike card)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(rainBadgeColor.copy(alpha = 0.15f))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WaterDrop,
-                            contentDescription = null,
-                            tint = rainBadgeColor,
-                            modifier = Modifier.size(10.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        AutoResizedText(
-                            text = rainBadgeLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            minFontSize = 7.sp,
-                            color = rainBadgeColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
+                    Spacer(modifier = Modifier.width(4.dp))
                     AutoResizedText(
                         text = if (nextHoursRainSum >= 0.1) {
-                            val rainFmt = String.format(AppStrings.locale, "%.1f", nextHoursRainSum)
-                            tr("Cumul 24h : $rainFmt mm (act. $currentPrecipProb%)", "24h total: $rainFmt mm (now $currentPrecipProb%)")
+                            "• ${String.format(AppStrings.locale, "%.1f", nextHoursRainSum)} mm"
+                        } else if (currentPrecipProb > 0 && currentPrecipProb != max24hPrecipProb) {
+                            tr("actuel $currentPrecipProb%", "now $currentPrecipProb%")
                         } else {
-                            val zeroFmt = String.format(AppStrings.locale, "%.1f", 0.0)
-                            tr("Cumul 24h : $zeroFmt mm (act. $currentPrecipProb%)", "24h total: $zeroFmt mm (now $currentPrecipProb%)")
+                            tr("max 24h", "24h peak")
                         },
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                        minFontSize = 8.5.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        minFontSize = 10.sp,
+                        color = if (nextHoursRainSum >= 0.1) rainAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(bottom = 3.dp)
                     )
                 }
-            }
 
-            // Humidity & 3-Hour Barometric Pressure Trend Card
-            MetricCard(
-                title = tr("Humidité", "Humidity"),
-                icon = Icons.Rounded.Opacity,
-                accentColor = humidityAccent,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .testTag("humidity_metric_card")
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        AutoResizedText(
-                            text = "${current.humidity}%",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 25.sp
-                            ),
-                            minFontSize = 18.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        AutoResizedText(
-                            text = tr("relative", "relative"),
-                            style = MaterialTheme.typography.labelSmall,
-                            minFontSize = 8.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .padding(bottom = 3.dp)
-                        )
-                    }
-
-                    // Draw-phase spring progress bar (0 recompositions during city/model switches!)
-                    val animatedHumFraction = animateFloatAsState(
-                        targetValue = (current.humidity / 100f).coerceIn(0f, 1f),
-                        animationSpec = IosMotion.FluidFloatSpring,
-                        label = "humidity_bar_fraction"
-                    )
-                    val humTrackColor = ext.divider
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .drawWithCache {
-                                val corner = CornerRadius(size.height / 2f, size.height / 2f)
-                                onDrawBehind {
+                // Draw-phase spring progress bar (0 recompositions during city/model switches!)
+                val animatedPrecipFraction = animateFloatAsState(
+                    targetValue = (max24hPrecipProb / 100f).coerceIn(0f, 1f),
+                    animationSpec = IosMotion.FluidFloatSpring,
+                    label = "precip_bar_fraction"
+                )
+                val trackColor = ext.divider
+                val precipBarColor = ext.accentCyan
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .drawWithCache {
+                            val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                            onDrawBehind {
+                                drawRoundRect(
+                                    color = trackColor,
+                                    size = size,
+                                    cornerRadius = corner
+                                )
+                                val fillW = size.width * animatedPrecipFraction.value
+                                if (fillW > 0.5f) {
                                     drawRoundRect(
-                                        color = humTrackColor,
-                                        size = size,
+                                        color = precipBarColor,
+                                        size = Size(fillW, size.height),
                                         cornerRadius = corner
                                     )
-                                    val fillW = size.width * animatedHumFraction.value
-                                    if (fillW > 0.5f) {
-                                        drawRoundRect(
-                                            color = humidityAccent,
-                                            size = Size(fillW, size.height),
-                                            cornerRadius = corner
-                                        )
-                                    }
-                                }
-                            }
-                    )
-
-                    // 3h Barometric Trend Pill (e.g. ↘ -3 hPa/3h • Dépression)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(pressureColor.copy(alpha = 0.15f))
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                    ) {
-                        AutoResizedText(
-                            text = "$pressureTrendLabel • $pressureRegimeLabel",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            minFontSize = 7.sp,
-                            color = pressureColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    val pressureText = buildString {
-                        if (isExpert) {
-                            append(tr("Pression QNH : ", "QNH Pressure: "))
-                            append(WeatherFormatters.formatPressure(current.surfacePressure, units.pressure))
-                            if (current.stationElevationM >= 150 && kotlin.math.abs(current.surfacePressure - current.stationSurfacePressureHpa) >= 5.0) {
-                                append(tr(" (st. ", " (stn. "))
-                                append(WeatherFormatters.formatPressure(current.stationSurfacePressureHpa, units.pressure))
-                                append(")")
-                            }
-                            if (isLocalGpsCity) {
-                                localBaro?.let { sensor ->
-                                    append(tr(" • Capteur (station) ", " • Sensor (station) "))
-                                    append(WeatherFormatters.formatPressure(sensor.pressureHpa, units.pressure))
-                                }
-                            }
-                        } else {
-                            append(tr("Pression : ", "Pressure: "))
-                            append(WeatherFormatters.formatPressure(current.surfacePressure, units.pressure))
-                            if (isLocalGpsCity) {
-                                localBaro?.let { sensor ->
-                                    append(tr(" • Capteur ", " • Sensor "))
-                                    append(WeatherFormatters.formatPressure(sensor.pressureHpa, units.pressure))
                                 }
                             }
                         }
-                    }
+                )
+
+                // Rain-focused intensity & accumulation badge (never duplicates bike card)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(rainBadgeColor.copy(alpha = 0.15f))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WaterDrop,
+                        contentDescription = null,
+                        tint = rainBadgeColor,
+                        modifier = Modifier.size(10.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
                     AutoResizedText(
-                        text = pressureText,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                        minFontSize = 8.5.sp,
+                        text = rainBadgeLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        minFontSize = 10.sp,
+                        color = rainBadgeColor,
                         maxLines = 1,
                         softWrap = false,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        modifier = Modifier.weight(1f)
                     )
                 }
+
+                AutoResizedText(
+                    text = if (nextHoursRainSum >= 0.1) {
+                        val rainFmt = String.format(AppStrings.locale, "%.1f", nextHoursRainSum)
+                        tr("Cumul 24h : $rainFmt mm (act. $currentPrecipProb%)", "24h total: $rainFmt mm (now $currentPrecipProb%)")
+                    } else {
+                        val zeroFmt = String.format(AppStrings.locale, "%.1f", 0.0)
+                        tr("Cumul 24h : $zeroFmt mm (act. $currentPrecipProb%)", "24h total: $zeroFmt mm (now $currentPrecipProb%)")
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                    minFontSize = 10.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
+
+        // Humidity & 3-Hour Barometric Pressure Trend Card
+        MetricCard(
+            title = tr("Humidité", "Humidity"),
+            icon = Icons.Rounded.Opacity,
+            accentColor = humidityAccent,
+            modifier = Modifier
+                .cell()
+                .testTag("humidity_metric_card")
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AutoResizedText(
+                        text = "${current.humidity}%",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 25.sp
+                        ),
+                        minFontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    AutoResizedText(
+                        text = tr("relative", "relative"),
+                        style = MaterialTheme.typography.labelSmall,
+                        minFontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(bottom = 3.dp)
+                    )
+                }
+
+                // Draw-phase spring progress bar (0 recompositions during city/model switches!)
+                val animatedHumFraction = animateFloatAsState(
+                    targetValue = (current.humidity / 100f).coerceIn(0f, 1f),
+                    animationSpec = IosMotion.FluidFloatSpring,
+                    label = "humidity_bar_fraction"
+                )
+                val humTrackColor = ext.divider
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .drawWithCache {
+                            val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                            onDrawBehind {
+                                drawRoundRect(
+                                    color = humTrackColor,
+                                    size = size,
+                                    cornerRadius = corner
+                                )
+                                val fillW = size.width * animatedHumFraction.value
+                                if (fillW > 0.5f) {
+                                    drawRoundRect(
+                                        color = humidityAccent,
+                                        size = Size(fillW, size.height),
+                                        cornerRadius = corner
+                                    )
+                                }
+                            }
+                        }
+                )
+
+                // 3h Barometric Trend Pill (e.g. ↘ -3 hPa/3h • Dépression)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(pressureColor.copy(alpha = 0.15f))
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                    AutoResizedText(
+                        text = "$pressureTrendLabel • $pressureRegimeLabel",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        minFontSize = 10.sp,
+                        color = pressureColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                val pressureText = buildString {
+                    if (isExpert) {
+                        append(tr("Pression QNH : ", "QNH Pressure: "))
+                        append(WeatherFormatters.formatPressure(current.surfacePressure, units.pressure))
+                        if (current.stationElevationM >= 150 && kotlin.math.abs(current.surfacePressure - current.stationSurfacePressureHpa) >= 5.0) {
+                            append(tr(" (st. ", " (stn. "))
+                            append(WeatherFormatters.formatPressure(current.stationSurfacePressureHpa, units.pressure))
+                            append(")")
+                        }
+                        if (isLocalGpsCity) {
+                            localBaro?.let { sensor ->
+                                append(tr(" • Capteur (station) ", " • Sensor (station) "))
+                                append(WeatherFormatters.formatPressure(sensor.pressureHpa, units.pressure))
+                            }
+                        }
+                    } else {
+                        append(tr("Pression : ", "Pressure: "))
+                        append(WeatherFormatters.formatPressure(current.surfacePressure, units.pressure))
+                        if (isLocalGpsCity) {
+                            localBaro?.let { sensor ->
+                                append(tr(" • Capteur ", " • Sensor "))
+                                append(WeatherFormatters.formatPressure(sensor.pressureHpa, units.pressure))
+                            }
+                        }
+                    }
+                }
+                AutoResizedText(
+                    text = pressureText,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                    minFontSize = 10.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -498,11 +495,9 @@ fun MetricsDewVisibilityRow(
 ) {
     val ext = LocalExtendedColors.current
     val isEn = isEnglish()
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Max),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    StackableMetricRow(
+        modifier = modifier,
+        stacked = LocalDensity.current.fontScale >= 1.3f
     ) {
         val dewStats = remember(hourly, current.temperature, current.dewPoint, ext.isDark, isEn) {
             val diff = (current.temperature - current.dewPoint).coerceAtLeast(0.0)
@@ -537,191 +532,189 @@ fun MetricsDewVisibilityRow(
         val dewColor = dewStats.color
         val dewSubtitle = dewStats.subtitle
 
-            MetricCard(
-                title = term("Buée & Givre", "Mist & Frost", "Point de rosée", "Dew Point"),
-                icon = Icons.Rounded.DeviceThermostat,
-                accentColor = dewColor,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .testTag("dew_point_metric_card")
+        MetricCard(
+            title = term("Buée & Givre", "Mist & Frost", "Point de rosée", "Dew Point"),
+            icon = Icons.Rounded.DeviceThermostat,
+            accentColor = dewColor,
+            modifier = Modifier
+                .cell()
+                .testTag("dew_point_metric_card")
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                val units = LocalWeatherUnits.current
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    val units = LocalWeatherUnits.current
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        AutoResizedText(
-                            text = WeatherFormatters.formatTemperature(current.dewPoint, units.temperature, showUnitSymbol = false, decimals = 1),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 25.sp
-                            ),
-                            minFontSize = 18.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        val spreadSign = if (dewPointDifference >= 0.05) "-" else ""
-                        AutoResizedText(
-                            text = term("marge : $spreadSign", "margin: $spreadSign", "écart : $spreadSign", "spread: $spreadSign") + WeatherFormatters.formatTemperatureDelta(dewPointDifference, units.temperature, decimals = 1, includeSign = false),
-                            style = MaterialTheme.typography.labelSmall,
-                            minFontSize = 8.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .padding(bottom = 3.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(dewColor.copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                    ) {
-                        AutoResizedText(
-                            text = dewStatusText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 8.5.sp
-                            ),
-                            minFontSize = 7.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = dewColor,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    Text(
-                        text = dewSubtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 10.sp,
-                            lineHeight = 13.sp
+                    AutoResizedText(
+                        text = WeatherFormatters.formatTemperature(current.dewPoint, units.temperature, showUnitSymbol = false, decimals = 1),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 25.sp
                         ),
-                        maxLines = 2,
-                        softWrap = true,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        minFontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    val spreadSign = if (dewPointDifference >= 0.05) "-" else ""
+                    AutoResizedText(
+                        text = term("marge : $spreadSign", "margin: $spreadSign", "écart : $spreadSign", "spread: $spreadSign") + WeatherFormatters.formatTemperatureDelta(dewPointDifference, units.temperature, decimals = 1, includeSign = false),
+                        style = MaterialTheme.typography.labelSmall,
+                        minFontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(bottom = 3.dp)
                     )
                 }
-            }
 
-            // Visibilité horizontale mémorisée par clés simples (sans DerivedSnapshotState inutile)
-            val visibilityStats = remember(current.visibilityMeters, current.isVisibilityAvailable, ext.isDark, isEn) {
-                if (!current.isVisibilityAvailable) {
-                    Triple(
-                        AppStrings.tr("N/D", "N/A"),
-                        AppStrings.tr("Donnée indisponible", "Data unavailable"),
-                        if (ext.isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
-                    )
-                } else {
-                    val visKm = current.visibilityMeters / 1000.0
-                    val display = if (visKm >= 1.0) {
-                        "${String.format(AppStrings.locale, "%.1f", visKm)} km"
-                    } else {
-                        "${current.visibilityMeters.toInt()} m"
-                    }
-                    val status = when {
-                        visKm >= 10.0 -> AppStrings.tr("Excellente (Dégagée)", "Excellent (Clear)")
-                        visKm >= 5.0 -> AppStrings.tr("Bonne", "Good")
-                        visKm >= 1.0 -> AppStrings.tr("Moyenne (Brume)", "Moderate (Haze)")
-                        else -> AppStrings.tr("Faible (Brouillard)", "Poor (Fog)")
-                    }
-                    val color = when {
-                        visKm >= 10.0 -> ext.accentCyan
-                        visKm >= 5.0 -> if (ext.isDark) Color(0xFF34D399) else Color(0xFF059669)
-                        visKm >= 1.0 -> if (ext.isDark) Color(0xFFFBBF24) else ext.accentAmber
-                        else -> if (ext.isDark) Color(0xFFF87171) else Color(0xFFDC2626)
-                    }
-                    Triple(display, status, color)
-                }
-            }
-            val (visibilityDisplay, visibilityStatus, visibilityColor) = visibilityStats
-
-            MetricCard(
-                title = tr("Visibilité", "Visibility"),
-                icon = Icons.Rounded.Visibility,
-                accentColor = visibilityColor,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .testTag("visibility_metric_card")
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(dewColor.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        AutoResizedText(
-                            text = visibilityDisplay,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 25.sp
-                            ),
-                            minFontSize = 18.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        AutoResizedText(
-                            text = tr("horizontale", "horizontal"),
-                            style = MaterialTheme.typography.labelSmall,
-                            minFontSize = 8.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .padding(bottom = 3.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(visibilityColor.copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                    ) {
-                        AutoResizedText(
-                            text = visibilityStatus,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 8.5.sp
-                            ),
-                            minFontSize = 7.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = visibilityColor,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    Text(
-                        text = if (current.isVisibilityAvailable) {
-                            tr("Clarté de la ligne d'horizon", "Horizon clarity")
-                        } else {
-                            tr("Capteur de visibilité non publié par ce modèle", "Visibility not reported by this model")
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 10.sp,
-                            lineHeight = 13.sp
+                    AutoResizedText(
+                        text = dewStatusText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.5.sp
                         ),
-                        maxLines = 2,
-                        softWrap = true,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        minFontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        color = dewColor,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
+
+                Text(
+                    text = dewSubtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp
+                    ),
+                    maxLines = 2,
+                    softWrap = true,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
+
+        // Visibilité horizontale mémorisée par clés simples (sans DerivedSnapshotState inutile)
+        val visibilityStats = remember(current.visibilityMeters, current.isVisibilityAvailable, ext.isDark, isEn) {
+            if (!current.isVisibilityAvailable) {
+                Triple(
+                    AppStrings.tr("N/D", "N/A"),
+                    AppStrings.tr("Donnée indisponible", "Data unavailable"),
+                    if (ext.isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+                )
+            } else {
+                val visKm = current.visibilityMeters / 1000.0
+                val display = if (visKm >= 1.0) {
+                    "${String.format(AppStrings.locale, "%.1f", visKm)} km"
+                } else {
+                    "${current.visibilityMeters.toInt()} m"
+                }
+                val status = when {
+                    visKm >= 10.0 -> AppStrings.tr("Excellente (Dégagée)", "Excellent (Clear)")
+                    visKm >= 5.0 -> AppStrings.tr("Bonne", "Good")
+                    visKm >= 1.0 -> AppStrings.tr("Moyenne (Brume)", "Moderate (Haze)")
+                    else -> AppStrings.tr("Faible (Brouillard)", "Poor (Fog)")
+                }
+                val color = when {
+                    visKm >= 10.0 -> ext.accentCyan
+                    visKm >= 5.0 -> if (ext.isDark) Color(0xFF34D399) else Color(0xFF059669)
+                    visKm >= 1.0 -> if (ext.isDark) Color(0xFFFBBF24) else ext.accentAmber
+                    else -> if (ext.isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+                }
+                Triple(display, status, color)
+            }
+        }
+        val (visibilityDisplay, visibilityStatus, visibilityColor) = visibilityStats
+
+        MetricCard(
+            title = tr("Visibilité", "Visibility"),
+            icon = Icons.Rounded.Visibility,
+            accentColor = visibilityColor,
+            modifier = Modifier
+                .cell()
+                .testTag("visibility_metric_card")
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AutoResizedText(
+                        text = visibilityDisplay,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 25.sp
+                        ),
+                        minFontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    AutoResizedText(
+                        text = tr("horizontale", "horizontal"),
+                        style = MaterialTheme.typography.labelSmall,
+                        minFontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(bottom = 3.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(visibilityColor.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                    AutoResizedText(
+                        text = visibilityStatus,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.5.sp
+                        ),
+                        minFontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        color = visibilityColor,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Text(
+                    text = if (current.isVisibilityAvailable) {
+                        tr("Clarté de la ligne d'horizon", "Horizon clarity")
+                    } else {
+                        tr("Capteur de visibilité non publié par ce modèle", "Visibility not reported by this model")
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp
+                    ),
+                    maxLines = 2,
+                    softWrap = true,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -915,18 +908,61 @@ private fun PollutantBadge(
         AutoResizedText(
             text = name,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-            minFontSize = 7.5.sp,
+            minFontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             softWrap = false
         )
         AutoResizedText(
             text = value,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-            minFontSize = 7.5.sp,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            minFontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false
         )
+    }
+}
+
+private interface MetricRowCellScope {
+    fun Modifier.cell(): Modifier
+}
+
+private object StackedMetricRowCellScope : MetricRowCellScope {
+    override fun Modifier.cell(): Modifier = this.fillMaxWidth()
+}
+
+private class HorizontalMetricRowCellScope(
+    private val rowScope: androidx.compose.foundation.layout.RowScope
+) : MetricRowCellScope {
+    override fun Modifier.cell(): Modifier = with(rowScope) {
+        this@cell
+            .weight(1f)
+            .fillMaxHeight()
+    }
+}
+
+@Composable
+private fun StackableMetricRow(
+    stacked: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable MetricRowCellScope.() -> Unit
+) {
+    if (stacked) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            StackedMetricRowCellScope.content()
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            HorizontalMetricRowCellScope(this).content()
+        }
     }
 }

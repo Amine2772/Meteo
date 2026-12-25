@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -138,7 +140,7 @@ object TimeTravelWeatherHelper {
             visibilityMeters = slot.visibilityMeters ?: base.visibilityMeters,
             isDay = slot.isDay,
             timeFormatted = slot.timeFormatted,
-            dewPoint = slot.dewPoint ?: base.dewPoint
+            dewPoint = minOf(slot.dewPoint ?: base.dewPoint, slot.temperature)
         )
     }
 }
@@ -222,7 +224,9 @@ fun HourlyForecastRow(
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(8.dp))
             AutoResizedText(
@@ -444,7 +448,7 @@ private fun TimeTravelLiquidScrubber(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(48.dp)
                 .onSizeChanged { trackSize = it }
                 .liquidGlassOpticalLens(
                     lensRect = {
@@ -943,19 +947,26 @@ private fun HourlyDetailStrip(
             Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .size(26.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(ext.pillBackground)
                     .clickable(onClick = onClose)
                     .testTag("hourly_detail_close_button"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = tr("Fermer le détail horaire", "Close hourly detail"),
-                    tint = ext.textSecondary,
-                    modifier = Modifier.size(14.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(ext.pillBackground),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = tr("Fermer le détail horaire", "Close hourly detail"),
+                        tint = ext.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
 
@@ -1087,8 +1098,8 @@ private fun HourlyItemCard(
 
     Column(
         modifier = modifier
-            .width(cardWidth)
-            .height(142.dp)
+            .widthIn(min = cardWidth)
+            .heightIn(min = 142.dp)
             .clip(RoundedCornerShape(18.dp))
             .semantics {
                 role = Role.Button

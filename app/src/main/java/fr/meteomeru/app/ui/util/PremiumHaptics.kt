@@ -1,5 +1,6 @@
 package fr.meteomeru.app.ui.util
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -139,6 +140,9 @@ object PremiumHaptics {
         manager?.defaultVibrator?.takeIf { it.hasVibrator() }
     }.getOrNull()
 
+    // Every caller passes only validated VibrationEffect.Composition.PRIMITIVE_* constants, so the
+    // Lint WrongConstant check on the spread IntArray is a false positive.
+    @SuppressLint("WrongConstant")
     @RequiresApi(Build.VERSION_CODES.S)
     private fun tryVibratePrimitives(
         context: Context,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,6 +65,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -80,6 +83,7 @@ import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
@@ -168,6 +172,9 @@ fun WeatherCurvesCard(
     val units = LocalWeatherUnits.current
     val view = LocalView.current
     val density = LocalDensity.current
+    val isEn = isEnglish()
+    val isLargeFont = density.fontScale >= 1.3f
+    val animationsAllowed = rememberAreAnimationsAllowed()
     val latestOnInteractionChange by rememberUpdatedState(onInteractionActiveChange)
     // Take 25 points (H to H+24 inclusive) so the 7 X-axis ticks (0, 4, 8, 12, 16, 20, 24) have 100% regular 4-hour intervals
     val data24h = remember(hourly) {
@@ -240,24 +247,31 @@ fun WeatherCurvesCard(
     // Zero-Path-rebuild left-to-right sweep reveal when switching curve modes
     val curveRevealProgress = remember { Animatable(1f) }
     var hasRenderedInitialCurve by remember { mutableStateOf(false) }
-    LaunchedEffect(selectedMode) {
+    LaunchedEffect(selectedMode, animationsAllowed) {
         if (!hasRenderedInitialCurve) {
             hasRenderedInitialCurve = true
-        } else {
+        } else if (animationsAllowed) {
             curveRevealProgress.snapTo(0.12f)
             curveRevealProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
             )
+        } else {
+            curveRevealProgress.snapTo(1f)
         }
     }
 
     // Smooth spring-gliding scrubbing cursor index read strictly inside Layer 2's onDrawBehind
-    val animatedCursorIndex = animateFloatAsState(
-        targetValue = (selectedIndex ?: 0).toFloat(),
-        animationSpec = spring(dampingRatio = 0.88f, stiffness = 1400f),
-        label = "curve_cursor_glide"
-    )
+    val cursorTarget = (selectedIndex ?: 0).toFloat()
+    val animatedCursorIndex = if (animationsAllowed) {
+        animateFloatAsState(
+            targetValue = cursorTarget,
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = 1400f),
+            label = "curve_cursor_glide"
+        )
+    } else {
+        rememberUpdatedState(cursorTarget)
+    }
 
     val cardBg = ext.cardBackground
     val cardBorder = ext.cardBorder
@@ -343,12 +357,13 @@ fun WeatherCurvesCard(
                 // Repère Température
                 Row(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
                             PremiumHaptics.tick(view)
                             selectedMode = if (selectedMode == CurveMode.TEMPERATURE) CurveMode.COMBINED else CurveMode.TEMPERATURE
                         }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -374,12 +389,13 @@ fun WeatherCurvesCard(
                 // Repère Humidité (Turquoise distinct)
                 Row(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
                             PremiumHaptics.tick(view)
                             selectedMode = if (selectedMode == CurveMode.HUMIDITY) CurveMode.COMBINED else CurveMode.HUMIDITY
                         }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -405,12 +421,13 @@ fun WeatherCurvesCard(
                 // Repère Pluie (Histogramme bleu azur)
                 Row(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
                             PremiumHaptics.tick(view)
                             selectedMode = if (selectedMode == CurveMode.PRECIPITATION) CurveMode.COMBINED else CurveMode.PRECIPITATION
                         }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -558,7 +575,7 @@ fun WeatherCurvesCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
                                     .clickable { selectedIndex = null }
                                     .testTag("curves_scrub_reset_button"),
@@ -682,10 +699,19 @@ fun WeatherCurvesCard(
             // Layer 1 (Static cached curves & histogram) is completely decoupled from Layer 2 (Tactile scrubbing cursor overlay)
             // so dragging the finger across the 24h chart never invalidates or redraws the Bezier curves!
             val tempCurveColor = ext.accentAmber
+            val minTempFmt = WeatherFormatters.formatTemperature(minTemp, units.temperature)
+            val maxTempFmt = WeatherFormatters.formatTemperature(maxTemp, units.temperature)
+            val chartSummaryDesc = tr(
+                "Graphique 24 heures : température entre $minTempFmt et $maxTempFmt, humidité jusqu'à $maxHumidity %, pluie max $maxPrecipProb %.",
+                "24-hour chart: temperature from $minTempFmt to $maxTempFmt, humidity up to $maxHumidity%, max rain chance $maxPrecipProb%."
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(180.dp)
+                    .semantics {
+                        contentDescription = chartSummaryDesc
+                    }
                     .onSizeChanged { chartSize = it }
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
@@ -1121,9 +1147,10 @@ fun WeatherCurvesCard(
                     }
                 }
 
-                // Time labels (regular 4h intervals plus final point if < 25 points)
-                val xLabelIndices = remember(data24h.size) {
-                    (0 until data24h.size step 4).toMutableList().apply {
+                // Time labels (step 6 in EN or large font to prevent overlap, step 4 otherwise)
+                val xStep = if (isEn || isLargeFont) 6 else 4
+                val xLabelIndices = remember(data24h.size, xStep) {
+                    (0 until data24h.size step xStep).toMutableList().apply {
                         if (data24h.isNotEmpty() && lastOrNull() != data24h.lastIndex) {
                             add(data24h.lastIndex)
                         }
@@ -1140,7 +1167,9 @@ fun WeatherCurvesCard(
                         Text(
                             text = WeatherFormatters.formatLocalizedHour(data24h[idx].hourLabel),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

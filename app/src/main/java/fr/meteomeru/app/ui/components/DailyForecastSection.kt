@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,8 +44,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -248,6 +254,8 @@ private fun DailyItemRow(
     val trackBgColor = if (ext.isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFE2E8F0)
     val detailBgColor = ext.subtleSurface
     val detailBorderColor = ext.cardBorder
+    val rowStateDesc = if (isExpanded) tr("Déplié", "Expanded") else tr("Replié", "Collapsed")
+    val isLargeFont = LocalDensity.current.fontScale >= 1.3f
 
     Column(
         modifier = modifier
@@ -269,6 +277,10 @@ private fun DailyItemRow(
                 }
             }
             .clip(RoundedCornerShape(12.dp))
+            .semantics {
+                role = Role.Button
+                stateDescription = rowStateDesc
+            }
             .clickable(onClick = onToggleExpand)
             .padding(vertical = 9.dp, horizontal = 2.dp)
     ) {
@@ -276,8 +288,8 @@ private fun DailyItemRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Fixed width column (94.dp) guarantees "Aujourd'hui" and "Dimanche" are NEVER truncated when rain is 100%
-            Column(modifier = Modifier.width(94.dp)) {
+            // Minimum width column guarantees "Aujourd'hui" and "Dimanche" are NEVER truncated when rain is 100%
+            Column(modifier = Modifier.widthIn(min = if (isLargeFont) 76.dp else 94.dp)) {
                 Text(
                     text = if (isFirst) tr("Aujourd'hui", "Today") else forecast.dayOfWeek,
                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -841,7 +853,7 @@ private fun DayHourlyBreakdownStrip(
                 }
                 Column(
                     modifier = Modifier
-                        .width(52.dp)
+                        .widthIn(min = 52.dp)
                         .drawWithCache {
                             val cr = CornerRadius(10.dp.toPx())
                             onDrawBehind {
@@ -853,7 +865,7 @@ private fun DayHourlyBreakdownStrip(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = slot.hourLabel,
+                        text = WeatherFormatters.formatLocalizedHour(slot.hourLabel),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Medium

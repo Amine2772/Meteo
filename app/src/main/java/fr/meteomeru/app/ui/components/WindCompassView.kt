@@ -237,17 +237,19 @@ fun WindCompassView(
             val bestLabel = if (useCurrentAsBest) {
                 AppStrings.tr("maintenant (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)})", "now (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)})")
             } else {
-                val fallback10 = AppStrings.tr("10h", "10:00")
+                val calmHourFormatted = calmest?.hourLabel?.let { WeatherFormatters.formatLocalizedHour(it) }
+                    ?: AppStrings.tr("10h", "10:00")
                 AppStrings.tr(
-                    "vers ${calmest?.hourLabel ?: fallback10} (${WeatherFormatters.formatWindSpeed(calmest?.windSpeed ?: speedKmh, units.windSpeed)})",
-                    "around ${calmest?.hourLabel ?: fallback10} (${WeatherFormatters.formatWindSpeed(calmest?.windSpeed ?: speedKmh, units.windSpeed)})"
+                    "vers $calmHourFormatted (${WeatherFormatters.formatWindSpeed(calmest?.windSpeed ?: speedKmh, units.windSpeed)})",
+                    "around $calmHourFormatted (${WeatherFormatters.formatWindSpeed(calmest?.windSpeed ?: speedKmh, units.windSpeed)})"
                 )
             }
-            val fallbackPeak = AppStrings.tr("06h", "06:00")
+            val peakHourFormatted = peak?.hourLabel?.let { WeatherFormatters.formatLocalizedHour(it) }
+                ?: AppStrings.tr("06h", "06:00")
             val peakGustFmt = WeatherFormatters.formatWindSpeed(peak?.windGusts ?: gustsKmh, units.windSpeed)
             AppStrings.tr(
-                "Meilleur créneau : $bestLabel • Pic : ${peak?.hourLabel ?: fallbackPeak} ($peakGustFmt)",
-                "Best slot: $bestLabel • Peak: ${peak?.hourLabel ?: fallbackPeak} ($peakGustFmt)"
+                "Meilleur créneau : $bestLabel • Pic : $peakHourFormatted ($peakGustFmt)",
+                "Best slot: $bestLabel • Peak: $peakHourFormatted ($peakGustFmt)"
             )
         } else {
             null
@@ -498,7 +500,7 @@ fun WindCompassView(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp
                             ),
-                            minFontSize = 9.5.sp,
+                            minFontSize = 10.sp,
                             color = ext.textPrimary,
                             modifier = Modifier.weight(1f, fill = false)
                         )
@@ -519,7 +521,7 @@ fun WindCompassView(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                minFontSize = 8.sp,
+                                minFontSize = 10.sp,
                                 color = mobilityColor.readableOnSurface(ext.isDark),
                                 maxLines = 1,
                                 softWrap = false
@@ -566,7 +568,7 @@ fun WindCompassView(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium
                             ),
-                            minFontSize = 8.5.sp,
+                            minFontSize = 10.sp,
                             color = ext.accentCyan,
                             modifier = Modifier.weight(1f)
                         )
@@ -605,7 +607,7 @@ fun WindCompassView(
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            minFontSize = 8.sp,
+                            minFontSize = 10.sp,
                             color = ext.textPrimary,
                             maxLines = 1,
                             softWrap = false
@@ -635,7 +637,7 @@ fun WindCompassView(
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            minFontSize = 7.5.sp,
+                            minFontSize = 10.sp,
                             color = roadStatus.color.readableOnSurface(ext.isDark),
                             maxLines = 1,
                             softWrap = false

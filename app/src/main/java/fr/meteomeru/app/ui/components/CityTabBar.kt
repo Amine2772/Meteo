@@ -8,15 +8,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -40,6 +41,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,14 +138,15 @@ fun CityTabBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isCompact) 36.dp else 42.dp),
+                .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             LazyRow(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
+                    .heightIn(min = 48.dp)
+                    .selectableGroup()
                     .clip(RoundedCornerShape(12.dp)),
                 contentPadding = PaddingValues(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -182,6 +188,10 @@ fun CityTabBar(
                                             style = stroke
                                         )
                                     }
+                                }
+                                .semantics {
+                                    role = Role.Tab
+                                    selected = isSelected
                                 }
                                 .bounceClick(pressedScale = 0.95f) { onSelectCity(index) }
                                 .padding(horizontal = 9.dp, vertical = if (isCompact) 4.dp else 5.dp)
@@ -240,6 +250,10 @@ fun CityTabBar(
                                             style = stroke
                                         )
                                     }
+                                }
+                                .semantics {
+                                    role = Role.Tab
+                                    selected = isSelected
                                 }
                                 .bounceClick(pressedScale = 0.95f) { onSelectCity(index) }
                                 .padding(horizontal = 9.dp, vertical = if (isCompact) 4.dp else 5.dp)

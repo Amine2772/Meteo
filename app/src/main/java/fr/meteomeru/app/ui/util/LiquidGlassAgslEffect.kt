@@ -10,11 +10,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Pure optical parameters driving the AGSL Liquid Glass lens shader.
@@ -31,6 +33,16 @@ data class LiquidGlassOpticalParams(
  * and curved bevel thickness from interaction lift, horizontal drag velocity, and theme polarity.
  */
 object LiquidGlassOpticalMath {
+
+    /**
+     * Returns true when the lens is at rest so the AGSL RenderEffect can be short-circuited
+     * (`renderEffect = null`) for zero GPU overhead at 120 Hz / LTPO idle.
+     */
+    fun isLensIdle(lift: Float, velocitySlotsPerSec: Float): Boolean {
+        val safeLift = if (lift.isFinite()) lift.coerceIn(0f, 1f) else 0f
+        val safeVel = if (velocitySlotsPerSec.isFinite()) abs(velocitySlotsPerSec) else 0f
+        return safeLift < 0.01f && safeVel < 0.05f
+    }
 
     fun compute(
         lift: Float,
@@ -167,6 +179,7 @@ fun Modifier.liquidGlassOpticalLens(
         runCatching { RuntimeShader(LIQUID_GLASS_LENS_AGSL) }.getOrNull()
     } ?: return@composed this
 
+    val effectCache = remember { LiquidGlassEffectCache() }
     val latestLensRect by rememberUpdatedState(lensRect)
     val latestLift by rememberUpdatedState(lift)
     val latestVelocity by rememberUpdatedState(velocitySlotsPerSec)
@@ -185,14 +198,21 @@ fun Modifier.liquidGlassOpticalLens(
         }
         val rawLift = latestLift()
         val safeLift = if (rawLift.isFinite()) rawLift.coerceIn(0f, 1f) else 0f
+        val rawVelocity = latestVelocity()
+        val safeVelocity = if (rawVelocity.isFinite()) rawVelocity else 0f
+        val isIdle = LiquidGlassOpticalMath.isLensIdle(safeLift, safeVelocity)
+        if (isIdle) {
+            renderEffect = null
+            return@graphicsLayer
+        }
         val optical = LiquidGlassOpticalMath.compute(
             lift = safeLift,
-            velocitySlotsPerSec = latestVelocity(),
+            velocitySlotsPerSec = safeVelocity,
             isDark = latestIsDark
         )
         val radiusPx = (latestCornerRadius.toPx() + 3.dp.toPx() * safeLift)
             .coerceIn(0f, minOf(rect.width, rect.height) * 0.5f)
-        renderEffect = createLiquidGlassRenderEffect(
+        renderEffect = effectCache.getOrCreate(
             shader = shader,
             width = size.width,
             height = size.height,
@@ -202,6 +222,83 @@ fun Modifier.liquidGlassOpticalLens(
             lift = safeLift,
             isDark = latestIsDark
         )
+    }
+}
+
+/**
+ * Quantized cache for AGSL [ComposeRenderEffect] to avoid reallocating shader effects
+ * on every 120 Hz draw invalidation when inputs move by sub-pixel amounts.
+ */
+private class LiquidGlassEffectCache {
+    private var lastKey: Long = Long.MIN_VALUE
+    private var lastWidthQ: Int = -1
+    private var lastHeightQ: Int = -1
+    private var lastLeftQ: Int = Int.MIN_VALUE
+    private var lastTopQ: Int = Int.MIN_VALUE
+    private var lastRectWQ: Int = -1
+    private var lastRectHQ: Int = -1
+    private var lastEffect: ComposeRenderEffect? = null
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun getOrCreate(
+        shader: RuntimeShader,
+        width: Float,
+        height: Float,
+        rect: LiquidLensRect,
+        cornerRadiusPx: Float,
+        optical: LiquidGlassOpticalParams,
+        lift: Float,
+        isDark: Boolean
+    ): ComposeRenderEffect? {
+        val wQ = width.roundToInt()
+        val hQ = height.roundToInt()
+        val lQ = (rect.left * 2f).roundToInt()
+        val tQ = (rect.top * 2f).roundToInt()
+        val rwQ = (rect.width * 2f).roundToInt()
+        val rhQ = (rect.height * 2f).roundToInt()
+        val crQ = (cornerRadiusPx * 2f).roundToInt().coerceIn(0, 0x3FF)
+        val liftQ = (lift * 50f).roundToInt().coerceIn(0, 50)
+        val refQ = (optical.refractionStrength * 50f).roundToInt().coerceIn(0, 127)
+        val chrQ = (optical.chromaticAberrationPx * 20f).roundToInt().coerceIn(0, 127)
+        val darkBit = if (isDark) 1L else 0L
+        val key = darkBit or
+            (liftQ.toLong() shl 1) or
+            (refQ.toLong() shl 8) or
+            (chrQ.toLong() shl 16) or
+            (crQ.toLong() shl 24)
+
+        val cached = lastEffect
+        if (cached != null &&
+            key == lastKey &&
+            wQ == lastWidthQ &&
+            hQ == lastHeightQ &&
+            lQ == lastLeftQ &&
+            tQ == lastTopQ &&
+            rwQ == lastRectWQ &&
+            rhQ == lastRectHQ
+        ) {
+            return cached
+        }
+
+        val created = createLiquidGlassRenderEffect(
+            shader = shader,
+            width = width,
+            height = height,
+            rect = rect,
+            cornerRadiusPx = cornerRadiusPx,
+            optical = optical,
+            lift = lift,
+            isDark = isDark
+        )
+        lastKey = key
+        lastWidthQ = wQ
+        lastHeightQ = hQ
+        lastLeftQ = lQ
+        lastTopQ = tQ
+        lastRectWQ = rwQ
+        lastRectHQ = rhQ
+        lastEffect = created
+        return created
     }
 }
 

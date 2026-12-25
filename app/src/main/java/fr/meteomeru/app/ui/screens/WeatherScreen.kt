@@ -602,7 +602,9 @@ fun WeatherScreen(
         pendingNavRequest,
         isCitiesInitialized,
         hasAppliedInitialRestore,
-        visualTabIndex,
+        settledPageIndex,
+        isProgrammaticScroll,
+        pagerState.currentPage,
         currentReport != null,
         hasActiveCityError,
         activeIsNightLayout,
@@ -612,9 +614,14 @@ fun WeatherScreen(
         if (!isCitiesInitialized || !hasAppliedInitialRestore) return@LaunchedEffect
         if (req.cityId != null) {
             val idx = cities.indexOfFirst { it.id == req.cityId }
-            if (idx >= 0 && idx != visualTabIndex) {
-                onSelectCityAction(idx)
-                if (req.sectionKey != null) return@LaunchedEffect
+            if (idx >= 0) {
+                if (idx != settledPageIndex && !isProgrammaticScroll) {
+                    onSelectCityAction(idx)
+                    if (req.sectionKey != null) return@LaunchedEffect
+                }
+                if (isProgrammaticScroll || settledPageIndex != idx || pagerState.currentPage != idx) {
+                    return@LaunchedEffect
+                }
             }
         }
         if (req.sectionKey != null) {
@@ -639,14 +646,10 @@ fun WeatherScreen(
 
     var rootContainerSizePx by remember { mutableStateOf(IntSize.Zero) }
     val backdropAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
-    val targetBackdropBlurDp = when {
-        hasActiveOverlay -> 14.dp
-        !activePageHeroVisible -> 4.dp
-        else -> 0.dp
-    }
+    val targetBackdropBlurDp = if (hasActiveOverlay) 14.dp else 0.dp
     val backdropBlurDpState = animateDpAsState(
         targetValue = if (backdropAnimationsAllowed) targetBackdropBlurDp else 0.dp,
-        animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 180, easing = FastOutSlowInEasing),
         label = "skyBackdropBlur"
     )
     val aqiMorphOrigin = remember(rootContainerSizePx) {
@@ -684,10 +687,9 @@ fun WeatherScreen(
             }
     ) {
         val activeCloudSlot = activeTimeTravelSlot ?: settledBackgroundReport?.hourly?.firstOrNull()
-        val isAtmospherePaused = showSettingsDialog ||
-            showCityFavoritesDialog ||
-            showAirQualityDetails ||
-            showOnboarding
+        val isAtmospherePaused = hasActiveOverlay ||
+            pagerState.isScrollInProgress ||
+            !activePageHeroVisible
         val cardAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
         val cardWeatherSurfaceState = remember(
             effectiveBackgroundReport?.current?.weatherCode,
@@ -732,7 +734,7 @@ fun WeatherScreen(
                     .fillMaxSize()
                     .dynamicSkyBackdropBlur(
                         blurRadiusProvider = { backdropBlurDpState.value },
-                        enabled = backdropAnimationsAllowed
+                        enabled = backdropAnimationsAllowed && hasActiveOverlay
                     ),
                 currentTimeFormatted = effectiveBackgroundReport.current.timeFormatted,
                 visibilityMeters = effectiveBackgroundReport.current.visibilityMeters,
@@ -1000,8 +1002,17 @@ fun WeatherScreen(
                         .fillMaxSize()
                 ) {
                     // Single shared CityTabBar pinned once above HorizontalPager;
-                    // smoothly collapses while scrolled down and reappears on hero or pager swipe.
-                    val showCityTabBar = activePageHeroVisible || pagerState.isScrollInProgress
+                    // smoothly collapses while scrolled down (with hysteresis) and reappears on hero or pager swipe.
+                    val rawShowCityTabBar = activePageHeroVisible || pagerState.isScrollInProgress
+                    var showCityTabBar by remember { mutableStateOf(true) }
+                    LaunchedEffect(rawShowCityTabBar) {
+                        if (rawShowCityTabBar) {
+                            showCityTabBar = true
+                        } else {
+                            delay(140L)
+                            showCityTabBar = false
+                        }
+                    }
                     AnimatedVisibility(
                         visible = showCityTabBar,
                         enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(180)) + fadeIn(tween(180)),
@@ -1077,6 +1088,23 @@ fun WeatherScreen(
                                 }
                             }
 
+                            val onActiveSectionChangedCallback = remember {
+                                { sec: Int, heroVis: Boolean ->
+                                    if (activePageSectionIndex != sec) activePageSectionIndex = sec
+                                    if (activePageHeroVisible != heroVis) activePageHeroVisible = heroVis
+                                }
+                            }
+                            val onRequestLocationPermissionCallback = remember(locationPermissionLauncher) {
+                                {
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                }
+                            }
+
                             WeatherCityPage(
                                 context = context,
                                 pageIndex = pageIndex,
@@ -1107,18 +1135,8 @@ fun WeatherScreen(
                                 activePageSelectSectionRef = activePageSelectSectionRef,
                                 activePageScrollToTopRef = activePageScrollToTopRef,
                                 activePageSectionPosReader = activePageSectionPosReader,
-                                onActiveSectionChanged = { sec, heroVis ->
-                                    activePageSectionIndex = sec
-                                    activePageHeroVisible = heroVis
-                                },
-                                onRequestLocationPermission = {
-                                    locationPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION
-                                        )
-                                    )
-                                },
+                                onActiveSectionChanged = onActiveSectionChangedCallback,
+                                onRequestLocationPermission = onRequestLocationPermissionCallback,
                                 onSelectTimeTravelIndex = onSelectTimeTravelCallback,
                                 onRequestCompare = onPageRequestCompare,
                                 onRefresh = onPageRefresh,
