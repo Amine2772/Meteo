@@ -5,7 +5,7 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 [![Android](https://img.shields.io/badge/Android-API%2024%E2%80%9337%20(7.0%20%E2%86%92%2017)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
-[![Version](https://img.shields.io/badge/Version-4.5.0%20(Build%2048)-06B6D4)](https://github.com/Amine2772/Meteo/releases/latest)
+[![Version](https://img.shields.io/badge/Version-4.5.1%20(Build%2049)-06B6D4)](https://github.com/Amine2772/Meteo/releases/latest)
 [![Langues](https://img.shields.io/badge/Langues-FR%20%2F%20EN-8B5CF6)](#fonctionnalit%C3%A9s-principales)
 [![Confidentialité](https://img.shields.io/badge/Cl%C3%A9s%20API-0%20requise-10B981)](#confidentialit%C3%A9)
 [![CI](https://github.com/Amine2772/Meteo/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Amine2772/Meteo/actions/workflows/android-ci.yml)

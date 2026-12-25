@@ -295,25 +295,30 @@ class V43CraftUpgradesUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 5. AppVersionInfo (current 4.5.0 / Build 48 & v4.3.0 entry preserved)
+    // 5. AppVersionInfo (current 4.5.1 / Build 49 & v4.3.0 entry preserved)
     // -------------------------------------------------------------------------
 
     @Test
-    fun appVersionInfo_matchesV450Build48AndPreservesV430() {
-        assertEquals("4.5.0", AppVersionInfo.currentVersionName)
-        assertEquals(48, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_matchesV451Build49AndPreservesV430() {
+        assertEquals("4.5.1", AppVersionInfo.currentVersionName)
+        assertEquals(49, AppVersionInfo.currentVersionCode)
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
-        assertEquals(48, AppVersionInfo.releaseHistory.size)
+        assertEquals(49, AppVersionInfo.releaseHistory.size)
 
         val latest = AppVersionInfo.releaseHistory.first()
-        assertEquals("4.5.0", latest.version)
-        assertEquals(48, latest.buildNumber)
-        assertTrue(latest.isMajor)
+        assertEquals("4.5.1", latest.version)
+        assertEquals(49, latest.buildNumber)
+        assertFalse(latest.isMajor)
         assertFalse(latest.title.isBlank())
-        assertTrue(latest.titleEn?.contains("Simple & Expert Mode v4.5") == true)
+        assertTrue(latest.titleEn?.contains("v4.5.1") == true)
         assertTrue(latest.changes.isNotEmpty())
         assertFalse(latest.changesEn.isNullOrEmpty())
+
+        val v450 = AppVersionInfo.releaseHistory.first { it.version == "4.5.0" }
+        assertEquals(48, v450.buildNumber)
+        assertTrue(v450.isMajor)
+        assertTrue(v450.titleEn?.contains("Simple & Expert Mode v4.5") == true)
 
         val v43 = AppVersionInfo.releaseHistory.first { it.version == "4.3.0" }
         assertEquals(45, v43.buildNumber)

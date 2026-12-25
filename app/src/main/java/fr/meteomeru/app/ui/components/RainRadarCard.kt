@@ -112,7 +112,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.text.SimpleDateFormat
+import fr.meteomeru.app.util.DateFormatCache
 import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -571,7 +571,7 @@ fun RainRadarCard(
 
     val frameTimeFormatter = remember(timezoneId, isEn) {
         val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
-        SimpleDateFormat("HH:mm", AppStrings.locale).apply { timeZone = tz }
+        DateFormatCache.get("HH:mm", AppStrings.locale, tz.id)
     }
 
     val isExpert = isExpertTerminology()

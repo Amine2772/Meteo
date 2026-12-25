@@ -309,7 +309,8 @@ object CitySearchEngine {
                             department = department,
                             region = region,
                             latitude = lat,
-                            longitude = lon
+                            longitude = lon,
+                            countryCode = "FR"
                         )
                     )
                 }

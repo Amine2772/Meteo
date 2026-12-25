@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.5.1",
+                buildNumber = 49,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Audit complet v4.5.1 — Fiabilité, Sécurité & DateFormatCache",
+                titleEn = "Full Audit v4.5.1 — Reliability, Security & DateFormatCache",
+                isMajor = false,
+                changes = listOf(
+                    "🇫🇷 [VIGILANCE & GÉOCODAGE] Ajout explicite de countryCode = \"FR\" dans fetchFromFrenchGouvApi (geo.api.gouv.fr) pour garantir une détection cohérente du département et de la vigilance Météo-France dès l'ajout d'une ville française.",
+                    "⚡ [PERF RADAR] Remplacement de l'allocation directe SimpleDateFormat dans RainRadarCard par DateFormatCache (ThreadLocal zéro-allocation) pour des frames encore plus fluides lors du changement de fuseau ou de langue.",
+                    "🛡️ [AUDIT SÉCURITÉ & CONCURRENCE] Vérification intégrale de la couche réseau (HTTPS strict, bornes mémoire, XXE désactivé), des boucles withFrameNanos (cadence LTPO), de la localisation FR/EN et du mode Simple ↔ Expert."
+                ),
+                changesEn = listOf(
+                    "🇫🇷 [WARNINGS & GEOCODING] Explicitly set countryCode = \"FR\" in fetchFromFrenchGouvApi (geo.api.gouv.fr) to ensure consistent French department and official Météo-France warning resolution when adding cities.",
+                    "⚡ [RADAR PERF] Replaced direct SimpleDateFormat allocation in RainRadarCard with ThreadLocal DateFormatCache (zero-allocation) for smoother frame updates on timezone or language switches.",
+                    "🛡️ [SECURITY & CONCURRENCY AUDIT] Full audit pass across networking (strict HTTPS, bounded payloads, XXE disabled), LTPO-paced withFrameNanos loops, FR/EN localization, and Simple ↔ Expert terminology mode."
+                )
+            ),
+            VersionRelease(
                 version = "4.5.0",
                 buildNumber = 48,
                 releaseDate = "25 Décembre 2026",

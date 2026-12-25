@@ -425,28 +425,28 @@ class ApiContractParserUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 4. AppVersionInfo (v4.5.0 / Build 48)
+    // 4. AppVersionInfo (v4.5.1 / Build 49)
     // -------------------------------------------------------------------------
 
     @Test
-    fun appVersionInfo_v450Build48IsSequentialAndLocalizedInEnglish() {
-        assertEquals("4.5.0", AppVersionInfo.currentVersionName)
-        assertEquals(48, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_v451Build49IsSequentialAndLocalizedInEnglish() {
+        assertEquals("4.5.1", AppVersionInfo.currentVersionName)
+        assertEquals(49, AppVersionInfo.currentVersionCode)
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
 
         val releases = AppVersionInfo.releaseHistory
-        assertEquals(48, releases.size)
-        assertEquals("4.5.0", releases.first().version)
-        assertEquals(48, releases.first().buildNumber)
+        assertEquals(49, releases.size)
+        assertEquals("4.5.1", releases.first().version)
+        assertEquals(49, releases.first().buildNumber)
 
-        // Strictly descending build sequence 48..1
+        // Strictly descending build sequence 49..1
         releases.forEachIndexed { idx, release ->
-            assertEquals(48 - idx, release.buildNumber)
+            assertEquals(49 - idx, release.buildNumber)
             assertTrue("Release ${release.version} must have FR changes", release.changes.isNotEmpty())
         }
 
-        // English translations must be present for v4.5.0 (Build 48)
+        // English translations must be present for v4.5.1 (Build 49)
         val latest = releases.first()
         assertFalse(latest.releaseDateEn.isNullOrBlank())
         assertFalse(latest.titleEn.isNullOrBlank())
