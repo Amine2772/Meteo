@@ -290,6 +290,7 @@ internal fun WeatherTopAppBar(
                         .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val manageCitiesDesc = tr("Gérer mes villes et communes favorites", "Manage favorite cities")
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -297,7 +298,7 @@ internal fun WeatherTopAppBar(
                             .height(48.dp)
                             .clip(CircleShape)
                             .semantics {
-                                contentDescription = tr("Gérer mes villes et communes favorites", "Manage favorite cities")
+                                contentDescription = manageCitiesDesc
                             }
                             .bounceClick(pressedScale = 0.88f, role = androidx.compose.ui.semantics.Role.Button, onClick = onOpenCityManager)
                             .testTag("manage_cities_top_button")
@@ -310,6 +311,7 @@ internal fun WeatherTopAppBar(
                         )
                     }
 
+                    val shareWeatherDesc = tr("Partager le bulletin météo", "Share weather forecast")
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -317,7 +319,7 @@ internal fun WeatherTopAppBar(
                             .height(48.dp)
                             .clip(CircleShape)
                             .semantics {
-                                contentDescription = tr("Partager le bulletin météo", "Share weather forecast")
+                                contentDescription = shareWeatherDesc
                             }
                             .bounceClick(pressedScale = 0.88f, enabled = displayReport != null, role = androidx.compose.ui.semantics.Role.Button, onClick = onShareWeather)
                             .testTag("share_weather_button")
@@ -420,6 +422,7 @@ internal fun WeatherTopAppBar(
                         animationSpec = IosMotion.LiquidMorphSpring,
                         label = "settings_gear_nudge"
                     )
+                    val appSettingsDesc = tr("Paramètres de l'application", "App settings")
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -427,7 +430,7 @@ internal fun WeatherTopAppBar(
                             .height(48.dp)
                             .clip(CircleShape)
                             .semantics {
-                                contentDescription = tr("Paramètres de l'application", "App settings")
+                                contentDescription = appSettingsDesc
                             }
                             .bounceClick(pressedScale = 0.88f, role = androidx.compose.ui.semantics.Role.Button) {
                                 settingsGearRotationTarget += 45f
