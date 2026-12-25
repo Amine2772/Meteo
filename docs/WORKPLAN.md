@@ -3,7 +3,11 @@
 Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque session significative** pour garder une continuité immédiate d'un chat à l'autre.
 
 ## État courant
-- **Dernière release publiée :** `v4.7.1` (Build `53`) — Room v3 vigilance officielle hors-ligne + `exportSchema`, alertes réactives aux unités en direct, migration `Modifier.Node`, découpage modulaire complet, previews debug étendues, tests HTTP/Compose instrumentés et cache SDK 37.1 CI réparé (sur la base de l'audit 360° `v4.7.0` / Build `52`).
+- **Dernière release publiée :** `v4.7.2` (Build `54`) — Correctif du rebond vertical au scroll (`CityTabBar` en surcouche GPU `graphicsLayer` sur `Box` à hauteur constante) et restauration des proportions fines sur la barre « vs normale mens. » de la carte Hero et les barres/puces compactes.
+
+## Terminé (v4.7.2 — Build 54 : Correctifs UI & Scroll)
+- [x] **Suppression de l'oscillation au scroll (`WeatherScreen.kt`, `WeatherCityPage.kt`)** : passage d'un `Column { AnimatedVisibility(CityTabBar); PullToRefreshBox(weight(1f)) }` à un `Box` à hauteur constante avec `PullToRefreshBox(fillMaxSize())` et `CityTabBar` flottante animée uniquement sur GPU (`graphicsLayer`).
+- [x] **Restauration des proportions fines** : suppression des hauteurs minimales `48.dp` superflues sur les barres et puces compactes (`WeatherHeroCard.kt`, `CityTabBar.kt`, `QuickJumpAnchorBar.kt`, `LiquidGlassSelector.kt`, `ModelSelectorBar.kt`, `WeatherCurvesCard.kt`, `HourlyForecastRow.kt`, `WelcomeOnboardingDialog.kt`, `PollenAllergyCard.kt`) tout en préservant TalkBack et la police XL.
 
 ## Terminé (v4.7.1 — Build 53 : Vague d'ingénierie post-v4.7.0)
 - [x] **Room hors-ligne vigilance, `exportSchema = true` & alertes réactives (`room-alerts`)** : Room v3 (`MIGRATION_2_3`, schéma versionné `app/schemas/fr.meteomeru.app.data.local.AppDatabase/3.json`), persistance de la vigilance officielle Météo-France en cache Room non-GPS restaurée hors-ligne uniquement dans la fenêtre 30 min (`OFFLINE_CACHE_MAX_AGE_MS`), champs physiques structurés + `localizedMetricBadge(units)`/`localizedDescription(units)` consommés par `AlertBannerCard` pour bascule métrique ↔ impérial instantanée, et suite `RoomVigilanceAndHttpOrchestrationUnitTest` avec serveur HTTP JDK 21 réel (302, payload surdimensionné/chunked, gzip-bomb, fallback Room HTTP 500/`IOException`).

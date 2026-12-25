@@ -28,6 +28,23 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.7.2",
+                buildNumber = 54,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Correctif Scroll CityTabBar & Proportions Fines v4.7.2",
+                titleEn = "CityTabBar Scroll Fix & Slim Proportions v4.7.2",
+                isMajor = false,
+                changes = listOf(
+                    "⚡ [SCROLL 120 HZ STABLE] Suppression de l'oscillation verticale à l'arrêt du défilement : la barre des villes devient une surcouche flottante animée uniquement sur GPU (graphicsLayer) au-dessus d'un conteneur de hauteur constante.",
+                    "✨ [PROPORTIONS ÉPURÉES] Restauration des hauteurs fines sur la barre « vs normale mens. » de la carte Hero, la pilule Time-Travel, la barre des villes, les raccourcis rapides, le sélecteur Liquid Glass, le sélecteur de modèles et les puces compactes tout en préservant TalkBack et le mode police XL."
+                ),
+                changesEn = listOf(
+                    "⚡ [STABLE 120 HZ SCROLL] Eliminated the vertical bounce loop when stopping a scroll: the city tab bar is now a floating GPU-only overlay (graphicsLayer) over a constant-height container.",
+                    "✨ [SLIM PROPORTIONS] Restored sleek heights on the Hero \"vs monthly norm.\" footer bar, Time-Travel pill, city tab bar, quick-jump anchor bar, Liquid Glass selector, model selector, and compact inline chips while preserving TalkBack and XL font scaling."
+                )
+            ),
+            VersionRelease(
                 version = "4.7.1",
                 buildNumber = 53,
                 releaseDate = "25 Décembre 2026",
