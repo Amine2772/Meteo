@@ -230,23 +230,20 @@ class V44EngineAndCraftUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 4. AppVersionInfo (4.5.2 / Build 50 & v4.4.0 preserved)
+    // 4. AppVersionInfo (consistent head & v4.4.0 preserved)
     // -------------------------------------------------------------------------
 
     @Test
-    fun appVersionInfo_matchesV452Build50AndPreservesV440() {
-        assertEquals("4.5.2", AppVersionInfo.currentVersionName)
-        assertEquals(50, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_matchesCurrentAndPreservesV440() {
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
-        assertEquals(50, AppVersionInfo.releaseHistory.size)
+        assertEquals(AppVersionInfo.currentVersionCode, AppVersionInfo.releaseHistory.size)
 
         val latest = AppVersionInfo.releaseHistory.first()
-        assertEquals("4.5.2", latest.version)
-        assertEquals(50, latest.buildNumber)
-        assertFalse(latest.isMajor)
+        assertEquals(AppVersionInfo.currentVersionName, latest.version)
+        assertEquals(AppVersionInfo.currentVersionCode, latest.buildNumber)
         assertFalse(latest.title.isBlank())
-        assertEquals("Audit v4.5.2 — WMS Security, Simple/Expert Share & Deterministic CI", latest.titleEn)
+        assertFalse(latest.titleEn.isNullOrBlank())
         assertTrue(latest.changes.isNotEmpty())
         assertFalse(latest.changesEn.isNullOrEmpty())
 

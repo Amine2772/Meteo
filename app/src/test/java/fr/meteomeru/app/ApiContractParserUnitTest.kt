@@ -425,28 +425,28 @@ class ApiContractParserUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 4. AppVersionInfo (v4.5.2 / Build 50)
+    // 4. AppVersionInfo (structural & localization invariants)
     // -------------------------------------------------------------------------
 
     @Test
-    fun appVersionInfo_v452Build50IsSequentialAndLocalizedInEnglish() {
-        assertEquals("4.5.2", AppVersionInfo.currentVersionName)
-        assertEquals(50, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_currentReleaseIsSequentialAndLocalizedInEnglish() {
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
 
         val releases = AppVersionInfo.releaseHistory
-        assertEquals(50, releases.size)
-        assertEquals("4.5.2", releases.first().version)
-        assertEquals(50, releases.first().buildNumber)
+        val expectedBuild = AppVersionInfo.currentVersionCode
+        assertEquals(expectedBuild, releases.size)
+        assertEquals(AppVersionInfo.currentVersionName, releases.first().version)
+        assertEquals(expectedBuild, releases.first().buildNumber)
 
-        // Strictly descending build sequence 50..1
-        releases.forEachIndexed { idx, release ->
-            assertEquals(50 - idx, release.buildNumber)
+        // Strictly descending build sequence currentVersionCode..1
+        assertEquals((expectedBuild downTo 1).toList(), releases.map { it.buildNumber })
+        assertEquals(releases.size, releases.map { it.version }.toSet().size)
+        releases.forEach { release ->
             assertTrue("Release ${release.version} must have FR changes", release.changes.isNotEmpty())
         }
 
-        // English translations must be present for v4.5.2 (Build 50)
+        // English translations must be present for the latest release
         val latest = releases.first()
         assertFalse(latest.releaseDateEn.isNullOrBlank())
         assertFalse(latest.titleEn.isNullOrBlank())

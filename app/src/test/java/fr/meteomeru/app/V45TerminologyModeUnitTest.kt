@@ -167,15 +167,12 @@ class V45TerminologyModeUnitTest {
     }
 
     @Test
-    fun appVersionInfo_matchesV452Build50AndPreservesV450() {
-        assertEquals("4.5.2", AppVersionInfo.currentVersionName)
-        assertEquals(50, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_matchesCurrentAndPreservesV450() {
+        assertEquals(AppVersionInfo.currentVersionCode, AppVersionInfo.releaseHistory.size)
         val latest = AppVersionInfo.releaseHistory.first()
-        assertEquals("4.5.2", latest.version)
-        assertEquals(50, latest.buildNumber)
-        assertFalse(latest.isMajor)
+        assertEquals(AppVersionInfo.currentVersionName, latest.version)
+        assertEquals(AppVersionInfo.currentVersionCode, latest.buildNumber)
         assertFalse(latest.titleEn.isNullOrBlank())
-        assertTrue(latest.titleEn!!.contains("v4.5.2"))
 
         val v450 = AppVersionInfo.releaseHistory.first { it.version == "4.5.0" }
         assertEquals(48, v450.buildNumber)

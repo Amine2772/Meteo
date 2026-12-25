@@ -15,16 +15,14 @@ description: >-
 
 ## Étape 1 — Incrémenter la version et aligner tous les fichiers
 Pour une nouvelle version `vX.Y.Z` et un `buildNumber` séquentiel `N` (toujours `N = précédent + 1`) :
-1. `app/build.gradle.kts` (`versionCode`, `versionName`)
-2. `app/src/main/java/fr/meteomeru/app/data/model/AppVersionInfo.kt` (ajouter l'entrée en tête de `releaseHistory` avec changelog FR/EN et `buildNumber = N`)
-3. `.github/workflows/release-apk.yml` (vérifier la version/tag par défaut si référencée)
-4. Documentation : `README.md`, `SECURITY.md`, `PRIVACY_POLICY.md`, `privacy-policy.html`
-5. Tests d'historique et de version :
-   - `app/src/test/java/fr/meteomeru/app/ExampleUnitTest.kt` (mettre à jour les assertions de version et **tous** les index `releaseHistory[...]` concernés avant de pousser)
-   - `app/src/test/java/fr/meteomeru/app/ApiContractParserUnitTest.kt`
-   - `app/src/test/java/fr/meteomeru/app/V43CraftUpgradesUnitTest.kt`
-   - `app/src/test/java/fr/meteomeru/app/V44EngineAndCraftUnitTest.kt`
-   - `app/src/test/java/fr/meteomeru/app/V45TerminologyModeUnitTest.kt`
+1. Ajouter l'entrée `vX.Y.Z` (`buildNumber = N`) en tête de `releaseHistory` dans `app/src/main/java/fr/meteomeru/app/data/model/AppVersionInfo.kt` (changelog FR/EN complet).
+2. Exécuter le script centralisé de bump puis vérifier avec `-CheckOnly` :
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/bump-version.ps1 -Version "X.Y.Z" -Build N
+   powershell -ExecutionPolicy Bypass -File scripts/bump-version.ps1 -Version "X.Y.Z" -Build N -CheckOnly
+   ```
+   (Met à jour `app/build.gradle.kts`, `.github/workflows/release-apk.yml`, `README.md`, `SECURITY.md`, `PRIVACY_POLICY.md`, `privacy-policy.html` et vérifie `AppVersionInfo.kt`.)
+3. Les tests d'historique (`ExampleUnitTest`, `ApiContractParserUnitTest`, `V43`–`V45`) sont résilients aux nouveaux builds et n'ont plus besoin de retouche d'index manuelle.
 
 ## Étape 2 — Contrôles rapides pré-push
 Avant `git push`, vérifier par recherche :
