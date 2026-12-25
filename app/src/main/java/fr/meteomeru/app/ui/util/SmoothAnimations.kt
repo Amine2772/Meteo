@@ -6,6 +6,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
@@ -146,6 +147,12 @@ object IosMotion {
         stiffness = 410f
     )
 
+    /** Smooth critically damped spring for card/panel frame resizes during tab or content transitions. */
+    val SmoothFrameSizeSpring: FiniteAnimationSpec<IntSize> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow
+    )
+
     /** Snappy flagship offset spring for directional rolling numbers & headers. */
     val SlideOffsetSpring: SpringSpec<IntOffset> = spring(
         dampingRatio = 0.88f,
@@ -225,28 +232,40 @@ object IosMotion {
 
     /**
      * Fresh-per-call iOS 26 directional tab slide + subtle depth scale + crossfade.
-     * `sizeTransform = null` prevents layout feedback loops during rapid tab taps.
+     * When [animateSize] is true, animates container bounds with [SmoothFrameSizeSpring] and clips
+     * exiting content to prevent abrupt 1-frame height snaps or text bleed. Pass `false` inside
+     * fixed-height scrollable modals where bounds should not animate.
      */
-    fun directionalTabTransition(goingRight: Boolean): ContentTransform = if (goingRight) {
-        ContentTransform(
-            targetContentEnter = slideInHorizontally(animationSpec = SlideOffsetSpring) { w -> (w * 0.14f).toInt() } +
-                scaleIn(initialScale = 0.975f, animationSpec = LiquidMorphSpring) +
-                fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
-            initialContentExit = slideOutHorizontally(animationSpec = SlideOffsetSpring) { w -> -(w * 0.10f).toInt() } +
-                scaleOut(targetScale = 0.985f, animationSpec = tween(durationMillis = 120)) +
-                fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)),
-            sizeTransform = null
-        )
-    } else {
-        ContentTransform(
-            targetContentEnter = slideInHorizontally(animationSpec = SlideOffsetSpring) { w -> -(w * 0.14f).toInt() } +
-                scaleIn(initialScale = 0.975f, animationSpec = LiquidMorphSpring) +
-                fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
-            initialContentExit = slideOutHorizontally(animationSpec = SlideOffsetSpring) { w -> (w * 0.10f).toInt() } +
-                scaleOut(targetScale = 0.985f, animationSpec = tween(durationMillis = 120)) +
-                fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)),
-            sizeTransform = null
-        )
+    fun directionalTabTransition(
+        goingRight: Boolean,
+        animateSize: Boolean = true
+    ): ContentTransform {
+        val sizeTransform = if (animateSize) {
+            SizeTransform(clip = true) { _, _ -> SmoothFrameSizeSpring }
+        } else {
+            null
+        }
+        return if (goingRight) {
+            ContentTransform(
+                targetContentEnter = slideInHorizontally(animationSpec = SlideOffsetSpring) { w -> (w * 0.14f).toInt() } +
+                    scaleIn(initialScale = 0.975f, animationSpec = LiquidMorphSpring) +
+                    fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+                initialContentExit = slideOutHorizontally(animationSpec = SlideOffsetSpring) { w -> -(w * 0.10f).toInt() } +
+                    scaleOut(targetScale = 0.985f, animationSpec = tween(durationMillis = 120)) +
+                    fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)),
+                sizeTransform = sizeTransform
+            )
+        } else {
+            ContentTransform(
+                targetContentEnter = slideInHorizontally(animationSpec = SlideOffsetSpring) { w -> -(w * 0.14f).toInt() } +
+                    scaleIn(initialScale = 0.975f, animationSpec = LiquidMorphSpring) +
+                    fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+                initialContentExit = slideOutHorizontally(animationSpec = SlideOffsetSpring) { w -> (w * 0.10f).toInt() } +
+                    scaleOut(targetScale = 0.985f, animationSpec = tween(durationMillis = 120)) +
+                    fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)),
+                sizeTransform = sizeTransform
+            )
+        }
     }
 
     /**

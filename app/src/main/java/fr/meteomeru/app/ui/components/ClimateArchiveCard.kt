@@ -183,8 +183,7 @@ fun ClimateArchiveCard(
                 cornerRadius = 22.dp
             )
             .testTag("climate_archive_card")
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isExpanded) 12.dp else 0.dp)
+            .padding(16.dp)
     ) {
             // Header
             Row(
@@ -289,7 +288,9 @@ fun ClimateArchiveCard(
                 exit = IosMotion.AccordionExit
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
 

@@ -1,11 +1,14 @@
 package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -802,6 +805,7 @@ fun OutdoorActivityPlannerCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
                     .drawWithCache {
                         val cr = CornerRadius(16.dp.toPx())
                         val sw = 1.dp.toPx()
@@ -825,7 +829,7 @@ fun OutdoorActivityPlannerCard(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
                     // Isolated leaf composable: spring ring & score counter never recompose sibling chips or detail text
                     ActivityScoreRing(
@@ -833,7 +837,8 @@ fun OutdoorActivityPlannerCard(
                         targetColor = targetScoreColor,
                         trackColor = trackColor,
                         secondaryTextColor = ext.textTertiary,
-                        animationsAllowed = animationsAllowed
+                        animationsAllowed = animationsAllowed,
+                        modifier = Modifier.padding(top = 4.dp)
                     )
 
                     Spacer(modifier = Modifier.width(12.dp))
@@ -841,10 +846,16 @@ fun OutdoorActivityPlannerCard(
                     AnimatedContent(
                         targetState = selectedRec,
                         contentKey = { it.type.id },
+                        contentAlignment = Alignment.TopStart,
                         transitionSpec = {
-                            IosMotion.directionalTabTransition(
-                                goingRight = targetState.type.ordinal >= initialState.type.ordinal
-                            )
+                            if (animationsAllowed) {
+                                IosMotion.directionalTabTransition(
+                                    goingRight = targetState.type.ordinal >= initialState.type.ordinal,
+                                    animateSize = true
+                                )
+                            } else {
+                                EnterTransition.None togetherWith ExitTransition.None using null
+                            }
                         },
                         modifier = Modifier.weight(1f),
                         label = "activity_detail_text"
@@ -1011,7 +1022,8 @@ private fun ActivityScoreRing(
     targetColor: Color,
     trackColor: Color,
     secondaryTextColor: Color,
-    animationsAllowed: Boolean = true
+    animationsAllowed: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
     val animatedScoreColor = animateColorAsState(
         targetValue = targetColor,
@@ -1030,7 +1042,7 @@ private fun ActivityScoreRing(
     )
 
     Box(
-        modifier = Modifier.size(56.dp),
+        modifier = modifier.size(56.dp),
         contentAlignment = Alignment.Center
     ) {
         Spacer(

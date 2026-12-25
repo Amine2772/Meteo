@@ -235,7 +235,10 @@ fun SettingsDialog(
                 AnimatedContent(
                     targetState = activeTab,
                     transitionSpec = {
-                        IosMotion.directionalTabTransition(goingRight = targetState.ordinal >= initialState.ordinal)
+                        IosMotion.directionalTabTransition(
+                            goingRight = targetState.ordinal >= initialState.ordinal,
+                            animateSize = false
+                        )
                     },
                     modifier = Modifier
                         .weight(1f)
