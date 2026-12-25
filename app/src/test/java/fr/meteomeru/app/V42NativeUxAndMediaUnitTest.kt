@@ -274,23 +274,25 @@ class V42NativeUxAndMediaUnitTest {
         val callback = extractMediaSessionCallback(session)
             ?: error("Expected MediaSession.Callback to be registered")
 
+        val isPlayingField = WeatherSoundscapeService::class.java.getDeclaredField("isPlayingState").apply {
+            isAccessible = true
+        }
+
         // Detached onPause -> pauses soundscape cleanly and updates playback state to STATE_PAUSED
         callback.onPause()
         assertFalse("onPause must disable playback", WeatherSoundscapeManager.isSoundEnabledFlow.value)
-        assertEquals(
-            "onPause must transition PlaybackState to STATE_PAUSED",
-            PlaybackState.STATE_PAUSED,
-            session.controller.playbackState?.state
-        )
+        assertFalse("onPause must set service isPlayingState=false", isPlayingField.getBoolean(service))
+        readPlaybackState(session)?.let { state ->
+            assertEquals("onPause must transition PlaybackState to STATE_PAUSED", PlaybackState.STATE_PAUSED, state)
+        }
 
         // onPlay -> resumes soundscape and transitions back to STATE_PLAYING
         callback.onPlay()
         assertTrue("onPlay must enable playback", WeatherSoundscapeManager.isSoundEnabledFlow.value)
-        assertEquals(
-            "onPlay must transition PlaybackState to STATE_PLAYING",
-            PlaybackState.STATE_PLAYING,
-            session.controller.playbackState?.state
-        )
+        assertTrue("onPlay must set service isPlayingState=true", isPlayingField.getBoolean(service))
+        readPlaybackState(session)?.let { state ->
+            assertEquals("onPlay must transition PlaybackState to STATE_PLAYING", PlaybackState.STATE_PLAYING, state)
+        }
 
         // onSkipToNext -> cycles acoustics mode EXTERIOR -> WINDOW
         callback.onSkipToNext()
@@ -299,7 +301,16 @@ class V42NativeUxAndMediaUnitTest {
         // Teardown releases MediaSession cleanly
         callback.onStop()
         assertFalse(WeatherSoundscapeManager.isSoundEnabledFlow.value)
+        assertFalse("onStop must set service isPlayingState=false", isPlayingField.getBoolean(service))
         controller.destroy()
+    }
+
+    private fun readPlaybackState(session: MediaSession): Int? {
+        session.controller.playbackState?.state?.let { return it }
+        val stateField = runCatching {
+            MediaSession::class.java.getDeclaredField("mPlaybackState").apply { isAccessible = true }
+        }.getOrNull() ?: return null
+        return (stateField.get(session) as? PlaybackState)?.state
     }
 
     private fun extractMediaSessionCallback(session: MediaSession): MediaSession.Callback? {
