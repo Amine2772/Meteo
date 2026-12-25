@@ -28,6 +28,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.8.0",
+                buildNumber = 55,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Refonte Arrière-Plans 3D Nets, Cadres Fluides & Barres Compactes v4.8",
+                titleEn = "Crisp 3D Weather Skies, Smooth Frames & Slim Bars v4.8",
+                isMajor = true,
+                changes = listOf(
+                    "🌌 [REFONTE TOTALE ARRIÈRE-PLANS 3D] Nouveau shader AGSL en perspective 3D (fBm 4 octaves sculpté à contours nets) et palettes vives distinctes pour les 11 scènes météo en modes Sombre et Clair : rayons de soleil & lens-flare, nuages sculptés, brume stratifiée & éclats de givre, pluie contrastée + gouttes sur vitre réalistes, éclairs fractals, flocons hexagonaux cristallins rotatifs et étoiles nettes avec reflets à 4 branches. Translucidité Liquid Glass affinée pour laisser respirer le ciel tout en préservant le contraste.",
+                    "✨ [TRANSITIONS DE CADRES FLUIDES] Animation de taille fluide (IosMotion.SmoothFrameSizeSpring) sur les onglets d'activités (ex. Jardin ↔ Courir / Vélo) avec anneau de score ancré en haut et clip 16 dp pour éliminer tout saut brutal de cadre. Correction du saut d'espacement de 12 dp sur les Archives climatiques.",
+                    "📏 [BARRES COMPACTES & PROPORTIONS] Légende Température / Humidité / Pluie ramenée sur une seule ligne fine dans les courbes 24 h (FlowRow conservé en police XL), sélecteur à 32 dp, tooltip compact, correction des badges MetricsGrid (minFontSize restauré, PollutantBadge affiné) et en-têtes Pollen ajustés à 40 dp hors mode XL.",
+                    "🧪 [TESTS & QUALITÉ] Nouvelle suite de tests UiPolishAndAtmosphereV48UnitTest (238/238 tests verts, 0 warning Kotlin, 0 erreur Lint)."
+                ),
+                changesEn = listOf(
+                    "🌌 [CRISP 3D WEATHER SKIES OVERHAUL] New 3D perspective AGSL shader (sculpted 4-octave fBm with crisp cloud rims) and vivid distinct palettes across all 11 weather scenes in Dark and Light modes: sunbeams & lens flare, sculpted cumulus, stratified mist & frost glints, crisp rain curtains + realistic glass beads, fractal lightning, rotating crystalline hexagonal snowflakes, and pinpoint stars with 4-point glints. Refined Liquid Glass translucency lets the sky shine through while keeping high contrast.",
+                    "✨ [SMOOTH CARD FRAME TRANSITIONS] Added smooth height spring animations (IosMotion.SmoothFrameSizeSpring) on activity tabs (e.g. Gardening ↔ Running / Cycling) with a top-anchored score ring and 16 dp clipping to eliminate abrupt 1-frame snaps. Fixed the 12 dp gap jump in Climate Archives.",
+                    "📏 [SLIM BARS & PROPORTIONS] Brought the 24h chart Temperature / Humidity / Rain legend back onto a single sleek row (FlowRow retained for XL font scale), slimmed the mode selector to 32 dp and scrub tooltip padding, restored MetricsGrid badge minFontSize values, removed oversized PollutantBadge height, and adjusted Pollen headers to 40 dp outside XL mode.",
+                    "🧪 [TESTS & QUALITY] Added UiPolishAndAtmosphereV48UnitTest suite (238/238 tests passing, 0 Kotlin warnings, 0 Lint errors)."
+                )
+            ),
+            VersionRelease(
                 version = "4.7.2",
                 buildNumber = 54,
                 releaseDate = "25 Décembre 2026",

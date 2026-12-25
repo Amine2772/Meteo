@@ -3,7 +3,13 @@
 Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque session significative** pour garder une continuité immédiate d'un chat à l'autre.
 
 ## État courant
-- **Dernière release publiée :** `v4.7.2` (Build `54`) — Correctif du rebond vertical au scroll (`CityTabBar` en surcouche GPU `graphicsLayer` sur `Box` à hauteur constante) et restauration des proportions fines sur la barre « vs normale mens. » de la carte Hero et les barres/puces compactes.
+- **Dernière release publiée :** `v4.8.0` (Build `55`) — Refonte complète des arrière-plans météo 3D nets (shader AGSL perspective 3D, fBm 4 octaves, palettes vives pour les 11 scènes, flocons cristallins, gouttes réalistes, translucidité Liquid Glass affinée), transitions de cadres fluides (`SmoothFrameSizeSpring` sur activités & cartes dépliables) et barres *Température / Humidité / Pluie* & badges affinés.
+
+## Terminé (v4.8.0 — Build 55 : Refonte Ciels 3D, Cadres Fluides & Barres Compactes)
+- [x] **Refonte arrière-plans météo (`atmosphere-overhaul`)** : `AtmosphereAgslShader.kt` (projection perspective 3D, fBm 4 octaves, bords nets, palettes vives Sombre/Clair pour les 11 scènes), `AtmosphereParticles.kt`, `AtmosphereSceneRenderers.kt`, `WeatherAtmosphere3DView.kt` (soleil & rayons, brume stratifiée, pluie nette + gouttes réalistes, flocons hexagonaux cristallins rotatifs, étoiles nettes), et `Color.kt` (translucidité Liquid Glass affinée).
+- [x] **Transitions de cadres fluides (`frame-transitions`)** : `SmoothAnimations.kt` (`SmoothFrameSizeSpring`, `animateSize = true` dans `directionalTabTransition`), `OutdoorActivityPlannerCard.kt` (`Alignment.TopStart`, anneau ancré en haut, clip `16.dp`), `SettingsDialog.kt` (`animateSize = false`), et fix du saut de `12.dp` dans `ClimateArchiveCard.kt`.
+- [x] **Barres compactes & badges (`compact-ui`)** : `WeatherCurvesCard.kt` (légende sur 1 ligne hors XL, sélecteur `32.dp`, tooltip compact), `MetricsGrid.kt` (`minFontSize` restauré, `PollutantBadge` sans `heightIn(min = 44.dp)`), et `PollenAllergyCard.kt` (en-têtes `40.dp` hors XL).
+- [x] **Vérification (`verifier-v48`)** : `UiPolishAndAtmosphereV48UnitTest.kt` (238/238 tests verts, 0 warning Kotlin, 0 erreur Lint).
 
 ## Terminé (v4.7.2 — Build 54 : Correctifs UI & Scroll)
 - [x] **Suppression de l'oscillation au scroll (`WeatherScreen.kt`, `WeatherCityPage.kt`)** : passage d'un `Column { AnimatedVisibility(CityTabBar); PullToRefreshBox(weight(1f)) }` à un `Box` à hauteur constante avec `PullToRefreshBox(fillMaxSize())` et `CityTabBar` flottante animée uniquement sur GPU (`graphicsLayer`).
