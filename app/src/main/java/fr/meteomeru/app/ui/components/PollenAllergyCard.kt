@@ -419,7 +419,6 @@ object PollenHealthAnalyzer {
             else -> AppStrings.tr("Très élevé", "Very high") to Color(0xFFEF4444)
         }
 
-        val cityDisplayName = city.localizedDisplayName()
         val isAmplifiedByPollution = hasPollutionAmplification && rawOverallRaep in 2..4
         val situationHeadline = when {
             isThunderstorm && maxTaxonRaep >= 2 -> AppStrings.tr(

@@ -1095,9 +1095,9 @@ object AudioWeatherManager {
             return created
         }
 
-        fun failAudioTrackInit() {
+        fun failAudioTrackInit(currentJob: Job?) {
             synchronized(engineLock) {
-                if (renderJob === coroutineContext[Job]) {
+                if (renderJob === currentJob) {
                     renderJob = null
                     activeRenderJob = null
                     unregisterBecomingNoisyReceiverLocked()
@@ -1110,7 +1110,7 @@ object AudioWeatherManager {
 
         var audioTrack: AudioTrack? = createAudioTrack()
         if (audioTrack == null) {
-            failAudioTrackInit()
+            failAudioTrackInit(coroutineContext[Job])
             return
         }
 

@@ -249,6 +249,10 @@ object WeatherSoundscapeManager {
 
     fun setSoundEnabled(context: Context, enabled: Boolean) = AudioWeatherManager.setSoundEnabled(context, enabled)
 
+    fun pausePlaybackFromService(context: Context) = AudioWeatherManager.pausePlaybackFromService(context)
+
+    fun resumePlaybackFromService(context: Context) = AudioWeatherManager.resumePlaybackFromService(context)
+
     fun setVolumeLive(volume: Float) = AudioWeatherManager.setVolumeLive(volume)
 
     fun setVolume(context: Context, volume: Float) = AudioWeatherManager.setVolume(context, volume)
