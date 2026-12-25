@@ -371,7 +371,9 @@ fun calculateSunTime(
         }
     }
 
-    val progress = if (isDaytime) {
+    val progress = if (isPolarEqual) {
+        0.5f
+    } else if (isDaytime) {
         ((effectiveCurrentMins - sunriseMins).toFloat() / totalDayMins.toFloat()).coerceIn(0f, 1f)
     } else if (!wrapsPastMidnight && currentMins > sunsetMins) {
         1.0f
@@ -381,6 +383,7 @@ fun calculateSunTime(
 
     val totalNightMins = (24 * 60 - totalDayMins).coerceAtLeast(60)
     val nightProgress = when {
+        isPolarEqual -> 0.5f
         isDaytime -> 0f
         wrapsPastMidnight -> ((currentMins - sunsetMins).toFloat() / totalNightMins.toFloat()).coerceIn(0.04f, 0.96f)
         currentMins > sunsetMins -> ((currentMins - sunsetMins).toFloat() / totalNightMins.toFloat()).coerceIn(0.04f, 0.96f)

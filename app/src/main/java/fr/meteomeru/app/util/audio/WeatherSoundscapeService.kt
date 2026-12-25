@@ -43,11 +43,23 @@ class WeatherSoundscapeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val appCtx = applicationContext ?: this
-        WeatherPreferencesManager.init(appCtx)
+        if (!WeatherPreferencesManager.isInitialized) {
+            WeatherPreferencesManager.init(appCtx)
+        }
 
         when (intent?.action) {
             ACTION_STOP -> {
                 handleStopAction(appCtx)
+                return START_NOT_STICKY
+            }
+
+            ACTION_PAUSE -> {
+                pausePlayback(appCtx)
+                return START_NOT_STICKY
+            }
+
+            ACTION_RESUME -> {
+                resumePlayback(appCtx)
                 return START_NOT_STICKY
             }
 
@@ -58,6 +70,11 @@ class WeatherSoundscapeService : Service() {
 
             ACTION_CYCLE_MODE -> {
                 handleCycleModeAction(appCtx)
+                return START_NOT_STICKY
+            }
+
+            ACTION_UPDATE_METADATA -> {
+                handleUpdateMetadataAction(appCtx, intent)
                 return START_NOT_STICKY
             }
 
@@ -93,19 +110,55 @@ class WeatherSoundscapeService : Service() {
     }
 
     private fun handleTogglePauseAction(appCtx: Context) {
+        val currentlyPlaying = WeatherSoundscapeManager.isSoundEnabledFlow.value && isPlayingState
+        if (currentlyPlaying) {
+            pausePlayback(appCtx)
+        } else {
+            resumePlayback(appCtx)
+        }
+    }
+
+    private fun pausePlayback(appCtx: Context) {
         ensureDefaults()
         ensureChannel(appCtx)
         ensureMediaSession(appCtx)
 
-        val nowPlaying = !WeatherSoundscapeManager.isSoundEnabledFlow.value
-        WeatherSoundscapeManager.setSoundEnabled(appCtx, nowPlaying)
-        isPlayingState = nowPlaying
-        updateMediaSessionState(isPlaying = nowPlaying)
+        WeatherSoundscapeManager.pausePlaybackFromService(appCtx)
+        isPlayingState = false
+        updateMediaSessionState(isPlaying = false)
 
-        val notification = buildNotification(appCtx, currentTitle, currentSubtitle, isPlaying = nowPlaying)
+        val notification = buildNotification(appCtx, currentTitle, currentSubtitle, isPlaying = false)
+        detachForegroundSafely()
+        updateNotificationSafely(appCtx, notification)
+    }
+
+    private fun resumePlayback(appCtx: Context) {
+        ensureDefaults()
+        ensureChannel(appCtx)
+        ensureMediaSession(appCtx)
+
+        WeatherSoundscapeManager.resumePlaybackFromService(appCtx)
+        isPlayingState = true
+        updateMediaSessionState(isPlaying = true)
+
+        val notification = buildNotification(appCtx, currentTitle, currentSubtitle, isPlaying = true)
         if (!startForegroundSafely(notification)) {
             updateNotificationSafely(appCtx, notification)
         }
+    }
+
+    private fun handleUpdateMetadataAction(appCtx: Context, intent: Intent) {
+        val newTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+        val newSubtitle = intent.getStringExtra(EXTRA_SUBTITLE)?.takeIf { it.isNotBlank() }
+        if (newTitle == null && newSubtitle == null) return
+        if (newTitle != null) currentTitle = newTitle
+        if (newSubtitle != null) currentSubtitle = newSubtitle
+        ensureDefaults()
+        ensureChannel(appCtx)
+        ensureMediaSession(appCtx)
+        updateMediaSessionState(isPlaying = isPlayingState)
+        val notification = buildNotification(appCtx, currentTitle, currentSubtitle, isPlaying = isPlayingState)
+        updateNotificationSafely(appCtx, notification)
     }
 
     private fun handleCycleModeAction(appCtx: Context) {
@@ -124,7 +177,12 @@ class WeatherSoundscapeService : Service() {
 
         updateMediaSessionState(isPlaying = isPlayingState)
         val notification = buildNotification(appCtx, currentTitle, currentSubtitle, isPlaying = isPlayingState)
-        if (!startForegroundSafely(notification)) {
+        if (isPlayingState) {
+            if (!startForegroundSafely(notification)) {
+                updateNotificationSafely(appCtx, notification)
+            }
+        } else {
+            detachForegroundSafely()
             updateNotificationSafely(appCtx, notification)
         }
     }
@@ -153,24 +211,14 @@ class WeatherSoundscapeService : Service() {
             val session = MediaSession(appCtx, MEDIA_SESSION_TAG)
             session.setCallback(object : MediaSession.Callback() {
                 override fun onPlay() {
-                    ensureDefaults()
                     if (!WeatherSoundscapeManager.isSoundEnabledFlow.value || !isPlayingState) {
-                        WeatherSoundscapeManager.setSoundEnabled(appCtx, true)
-                        isPlayingState = true
-                        updateMediaSessionState(isPlaying = true)
-                        val notification = buildNotification(appCtx, currentTitle, currentSubtitle, isPlaying = true)
-                        updateNotificationSafely(appCtx, notification)
+                        resumePlayback(appCtx)
                     }
                 }
 
                 override fun onPause() {
-                    ensureDefaults()
                     if (WeatherSoundscapeManager.isSoundEnabledFlow.value || isPlayingState) {
-                        WeatherSoundscapeManager.setSoundEnabled(appCtx, false)
-                        isPlayingState = false
-                        updateMediaSessionState(isPlaying = false)
-                        val notification = buildNotification(appCtx, currentTitle, currentSubtitle, isPlaying = false)
-                        updateNotificationSafely(appCtx, notification)
+                        pausePlayback(appCtx)
                     }
                 }
 
@@ -283,6 +331,14 @@ class WeatherSoundscapeService : Service() {
             nm.notify(NOTIFICATION_ID, notification)
         } catch (e: Exception) {
             Log.w(TAG, "Unable to update notification: ${e.message}")
+        }
+    }
+
+    private fun detachForegroundSafely() {
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+        } catch (_: Exception) {
+            // Ignored if service was never promoted to foreground
         }
     }
 
@@ -431,8 +487,11 @@ class WeatherSoundscapeService : Service() {
 
         const val ACTION_START = "fr.meteomeru.app.action.SOUNDSCAPE_START"
         const val ACTION_STOP = "fr.meteomeru.app.action.SOUNDSCAPE_STOP"
+        const val ACTION_PAUSE = "fr.meteomeru.app.action.SOUNDSCAPE_PAUSE"
+        const val ACTION_RESUME = "fr.meteomeru.app.action.SOUNDSCAPE_RESUME"
         const val ACTION_TOGGLE_PAUSE = "fr.meteomeru.app.action.SOUNDSCAPE_TOGGLE_PAUSE"
         const val ACTION_CYCLE_MODE = "fr.meteomeru.app.action.SOUNDSCAPE_CYCLE_MODE"
+        const val ACTION_UPDATE_METADATA = "fr.meteomeru.app.action.SOUNDSCAPE_UPDATE_METADATA"
         const val EXTRA_TITLE = "extra_soundscape_title"
         const val EXTRA_SUBTITLE = "extra_soundscape_subtitle"
 
@@ -496,6 +555,20 @@ class WeatherSoundscapeService : Service() {
                 } catch (e: IllegalStateException) {
                     Log.w(TAG, "Unable to start foreground service (state): ${e.message}")
                 }
+            }
+        }
+
+        fun updateMetadata(context: Context, title: String, subtitle: String) {
+            val appCtx = context.applicationContext ?: context
+            val intent = Intent(appCtx, WeatherSoundscapeService::class.java).apply {
+                action = ACTION_UPDATE_METADATA
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_SUBTITLE, subtitle)
+            }
+            try {
+                appCtx.startService(intent)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to push soundscape metadata update: ${e.message}")
             }
         }
 

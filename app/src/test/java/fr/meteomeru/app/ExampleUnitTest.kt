@@ -7,6 +7,7 @@ import fr.meteomeru.app.data.repository.WeatherRepository
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -826,16 +827,18 @@ class ExampleUnitTest {
 
       val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = failingNoCacheRepo)
       vm.registerCitiesForTest(listOf(lyon))
-      val deadline1 = System.currentTimeMillis() + 3000L
-      while (vm.cityReports.value[fr.meteomeru.app.data.model.CityLocation.MERU.id] == null && System.currentTimeMillis() < deadline1) {
-        Thread.sleep(15)
+      kotlinx.coroutines.runBlocking {
+        kotlinx.coroutines.withTimeout(3_000L) {
+          vm.cityReports.first { it[fr.meteomeru.app.data.model.CityLocation.MERU.id] != null }
+        }
       }
       assertNotNull(vm.cityReports.value[fr.meteomeru.app.data.model.CityLocation.MERU.id])
 
       vm.loadWeatherForCity(lyon, forceRefresh = true)
-      val deadline2 = System.currentTimeMillis() + 3000L
-      while (!vm.cityErrors.value.containsKey(lyon.id) && System.currentTimeMillis() < deadline2) {
-        Thread.sleep(15)
+      kotlinx.coroutines.runBlocking {
+        kotlinx.coroutines.withTimeout(3_000L) {
+          vm.cityErrors.first { it.containsKey(lyon.id) }
+        }
       }
       assertEquals("Lyon must NEVER inherit Méru's weather report", null, vm.cityReports.value[lyon.id])
       assertTrue(vm.cityErrors.value[lyon.id]?.contains("Lyon") == true)
@@ -862,9 +865,10 @@ class ExampleUnitTest {
       val vm2 = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = failingWithExactCacheRepo)
       vm2.registerCitiesForTest(listOf(lyon))
       vm2.loadWeatherForCity(lyon, forceRefresh = true)
-      val deadline3 = System.currentTimeMillis() + 3000L
-      while (vm2.cityReports.value[lyon.id] == null && System.currentTimeMillis() < deadline3) {
-        Thread.sleep(15)
+      kotlinx.coroutines.runBlocking {
+        kotlinx.coroutines.withTimeout(3_000L) {
+          vm2.cityReports.first { it[lyon.id] != null }
+        }
       }
       val resolved = vm2.cityReports.value[lyon.id]
       assertNotNull(resolved)
@@ -1108,12 +1112,12 @@ class ExampleUnitTest {
           location: fr.meteomeru.app.data.model.CityLocation,
           source: WeatherSource
         ): fr.meteomeru.app.data.model.MeruWeatherReport {
-          fetchCount.incrementAndGet()
+          val n = fetchCount.incrementAndGet()
           return baseReport.copy(
             cityName = location.name,
             activeSource = source,
             isFromCache = false,
-            cacheTimestamp = System.currentTimeMillis()
+            cacheTimestamp = System.currentTimeMillis() + n
           )
         }
 
@@ -1124,26 +1128,28 @@ class ExampleUnitTest {
       }
 
       val vm = fr.meteomeru.app.ui.screens.WeatherViewModel(repository = countingRepo)
-      val deadline1 = System.currentTimeMillis() + 3000L
-      while (fetchCount.get() < 1 && System.currentTimeMillis() < deadline1) {
-        Thread.sleep(10)
-      }
-      val deadlineReport = System.currentTimeMillis() + 3000L
-      while (vm.cityReports.value[fr.meteomeru.app.data.model.CityLocation.MERU.id] == null && System.currentTimeMillis() < deadlineReport) {
-        Thread.sleep(10)
+      kotlinx.coroutines.runBlocking {
+        kotlinx.coroutines.withTimeout(3_000L) {
+          vm.cityReports.first { it[fr.meteomeru.app.data.model.CityLocation.MERU.id] != null }
+        }
       }
       assertEquals(1, fetchCount.get())
 
       // Immediate non-forced load must hit SWR fresh cache and NOT fire another network call
       vm.loadWeatherForCity(fr.meteomeru.app.data.model.CityLocation.MERU, forceRefresh = false)
-      Thread.sleep(60)
+      testDispatcher.scheduler.advanceUntilIdle()
       assertEquals(1, fetchCount.get())
 
       // Explicit manual refresh bypasses TTL and fetches once more
+      val prevTimestamp = vm.cityReports.value[fr.meteomeru.app.data.model.CityLocation.MERU.id]?.cacheTimestamp ?: 0L
       vm.loadWeatherForCity(fr.meteomeru.app.data.model.CityLocation.MERU, forceRefresh = true)
-      val deadline2 = System.currentTimeMillis() + 3000L
-      while (fetchCount.get() < 2 && System.currentTimeMillis() < deadline2) {
-        Thread.sleep(10)
+      kotlinx.coroutines.runBlocking {
+        kotlinx.coroutines.withTimeout(3_000L) {
+          vm.cityReports.first {
+            fetchCount.get() >= 2 &&
+              (it[fr.meteomeru.app.data.model.CityLocation.MERU.id]?.cacheTimestamp ?: 0L) >= prevTimestamp
+          }
+        }
       }
       assertEquals(2, fetchCount.get())
     } finally {
@@ -1236,12 +1242,13 @@ class ExampleUnitTest {
       kotlinx.coroutines.runBlocking { lyonStarted.await() }
       // Rapid second refresh tap for the exact same city + source must coalesce with the active job
       vm.loadWeatherForCity(lyon, forceRefresh = true)
-      Thread.sleep(60)
+      testDispatcher.scheduler.advanceUntilIdle()
       releaseLyon.complete(Unit)
 
-      val deadline = System.currentTimeMillis() + 3000L
-      while (vm.cityReports.value[lyon.id] == null && System.currentTimeMillis() < deadline) {
-        Thread.sleep(10)
+      kotlinx.coroutines.runBlocking {
+        kotlinx.coroutines.withTimeout(3_000L) {
+          vm.cityReports.first { it[lyon.id] != null }
+        }
       }
       assertNotNull(vm.cityReports.value[lyon.id])
       assertEquals("Duplicate in-flight refresh taps must invoke repository exactly once", 1, lyonCalls.get())
@@ -2022,11 +2029,14 @@ class ExampleUnitTest {
       assertTrue("isRefreshing must turn true synchronously on Pull-to-Refresh", vm.isRefreshing.value)
 
       // Wait for minimum refresh spinner floor (320ms) + IO completion to settle cleanly back to false
-      val deadline = System.currentTimeMillis() + 3000L
-      while (vm.isRefreshing.value && System.currentTimeMillis() < deadline) {
-        testDispatcher.scheduler.advanceTimeBy(50L)
-        testDispatcher.scheduler.runCurrent()
-        Thread.sleep(25)
+      kotlinx.coroutines.runBlocking {
+        kotlinx.coroutines.withTimeout(3_000L) {
+          while (vm.isRefreshing.value) {
+            testDispatcher.scheduler.advanceTimeBy(50L)
+            testDispatcher.scheduler.runCurrent()
+            kotlinx.coroutines.delay(15)
+          }
+        }
       }
       assertTrue("isRefreshing must cleanly return to false after Pull-to-Refresh completes", !vm.isRefreshing.value)
       assertTrue("forceRefresh=true must be forwarded to repository to bypass cycle cache", forceFlagsSeen.contains(true))
@@ -3112,7 +3122,8 @@ class ExampleUnitTest {
       centerSample = fr.meteomeru.app.data.api.LightPollutionAtlasService.SkyBrightnessSample(lightPollutionIndex = 0.5, atlasYear = 2025),
       bestSpot = null
     )
-    assertEquals(n * n, sampleMap.heatmapPixels.size)
+    assertEquals(n * n, sampleMap.lpiGrid.size)
+    assertEquals(0xFF.shl(24), lp.lpiToHeatmapArgb(0.5f) and 0xFF.shl(24))
     assertNull(lp.sampleGridPoint(sampleMap, normX = Float.NaN, normY = 0.5f))
   }
 

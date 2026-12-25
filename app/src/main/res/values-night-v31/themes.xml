@@ -3,8 +3,6 @@
 
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">#FF07101E</item>
-        <item name="android:windowSplashScreenBackground">#FF07101E</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
     </style>
 
     <style name="Theme.MeteoMeru.Splash" parent="Theme.SplashScreen">

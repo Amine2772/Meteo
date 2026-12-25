@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Nom du tag/version à publier (ex: v4.0.1)'
+        description: 'Nom du tag/version à publier (ex: v4.2.0 — vide = auto-détecté)'
         required: false
-        default: 'v4.1.0'
+        default: 'v4.2.0'
 
 permissions:
   contents: write
@@ -43,13 +43,49 @@ jobs:
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.1"
 
-      - name: Decode release keystore outside workspace
+      - name: Resolve & validate release tag
+        id: resolve_tag
+        env:
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+        run: |
+          set -e
+          EXPECTED_VER="$(grep -Eo 'versionName = "[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)"
+          if [ -z "$EXPECTED_VER" ]; then
+            echo "ERROR: Could not detect versionName from app/build.gradle.kts." >&2
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG_NAME="$GITHUB_REF_NAME"
+          else
+            TAG_NAME="${INPUT_TAG_NAME:-v${EXPECTED_VER}}"
+          fi
+          if ! printf '%s' "$TAG_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "ERROR: Invalid tag format '$TAG_NAME' (expected vX.Y.Z)." >&2
+            exit 1
+          fi
+          if [ "v${EXPECTED_VER}" != "$TAG_NAME" ]; then
+            echo "ERROR: Tag '$TAG_NAME' does not match app/build.gradle.kts versionName '${EXPECTED_VER}'." >&2
+            exit 1
+          fi
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate signing secrets & decode release keystore outside workspace
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -e
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "ERROR: KEYSTORE_BASE64 secret is missing." >&2
+            exit 1
+          fi
+          if [ -z "$STORE_PASSWORD" ]; then
+            echo "ERROR: STORE_PASSWORD secret is missing or empty." >&2
+            exit 1
+          fi
+          if [ -z "$KEY_PASSWORD" ]; then
+            echo "ERROR: KEY_PASSWORD secret is missing or empty." >&2
             exit 1
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/my-upload-key.jks"
@@ -71,23 +107,9 @@ jobs:
 
       - name: Verify signed APK & prepare release assets
         env:
-          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+          TAG_NAME: ${{ steps.resolve_tag.outputs.tag_name }}
         run: |
           set -e
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            TAG_NAME="$GITHUB_REF_NAME"
-          else
-            TAG_NAME="${INPUT_TAG_NAME:-v4.1.0}"
-          fi
-          if ! printf '%s' "$TAG_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "ERROR: Invalid tag format '$TAG_NAME' (expected vX.Y.Z)." >&2
-            exit 1
-          fi
-          EXPECTED_VER="$(grep -Eo 'versionName = "[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)"
-          if [ "v${EXPECTED_VER}" != "$TAG_NAME" ]; then
-            echo "ERROR: Tag '$TAG_NAME' does not match app/build.gradle.kts versionName '${EXPECTED_VER}'." >&2
-            exit 1
-          fi
           SIGNED_APK="app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$SIGNED_APK" ]; then
             echo "ERROR: Signed release APK not found at $SIGNED_APK" >&2
@@ -96,9 +118,11 @@ jobs:
           fi
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$SIGNED_APK"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found or not executable under $SDK_ROOT/build-tools." >&2
+            exit 1
           fi
+          "$APKSIGNER" verify --print-certs "$SIGNED_APK"
           OUT_APK="${RUNNER_TEMP}/MeteoMeru-${TAG_NAME}.apk"
           cp "$SIGNED_APK" "$OUT_APK"
           (cd "${RUNNER_TEMP}" && sha256sum "MeteoMeru-${TAG_NAME}.apk" > "MeteoMeru-${TAG_NAME}.apk.sha256")
@@ -107,23 +131,9 @@ jobs:
       - name: Publish or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+          TAG_NAME: ${{ steps.resolve_tag.outputs.tag_name }}
         run: |
           set -e
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            TAG_NAME="$GITHUB_REF_NAME"
-          else
-            TAG_NAME="${INPUT_TAG_NAME:-v4.1.0}"
-          fi
-          if ! printf '%s' "$TAG_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "ERROR: Invalid tag format '$TAG_NAME' (expected vX.Y.Z)." >&2
-            exit 1
-          fi
-          EXPECTED_VER="$(grep -Eo 'versionName = "[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)"
-          if [ "v${EXPECTED_VER}" != "$TAG_NAME" ]; then
-            echo "ERROR: Tag '$TAG_NAME' does not match app/build.gradle.kts versionName '${EXPECTED_VER}'." >&2
-            exit 1
-          fi
           APK_FILE="${RUNNER_TEMP}/MeteoMeru-${TAG_NAME}.apk"
           SHA_FILE="${RUNNER_TEMP}/MeteoMeru-${TAG_NAME}.apk.sha256"
           NOTES_FILE="${RUNNER_TEMP}/release_notes.md"

@@ -278,7 +278,8 @@ fun WeatherAtmosphere3DView(
     // Stored in a plain non-Snapshot FloatArray(2) so sensor callbacks never wake Compose/HWUI on calm 30 fps LTPO scenes.
     val context = LocalContext.current
     val parallaxXY = remember { FloatArray(2) }
-    DisposableEffect(context, isPaused, isLifecycleStarted, isMotionAllowed, isRobolectric) {
+    val requiresHighFps = scene.requiresHighFps
+    DisposableEffect(context, isPaused, isLifecycleStarted, isMotionAllowed, isRobolectric, requiresHighFps) {
         if (isPaused || !isLifecycleStarted || !isMotionAllowed || isRobolectric) {
             parallaxXY[0] = 0f
             parallaxXY[1] = 0f
@@ -327,7 +328,12 @@ fun WeatherAtmosphere3DView(
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
 
-        sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_UI)
+        val samplingPeriod = if (requiresHighFps) {
+            SensorManager.SENSOR_DELAY_UI
+        } else {
+            SensorManager.SENSOR_DELAY_NORMAL
+        }
+        sensorManager.registerListener(listener, rotationSensor, samplingPeriod)
         onDispose {
             sensorManager.unregisterListener(listener)
         }

@@ -133,8 +133,17 @@ class MeteoQuickSettingsTileService : TileService() {
                 alertLevel == fr.meteomeru.app.data.model.VigilanceLevel.ROUGE
             val subtitle = if (isVigAlert) {
                 val base = alertLevel.localizedShortTitle()
-                if (snapshot.vigilanceLabel.isNotBlank() && !snapshot.vigilanceLabel.equals(base, ignoreCase = true)) {
-                    "⚠ $base • ${snapshot.vigilanceLabel}"
+                val labelTrimmed = snapshot.vigilanceLabel.trim()
+                val isGenericLevelLabel = labelTrimmed.isEmpty() ||
+                    labelTrimmed.equals(base, ignoreCase = true) ||
+                    labelTrimmed.equals("Vigilance Jaune", ignoreCase = true) ||
+                    labelTrimmed.equals("Yellow Alert", ignoreCase = true) ||
+                    labelTrimmed.equals("Vigilance Orange", ignoreCase = true) ||
+                    labelTrimmed.equals("Orange Alert", ignoreCase = true) ||
+                    labelTrimmed.equals("Vigilance Rouge", ignoreCase = true) ||
+                    labelTrimmed.equals("Red Alert", ignoreCase = true)
+                if (!isGenericLevelLabel) {
+                    "⚠ $base • $labelTrimmed"
                 } else {
                     "⚠ $base"
                 }

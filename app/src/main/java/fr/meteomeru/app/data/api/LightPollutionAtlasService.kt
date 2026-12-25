@@ -32,7 +32,7 @@ import kotlin.math.sin
  *  - Per-tile in-flight deduplicator coalesces concurrent queries on the same tile while letting different
  *    geographic tiles download concurrently.
  *  - Strictly bounded LRU caches in RAM (max 128 cells) and SharedPreferences (max 64 cells).
- *  - Last decoded tile (~360 KB) is held as a single immutable snapshot and cleared on `onTrimMemory`.
+ *  - Up to 6 decoded tiles (~360 KB each, ~2.1 MB max) are held in an LRU cache and cleared on `onTrimMemory`.
  *  - Failure back-off per tile (2 min) so offline mode never hammers the network on recomposition.
  *  - GPS positions are NEVER persisted to SharedPreferences.
  */
@@ -133,8 +133,7 @@ object LightPollutionAtlasService {
         val lpiGrid: FloatArray,
         val sqmGrid: FloatArray,
         val centerSample: SkyBrightnessSample,
-        val bestSpot: DarkSkySpot?,
-        val heatmapPixels: IntArray = IntArray(lpiGrid.size) { i -> lpiToHeatmapArgb(lpiGrid[i]) }
+        val bestSpot: DarkSkySpot?
     )
 
     // Use natural-log World Atlas boundaries matching zoneFromLpi(lpi):
@@ -484,8 +483,6 @@ object LightPollutionAtlasService {
             null
         }
 
-        val heatmapPixels = IntArray(lpiGrid.size) { i -> lpiToHeatmapArgb(lpiGrid[i]) }
-
         LocalLightPollutionMap(
             centerLat = latitude,
             centerLon = longitude,
@@ -495,8 +492,7 @@ object LightPollutionAtlasService {
             lpiGrid = lpiGrid,
             sqmGrid = sqmGrid,
             centerSample = centerSample,
-            bestSpot = bestSpot,
-            heatmapPixels = heatmapPixels
+            bestSpot = bestSpot
         )
     }
 

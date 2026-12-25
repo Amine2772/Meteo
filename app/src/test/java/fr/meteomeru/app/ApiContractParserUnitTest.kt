@@ -407,7 +407,7 @@ class ApiContractParserUnitTest {
             longitude = 139.6503
         )
         assertTrue(tokyoUrl.startsWith("https://gibs.earthdata.nasa.gov/wmts/epsg3857/"))
-        assertTrue(tokyoUrl.contains("/9/50/120.jpg"))
+        assertTrue(tokyoUrl.contains("/9/6/15.jpg"))
         assertTrue(RainViewerService.isOpaqueSatelliteUrl(tokyoUrl))
 
         // EUMETSAT timeline is strictly chronological and snapped to 15-min UTC boundaries

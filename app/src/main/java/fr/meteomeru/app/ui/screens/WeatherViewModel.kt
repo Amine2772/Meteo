@@ -95,6 +95,7 @@ class WeatherViewModel @JvmOverloads constructor(
     private val lastFetchTimes = ConcurrentHashMap<String, Long>()
     private val activeFetchJobs = ConcurrentHashMap<String, Job>()
     private val activeForcedFetchKeys = ConcurrentHashMap.newKeySet<String>()
+    private val activeFetchCoords = ConcurrentHashMap<String, Pair<Double, Double>>()
     private var languageRebuildJob: Job? = null
     private var neighborPreloadJob: Job? = null
     private var citySwitchFetchJob: Job? = null
@@ -462,13 +463,15 @@ class WeatherViewModel @JvmOverloads constructor(
                         lastFetchTimes[fetchKey(city.id, targetSource.id)] = ts
                         mergedReports[city.id] = rep
                         clearedErrors.remove(city.id)
-                        if (!rep.isFromCache && city.id in updatedFallbacks) {
+                        if (rep.isFromCache) {
+                            updatedFallbacks = updatedFallbacks + city.id
+                        } else if (city.id in updatedFallbacks) {
                             updatedFallbacks = updatedFallbacks - city.id
                         }
                         if (city.id == activeCityId) {
                             _uiState.value = WeatherUiState.Success(rep)
                         }
-                        if (city.id == widgetTarget.id) {
+                        if (city.id == widgetTarget.id && !rep.isFromCache) {
                             widgetReport = rep
                         }
                     }
@@ -584,19 +587,27 @@ class WeatherViewModel @JvmOverloads constructor(
                                 repository.getCachedReportForLocation(targetCity, targetSource)
                             }
                         }.getOrNull()
-                        if (cached != null && _cityReports.value[targetCity.id] == null) {
+                        if (cached != null &&
+                            _selectedSource.value == targetSource &&
+                            _cities.value.any { it.id == targetCity.id } &&
+                            _cityReports.value[targetCity.id] == null
+                        ) {
                             val merged = _cityReports.value.toMutableMap()
                             merged[targetCity.id] = cached
                             _cityReports.value = merged
-                            cached.cacheTimestamp?.let { ts ->
-                                lastFetchTimes[fetchKey(targetCity.id, targetSource.id)] = ts
+                            if (cached.activeSource == targetSource) {
+                                cached.cacheTimestamp?.let { ts ->
+                                    lastFetchTimes[fetchKey(targetCity.id, targetSource.id)] = ts
+                                }
                             }
                             if (_cities.value.getOrNull(_selectedCityIndex.value)?.id == targetCity.id) {
                                 _uiState.value = WeatherUiState.Success(cached)
                             }
                         }
                         if (!isCustomRepository) delay(180L)
-                        loadWeatherForCity(targetCity, forceRefresh = false)
+                        if (_selectedSource.value == targetSource && _cities.value.any { it.id == targetCity.id }) {
+                            loadWeatherForCity(targetCity, forceRefresh = false)
+                        }
                     }
                 }
             }
@@ -734,6 +745,7 @@ class WeatherViewModel @JvmOverloads constructor(
         }
 
         // Cancel any in-flight jobs and reclaim memory caches for the removed city
+        citySwitchFetchJob?.cancel()
         neighborPreloadJob?.cancel()
         val removedPrefix = "$cityId|"
         activeFetchJobs.entries.forEach { (key, job) ->
@@ -741,6 +753,7 @@ class WeatherViewModel @JvmOverloads constructor(
                 job.cancel()
                 if (activeFetchJobs.remove(key, job)) {
                     activeForcedFetchKeys.remove(key)
+                    activeFetchCoords.remove(key)
                 }
             }
         }
@@ -855,7 +868,12 @@ class WeatherViewModel @JvmOverloads constructor(
         val runningSameKey = activeFetchJobs[cacheKey]
         if (runningSameKey?.isActive == true) {
             val hasActiveManual = cacheKey in activeForcedFetchKeys
-            if (!shouldBypassTtl || hasActiveManual) {
+            val runningCoords = activeFetchCoords[cacheKey]
+            val gpsCoordsChanged = city.isGps && runningCoords != null && (
+                kotlin.math.abs(runningCoords.first - city.latitude) >= 0.01 ||
+                    kotlin.math.abs(runningCoords.second - city.longitude) >= 0.01
+                )
+            if (!gpsCoordsChanged && (!shouldBypassTtl || hasActiveManual)) {
                 return false
             }
         }
@@ -888,8 +906,13 @@ class WeatherViewModel @JvmOverloads constructor(
                 val report = withContext(Dispatchers.IO) {
                     repository.getWeatherForLocation(city, targetSource, forceRefresh = shouldBypassTtl)
                 }
-                // Discard stale response if user switched model or removed this city while in flight
-                if (_selectedSource.value != targetSource || _cities.value.none { it.id == city.id }) {
+                // Discard stale response if user switched model, removed this city, or GPS drifted while in flight
+                val latestGps = if (city.isGps) _currentGpsLocation.value else null
+                val gpsDrifted = city.isGps && latestGps != null && (
+                    kotlin.math.abs(latestGps.latitude - city.latitude) >= 0.01 ||
+                        kotlin.math.abs(latestGps.longitude - city.longitude) >= 0.01
+                    )
+                if (_selectedSource.value != targetSource || _cities.value.none { it.id == city.id } || gpsDrifted) {
                     return@launch
                 }
                 val fetchedAt = report.cacheTimestamp ?: System.currentTimeMillis()
@@ -903,7 +926,9 @@ class WeatherViewModel @JvmOverloads constructor(
                     cleared.remove(city.id)
                     _cityErrors.value = cleared
                 }
-                if (city.id in _cityNetworkFallbackIds.value && !report.isFromCache) {
+                if (report.isFromCache) {
+                    _cityNetworkFallbackIds.value = _cityNetworkFallbackIds.value + city.id
+                } else if (city.id in _cityNetworkFallbackIds.value) {
                     _cityNetworkFallbackIds.value = _cityNetworkFallbackIds.value - city.id
                 }
 
@@ -914,7 +939,7 @@ class WeatherViewModel @JvmOverloads constructor(
 
                 // Sync Glance home screen widget strictly for the user's configured widget/alerts city
                 val ctx = appContextRef
-                if (ctx != null) {
+                if (ctx != null && !report.isFromCache) {
                     val widgetTarget = fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(
                         cities = _cities.value,
                         preferredCityId = fr.meteomeru.app.util.WeatherPreferencesManager.widgetAlertCityIdFlow.value
@@ -930,7 +955,12 @@ class WeatherViewModel @JvmOverloads constructor(
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (_: Exception) {
-                if (_selectedSource.value != targetSource || _cities.value.none { it.id == city.id }) {
+                val latestGps = if (city.isGps) _currentGpsLocation.value else null
+                val gpsDrifted = city.isGps && latestGps != null && (
+                    kotlin.math.abs(latestGps.latitude - city.latitude) >= 0.01 ||
+                        kotlin.math.abs(latestGps.longitude - city.longitude) >= 0.01
+                    )
+                if (_selectedSource.value != targetSource || _cities.value.none { it.id == city.id } || gpsDrifted) {
                     return@launch
                 }
                 // Strict offline cache fallback ONLY for this exact city.id — NEVER reuse another city's report
@@ -970,6 +1000,7 @@ class WeatherViewModel @JvmOverloads constructor(
             } finally {
                 if (myJob != null && activeFetchJobs.remove(cacheKey, myJob)) {
                     activeForcedFetchKeys.remove(cacheKey)
+                    activeFetchCoords.remove(cacheKey)
                 }
                 val isLatestManualRefresh = didSetRefreshing && manualRefreshGen.get() == myRefreshGen
                 if (isLatestManualRefresh) {
@@ -992,6 +1023,7 @@ class WeatherViewModel @JvmOverloads constructor(
         }
         // Register new job BEFORE cancelling the previous one so no race exists in activeFetchJobs or _isRefreshing
         activeFetchJobs[cacheKey] = job
+        activeFetchCoords[cacheKey] = city.latitude to city.longitude
         if (forceRefresh) {
             activeForcedFetchKeys.add(cacheKey)
         } else {

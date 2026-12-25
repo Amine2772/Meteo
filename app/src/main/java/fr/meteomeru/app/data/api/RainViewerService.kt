@@ -179,7 +179,10 @@ object RainViewerService {
             "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.1.1&request=GetMap&layers=msg_fes:ir108&styles=&bbox=$bbox&width=256&height=256&srs=EPSG:3857&format=image/png&transparent=true$timeParam"
         } else {
             val safeZ = z.coerceIn(1, 9)
-            "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/$safeZ/$y/$normX.jpg"
+            val shift = (z - safeZ).coerceAtLeast(0)
+            val safeX = normalizeTileX(normX shr shift, safeZ)
+            val safeY = y shr shift
+            "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/$safeZ/$safeY/$safeX.jpg"
         }
     }
 
@@ -246,7 +249,7 @@ object RainViewerService {
         val byteSize: Long
     )
 
-    // Memory-bounded LRU cache for basemap & precipitation tiles (max 28 MB AND max 128 tiles)
+    // Memory-bounded LRU cache for basemap & precipitation tiles (max 28 MB AND max 192 tiles)
     private val tileCacheLock = Any()
     private var currentTileCacheBytes: Long = 0L
     private val tileCache = LinkedHashMap<String, CachedTileEntry>(MAX_CACHED_TILES, 0.75f, true)
@@ -458,12 +461,26 @@ object RainViewerService {
         }
     }
 
+    private fun isAllowedTileUrl(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        if (!parsed.isHttps || parsed.port != 443 || parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) {
+            return false
+        }
+        val host = parsed.host.lowercase(java.util.Locale.ROOT)
+        return host == "rainviewer.com" ||
+            host.endsWith(".rainviewer.com") ||
+            host == "services.arcgisonline.com" ||
+            host == "view.eumetsat.int" ||
+            host == "gibs.earthdata.nasa.gov"
+    }
+
     /**
      * Loads and decodes a tile into the 28 MB LRU cache.
      * - Opaque ArcGIS canvas basemaps, EUMETSAT IR RGB PNGs & NASA GIBS JPEGs (`isOpaqueBasemap = true`) are decoded in `RGB_565` (2x less RAM).
      * - Transparent RainViewer precipitation & reference label tiles (`isOpaqueBasemap = false`) preserve alpha in `ARGB_8888`.
      */
     suspend fun loadTile(url: String, isOpaqueBasemap: Boolean = false): ImageBitmap? {
+        if (!isAllowedTileUrl(url)) return null
         getCachedTile(url)?.let { return it }
         return inFlightTileLoads.execute(url) {
             getCachedTile(url)?.let { return@execute it }
@@ -482,7 +499,7 @@ object RainViewerService {
                         val src = respBody.source()
                         src.request(MAX_TILE_PAYLOAD_BYTES + 1)
                         if (src.buffer.size > MAX_TILE_PAYLOAD_BYTES) return@withContext null
-                        val bytes = respBody.bytes()
+                        val bytes = src.readByteArray()
                         if (bytes.isEmpty()) return@withContext null
 
                         // Inspect decoded bounds before allocating pixel buffer (protects against PNG bombs)

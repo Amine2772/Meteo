@@ -127,10 +127,11 @@ fun computeThermalInversionTelemetry(
     val rawDelta = current.plateauTemperature - valleyTemp
     val hasMeasuredProbe = current.hasLivePlateauProbe || kotlin.math.abs(rawDelta) > 0.01
 
+    val cityDisplayName = city.localizedDisplayName()
     val valleyName = if (isMeruOrEsches) {
         AppStrings.tr("la vallée de l'Esches", "the Esches valley")
     } else {
-        AppStrings.tr("la cuvette de ${city.name}", "the ${city.name} basin")
+        AppStrings.tr("la cuvette de $cityDisplayName", "the $cityDisplayName basin")
     }
     val plateauName = if (isMeruOrEsches) {
         AppStrings.tr("le plateau du Pays de Thelle", "the Pays de Thelle plateau")
@@ -145,14 +146,14 @@ fun computeThermalInversionTelemetry(
             )
         } else {
             AppStrings.tr(
-                "Point bas ${city.name} (~${valleyElev} m) vs Plateau (~${plateauElev} m)",
-                "${city.name} low point (~${valleyElev} m) vs Plateau (~${plateauElev} m)"
+                "Point bas $cityDisplayName (~${valleyElev} m) vs Plateau (~${plateauElev} m)",
+                "$cityDisplayName low point (~${valleyElev} m) vs Plateau (~${plateauElev} m)"
             )
         }
     } else {
         AppStrings.tr(
-            "Analyse radiative locale • ${city.name} (alt. ~${valleyElev} m)",
-            "Local radiative analysis • ${city.name} (elev. ~${valleyElev} m)"
+            "Analyse radiative locale • $cityDisplayName (alt. ~${valleyElev} m)",
+            "Local radiative analysis • $cityDisplayName (elev. ~${valleyElev} m)"
         )
     }
     val lowLabel = if (hasMeasuredProbe) {
@@ -231,12 +232,12 @@ fun computeThermalInversionTelemetry(
         isInversionNow && hasFog -> Quadruple(
             AppStrings.tr("Micro-climat : Inversion radiative & brouillard", "Microclimate: Radiative inversion & fog"),
             AppStrings.tr(
-                "Air froid et brouillard radiatif plaqués au sol à ${city.name}",
-                "Cold air and radiative fog trapped at ground level in ${city.name}"
+                "Air froid et brouillard radiatif plaqués au sol à $cityDisplayName",
+                "Cold air and radiative fog trapped at ground level in $cityDisplayName"
             ),
             AppStrings.tr(
-                "Vent calme ($windFmt), air quasi saturé (${current.humidity}%, écart rosée $dewSpreadFormatted) : refroidissement radiatif actif près du sol à ${city.name}.",
-                "Calm wind ($windFmt), near-saturated air (${current.humidity}%, dew spread $dewSpreadFormatted): active radiative cooling near the ground in ${city.name}."
+                "Vent calme ($windFmt), air quasi saturé (${current.humidity}%, écart rosée $dewSpreadFormatted) : refroidissement radiatif actif près du sol à $cityDisplayName.",
+                "Calm wind ($windFmt), near-saturated air (${current.humidity}%, dew spread $dewSpreadFormatted): active radiative cooling near the ground in $cityDisplayName."
             ),
             WeatherAmber
         )
@@ -270,13 +271,13 @@ fun computeThermalInversionTelemetry(
             AppStrings.tr("Micro-climat : Inversion radiative favorable", "Microclimate: Radiative inversion likely"),
             if (hasFrost) {
                 AppStrings.tr(
-                    "Refroidissement nocturne marqué à ${city.name} • Risque de gelée blanche au sol",
-                    "Sharp overnight cooling in ${city.name} • Risk of ground frost"
+                    "Refroidissement nocturne marqué à $cityDisplayName • Risque de gelée blanche au sol",
+                    "Sharp overnight cooling in $cityDisplayName • Risk of ground frost"
                 )
             } else {
                 AppStrings.tr(
-                    "Refroidissement nocturne près du sol à ${city.name} (air calme et humide)",
-                    "Overnight cooling near the ground in ${city.name} (calm, humid air)"
+                    "Refroidissement nocturne près du sol à $cityDisplayName (air calme et humide)",
+                    "Overnight cooling near the ground in $cityDisplayName (calm, humid air)"
                 )
             },
             AppStrings.tr(
@@ -293,8 +294,8 @@ fun computeThermalInversionTelemetry(
                 )
             } else {
                 AppStrings.tr(
-                    "Micro-climat : Risque d'inversion nocturne (${city.name})",
-                    "Microclimate: Overnight inversion risk (${city.name})"
+                    "Micro-climat : Risque d'inversion nocturne ($cityDisplayName)",
+                    "Microclimate: Overnight inversion risk ($cityDisplayName)"
                 )
             },
             if (isMeruOrEsches) {
@@ -304,8 +305,8 @@ fun computeThermalInversionTelemetry(
                 )
             } else {
                 AppStrings.tr(
-                    "Conditions favorables au refroidissement radiatif et aux brumes cette nuit à ${city.name}",
-                    "Conditions favorable for radiative cooling and mist tonight in ${city.name}"
+                    "Conditions favorables au refroidissement radiatif et aux brumes cette nuit à $cityDisplayName",
+                    "Conditions favorable for radiative cooling and mist tonight in $cityDisplayName"
                 )
             },
             if (hasMeasuredProbe) {
@@ -329,8 +330,8 @@ fun computeThermalInversionTelemetry(
                 )
             } else {
                 AppStrings.tr(
-                    "Micro-climat & Stabilité • ${city.name}",
-                    "Microclimate & Stability • ${city.name}"
+                    "Micro-climat & Stabilité • $cityDisplayName",
+                    "Microclimate & Stability • $cityDisplayName"
                 )
             },
             AppStrings.tr(
@@ -344,8 +345,8 @@ fun computeThermalInversionTelemetry(
                 )
             } else {
                 AppStrings.tr(
-                    "Le vent ($windFmt) et l'écart au point de rosée ($dewSpreadFormatted) assurent un brassage normal de l'air près du sol à ${city.name}.",
-                    "Wind ($windFmt) and dew point spread ($dewSpreadFormatted) maintain normal surface air mixing in ${city.name}."
+                    "Le vent ($windFmt) et l'écart au point de rosée ($dewSpreadFormatted) assurent un brassage normal de l'air près du sol à $cityDisplayName.",
+                    "Wind ($windFmt) and dew point spread ($dewSpreadFormatted) maintain normal surface air mixing in $cityDisplayName."
                 )
             },
             Color(0xFF10B981)
@@ -948,7 +949,7 @@ fun ThermalInversionCard(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
                             ),
-                            color = thermalInversion.badgeColor.readableOnSurface(ext.isDark).readableOnSurface(ext.isDark),
+                            color = thermalInversion.badgeColor.readableOnSurface(ext.isDark),
                             maxLines = 1,
                             softWrap = false
                         )

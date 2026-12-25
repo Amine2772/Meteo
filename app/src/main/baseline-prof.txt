@@ -3,26 +3,41 @@
 
 # Cold startup entry points
 HSPLfr/meteomeru/app/MeteoApplication;->onCreate()V
+HSPLfr/meteomeru/app/MeteoApplication;->onTrimMemory(I)V
 Lfr/meteomeru/app/MeteoApplication;
 HSPLfr/meteomeru/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLfr/meteomeru/app/MainActivity;->onStart()V
+HSPLfr/meteomeru/app/MainActivity;->onResume()V
 Lfr/meteomeru/app/MainActivity;
 HSPLfr/meteomeru/app/util/WeatherPreferencesManager;->init(Landroid/content/Context;)V
 Lfr/meteomeru/app/util/WeatherPreferencesManager;
 
-# Core data & repository layers
+# Core data, repository & assembler layers
 Lfr/meteomeru/app/data/model/CityLocation;
 Lfr/meteomeru/app/data/model/MeruWeatherReport;
 Lfr/meteomeru/app/data/model/CurrentConditions;
 Lfr/meteomeru/app/data/model/HourlyForecast;
 Lfr/meteomeru/app/data/model/DailyForecast;
 Lfr/meteomeru/app/data/model/WeatherSource;
+HSPLfr/meteomeru/app/data/repository/WeatherRepository;->getWeatherForLocation(Lfr/meteomeru/app/data/model/CityLocation;Lfr/meteomeru/app/data/model/WeatherSource;ZZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 Lfr/meteomeru/app/data/repository/WeatherRepository;
+HSPLfr/meteomeru/app/data/repository/WeatherReportAssembler;->buildReportFromDtos(Lfr/meteomeru/app/data/model/CityLocation;Lfr/meteomeru/app/data/model/WeatherSource;DDLfr/meteomeru/app/data/api/ForecastResponseDto;Lfr/meteomeru/app/data/api/ForecastResponseDto;Lfr/meteomeru/app/data/api/ForecastResponseDto;Lfr/meteomeru/app/data/api/AirQualityResponseDto;ZLjava/lang/Long;Ljava/util/List;Lfr/meteomeru/app/data/model/SpaceWeatherInfo;Lfr/meteomeru/app/data/model/ClimateArchiveSummary;)Lfr/meteomeru/app/data/model/MeruWeatherReport;
+HSPLfr/meteomeru/app/data/repository/WeatherReportAssembler;->parseMinutely15Rain(Lfr/meteomeru/app/data/api/Minutely15WeatherDto;Ljava/util/TimeZone;J)Ljava/util/List;
+HSPLfr/meteomeru/app/data/repository/WeatherReportAssembler;->harmonizeWeatherCodeWithRain(IDIZLjava/lang/Double;)I
+Lfr/meteomeru/app/data/repository/WeatherReportAssembler;
 
 # Primary UI & state holder
+HSPLfr/meteomeru/app/ui/screens/WeatherViewModel;->initCities(Landroid/content/Context;)V
+HSPLfr/meteomeru/app/ui/screens/WeatherViewModel;->selectCityIndex(ILandroid/content/Context;)V
+HSPLfr/meteomeru/app/ui/screens/WeatherViewModel;->loadWeatherForCity(Lfr/meteomeru/app/data/model/CityLocation;ZZ)V
+HSPLfr/meteomeru/app/ui/screens/WeatherViewModel;->refreshAllFavoriteCities()V
+HSPLfr/meteomeru/app/ui/screens/WeatherViewModel;->loadWeather(Z)V
 Lfr/meteomeru/app/ui/screens/WeatherViewModel;
 Lfr/meteomeru/app/ui/screens/WeatherScreenKt;
 Lfr/meteomeru/app/ui/screens/WeatherDashboardContentKt;
 Lfr/meteomeru/app/ui/util/LiquidGlassSelectorKt;
 
 # Audio DSP engine hot path
+HSPLfr/meteomeru/app/util/FourLayerWeatherDsp;->renderBlock([SILfr/meteomeru/app/util/SoundscapeMixProfile;FLfr/meteomeru/app/util/SoundscapeLayerMix;)V
+HSPLfr/meteomeru/app/util/FourLayerWeatherDsp;->isEffectivelySilent()Z
 Lfr/meteomeru/app/util/FourLayerWeatherDsp;

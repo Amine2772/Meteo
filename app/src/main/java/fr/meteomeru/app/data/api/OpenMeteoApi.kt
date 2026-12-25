@@ -427,7 +427,7 @@ object NoaaSpaceWeatherService {
         val estimatedMatches = ESTIMATED_KP_REGEX.findAll(body)
             .mapNotNull { m ->
                 val raw = m.groupValues.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: m.groupValues.getOrNull(2)
-                raw?.toDoubleOrNull()?.coerceIn(0.0, 9.0)
+                raw?.toDoubleOrNull()?.takeIf { it in 0.0..9.5 }?.coerceIn(0.0, 9.0)
             }
             .toList()
         if (estimatedMatches.isNotEmpty()) {
@@ -442,7 +442,7 @@ object NoaaSpaceWeatherService {
         val objValues = KP_OBJECT_REGEX.findAll(body)
             .mapNotNull { m ->
                 val raw = m.groupValues.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: m.groupValues.getOrNull(2)
-                raw?.toDoubleOrNull()?.coerceIn(0.0, 9.0)
+                raw?.toDoubleOrNull()?.takeIf { it in 0.0..9.5 }?.coerceIn(0.0, 9.0)
             }
             .toList()
         if (objValues.isNotEmpty()) {

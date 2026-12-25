@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -112,6 +114,8 @@ fun WelcomeOnboardingDialog(
 ) {
     val ext = LocalExtendedColors.current
     val focusManager = LocalFocusManager.current
+    val isLargeFont = LocalDensity.current.fontScale >= 1.3f
+    val segItemMinHeight = if (isLargeFont) 46.dp else 38.dp
     val english = isEnglish()
     val presets = if (english) ONBOARDING_EN_PRESETS else ONBOARDING_FR_PRESETS
 
@@ -248,6 +252,7 @@ fun WelcomeOnboardingDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
+                .widthIn(max = 600.dp)
                 .systemBarsPadding()
                 .displayCutoutPadding()
                 .imePadding()
@@ -292,7 +297,7 @@ fun WelcomeOnboardingDialog(
                         innerCornerRadius = 9.dp,
                         trackPadding = 3.dp,
                         itemSpacing = 3.dp,
-                        itemMinHeight = 32.dp,
+                        itemMinHeight = segItemMinHeight,
                         accentColor = ext.accentCyan,
                         itemTestTag = { _, lang ->
                             if (lang == AppLanguage.FRENCH) "onboarding_lang_fr" else "onboarding_lang_en"
@@ -324,16 +329,21 @@ fun WelcomeOnboardingDialog(
                         innerCornerRadius = 9.dp,
                         trackPadding = 3.dp,
                         itemSpacing = 3.dp,
-                        itemMinHeight = 32.dp,
+                        itemMinHeight = segItemMinHeight,
                         accentColor = ext.accentCyan
                     ) { _, label, isHighlighted ->
-                        Text(
+                        AutoResizedText(
                             text = label,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            minFontSize = 8.5.sp,
                             color = if (isHighlighted) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     }
                 }
@@ -537,7 +547,7 @@ fun WelcomeOnboardingDialog(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = listOf(suggestion.department, suggestion.postalCode)
+                                                text = listOf(suggestion.localizedDepartment(), suggestion.postalCode)
                                                     .filter { it.isNotBlank() }
                                                     .joinToString(" • "),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),

@@ -231,9 +231,9 @@ object MeteoFranceVigilanceService {
         val namedEventFromCap = meteoAlarmAlerts.firstNotNullOfOrNull { it.eventName }
         val matchedCapIds = HashSet<String>()
         val enriched = primaryOfficial.map { alert ->
-            val matchingCap = meteoAlarmAlerts.firstOrNull {
-                VigilanceCapParser.isSamePhenomenonFamily(it.phenomenon, alert.phenomenon)
-            }
+            val matchingCap = meteoAlarmAlerts
+                .filter { VigilanceCapParser.isSamePhenomenonFamily(it.phenomenon, alert.phenomenon) }
+                .maxByOrNull { it.level.ordinal }
             if (matchingCap != null) {
                 matchedCapIds.add(matchingCap.id)
             }

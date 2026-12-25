@@ -333,16 +333,17 @@ object PollenHealthAnalyzer {
             )
         }
 
+        val cityDisplayName = city.localizedDisplayName()
         if (!hasNonNullCams) {
             val outOfCoverageTitle = if (!isInCamsEuropeZone) {
                 AppStrings.tr(
-                    "Données polliniques non couvertes hors Europe (${city.name})",
-                    "Pollen data not covered outside Europe (${city.name})"
+                    "Données polliniques non couvertes hors Europe ($cityDisplayName)",
+                    "Pollen data not covered outside Europe ($cityDisplayName)"
                 )
             } else {
                 AppStrings.tr(
-                    "Données polliniques momentanément indisponibles pour ${city.name}",
-                    "Pollen data temporarily unavailable for ${city.name}"
+                    "Données polliniques momentanément indisponibles pour $cityDisplayName",
+                    "Pollen data temporarily unavailable for $cityDisplayName"
                 )
             }
             val outOfCoverageExplain = if (!isInCamsEuropeZone) {
@@ -418,39 +419,40 @@ object PollenHealthAnalyzer {
             else -> AppStrings.tr("Très élevé", "Very high") to Color(0xFFEF4444)
         }
 
+        val cityDisplayName = city.localizedDisplayName()
         val isAmplifiedByPollution = hasPollutionAmplification && rawOverallRaep in 2..4
         val situationHeadline = when {
             isThunderstorm && maxTaxonRaep >= 2 -> AppStrings.tr(
-                "Temps orageux à ${city.name} : l'humidité fragmente le pollen en fines particules",
-                "Stormy weather in ${city.name}: humidity breaks pollen into finer particles"
+                "Temps orageux à $cityDisplayName : l'humidité fragmente le pollen en fines particules",
+                "Stormy weather in $cityDisplayName: humidity breaks pollen into finer particles"
             )
             isRainingNow && maxTaxonRaep >= 1 -> AppStrings.tr(
-                "Bonne nouvelle à ${city.name} : la pluie plaque les grains de pollen au sol",
-                "Good news in ${city.name}: rain settles pollen grains to the ground"
+                "Bonne nouvelle à $cityDisplayName : la pluie plaque les grains de pollen au sol",
+                "Good news in $cityDisplayName: rain settles pollen grains to the ground"
             )
             isAmplifiedByPollution -> AppStrings.tr(
-                "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5) : gêne amplifiée à ${city.name}",
-                "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5): amplified irritation in ${city.name}"
+                "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5) : gêne amplifiée à $cityDisplayName",
+                "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5): amplified irritation in $cityDisplayName"
             )
             overallRaep >= 4 -> AppStrings.tr(
-                "Forte concentration de pollen à ${city.name} (${dominantTaxon.nameFr})",
-                "High pollen concentration in ${city.name} (${dominantTaxon.nameFr})"
+                "Forte concentration de pollen à $cityDisplayName (${dominantTaxon.nameFr})",
+                "High pollen concentration in $cityDisplayName (${dominantTaxon.nameFr})"
             )
             overallRaep == 3 -> AppStrings.tr(
-                "Présence notable de pollen à ${city.name} : gêne possible si vous êtes sensible",
-                "Notable pollen levels in ${city.name}: possible discomfort if sensitive"
+                "Présence notable de pollen à $cityDisplayName : gêne possible si vous êtes sensible",
+                "Notable pollen levels in $cityDisplayName: possible discomfort if sensitive"
             )
             overallRaep == 2 -> AppStrings.tr(
-                "Niveau de pollen modéré à ${city.name} : air plutôt calme sauf pour les personnes très allergiques",
-                "Moderate pollen in ${city.name}: fairly calm except for very allergic people"
+                "Niveau de pollen modéré à $cityDisplayName : air plutôt calme sauf pour les personnes très allergiques",
+                "Moderate pollen in $cityDisplayName: fairly calm except for very allergic people"
             )
             isWinterOffSeason -> AppStrings.tr(
-                "Hors saison pollinique à ${city.name} : concentration mesurée nulle à très faible",
-                "Off pollen season in ${city.name}: measured levels are zero to very low"
+                "Hors saison pollinique à $cityDisplayName : concentration mesurée nulle à très faible",
+                "Off pollen season in $cityDisplayName: measured levels are zero to very low"
             )
             else -> AppStrings.tr(
-                "Très peu de pollen détecté à ${city.name} aujourd'hui",
-                "Very little pollen detected in ${city.name} today"
+                "Très peu de pollen détecté à $cityDisplayName aujourd'hui",
+                "Very little pollen detected in $cityDisplayName today"
             )
         }
 
@@ -1155,7 +1157,7 @@ fun PollenAllergyCard(
     if (showDetailDialog) {
         PollenDetailDialog(
             assessment = assessment,
-            cityName = city.name,
+            cityName = city.localizedDisplayName(),
             onDismiss = { showDetailDialog = false }
         )
     }

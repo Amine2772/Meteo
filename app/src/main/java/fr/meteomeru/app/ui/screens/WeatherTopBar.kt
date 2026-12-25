@@ -69,6 +69,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.IntSize
@@ -98,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -169,6 +171,12 @@ internal fun WeatherTopAppBar(
         }
     }
     val isEn = isEnglish()
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val actionBtnWidth = when {
+        screenWidthDp >= 420 -> 48.dp
+        screenWidthDp >= 380 -> 44.dp
+        else -> 40.dp
+    }
     val activeConditionText = remember(displayReport?.current?.weatherCode, displayReport?.current?.isDay, isEn) {
         displayReport?.current?.let { WeatherFormatters.getWeatherDescription(it.weatherCode, it.isDay) }.orEmpty()
     }
@@ -213,13 +221,14 @@ internal fun WeatherTopAppBar(
                             transitionSpec = { IosMotion.HeaderTitleTransition },
                             label = "top_bar_city_title"
                         ) { cityTitle ->
-                            Text(
+                            AutoResizedText(
                                 text = tr("Météo $cityTitle", "$cityTitle Weather"),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.5.sp,
+                                    fontSize = if (screenWidthDp < 360) 14.5.sp else 15.5.sp,
                                     letterSpacing = (-0.2).sp
                                 ),
+                                minFontSize = 12.sp,
                                 color = ext.textPrimary,
                                 maxLines = 1,
                                 softWrap = false,
@@ -294,7 +303,7 @@ internal fun WeatherTopAppBar(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(42.dp)
+                            .width(actionBtnWidth)
                             .height(48.dp)
                             .clip(CircleShape)
                             .semantics {
@@ -315,7 +324,7 @@ internal fun WeatherTopAppBar(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(42.dp)
+                            .width(actionBtnWidth)
                             .height(48.dp)
                             .clip(CircleShape)
                             .semantics {
@@ -334,14 +343,15 @@ internal fun WeatherTopAppBar(
 
                     RotatingRefreshButton(
                         isRefreshing = isRefreshing,
-                        onRefresh = onRefresh
+                        onRefresh = onRefresh,
+                        buttonWidth = actionBtnWidth
                     )
 
                     IconButton(
                         onClick = onToggleSound,
                         colors = pillButtonColors,
                         modifier = Modifier
-                            .width(40.dp)
+                            .width(actionBtnWidth)
                             .height(48.dp)
                             .clip(CircleShape)
                             .testTag("sound_toggle_button")
@@ -426,7 +436,7 @@ internal fun WeatherTopAppBar(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(42.dp)
+                            .width(actionBtnWidth)
                             .height(48.dp)
                             .clip(CircleShape)
                             .semantics {
@@ -942,7 +952,7 @@ internal fun QuickJumpAnchorBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = if (isLargeFont) 46.dp else 42.dp)
+                    .heightIn(min = if (isLargeFont) 48.dp else 42.dp)
                     .clip(RoundedCornerShape(50))
                     .semantics {
                         role = androidx.compose.ui.semantics.Role.Tab
@@ -964,10 +974,11 @@ internal fun QuickJumpAnchorBar(
                         fontSize = 11.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     ),
-                    minFontSize = 8.5.sp,
+                    minFontSize = if (isLargeFont) 10.sp else 8.5.sp,
                     color = pillText,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = if (isLargeFont) 2 else 1,
+                    softWrap = isLargeFont,
+                    textAlign = TextAlign.Center,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -978,7 +989,8 @@ internal fun QuickJumpAnchorBar(
 @Composable
 internal fun RotatingRefreshButton(
     isRefreshing: Boolean,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    buttonWidth: androidx.compose.ui.unit.Dp = 42.dp
 ) {
     val ext = LocalExtendedColors.current
     val animationsAllowed = rememberAreAnimationsAllowed()
@@ -1021,7 +1033,7 @@ internal fun RotatingRefreshButton(
             contentColor = ext.accentCyan
         ),
         modifier = Modifier
-            .width(42.dp)
+            .width(buttonWidth)
             .height(48.dp)
             .clip(CircleShape)
             .testTag("refresh_button")

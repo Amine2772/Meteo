@@ -24,10 +24,10 @@
         android:theme="@style/Theme.MyApplication"
         android:usesCleartextTraffic="false">
 
-        <!-- Core MainActivity: permanently enabled entry point targeted by launcher aliases, widgets & notifications -->
+        <!-- Core MainActivity: permanently enabled internal entry point targeted by launcher aliases, widgets & notifications -->
         <activity
             android:name=".MainActivity"
-            android:exported="true"
+            android:exported="false"
             android:icon="@mipmap/ic_launcher"
             android:launchMode="singleTop"
             android:roundIcon="@mipmap/ic_launcher_round"

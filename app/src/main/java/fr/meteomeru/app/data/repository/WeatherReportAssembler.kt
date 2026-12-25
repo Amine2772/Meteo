@@ -282,17 +282,14 @@ internal object WeatherReportAssembler {
             ?: 1015.0
         val resolvedSurfacePressure = resolvedSeaLevelPressure
 
-        val todayDailyIndex = run {
-            val times = dailyDto?.time ?: probDto?.daily?.time ?: emptyList()
-            val match = times.indexOfFirst { it?.startsWith(todayIsoDate) == true }
-            if (match >= 0) match else 0
-        }
-        val todaySunriseIso = dailyDto?.sunrise?.getOrNull(todayDailyIndex)?.takeIf { it.isNotBlank() }
-            ?: probDto?.daily?.sunrise?.getOrNull(todayDailyIndex)?.takeIf { it.isNotBlank() }
+        val todayMainDailyIdx = dailyDto?.time?.indexOfFirst { it?.startsWith(todayIsoDate) == true }?.takeIf { it >= 0 } ?: 0
+        val todayProbDailyIdx = probDto?.daily?.time?.indexOfFirst { it?.startsWith(todayIsoDate) == true }?.takeIf { it >= 0 } ?: 0
+        val todaySunriseIso = dailyDto?.sunrise?.getOrNull(todayMainDailyIdx)?.takeIf { it.isNotBlank() }
+            ?: probDto?.daily?.sunrise?.getOrNull(todayProbDailyIdx)?.takeIf { it.isNotBlank() }
             ?: dailyDto?.sunrise?.firstOrNull { !it.isNullOrBlank() }
             ?: probDto?.daily?.sunrise?.firstOrNull { !it.isNullOrBlank() }
-        val todaySunsetIso = dailyDto?.sunset?.getOrNull(todayDailyIndex)?.takeIf { it.isNotBlank() }
-            ?: probDto?.daily?.sunset?.getOrNull(todayDailyIndex)?.takeIf { it.isNotBlank() }
+        val todaySunsetIso = dailyDto?.sunset?.getOrNull(todayMainDailyIdx)?.takeIf { it.isNotBlank() }
+            ?: probDto?.daily?.sunset?.getOrNull(todayProbDailyIdx)?.takeIf { it.isNotBlank() }
             ?: dailyDto?.sunset?.firstOrNull { !it.isNullOrBlank() }
             ?: probDto?.daily?.sunset?.firstOrNull { !it.isNullOrBlank() }
 
@@ -340,7 +337,7 @@ internal object WeatherReportAssembler {
             rawCode = rawCurrentCode,
             precipMm = rawCurrentPrecip,
             probPercent = currentStartProb,
-            hasProbData = currentStartProbRaw != null || source != WeatherSource.ECMWF,
+            hasProbData = currentStartProbRaw != null,
             temperatureC = tempVal
         )
 
@@ -350,8 +347,8 @@ internal object WeatherReportAssembler {
             ?: hourlyDto?.soilTemperature0to7cm?.getOrNull(startHourIndex)
         val soilTempVal = rawSoilTemp ?: round((tempVal - 1.1) * 10.0) / 10.0
 
-        val todayPrecipSum = dailyDto?.precipitationSum?.getOrNull(todayDailyIndex)
-            ?: probDto?.daily?.precipitationSum?.getOrNull(todayDailyIndex)
+        val todayPrecipSum = dailyDto?.precipitationSum?.getOrNull(todayMainDailyIdx)
+            ?: probDto?.daily?.precipitationSum?.getOrNull(todayProbDailyIdx)
             ?: dailyDto?.precipitationSum?.firstOrNull()
             ?: probDto?.daily?.precipitationSum?.firstOrNull()
             ?: 0.0
@@ -474,7 +471,6 @@ internal object WeatherReportAssembler {
         val hourlyList = mutableListOf<HourlyForecast>()
         val hourlyByDate = HashMap<String, MutableList<HourlyForecast>>(4)
         val hourlyTimes = hourlyDto?.time ?: emptyList()
-        val probHourlyList = probDto?.hourly?.precipitationProbability ?: hourlyDto?.precipitationProbability
 
         val probHourlyByTime = HashMap<String, Int>(hourlyTimes.size)
         val probIsDayByTime = HashMap<String, Int>(hourlyTimes.size)
@@ -534,7 +530,7 @@ internal object WeatherReportAssembler {
             if (i - startHourIndex >= 72) break
             val isoTime = hourlyTimes.getOrNull(i) ?: continue
             val hourLabel = formatHourLabel(isoTime, cityTz)
-            val rawProbNullable = probHourlyByTime[isoTime] ?: probHourlyList?.getOrNull(i)
+            val rawProbNullable = probHourlyByTime[isoTime] ?: hourlyDto?.precipitationProbability?.getOrNull(i)
             val rawProb = rawProbNullable ?: 0
             val precip = hourlyDto?.precipitation?.getOrNull(i) ?: 0.0
             val temp = hourlyDto?.temperature?.getOrNull(i) ?: 15.0
@@ -568,7 +564,7 @@ internal object WeatherReportAssembler {
                 rawCode = rawCode,
                 precipMm = precip,
                 probPercent = rawProb,
-                hasProbData = rawProbNullable != null || source != WeatherSource.ECMWF,
+                hasProbData = rawProbNullable != null,
                 temperatureC = temp
             )
             val prob = harmonizeRainProbability(
@@ -585,7 +581,6 @@ internal object WeatherReportAssembler {
 
             val cloudCoverVal = hourlyDto?.cloudCover?.getOrNull(i)
                 ?: probCloudByTime[isoTime]
-                ?: probDto?.hourly?.cloudCover?.getOrNull(i)
             val cloudLowVal = hourlyDto?.cloudCoverLow?.getOrNull(i) ?: probCloudLowByTime[isoTime]
             val cloudMidVal = hourlyDto?.cloudCoverMid?.getOrNull(i) ?: probCloudMidByTime[isoTime]
             val cloudHighVal = hourlyDto?.cloudCoverHigh?.getOrNull(i) ?: probCloudHighByTime[isoTime]
@@ -654,7 +649,7 @@ internal object WeatherReportAssembler {
             }
         }
 
-        val dailyLoopStart = todayDailyIndex.coerceIn(0, (dailyTimes.size - 1).coerceAtLeast(0))
+        val dailyLoopStart = dailyTimes.indexOfFirst { it?.startsWith(todayIsoDate) == true }.coerceAtLeast(0)
         for (i in dailyLoopStart until dailyTimes.size) {
             if (dailyList.size >= 7) break
             val dayOffset = i - dailyLoopStart
@@ -716,8 +711,7 @@ internal object WeatherReportAssembler {
             val isRainCode = rawCode in 51..67 || rawCode in 80..82 || rawCode in 95..99
             val isPrecipCode = isRainCode || isSnowCode
             val hasDailyPopData = pIdx?.let { probDto?.daily?.precipitationProbabilityMax?.getOrNull(it) } != null ||
-                dIdx?.let { dailyDto?.precipitationProbabilityMax?.getOrNull(it) } != null ||
-                source != WeatherSource.ECMWF
+                dIdx?.let { dailyDto?.precipitationProbabilityMax?.getOrNull(it) } != null
             val (effectiveCode, effectiveProbMax) = when {
                 !isCriticalDailyCode && hasDailyPopData && isPrecipCode && rawProbMax < 25 && precipSum < 0.25 -> 3 to rawProbMax
                 isPrecipCode || precipSum >= 0.3 -> {

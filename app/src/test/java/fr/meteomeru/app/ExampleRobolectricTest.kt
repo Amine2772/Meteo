@@ -291,21 +291,12 @@ class ExampleRobolectricTest {
     }
 
     val vm = WeatherViewModel(repository = failingNoCacheRepo)
-    // Wait for initial Méru load
-    val deadline1 = System.currentTimeMillis() + 3000L
-    while (vm.cityReports.value[CityLocation.MERU.id] == null && System.currentTimeMillis() < deadline1) {
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-      Thread.sleep(20)
-    }
+    awaitMainLooperCondition { vm.cityReports.value[CityLocation.MERU.id] != null }
     assertNotNull(vm.cityReports.value[CityLocation.MERU.id])
 
     // Add & select Lyon -> network fails, no cache exists for Lyon
     vm.addFavoriteCity(lyon, context)
-    val deadline2 = System.currentTimeMillis() + 3000L
-    while (!vm.cityErrors.value.containsKey(lyon.id) && System.currentTimeMillis() < deadline2) {
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-      Thread.sleep(20)
-    }
+    awaitMainLooperCondition { vm.cityErrors.value.containsKey(lyon.id) }
 
     assertEquals("Failing city without cache must have null report", null, vm.cityReports.value[lyon.id])
     val lyonError = vm.cityErrors.value[lyon.id]
@@ -335,15 +326,23 @@ class ExampleRobolectricTest {
     val vmWithCache = WeatherViewModel(repository = failingWithExactCacheRepo)
     vmWithCache.addFavoriteCity(lyon, context)
     vmWithCache.loadWeatherForCity(lyon, forceRefresh = true)
-    val deadline3 = System.currentTimeMillis() + 3000L
-    while (vmWithCache.cityReports.value[lyon.id] == null && System.currentTimeMillis() < deadline3) {
-      org.robolectric.shadows.ShadowLooper.idleMainLooper()
-      Thread.sleep(20)
-    }
+    awaitMainLooperCondition { vmWithCache.cityReports.value[lyon.id] != null }
     val resolvedLyon = vmWithCache.cityReports.value[lyon.id]
     assertNotNull(resolvedLyon)
     assertEquals("Lyon", resolvedLyon!!.cityName)
     assertTrue("Exact offline cache report must be flagged isFromCache=true", resolvedLyon.isFromCache)
+  }
+
+  private fun awaitMainLooperCondition(timeoutMs: Long = 3_000L, condition: () -> Boolean) {
+    val deadlineNanos = System.nanoTime() + timeoutMs * 1_000_000L
+    while (!condition()) {
+      org.robolectric.shadows.ShadowLooper.idleMainLooper()
+      if (condition()) return
+      if (System.nanoTime() >= deadlineNanos) {
+        org.junit.Assert.fail("Timed out waiting for Robolectric condition after ${timeoutMs}ms")
+      }
+      java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L)
+    }
   }
 
   @Test

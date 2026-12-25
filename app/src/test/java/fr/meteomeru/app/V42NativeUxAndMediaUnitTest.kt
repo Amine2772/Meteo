@@ -1,7 +1,12 @@
 package fr.meteomeru.app
 
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -28,22 +33,29 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.data.repository.WeatherRepository
 import fr.meteomeru.app.ui.components.MoonCalculator
+import fr.meteomeru.app.ui.screens.DashboardSectionLayout
 import fr.meteomeru.app.ui.theme.MyApplicationTheme
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
+import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AudioAcousticsMode
+import fr.meteomeru.app.util.DashboardModulesConfig
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherSoundscapeManager
 import fr.meteomeru.app.util.audio.WeatherSoundscapeService
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.Locale
 
 /**
  * Robolectric + Compose UI tests for v4.2.0 native UX, media session service,
@@ -55,6 +67,22 @@ class V42NativeUxAndMediaUnitTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    private lateinit var previousLocale: Locale
+
+    @Before
+    fun setUpLocale() {
+        previousLocale = Locale.getDefault()
+        Locale.setDefault(Locale.FRANCE)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WeatherPreferencesManager.init(context)
+        WeatherPreferencesManager.setAppLanguage(context, AppLanguage.FRENCH)
+    }
+
+    @After
+    fun tearDownLocale() {
+        Locale.setDefault(previousLocale)
+    }
 
     // -------------------------------------------------------------------------
     // 1. LiquidGlassSegmentedBar (selection, semantics, fontScale 1.6f / 2.0f)
@@ -200,6 +228,93 @@ class V42NativeUxAndMediaUnitTest {
         assertFalse(WeatherSoundscapeManager.isSoundEnabledFlow.value)
     }
 
+    @Test
+    fun soundscapeService_mediaSessionCallbacksAndImmutablePendingIntents() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WeatherPreferencesManager.init(context)
+        WeatherSoundscapeManager.setAcousticsMode(context, AudioAcousticsMode.EXTERIOR)
+        WeatherSoundscapeManager.setSoundEnabled(context, true)
+
+        val controller = Robolectric.buildService(WeatherSoundscapeService::class.java).create()
+        val service = controller.get()
+
+        val startIntent = Intent(context, WeatherSoundscapeService::class.java).apply {
+            action = WeatherSoundscapeService.ACTION_START
+            putExtra(WeatherSoundscapeService.EXTRA_TITLE, "Vent dans les arbres")
+            putExtra(WeatherSoundscapeService.EXTRA_SUBTITLE, "Méru • 32 kHz")
+        }
+        service.onStartCommand(startIntent, 0, 1)
+
+        // Inspect posted notification PendingIntents for FLAG_IMMUTABLE
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val posted: Notification = shadowOf(nm).getNotification(WeatherSoundscapeService.NOTIFICATION_ID)
+            ?: shadowOf(service).lastForegroundNotification
+            ?: error("Expected soundscape notification to be posted")
+        assertNotNull(posted.contentIntent)
+        assertTrue(
+            "contentIntent must carry FLAG_IMMUTABLE",
+            shadowOf(posted.contentIntent).flags and PendingIntent.FLAG_IMMUTABLE != 0
+        )
+        val actions = posted.actions.orEmpty()
+        assertTrue("Expected 3 media notification actions", actions.size >= 3)
+        actions.forEach { action ->
+            assertTrue(
+                "Notification action '${action.title}' PendingIntent must carry FLAG_IMMUTABLE",
+                shadowOf(action.actionIntent).flags and PendingIntent.FLAG_IMMUTABLE != 0
+            )
+        }
+
+        // Extract real MediaSession & its registered Callback without relying on non-standard ShadowMediaSession
+        val sessionField = WeatherSoundscapeService::class.java.getDeclaredField("mediaSession")
+        sessionField.isAccessible = true
+        val session = sessionField.get(service) as? MediaSession
+            ?: error("Expected active MediaSession instance")
+        assertTrue("MediaSession should be active after ACTION_START", session.isActive)
+
+        val callback = extractMediaSessionCallback(session)
+            ?: error("Expected MediaSession.Callback to be registered")
+
+        // Detached onPause -> pauses soundscape cleanly and updates playback state to STATE_PAUSED
+        callback.onPause()
+        assertFalse("onPause must disable playback", WeatherSoundscapeManager.isSoundEnabledFlow.value)
+        assertEquals(
+            "onPause must transition PlaybackState to STATE_PAUSED",
+            PlaybackState.STATE_PAUSED,
+            session.controller.playbackState?.state
+        )
+
+        // onPlay -> resumes soundscape and transitions back to STATE_PLAYING
+        callback.onPlay()
+        assertTrue("onPlay must enable playback", WeatherSoundscapeManager.isSoundEnabledFlow.value)
+        assertEquals(
+            "onPlay must transition PlaybackState to STATE_PLAYING",
+            PlaybackState.STATE_PLAYING,
+            session.controller.playbackState?.state
+        )
+
+        // onSkipToNext -> cycles acoustics mode EXTERIOR -> WINDOW
+        callback.onSkipToNext()
+        assertEquals(AudioAcousticsMode.WINDOW, WeatherSoundscapeManager.acousticsModeFlow.value)
+
+        // Teardown releases MediaSession cleanly
+        callback.onStop()
+        assertFalse(WeatherSoundscapeManager.isSoundEnabledFlow.value)
+        controller.destroy()
+    }
+
+    private fun extractMediaSessionCallback(session: MediaSession): MediaSession.Callback? {
+        val mCallbackField = runCatching {
+            MediaSession::class.java.getDeclaredField("mCallback").apply { isAccessible = true }
+        }.getOrNull() ?: return null
+        val raw = mCallbackField.get(session) ?: return null
+        if (raw is MediaSession.Callback) return raw
+        // Android framework wraps MediaSession.Callback inside CallbackMessageHandler.mCallback
+        val innerField = runCatching {
+            raw.javaClass.getDeclaredField("mCallback").apply { isAccessible = true }
+        }.getOrNull() ?: return null
+        return innerField.get(raw) as? MediaSession.Callback
+    }
+
     // -------------------------------------------------------------------------
     // 3. WeatherPreferencesManager.isInitialized
     // -------------------------------------------------------------------------
@@ -212,16 +327,60 @@ class V42NativeUxAndMediaUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 4. Wide-layout threshold & arch-refactor public contract non-regression
+    // 4. Adaptive wide layout computation & arch-refactor public contract non-regression
     // -------------------------------------------------------------------------
 
     @Test
-    fun adaptiveWideLayoutThreshold_matches600dpBreakpoint() {
-        val wideBreakpoint = 600.dp
-        assertTrue(600.dp >= wideBreakpoint)
-        assertTrue(840.dp >= wideBreakpoint)
-        assertTrue(599.dp < wideBreakpoint)
-        assertTrue(390.dp < wideBreakpoint)
+    fun adaptiveWideLayout_compactsDashboardSectionIndicesDeterministically() {
+        val modules = DashboardModulesConfig(
+            showRadar = true,
+            showClimateArchive = true,
+            showActivityPlanner = true,
+            showThermalInversion = true,
+            showHomeAndForest = true,
+            showAstroSpace = true,
+            showPollen = true
+        )
+        val phoneLayout = DashboardSectionLayout.compute(
+            hasGpsBanner = false,
+            showOfflineCacheBanner = false,
+            isWideLayout = false,
+            isNightLayout = false,
+            hasRainNextHour = true,
+            hasClimateArchive = true,
+            modules = modules
+        )
+        val tabletLayout = DashboardSectionLayout.compute(
+            hasGpsBanner = false,
+            showOfflineCacheBanner = false,
+            isWideLayout = true,
+            isNightLayout = false,
+            hasRainNextHour = true,
+            hasClimateArchive = true,
+            modules = modules
+        )
+
+        assertTrue(
+            "Wide tablet layout must pair cards to reduce total vertical LazyColumn items",
+            tabletLayout.totalItemCount < phoneLayout.totalItemCount
+        )
+        assertEquals(
+            "Section 0 should merge 1 paired row in wide mode",
+            phoneLayout.graphsIndex - 1,
+            tabletLayout.graphsIndex
+        )
+        assertEquals(
+            "ScrollSpy must map target item of every section back to the same section index",
+            0,
+            tabletLayout.resolveSectionForItem(tabletLayout.targetItemForSection(0))
+        )
+        for (section in 0..tabletLayout.maxSectionIndex) {
+            assertEquals(
+                "Section $section round-trip mismatch in wide layout",
+                section,
+                tabletLayout.resolveSectionForItem(tabletLayout.targetItemForSection(section))
+            )
+        }
     }
 
     @Test

@@ -51,6 +51,7 @@ object AudioWeatherManager {
     private const val BUFFER_FRAMES = 1024 // ~32 ms par bloc (latence douce & faible CPU)
     private const val FADE_OUT_WAIT_MS = 75L
     private const val SLEEP_FADE_WINDOW_SEC = 120
+    private const val SILENT_RELEASE_MS = 15_000L
 
     const val DEFAULT_DISCREET_VOLUME = WeatherPreferencesManager.DEFAULT_AUDIO_VOLUME
 
@@ -396,6 +397,59 @@ object AudioWeatherManager {
     }
 
     /**
+     * Pauses DSP playback from [WeatherSoundscapeService] while keeping the MediaSession service
+     * alive in STATE_PAUSED so the user can resume directly from the notification or headset controls.
+     */
+    fun pausePlaybackFromService(context: Context) {
+        val appContext = context.applicationContext ?: context
+        appContextRef = appContext
+        markDirtyBeforeInit(KEY_SOUND_ENABLED)
+        _isSoundEnabledFlow.value = false
+        pausedByTransientFocusLoss = false
+        cancelSleepTimerInternal()
+
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putBoolean(KEY_SOUND_ENABLED, false)
+            }
+        }
+
+        _playbackStatusFlow.value = AudioPlaybackStatus.IDLE
+        requestDspFadeOut()
+        ioScope.launch {
+            fadeOutAndStopEngine(
+                abandonFocus = true,
+                newStatus = AudioPlaybackStatus.IDLE,
+                abortIfActiveNow = true,
+                keepForegroundService = true
+            )
+        }
+    }
+
+    /**
+     * Resumes DSP playback from [WeatherSoundscapeService] notification or MediaSession callback.
+     */
+    fun resumePlaybackFromService(context: Context) {
+        val appContext = context.applicationContext ?: context
+        appContextRef = appContext
+        markDirtyBeforeInit(KEY_SOUND_ENABLED)
+        _isSoundEnabledFlow.value = true
+        pausedByTransientFocusLoss = false
+
+        ioScope.launch {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putBoolean(KEY_SOUND_ENABLED, true)
+            }
+        }
+
+        if (isAppInForeground || _backgroundPlaybackFlow.value) {
+            ioScope.launch {
+                ensureEngineRunning(appContext)
+            }
+        }
+    }
+
+    /**
      * Updates the live DSP gain in memory during slider dragging without writing flash XML per pixel.
      */
     fun setVolumeLive(volume: Float) {
@@ -619,6 +673,7 @@ object AudioWeatherManager {
             SoundscapeMixProfile.fromPreset(_activeAmbianceFlow.value, mode)
         }
         applyProfile(rebuilt)
+        syncServiceMetadataIfRunning(appContext)
     }
 
     fun selectManualAmbiance(context: Context, type: WeatherAmbianceType, autoEnableSound: Boolean = true) {
@@ -634,6 +689,7 @@ object AudioWeatherManager {
 
         val presetProfile = SoundscapeMixProfile.fromPreset(type, _acousticsModeFlow.value)
         applyProfile(presetProfile)
+        syncServiceMetadataIfRunning(appContext)
 
         ioScope.launch {
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
@@ -703,6 +759,7 @@ object AudioWeatherManager {
             acousticsMode = _acousticsModeFlow.value
         )
         applyProfile(nextProfile)
+        syncServiceMetadataIfRunning(appContext)
 
         if (shouldRunNow() && !pausedByTransientFocusLoss) {
             // Never acquire engineLock or call AudioManager.requestAudioFocus Binder IPC on Main Thread!
@@ -777,6 +834,13 @@ object AudioWeatherManager {
         WeatherSoundscapeService.start(context, title, subtitle)
     }
 
+    private fun syncServiceMetadataIfRunning(context: Context) {
+        if (!serviceStarted || !_backgroundPlaybackFlow.value) return
+        val title = _activeAmbianceFlow.value.localizedTitle()
+        val subtitle = _mixProfileFlow.value.activeLayersSummary()
+        WeatherSoundscapeService.updateMetadata(context, title, subtitle)
+    }
+
     private fun stopForegroundServiceIfRunning(context: Context) {
         if (!serviceStarted) return
         serviceStarted = false
@@ -791,7 +855,8 @@ object AudioWeatherManager {
     private suspend fun fadeOutAndStopEngine(
         abandonFocus: Boolean,
         newStatus: AudioPlaybackStatus,
-        abortIfActiveNow: Boolean = false
+        abortIfActiveNow: Boolean = false,
+        keepForegroundService: Boolean = false
     ) {
         if (abortIfActiveNow && shouldRunNow()) {
             fadeOutPending = false
@@ -832,7 +897,12 @@ object AudioWeatherManager {
                 return
             }
         }
-        stopEngineLocked(abandonFocus = abandonFocus, newStatus = newStatus, abortIfActiveNow = abortIfActiveNow)
+        stopEngineLocked(
+            abandonFocus = abandonFocus,
+            newStatus = newStatus,
+            abortIfActiveNow = abortIfActiveNow,
+            keepForegroundService = keepForegroundService
+        )
     }
 
     private fun ensureEngineRunning(context: Context) {
@@ -900,7 +970,8 @@ object AudioWeatherManager {
     private fun stopEngineLocked(
         abandonFocus: Boolean,
         newStatus: AudioPlaybackStatus,
-        abortIfActiveNow: Boolean = false
+        abortIfActiveNow: Boolean = false,
+        keepForegroundService: Boolean = false
     ) {
         val jobToCancel: Job?
         synchronized(engineLock) {
@@ -910,7 +981,9 @@ object AudioWeatherManager {
             activeRenderJob = null
             unregisterBecomingNoisyReceiverLocked()
             appContextRef?.let { ctx ->
-                stopForegroundServiceIfRunning(ctx)
+                if (!keepForegroundService) {
+                    stopForegroundServiceIfRunning(ctx)
+                }
                 if (abandonFocus) {
                     abandonAudioFocus(ctx)
                 }
@@ -991,42 +1064,38 @@ object AudioWeatherManager {
         ).coerceAtLeast(BUFFER_FRAMES * CHANNELS * 2)
         val trackBufBytes = maxOf(minBufBytes, BUFFER_FRAMES * CHANNELS * 2 * 2)
 
-        val audioTrack = try {
-            AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(SAMPLE_RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                        .build()
-                )
-                .setBufferSizeInBytes(trackBufBytes)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-        } catch (t: Throwable) {
-            Log.e(TAG, "Failed to create AudioTrack", t)
-            synchronized(engineLock) {
-                if (renderJob === coroutineContext[Job]) {
-                    renderJob = null
-                    activeRenderJob = null
-                    unregisterBecomingNoisyReceiverLocked()
-                    stopForegroundServiceIfRunning(context)
-                    abandonAudioFocus(context)
-                    _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
-                }
+        fun createAudioTrack(): AudioTrack? {
+            val created = try {
+                AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(trackBufBytes)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to create AudioTrack", t)
+                return null
             }
-            return
+            if (created.state != AudioTrack.STATE_INITIALIZED) {
+                Log.e(TAG, "AudioTrack created in uninitialized state (${created.state})")
+                runCatching { created.release() }
+                return null
+            }
+            return created
         }
 
-        if (audioTrack.state != AudioTrack.STATE_INITIALIZED) {
-            Log.e(TAG, "AudioTrack created in uninitialized state (${audioTrack.state})")
-            runCatching { audioTrack.release() }
+        fun failAudioTrackInit() {
             synchronized(engineLock) {
                 if (renderJob === coroutineContext[Job]) {
                     renderJob = null
@@ -1037,6 +1106,11 @@ object AudioWeatherManager {
                     _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
                 }
             }
+        }
+
+        var audioTrack: AudioTrack? = createAudioTrack()
+        if (audioTrack == null) {
+            failAudioTrackInit()
             return
         }
 
@@ -1050,10 +1124,11 @@ object AudioWeatherManager {
 
         var writeFailed = false
         var trackPausedForMute = false
+        var silentSinceMs = 0L
         try {
             synchronized(audioTrackLock) {
                 activeAudioTrack = audioTrack
-                audioTrack.play()
+                audioTrack?.play()
             }
             while (coroutineContext.isActive) {
                 val running = shouldRunNow()
@@ -1071,26 +1146,57 @@ object AudioWeatherManager {
                 val sleepFade = sleepTimerFadeMultiplier
                 val targetGain = masterVol * duck * sleepFade
 
-                // Idle-sleep when muted (volume == 0%) so DSP burns 0% CPU while sound is silent
+                // Idle-sleep when muted (volume == 0%) so DSP burns 0% CPU while sound is silent,
+                // and release the native AudioTrack completely after SILENT_RELEASE_MS.
                 if (targetGain <= 0.0005f && dsp.isEffectivelySilent()) {
-                    if (!trackPausedForMute) {
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    if (silentSinceMs == 0L) {
+                        silentSinceMs = nowMs
+                    }
+                    val currentTrack = audioTrack
+                    if (currentTrack != null && !trackPausedForMute) {
                         synchronized(audioTrackLock) {
                             runCatching {
-                                if (audioTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                                    audioTrack.pause()
+                                if (currentTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                                    currentTrack.pause()
                                 }
-                                audioTrack.flush()
+                                currentTrack.flush()
                             }
                         }
                         trackPausedForMute = true
+                    } else if (currentTrack != null && (nowMs - silentSinceMs) >= SILENT_RELEASE_MS) {
+                        synchronized(audioTrackLock) {
+                            if (activeAudioTrack === currentTrack) {
+                                activeAudioTrack = null
+                            }
+                            runCatching { currentTrack.stop() }
+                            runCatching { currentTrack.release() }
+                        }
+                        audioTrack = null
                     }
                     delay(120L)
                     continue
-                } else if (trackPausedForMute) {
-                    synchronized(audioTrackLock) {
-                        runCatching { audioTrack.play() }
+                } else {
+                    silentSinceMs = 0L
+                    if (audioTrack == null) {
+                        val recreated = createAudioTrack()
+                        if (recreated == null) {
+                            writeFailed = true
+                            break
+                        }
+                        synchronized(audioTrackLock) {
+                            audioTrack = recreated
+                            activeAudioTrack = recreated
+                            runCatching { recreated.play() }
+                        }
+                        trackPausedForMute = false
+                    } else if (trackPausedForMute) {
+                        val currentTrack = audioTrack
+                        synchronized(audioTrackLock) {
+                            runCatching { currentTrack?.play() }
+                        }
+                        trackPausedForMute = false
                     }
-                    trackPausedForMute = false
                 }
 
                 dsp.renderBlock(
@@ -1108,7 +1214,8 @@ object AudioWeatherManager {
                 }
 
                 if (!coroutineContext.isActive) break
-                val written = audioTrack.write(pcmBuffer, 0, pcmBuffer.size, AudioTrack.WRITE_BLOCKING)
+                val currentTrack = audioTrack ?: continue
+                val written = currentTrack.write(pcmBuffer, 0, pcmBuffer.size, AudioTrack.WRITE_BLOCKING)
                 if (written < 0) {
                     Log.w(TAG, "AudioTrack write returned error code $written")
                     writeFailed = true
@@ -1124,18 +1231,21 @@ object AudioWeatherManager {
             if (activeDsp === dsp) {
                 activeDsp = null
             }
+            val trackToRelease = audioTrack
             synchronized(audioTrackLock) {
-                if (activeAudioTrack === audioTrack) {
-                    activeAudioTrack = null
-                }
-                runCatching {
-                    if (audioTrack.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                        audioTrack.pause()
+                if (trackToRelease != null) {
+                    if (activeAudioTrack === trackToRelease) {
+                        activeAudioTrack = null
                     }
+                    runCatching {
+                        if (trackToRelease.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                            trackToRelease.pause()
+                        }
+                    }
+                    runCatching { trackToRelease.flush() }
+                    runCatching { trackToRelease.stop() }
+                    runCatching { trackToRelease.release() }
                 }
-                runCatching { audioTrack.flush() }
-                runCatching { audioTrack.stop() }
-                runCatching { audioTrack.release() }
             }
             synchronized(engineLock) {
                 if (renderJob === coroutineContext[Job]) {

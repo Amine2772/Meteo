@@ -37,13 +37,15 @@ object AppVersionInfo {
                 isMajor = true,
                 changes = listOf(
                     "🧩 [ARCHITECTURE] Découpage modulaire sans régression de WeatherRepository (WeatherReportAssembler), MeteoFranceVigilanceService (VigilanceCapParser), NightSkyAstronomyEngine (NightSkyPhysicsCalculator) et AppVersionInfo (AppVersionLegacyHistory).",
-                    "⚡ [COMPILATION & R8] Réduction de la taille des unités critiques pour une compilation incrémentale plus rapide, une meilleure lisibilité et une compatibilité JVM/R8 intégrale.",
-                    "🛡️ [FIABILITÉ] Préservation à 100 % des signatures publiques/internes existantes, des garde-fous de vigilance et de la couverture de tests."
+                    "🚀 [DÉMARRAGE & NATIF] SplashScreen Android 12+, Baseline Profile ciblé, MediaSession lockscreen (lecture/pause/navigation) et BackHandler prédictif (enableOnBackInvokedCallback).",
+                    "📱 [ADAPTATIF & TABLETTE] Layout adaptatif 2 colonnes (≥ 600 dp), plafonds de largeur sur les modales Liquid Glass et prise en charge grand texte (fontScale jusqu'à 2.0×).",
+                    "🛡️ [FIABILITÉ & AUDIT] Durcissement complet post-audit : cibles tactiles, accessibilité TalkBack, localisation FR/EN intégrale, préservation à 100 % des API et couverture de tests."
                 ),
                 changesEn = listOf(
                     "🧩 [ARCHITECTURE] Pure zero-regression modular split of WeatherRepository (WeatherReportAssembler), MeteoFranceVigilanceService (VigilanceCapParser), NightSkyAstronomyEngine (NightSkyPhysicsCalculator), and AppVersionInfo (AppVersionLegacyHistory).",
-                    "⚡ [BUILD & R8] Smaller core source units for faster incremental compilation, cleaner maintainability, and full JVM/R8 compatibility.",
-                    "🛡️ [RELIABILITY] 100% preserved public/internal APIs, official vigilance guards, and unit test coverage."
+                    "🚀 [STARTUP & NATIVE] Android 12+ SplashScreen, targeted Baseline Profile, lockscreen MediaSession (play/pause/skip), and predictive BackHandler (enableOnBackInvokedCallback).",
+                    "📱 [ADAPTIVE & TABLET] 2-column adaptive layout (≥ 600 dp), max-width caps on Liquid Glass dialogs, and large-text support (fontScale up to 2.0×).",
+                    "🛡️ [RELIABILITY & AUDIT] Full post-audit hardening: touch targets, TalkBack semantics, complete FR/EN localization, 100% preserved APIs, and unit test coverage."
                 )
             ),
             VersionRelease(

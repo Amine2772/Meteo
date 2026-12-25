@@ -899,10 +899,8 @@ private fun findTopDarkSpotCandidates(
 private fun buildViirsHeatmapBitmap(map: LightPollutionAtlasService.LocalLightPollutionMap): Bitmap {
     val n = map.gridSize
     val expected = n * n
-    val pixels = if (map.heatmapPixels.size == expected) {
-        map.heatmapPixels
-    } else {
-        IntArray(expected) { i -> LightPollutionAtlasService.lpiToHeatmapArgb(map.lpiGrid[i]) }
+    val pixels = IntArray(expected) { i ->
+        LightPollutionAtlasService.lpiToHeatmapArgb(map.lpiGrid[i])
     }
     return Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888).apply {
         setPixels(pixels, 0, n, 0, 0, n, n)

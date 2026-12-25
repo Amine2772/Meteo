@@ -275,7 +275,30 @@ class WeatherRepository @JvmOverloads constructor(
                         cityTz = tz
                     )
                     if (cachedIsoHour == liveIsoHour && expectedIsDay == cachedReport.current.isDay) {
-                        if (includeAuxiliaryTelemetry && !cachedReport.spaceWeather.isLiveData) {
+                        val realignedMinutely = if (cachedReport.minutely15Rain.isNotEmpty()) {
+                            val minFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply { timeZone = tz }
+                            val upcoming = cachedReport.minutely15Rain.filter { slot ->
+                                val ms = try { minFmt.parse(slot.timeIso)?.time } catch (_: Exception) { null }
+                                ms != null && ms >= nowMs - 14L * 60_000L
+                            }
+                            if (upcoming.size != cachedReport.minutely15Rain.size) {
+                                val nowLbl = fr.meteomeru.app.util.AppStrings.tr("Maint.", "Now")
+                                val labels = arrayOf(nowLbl, "+15m", "+30m", "+45m", "+1h", "+1h15", "+1h30", "+1h45")
+                                upcoming.take(8).mapIndexed { idx, slot ->
+                                    slot.copy(label = labels[idx], minutesFromNow = idx * 15)
+                                }
+                            } else {
+                                cachedReport.minutely15Rain
+                            }
+                        } else {
+                            cachedReport.minutely15Rain
+                        }
+                        val baseCached = if (realignedMinutely !== cachedReport.minutely15Rain) {
+                            cachedReport.copy(minutely15Rain = realignedMinutely)
+                        } else {
+                            cachedReport
+                        }
+                        if (includeAuxiliaryTelemetry && !baseCached.spaceWeather.isLiveData) {
                             val liveSpace = try {
                                 fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
                             } catch (ce: CancellationException) {
@@ -284,12 +307,12 @@ class WeatherRepository @JvmOverloads constructor(
                                 null
                             }
                             if (liveSpace != null && liveSpace.isLiveData) {
-                                val patched = cachedReport.copy(spaceWeather = liveSpace)
+                                val patched = baseCached.copy(spaceWeather = liveSpace)
                                 putBounded(aromeCycleCache, cacheKey, entry.copy(report = patched))
                                 return@coroutineScope patched
                             }
                         }
-                        return@coroutineScope cachedReport
+                        return@coroutineScope baseCached
                     } else {
                         removeBounded(aromeCycleCache, cacheKey)
                     }
@@ -582,7 +605,7 @@ class WeatherRepository @JvmOverloads constructor(
             } else {
                 report
             }
-            if (includeAqiAndPlateau || existingCycle == null || !existingCycle.aqiAndPlateauIncluded) {
+            if (effectiveSource == source && (includeAqiAndPlateau || existingCycle == null || !existingCycle.aqiAndPlateauIncluded)) {
                 putBounded(
                     aromeCycleCache,
                     cacheKey,
@@ -625,14 +648,16 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
-            putBounded(lastSuccessfulReportsByCityId, cacheKey, report)
+            if (includeAqiAndPlateau || getBounded(lastSuccessfulReportsByCityId, cacheKey) == null) {
+                putBounded(lastSuccessfulReportsByCityId, cacheKey, report)
+            }
             report
         } catch (ce: CancellationException) {
             throw ce
         } catch (networkEx: Exception) {
             val cachedReport = getCachedReportForLocation(location, source)
             if (cachedReport != null) {
-                return@coroutineScope cachedReport
+                return@coroutineScope if (cachedReport.isFromCache) cachedReport else cachedReport.copy(isFromCache = true)
             }
             throw networkEx
         }

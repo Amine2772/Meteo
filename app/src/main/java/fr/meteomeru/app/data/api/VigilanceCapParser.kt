@@ -11,6 +11,7 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
 import java.text.Normalizer
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -515,8 +516,12 @@ internal object VigilanceCapParser {
         val normTargetDept = normalizeText(deptName)
         if (normTargetDept.isBlank() && deptCode.isBlank()) return emptyList()
         val seenCapIds = HashSet<String>()
-        val parisDateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("Europe/Paris") }
-        val tomorrowIsoDate = parisDateFmt.format(Date(nowMillis + 24L * 3600_000L))
+        val parisTz = TimeZone.getTimeZone("Europe/Paris")
+        val parisDateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = parisTz }
+        val tomorrowIsoDate = Calendar.getInstance(parisTz).apply {
+            timeInMillis = nowMillis
+            add(Calendar.DAY_OF_YEAR, 1)
+        }.let { parisDateFmt.format(it.time) }
 
         try {
             val factory = XmlPullParserFactory.newInstance()
@@ -536,6 +541,7 @@ internal object VigilanceCapParser {
             val areaDescBuf = StringBuilder()
             val eventBuf = StringBuilder()
             val onsetIsoBuf = StringBuilder()
+            val effectiveIsoBuf = StringBuilder()
             val expiresIsoBuf = StringBuilder()
             val statusBuf = StringBuilder()
             val msgTypeBuf = StringBuilder()
@@ -558,6 +564,7 @@ internal object VigilanceCapParser {
                             areaDescBuf.setLength(0)
                             eventBuf.setLength(0)
                             onsetIsoBuf.setLength(0)
+                            effectiveIsoBuf.setLength(0)
                             expiresIsoBuf.setLength(0)
                             statusBuf.setLength(0)
                             msgTypeBuf.setLength(0)
@@ -584,7 +591,8 @@ internal object VigilanceCapParser {
                                     "summary", "description" -> summaryBuf.append(text)
                                     "areadesc" -> areaDescBuf.append(text)
                                     "event" -> eventBuf.append(text)
-                                    "onset", "effective" -> if (onsetIsoBuf.isEmpty()) onsetIsoBuf.append(text)
+                                    "onset" -> onsetIsoBuf.append(text)
+                                    "effective" -> effectiveIsoBuf.append(text)
                                     "expires" -> expiresIsoBuf.append(text)
                                     "status" -> statusBuf.append(text)
                                     "msgtype", "message_type" -> msgTypeBuf.append(text)
@@ -619,7 +627,7 @@ internal object VigilanceCapParser {
                                     val summary = summaryBuf.toString().trim()
                                     val areaDesc = areaDescBuf.toString().trim()
                                     val event = eventBuf.toString().trim()
-                                    val onsetIso = onsetIsoBuf.toString().trim()
+                                    val onsetIso = onsetIsoBuf.toString().trim().ifEmpty { effectiveIsoBuf.toString().trim() }
                                     val expiresIso = expiresIsoBuf.toString().trim()
                                     val status = statusBuf.toString().trim()
                                     val msgType = msgTypeBuf.toString().trim()
@@ -686,7 +694,16 @@ internal object VigilanceCapParser {
             }
         } catch (_: Exception) {}
 
-        return alerts.distinctBy { "${it.phenomenon}_${it.level.name}" }
+        val deduped = mutableListOf<WeatherAlert>()
+        for (alert in alerts) {
+            val existingIdx = deduped.indexOfFirst { isSamePhenomenonFamily(it.phenomenon, alert.phenomenon) }
+            if (existingIdx < 0) {
+                deduped.add(alert)
+            } else if (alert.level.ordinal > deduped[existingIdx].level.ordinal) {
+                deduped[existingIdx] = alert
+            }
+        }
+        return deduped
     }
 
     private fun isCapEntryExpired(expiresIso: String, nowMillis: Long): Boolean {
@@ -714,9 +731,12 @@ internal object VigilanceCapParser {
         val isWindA = na.contains("vent") || na.contains("wind") || na.contains("tornad")
         val isWindB = nb.contains("vent") || nb.contains("wind") || nb.contains("tornad")
         if (isWindA && isWindB) return true
-        val isRainA = na.contains("pluie") || na.contains("rain") || na.contains("flood") || na.contains("inond") || na.contains("crue")
-        val isRainB = nb.contains("pluie") || nb.contains("rain") || nb.contains("flood") || nb.contains("inond") || nb.contains("crue")
-        if (isRainA && isRainB) return true
+        val isRainFloodA = na.contains("pluie") || na.contains("rain")
+        val isRainFloodB = nb.contains("pluie") || nb.contains("rain")
+        if (isRainFloodA && isRainFloodB) return true
+        val isRiverFloodA = !isRainFloodA && (na.contains("crue") || na.contains("inond") || na.contains("flood"))
+        val isRiverFloodB = !isRainFloodB && (nb.contains("crue") || nb.contains("inond") || nb.contains("flood"))
+        if (isRiverFloodA && isRiverFloodB) return true
         val isStormA = na.contains("orage") || na.contains("thunder")
         val isStormB = nb.contains("orage") || nb.contains("thunder")
         if (isStormA && isStormB) return true

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -80,6 +81,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -87,6 +89,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -489,7 +492,7 @@ fun WeatherScreen(
     val settledBackgroundReport = settledReport?.also { lastValidReportRef[0] = it } ?: backgroundReport
 
     // Live "Voyage dans le Temps" preview index (auto-resets to null/live on city change)
-    var timeTravelHourIndex by remember(settledCity.id) { mutableStateOf<Int?>(null) }
+    var timeTravelHourIndex by rememberSaveable(settledCity.id) { mutableStateOf<Int?>(null) }
 
     // Predictive Back navigation (compatible enableOnBackInvokedCallback="true"):
     // (1) Close Time-Travel preview, (2) Return to Synthèse tab, (3) Let Android handle back.
@@ -656,7 +659,7 @@ fun WeatherScreen(
             !showAirQualityDetails &&
             !showOnboarding
         AnimatedVisibility(
-            visible = activeTimeTravelSlot != null && !showSettingsDialog && !showCityFavoritesDialog && !showOnboarding,
+            visible = activeTimeTravelSlot != null && !showSettingsDialog && !showCityFavoritesDialog && !showAirQualityDetails && !showOnboarding,
             enter = fadeIn(animationSpec = tween(180)) +
                 scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
                 slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { it / 2 },
@@ -669,11 +672,18 @@ fun WeatherScreen(
                 .padding(bottom = if (showBackToTop) 74.dp else 18.dp, start = 16.dp, end = 16.dp)
                 .zIndex(98f)
         ) {
+            val isLargeFont = LocalDensity.current.fontScale >= 1.3f
             val slotLabel = activeTimeTravelSlot?.hourLabel?.let {
                 fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedHour(it)
             }.orEmpty()
+            val pillLabel = if (isLargeFont) {
+                "⏱ $slotLabel  •  ↺ ${tr("Maintenant", "Now")}"
+            } else {
+                "⏱ ${tr("Voyage", "Preview")} $slotLabel  •  ↺ ${tr("Revenir à maintenant", "Back to now")}"
+            }
             Surface(
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(50))
                     .clickable {
                         PremiumHaptics.snap(view)
@@ -685,17 +695,20 @@ fun WeatherScreen(
                 border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.85f)),
                 tonalElevation = 8.dp
             ) {
-                Text(
-                    text = "⏱ ${tr("Voyage", "Preview")} $slotLabel  •  ↺ ${tr("Revenir à maintenant", "Back to now")}",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    ),
-                    color = ext.accentCyan,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = pillLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        ),
+                        color = ext.accentCyan,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
@@ -1104,6 +1117,7 @@ fun WeatherScreen(
                             val pageDashboardModules = dashboardModules
                             val pageModelComparison = modelComparisons[pageCity.id]
                             val pageIsLoadingComparison = isLoadingComparison
+                            val pageGpsPermissionGranted = currentGpsPermissionGranted
                             val pageSettledProvider = remember { { isPageSettled } }
                             val pageFreezeHeroProvider = remember {
                                 {
@@ -1188,7 +1202,7 @@ fun WeatherScreen(
                                         isWideLayout = isWideLayout,
                                         hasRainNextHourPrecomputed = hasRainNextHour,
                                         isFrenchCityPrecomputed = pageIsFrenchCity,
-                                        isGpsPermissionGranted = currentGpsPermissionGranted,
+                                        isGpsPermissionGranted = pageGpsPermissionGranted,
                                         timeTravelHourIndex = if (isActivePage) timeTravelHourIndex else null,
                                         projectedHeroConditionsPrecomputed = if (isActivePage && timeTravelHourIndex != null) effectiveBackgroundReport?.current else null,
                                         onSelectTimeTravelIndex = onSelectTimeTravelCallback,

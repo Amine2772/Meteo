@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -440,7 +441,13 @@ private fun NotificationSubToggleRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(ext.subtleSurface)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -459,8 +466,7 @@ private fun NotificationSubToggleRow(
         Spacer(modifier = Modifier.width(8.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag),
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = ext.accentCyan,
                 checkedTrackColor = ext.accentCyan.copy(alpha = 0.32f)
@@ -774,7 +780,7 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
                 val releaseDate = AppVersionInfo.releaseHistory.firstOrNull()?.localizedReleaseDate()
-                    ?: tr("24 décembre 2026", "December 24, 2026")
+                    ?: tr("25 décembre 2026", "December 25, 2026")
                 Text(
                     text = tr(
                         "Mise à jour : $releaseDate • v${AppVersionInfo.currentVersionName}",

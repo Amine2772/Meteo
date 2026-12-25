@@ -1,6 +1,5 @@
 package fr.meteomeru.app
 
-import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -92,7 +91,6 @@ class MainActivity : ComponentActivity() {
     window.decorView.post {
       fr.meteomeru.app.data.api.NetworkClient.prewarmDnsAsync()
       lifecycleScope.launch(Dispatchers.IO) {
-        WeatherPreferencesManager.init(appContext)
         DynamicWeatherIconManager.init(appContext)
         WeatherSoundscapeManager.init(appContext)
         fr.meteomeru.app.worker.WeatherNotificationPrefs.init(appContext)
@@ -131,19 +129,6 @@ class MainActivity : ComponentActivity() {
       DynamicWeatherIconManager.onAppBackgrounded(applicationContext)
       NetworkConnectivityHelper.stopMonitoring(applicationContext)
       LocalBarometerSensorHelper.cancelPendingSample()
-    }
-  }
-
-  @Suppress("DEPRECATION")
-  override fun onTrimMemory(level: Int) {
-    super.onTrimMemory(level)
-    if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-      fr.meteomeru.app.data.api.RainViewerService.clearMemoryCache()
-      fr.meteomeru.app.data.api.LightPollutionAtlasService.clearMemoryCache()
-      fr.meteomeru.app.ui.components.WeatherIconSceneCache.clear()
-      if (!WeatherSoundscapeManager.isSoundEnabledFlow.value || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-        WeatherSoundscapeManager.releaseAllImmediate()
-      }
     }
   }
 

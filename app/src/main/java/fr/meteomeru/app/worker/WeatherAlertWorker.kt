@@ -365,7 +365,7 @@ class WeatherAlertWorker(
 
             // 4. Geomagnetic Aurora alert (dark hours only; works globally for any tracked city's latitude)
             if (enableAstroAurora && (localHourOfDay in 17..23 || localHourOfDay in 0..4) &&
-                darkSlots.isNotEmpty() && spaceWeather?.isLiveData == true
+                darkSlots.size >= 2 && spaceWeather?.isLiveData == true
             ) {
                 val probableKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForProbableAurora(cityLatitude, cityLongitude)
                 val photoKp = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.requiredKpForPhotoHorizonAurora(cityLatitude, cityLongitude)
@@ -419,7 +419,7 @@ class WeatherAlertWorker(
             }
 
             // 5. Clear Dark Astro Night alert in early evening (17h..21h, requires upcoming dark hours)
-            if (enableAstroAurora && localHourOfDay in 17..21 && darkSlots.isNotEmpty()) {
+            if (enableAstroAurora && localHourOfDay in 17..21 && darkSlots.size >= 3) {
                 val nightSlots = darkSlots.take(8)
                 val avgCloud = nightSlots.map(::estimateSlotCloudCover).average().toInt()
                 val maxRainProb = nightSlots.maxOf { it.precipitationProbability }
