@@ -1,9 +1,7 @@
 package fr.meteomeru.app.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -77,17 +75,14 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
-import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
-import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
-import kotlin.math.roundToInt
 
 enum class CurveMode(val label: String) {
     COMBINED("Combinée"),
@@ -114,50 +109,6 @@ private val PRECIP_FILL_COLORS = listOf(
     RAIN_BAR_COLOR.copy(alpha = 0.30f),
     RAIN_BAR_COLOR.copy(alpha = 0.02f)
 )
-private val TEMP_FILL_COLORS = listOf(
-    WeatherAmber.copy(alpha = 0.35f),
-    WeatherAmber.copy(alpha = 0.02f)
-)
-
-@androidx.compose.runtime.Immutable
-private data class CurveStatsSummary(
-    val minTemp: Double,
-    val maxTemp: Double,
-    val minHumidity: Int,
-    val maxHumidity: Int,
-    val maxPrecipProb: Int,
-    val totalRain: Double
-)
-
-private fun thermalColorForTempC(tempC: Double): Color {
-    val stops = floatArrayOf(-4f, 6f, 16f, 24f, 32f)
-    val palette = arrayOf(
-        Color(0xFF3B82F6), // Deep cold blue
-        Color(0xFF06B6D4), // Cool cyan
-        Color(0xFF22C55E), // Mild emerald-green transition
-        Color(0xFFF59E0B), // Warm amber
-        Color(0xFFEF4444)  // Hot red
-    )
-    val t = tempC.toFloat()
-    if (t <= stops.first()) return palette.first()
-    if (t >= stops.last()) return palette.last()
-    for (i in 0 until stops.lastIndex) {
-        val lo = stops[i]
-        val hi = stops[i + 1]
-        if (t in lo..hi) {
-            val f = (t - lo) / (hi - lo)
-            val c0 = palette[i]
-            val c1 = palette[i + 1]
-            return Color(
-                red = c0.red + (c1.red - c0.red) * f,
-                green = c0.green + (c1.green - c0.green) * f,
-                blue = c0.blue + (c1.blue - c0.blue) * f,
-                alpha = 1f
-            )
-        }
-    }
-    return palette[3]
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -208,25 +159,13 @@ fun WeatherCurvesCard(
         }
     }
 
-    val stats = remember(data24h) {
-        val validTemps = data24h.map { it.temperature }.filter { it.isFinite() }
-        val validRain = data24h.take(24).map { it.precipitationAmount }.filter { it.isFinite() }
-        CurveStatsSummary(
-            minTemp = validTemps.minOrNull() ?: 0.0,
-            maxTemp = validTemps.maxOrNull() ?: 25.0,
-            minHumidity = data24h.minOfOrNull { it.humidity } ?: 40,
-            maxHumidity = data24h.maxOfOrNull { it.humidity } ?: 95,
-            maxPrecipProb = data24h.maxOfOrNull { it.precipitationProbability } ?: 0,
-            totalRain = validRain.sum()
-        )
-    }
+    val stats = remember(data24h) { WeatherCurvesMath.computeStats(data24h) }
+    val axis = remember(stats) { WeatherCurvesMath.computeAxisBounds(stats) }
     val minTemp = stats.minTemp
     val maxTemp = stats.maxTemp
-    val rawTempSpan = maxTemp - minTemp
-    val axisCenterTemp = (maxTemp + minTemp) / 2.0
-    val axisMinTemp = if (rawTempSpan >= 2.0) minTemp else axisCenterTemp - 1.0
-    val axisMaxTemp = if (rawTempSpan >= 2.0) maxTemp else axisCenterTemp + 1.0
-    val axisTempRange = (axisMaxTemp - axisMinTemp).coerceAtLeast(2.0)
+    val axisCenterTemp = axis.axisCenterTemp
+    val axisMinTemp = axis.axisMinTemp
+    val axisMaxTemp = axis.axisMaxTemp
     val minHumidity = stats.minHumidity
     val maxHumidity = stats.maxHumidity
     val maxPrecipProb = stats.maxPrecipProb
@@ -651,13 +590,11 @@ fun WeatherCurvesCard(
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(2.dp))
-                            val isEn = isEnglish()
-                            val rainLabel = if (item.precipitationAmount >= 0.1) {
-                                val rainLoc = if (isEn) java.util.Locale.US else java.util.Locale.FRANCE
-                                "${item.precipitationProbability}% (${String.format(rainLoc, "%.1f", item.precipitationAmount)} mm)"
-                            } else {
-                                "${item.precipitationProbability}%"
-                            }
+                            val rainLabel = WeatherCurvesMath.formatRainLabel(
+                                probability = item.precipitationProbability,
+                                amountMm = item.precipitationAmount,
+                                isEn = isEn
+                            )
                             Text(
                                 text = rainLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -717,12 +654,13 @@ fun WeatherCurvesCard(
                         detectTapGestures { offset ->
                             val points = latestData24h
                             if (points.isNotEmpty()) {
-                                val width = size.width.toFloat()
-                                val padLeft = 44.dp.toPx()
-                                val padRight = 44.dp.toPx()
-                                val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
-                                val step = innerW / (points.size - 1).coerceAtLeast(1)
-                                val idx = ((offset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
+                                val idx = WeatherCurvesMath.resolveIndexFromX(
+                                    x = offset.x,
+                                    canvasWidth = size.width.toFloat(),
+                                    padLeft = 44.dp.toPx(),
+                                    padRight = 44.dp.toPx(),
+                                    pointCount = points.size
+                                )
                                 selectedIndex = if (selectedIndex == idx) null else idx
                                 PremiumHaptics.tick(view)
                             }
@@ -735,12 +673,13 @@ fun WeatherCurvesCard(
                                     val points = latestData24h
                                     if (points.isNotEmpty()) {
                                         latestOnInteractionChange(true)
-                                        val width = size.width.toFloat()
-                                        val padLeft = 44.dp.toPx()
-                                        val padRight = 44.dp.toPx()
-                                        val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
-                                        val step = innerW / (points.size - 1).coerceAtLeast(1)
-                                        val idx = ((startOffset.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
+                                        val idx = WeatherCurvesMath.resolveIndexFromX(
+                                            x = startOffset.x,
+                                            canvasWidth = size.width.toFloat(),
+                                            padLeft = 44.dp.toPx(),
+                                            padRight = 44.dp.toPx(),
+                                            pointCount = points.size
+                                        )
                                         if (selectedIndex != idx) {
                                             selectedIndex = idx
                                             PremiumHaptics.tick(view)
@@ -753,12 +692,13 @@ fun WeatherCurvesCard(
                                     val points = latestData24h
                                     if (points.isNotEmpty()) {
                                         change.consume()
-                                        val width = size.width.toFloat()
-                                        val padLeft = 44.dp.toPx()
-                                        val padRight = 44.dp.toPx()
-                                        val innerW = (width - padLeft - padRight).coerceAtLeast(1f)
-                                        val step = innerW / (points.size - 1).coerceAtLeast(1)
-                                        val idx = ((change.position.x - padLeft) / step).roundToInt().coerceIn(0, points.size - 1)
+                                        val idx = WeatherCurvesMath.resolveIndexFromX(
+                                            x = change.position.x,
+                                            canvasWidth = size.width.toFloat(),
+                                            padLeft = 44.dp.toPx(),
+                                            padRight = 44.dp.toPx(),
+                                            pointCount = points.size
+                                        )
                                         if (selectedIndex != idx) {
                                             selectedIndex = idx
                                             PremiumHaptics.tick(view)
@@ -795,74 +735,22 @@ fun WeatherCurvesCard(
                             val stepX = if (count >= 2) innerW / (count - 1) else innerW
                             fun getX(i: Int): Float = padLeft + i * stepX
 
-                            fun getTempY(temp: Double): Float {
-                                val safeTemp = if (temp.isFinite()) temp else axisCenterTemp
-                                val normalized = ((safeTemp - axisMinTemp) / axisTempRange).toFloat().coerceIn(0f, 1f)
-                                return padTop + innerH * (1f - normalized)
-                            }
-
-                            fun getPrecipY(prob: Int): Float {
-                                val normalized = (prob / 100f).coerceIn(0f, 1f)
-                                return padTop + innerH * (1f - normalized)
-                            }
-
-                            fun getHumidityY(hum: Int): Float {
-                                val normalized = (hum / 100f).coerceIn(0f, 1f)
-                                return padTop + innerH * (1f - normalized)
-                            }
-
                             // Pre-build Bezier paths once per data24h or canvas size change inside drawWithCache
-                            if (count >= 2) {
-                                humidityPath.rewind()
-                                humidityFillPath.rewind()
-                                precipPath.rewind()
-                                precipFillPath.rewind()
-                                tempPath.rewind()
-                                tempFillPath.rewind()
-
-                                for (i in 0 until count) {
-                                    val x = getX(i)
-                                    val humY = getHumidityY(data24h[i].humidity)
-                                    val precY = getPrecipY(data24h[i].precipitationProbability)
-                                    val tY = getTempY(data24h[i].temperature)
-
-                                    if (i == 0) {
-                                        humidityPath.moveTo(x, humY)
-                                        humidityFillPath.moveTo(x, baselineY)
-                                        humidityFillPath.lineTo(x, humY)
-
-                                        precipPath.moveTo(x, precY)
-                                        precipFillPath.moveTo(x, baselineY)
-                                        precipFillPath.lineTo(x, precY)
-
-                                        tempPath.moveTo(x, tY)
-                                        tempFillPath.moveTo(x, baselineY)
-                                        tempFillPath.lineTo(x, tY)
-                                    } else {
-                                        val prevX = getX(i - 1)
-                                        val midX = (prevX + x) / 2f
-
-                                        val prevHumY = getHumidityY(data24h[i - 1].humidity)
-                                        humidityPath.cubicTo(midX, prevHumY, midX, humY, x, humY)
-                                        humidityFillPath.cubicTo(midX, prevHumY, midX, humY, x, humY)
-
-                                        val prevPrecY = getPrecipY(data24h[i - 1].precipitationProbability)
-                                        precipPath.cubicTo(midX, prevPrecY, midX, precY, x, precY)
-                                        precipFillPath.cubicTo(midX, prevPrecY, midX, precY, x, precY)
-
-                                        val prevTempY = getTempY(data24h[i - 1].temperature)
-                                        tempPath.cubicTo(midX, prevTempY, midX, tY, x, tY)
-                                        tempFillPath.cubicTo(midX, prevTempY, midX, tY, x, tY)
-                                    }
-                                }
-                                val lastX = getX(count - 1)
-                                humidityFillPath.lineTo(lastX, baselineY)
-                                humidityFillPath.close()
-                                precipFillPath.lineTo(lastX, baselineY)
-                                precipFillPath.close()
-                                tempFillPath.lineTo(lastX, baselineY)
-                                tempFillPath.close()
-                            }
+                            WeatherCurvesMath.populateCubicPaths(
+                                data = data24h,
+                                axis = axis,
+                                padLeft = padLeft,
+                                padTop = padTop,
+                                innerH = innerH,
+                                stepX = stepX,
+                                baselineY = baselineY,
+                                humidityPath = humidityPath,
+                                humidityFillPath = humidityFillPath,
+                                precipPath = precipPath,
+                                precipFillPath = precipFillPath,
+                                tempPath = tempPath,
+                                tempFillPath = tempFillPath
+                            )
 
                             val humidityBrush = Brush.verticalGradient(
                                 colors = HUMIDITY_FILL_COLORS,
@@ -874,9 +762,9 @@ fun WeatherCurvesCard(
                                 startY = padTop,
                                 endY = baselineY
                             )
-                            val midTempColor = thermalColorForTempC(axisCenterTemp)
-                            val maxTempColor = thermalColorForTempC(axisMaxTemp)
-                            val minTempColor = thermalColorForTempC(axisMinTemp)
+                            val midTempColor = WeatherCurvesMath.thermalColorForTempC(axisCenterTemp)
+                            val maxTempColor = WeatherCurvesMath.thermalColorForTempC(axisMaxTemp)
+                            val minTempColor = WeatherCurvesMath.thermalColorForTempC(axisMinTemp)
                             val tempBrush = Brush.verticalGradient(
                                 colorStops = arrayOf(
                                     0.0f to maxTempColor.copy(alpha = 0.42f),
@@ -1049,9 +937,6 @@ fun WeatherCurvesCard(
                                 val activeIdx = selectedIndex
                                 if (activeIdx != null && activeIdx in 0 until count) {
                                     val smoothIdx = animatedCursorIndex.value.coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
-                                    val i0 = smoothIdx.toInt().coerceIn(0, count - 1)
-                                    val i1 = (i0 + 1).coerceIn(0, count - 1)
-                                    val frac = (smoothIdx - i0).coerceIn(0f, 1f)
                                     val exactX = padLeft + smoothIdx * stepX
 
                                     drawLine(
@@ -1063,27 +948,19 @@ fun WeatherCurvesCard(
                                     )
 
                                     if (selectedMode == CurveMode.TEMPERATURE || selectedMode == CurveMode.COMBINED) {
-                                        val t0 = data24h[i0].temperature.let { if (it.isFinite()) it else axisCenterTemp }
-                                        val t1 = data24h[i1].temperature.let { if (it.isFinite()) it else axisCenterTemp }
-                                        val interpT = t0 + (t1 - t0) * frac
-                                        val normT = ((interpT - axisMinTemp) / axisTempRange).toFloat().coerceIn(0f, 1f)
-                                        val ptY = padTop + innerH * (1f - normT)
+                                        val ptY = WeatherCurvesMath.interpolateTempY(data24h, smoothIdx, axis, padTop, innerH)
                                         drawCircle(color = tempHaloColor, radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = tempCurveColor, radius = innerDotR, center = Offset(exactX, ptY))
                                     }
                                     if (selectedMode == CurveMode.HUMIDITY || selectedMode == CurveMode.COMBINED) {
-                                        val interpH = data24h[i0].humidity + (data24h[i1].humidity - data24h[i0].humidity) * frac
-                                        val normH = (interpH / 100f).coerceIn(0f, 1f)
-                                        val ptY = padTop + innerH * (1f - normH)
+                                        val ptY = WeatherCurvesMath.interpolateHumidityY(data24h, smoothIdx, padTop, innerH)
                                         drawCircle(color = humidityHaloColor, radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = HUMIDITY_COLOR, radius = innerDotR, center = Offset(exactX, ptY))
                                     }
                                     if (selectedMode == CurveMode.PRECIPITATION) {
-                                        val interpP = data24h[i0].precipitationProbability + (data24h[i1].precipitationProbability - data24h[i0].precipitationProbability) * frac
-                                        val normP = (interpP / 100f).coerceIn(0f, 1f)
-                                        val ptY = padTop + innerH * (1f - normP)
+                                        val ptY = WeatherCurvesMath.interpolatePrecipY(data24h, smoothIdx, padTop, innerH)
                                         drawCircle(color = rainHaloColor, radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = RAIN_BAR_COLOR, radius = innerDotR, center = Offset(exactX, ptY))
@@ -1150,11 +1027,7 @@ fun WeatherCurvesCard(
                 // Time labels (step 6 in EN or large font to prevent overlap, step 4 otherwise)
                 val xStep = if (isEn || isLargeFont) 6 else 4
                 val xLabelIndices = remember(data24h.size, xStep) {
-                    (0 until data24h.size step xStep).toMutableList().apply {
-                        if (data24h.isNotEmpty() && lastOrNull() != data24h.lastIndex) {
-                            add(data24h.lastIndex)
-                        }
-                    }
+                    WeatherCurvesMath.buildXLabelIndices(data24h.size, xStep)
                 }
                 Row(
                     modifier = Modifier
