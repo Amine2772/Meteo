@@ -12,6 +12,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 
 object WeatherNotificationScheduler {
@@ -20,6 +22,7 @@ object WeatherNotificationScheduler {
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scheduleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val syncMutex = Mutex()
 
     fun syncSchedule(context: Context) {
         val appContext = context.applicationContext ?: context
@@ -28,7 +31,7 @@ object WeatherNotificationScheduler {
         }
     }
 
-    suspend fun syncScheduleNow(context: Context, assumeActiveWidget: Boolean = false) {
+    suspend fun syncScheduleNow(context: Context, assumeActiveWidget: Boolean = false) = syncMutex.withLock {
         val appContext = context.applicationContext ?: context
         fr.meteomeru.app.util.WeatherPreferencesManager.init(appContext)
         WeatherNotificationPrefs.init(appContext)

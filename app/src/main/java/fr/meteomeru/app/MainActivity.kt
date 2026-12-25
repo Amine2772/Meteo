@@ -136,7 +136,9 @@ class MainActivity : ComponentActivity() {
 
   override fun onDestroy() {
     super.onDestroy()
-    if (!isChangingConfigurations) {
+    val keepBackgroundAudio = WeatherSoundscapeManager.isSoundEnabledFlow.value &&
+      WeatherSoundscapeManager.backgroundPlaybackFlow.value
+    if (!isChangingConfigurations && !keepBackgroundAudio) {
       WeatherSoundscapeManager.releaseAllImmediate()
     }
   }

@@ -106,6 +106,7 @@ class WeatherSoundscapeService : Service() {
     override fun onDestroy() {
         releaseMediaSession()
         stopForegroundSafely()
+        WeatherSoundscapeManager.onForegroundServiceDestroyed()
         super.onDestroy()
     }
 
@@ -530,30 +531,37 @@ class WeatherSoundscapeService : Service() {
             nm.createNotificationChannel(channel)
         }
 
-        fun start(context: Context, title: String, subtitle: String) {
+        fun start(context: Context, title: String, subtitle: String): Boolean {
             val appCtx = context.applicationContext ?: context
             val intent = Intent(appCtx, WeatherSoundscapeService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_SUBTITLE, subtitle)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 try {
                     ContextCompat.startForegroundService(appCtx, intent)
+                    true
                 } catch (e: ForegroundServiceStartNotAllowedException) {
                     Log.w(TAG, "Unable to start foreground service from background: ${e.message}")
+                    false
                 } catch (e: SecurityException) {
                     Log.w(TAG, "Unable to start foreground service (security): ${e.message}")
+                    false
                 } catch (e: IllegalStateException) {
                     Log.w(TAG, "Unable to start foreground service (state): ${e.message}")
+                    false
                 }
             } else {
                 try {
                     ContextCompat.startForegroundService(appCtx, intent)
+                    true
                 } catch (e: SecurityException) {
                     Log.w(TAG, "Unable to start foreground service (security): ${e.message}")
+                    false
                 } catch (e: IllegalStateException) {
                     Log.w(TAG, "Unable to start foreground service (state): ${e.message}")
+                    false
                 }
             }
         }

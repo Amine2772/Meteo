@@ -110,7 +110,7 @@ object WeatherNotificationPrefs {
 
     fun markNotified(context: Context, alertKey: String, nowMs: Long = System.currentTimeMillis()) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putLong("$KEY_LAST_PREFIX$alertKey", nowMs).commit()
+            .edit().putLong("$KEY_LAST_PREFIX$alertKey", nowMs).apply()
     }
 
     /**
@@ -143,13 +143,13 @@ object WeatherNotificationPrefs {
             .edit()
             .putLong("$KEY_LAST_PREFIX$scopedKey", nowMs)
             .putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", levelOrdinal)
-            .commit()
+            .apply()
     }
 
     fun resetVigilanceLevelIfCalm(context: Context, cityId: String) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0) != 0) {
-            prefs.edit().putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0).commit()
+            prefs.edit().putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0).apply()
         }
     }
 }

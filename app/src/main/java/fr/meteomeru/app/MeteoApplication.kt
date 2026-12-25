@@ -36,6 +36,17 @@ class MeteoApplication : Application() {
                 NetworkClient.moshi
                 NetworkClient.okHttpClient
             }
+            fr.meteomeru.app.util.runSuspendQuietly {
+                val shareDir = java.io.File(cacheDir, "shared_weather")
+                if (shareDir.isDirectory) {
+                    val cutoffMs = System.currentTimeMillis() - 3_600_000L
+                    shareDir.listFiles()?.forEach { file ->
+                        if (file.isFile && file.extension.equals("png", ignoreCase = true) && file.lastModified() < cutoffMs) {
+                            file.delete()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -46,7 +57,9 @@ class MeteoApplication : Application() {
             RainViewerService.clearMemoryCache()
             LightPollutionAtlasService.clearMemoryCache()
             WeatherIconSceneCache.clear()
-            if (!WeatherSoundscapeManager.isSoundEnabledFlow.value || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            val keepBackgroundAudio = WeatherSoundscapeManager.isSoundEnabledFlow.value &&
+                WeatherSoundscapeManager.backgroundPlaybackFlow.value
+            if (!keepBackgroundAudio && (!WeatherSoundscapeManager.isSoundEnabledFlow.value || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)) {
                 WeatherSoundscapeManager.releaseAllImmediate()
             }
         }

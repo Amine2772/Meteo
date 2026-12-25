@@ -791,6 +791,9 @@ class WeatherViewModel @JvmOverloads constructor(
                 CityFavoritesManager.setLastSelectedCityIndex(appCtx, nextIndex)
             }
         }
+        if (fr.meteomeru.app.util.WeatherPreferencesManager.widgetAlertCityIdFlow.value == cityId) {
+            syncWidgetForSelectedCity(appCtx, null)
+        }
     }
 
     /**
@@ -1099,6 +1102,11 @@ class WeatherViewModel @JvmOverloads constructor(
         val loadedCityIds = _cityReports.value.keys.toSet()
 
         // Cancel any in-flight fetches built for the old language so refresh isn't dropped
+        allFavoritesRefreshJob?.cancel()
+        comparisonJob?.cancel()
+        neighborPreloadJob?.cancel()
+        citySwitchFetchJob?.cancel()
+        manualGpsRefreshJob?.cancel()
         activeFetchJobs.entries.toList().forEach { (key, job) ->
             job.cancel()
             if (activeFetchJobs.remove(key, job)) {

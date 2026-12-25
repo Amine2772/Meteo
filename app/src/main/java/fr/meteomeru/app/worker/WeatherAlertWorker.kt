@@ -99,6 +99,9 @@ class WeatherAlertWorker(
             val anchorCity = WeatherPreferencesManager.resolveWidgetTargetCity(cities, preferredWidgetCityId)
             val savedSource = WeatherPreferencesManager.getWeatherSource(ctx)
             val cacheDao = AppDatabase.getInstance(ctx).weatherCacheDao()
+            fr.meteomeru.app.util.runSuspendQuietly {
+                cacheDao.clearExpired(System.currentTimeMillis() - 48L * 3600_000L)
+            }
             val repo = WeatherRepository(cacheDao = cacheDao)
             val report = repo.getWeatherForLocation(
                 location = anchorCity,
@@ -111,18 +114,17 @@ class WeatherAlertWorker(
             if (!report.isFromCache) {
                 WeatherWidgetUpdater.saveAndRefreshWidgetNow(ctx, anchorCity, report)
             } else {
-                return Result.success()
+                return if (runAttemptCount >= 3) Result.success() else Result.retry()
             }
 
             if (!WeatherNotificationPrefs.alertsEnabledFlow.value) {
                 return Result.success()
             }
 
-            val cityTz = try {
-                TimeZone.getTimeZone(report.timezoneId)
-            } catch (_: Exception) {
-                TimeZone.getTimeZone("Europe/Paris")
-            }
+            val cityTz = fr.meteomeru.app.data.repository.WeatherReportAssembler.resolveCityTimeZone(
+                location = anchorCity,
+                apiTimezone = report.timezoneId
+            )
             val localHour = Calendar.getInstance(cityTz).get(Calendar.HOUR_OF_DAY)
             val enableAstroAurora = WeatherNotificationPrefs.astroAlertsEnabledFlow.value
             val spaceWeather = if (enableAstroAurora && (localHour in 17..23 || localHour in 0..4)) {

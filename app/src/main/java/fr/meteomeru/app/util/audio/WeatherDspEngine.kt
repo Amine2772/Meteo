@@ -192,13 +192,7 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
     }
 
     fun resetFadeOut() {
-        if (fadeOutActive && fadeOutGain <= 0.0008f) {
-            curMasterGain = 0f
-        } else if (fadeOutActive) {
-            curMasterGain = (curMasterGain * fadeOutGain).coerceAtLeast(0f)
-        }
         fadeOutActive = false
-        fadeOutGain = 1f
     }
 
     fun isEffectivelySilent(): Boolean =
@@ -319,6 +313,8 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
 
             if (localFadeOutActive) {
                 localFadeOutGain = (localFadeOutGain - fadeOutStep).coerceAtLeast(0f)
+            } else if (localFadeOutGain < 1f) {
+                localFadeOutGain = (localFadeOutGain + fadeOutStep).coerceAtMost(1f)
             }
 
             if (isControlTick) {

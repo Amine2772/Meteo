@@ -182,6 +182,7 @@ object WeatherWidgetUpdater {
         )
     }
 
+    @android.annotation.SuppressLint("ApplySharedPref")
     private fun persistSnapshot(context: Context, snapshot: WeatherWidgetSnapshot) {
         val hoursArray = JSONArray().apply {
             snapshot.nextHours.forEach { slot ->

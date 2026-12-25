@@ -52,13 +52,13 @@ enum class WeatherAmbianceType(
     WIND_TREES(
         title = "Vent fort & rafales",
         shortLabel = "Houle de vent & rafales",
-        subtitle = "Vent continu modulé en temps réel balayant le plateau du Pays de Thelle",
+        subtitle = "Vent continu modulé en temps réel balayant les plaines dégagées",
         emoji = "🍃"
     ),
     FOG_VALLEY_MIST(
         title = "Brouillard & inversion",
         shortLabel = "Brume de vallée & rosée",
-        subtitle = "Calme ouaté de la vallée de l'Esches sous le brouillard et gouttes espacées",
+        subtitle = "Calme ouaté sous le brouillard de vallée et gouttes de rosée espacées",
         emoji = "🌫️"
     ),
     WINTER_SNOW(
@@ -126,11 +126,11 @@ enum class WeatherAmbianceType(
             "Immersive storm rain, gusts, and spaced thunder rumbles (12–35 s)"
         )
         WIND_TREES -> AppStrings.tr(
-            "Vent continu modulé en temps réel balayant le plateau du Pays de Thelle",
+            "Vent continu modulé en temps réel balayant les plaines dégagées",
             "Continuous live-modulated wind sweeping across the plateau"
         )
         FOG_VALLEY_MIST -> AppStrings.tr(
-            "Calme ouaté de la vallée de l'Esches sous le brouillard et gouttes espacées",
+            "Calme ouaté sous le brouillard de vallée et gouttes de rosée espacées",
             "Muffled stillness under valley fog with spaced dew drips"
         )
         WINTER_SNOW -> AppStrings.tr(
@@ -308,6 +308,8 @@ object WeatherSoundscapeManager {
     fun onAppForegrounded(context: Context) = AudioWeatherManager.onAppForegrounded(context)
 
     fun onAppBackgrounded() = AudioWeatherManager.onAppBackgrounded()
+
+    fun onForegroundServiceDestroyed() = AudioWeatherManager.onForegroundServiceDestroyed()
 
     fun releaseAllImmediate() = AudioWeatherManager.releaseAllImmediate()
 }

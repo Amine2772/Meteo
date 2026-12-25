@@ -81,9 +81,14 @@ class MeteoQuickSettingsTileService : TileService() {
             )
             fr.meteomeru.app.util.runSuspendQuietly { startActivityAndCollapse(pi) }
         } else {
-            @Suppress("DEPRECATION")
-            fr.meteomeru.app.util.runSuspendQuietly { startActivityAndCollapse(launchIntent) }
+            startActivityAndCollapseLegacy(launchIntent)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
+    private fun startActivityAndCollapseLegacy(intent: Intent) {
+        fr.meteomeru.app.util.runSuspendQuietly { startActivityAndCollapse(intent) }
     }
 
     companion object {
