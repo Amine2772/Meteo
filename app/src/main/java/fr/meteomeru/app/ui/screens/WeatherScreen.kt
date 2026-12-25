@@ -1396,8 +1396,16 @@ private fun CardWeatherPhysicsProvider(
         !isPaused
     LaunchedEffect(shouldAnimateRain) {
         if (!shouldAnimateRain) return@LaunchedEffect
+        val isRobolectric = android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
         var lastFrameNanos = 0L
         while (true) {
+            // Yield to Compose/Espresso test clocks (matching WeatherAtmosphere3DView)
+            // and allow LTPO displays to drop refresh rate for subtle top-edge rain micro-splashes.
+            if (isRobolectric) {
+                delay(16L)
+            } else {
+                delay(32L)
+            }
             withFrameNanos { nowNanos ->
                 if (lastFrameNanos != 0L) {
                     val dtSec = ((nowNanos - lastFrameNanos) * 1e-9f).coerceIn(0f, 0.05f)
