@@ -28,6 +28,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.4.0",
+                buildNumber = 46,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Craft & Engine v4.4 — Verre AGSL Intégral, Flou Backdrop, Morphing Spatial, Haptique & R8",
+                titleEn = "Craft & Engine v4.4 — Full AGSL Glass, Backdrop Blur, Spatial Morph, Haptics & R8",
+                isMajor = true,
+                changes = listOf(
+                    "✨ [VERRE AGSL & FLOU BACKDROP] Réfraction optique Liquid Glass étendue, flou d'arrière-plan réel synchronisé et morphing spatial fluide des cartes et modales.",
+                    "📳 [HAPTIQUE NATIVE] Retour haptique haute précision (permission VIBRATE) sur les sélecteurs, le curseur Voyage dans le Temps et les interactions clés.",
+                    "⚡ [MOTEUR & CACHE DATES] Cache ThreadLocal DateFormatCache zéro-allocation sur l'assemblage météo, vigilance, radar et archives + préchauffage IO de Room et OkHttp/Moshi.",
+                    "📦 [R8 & STABILITÉ COMPOSE] Shrinking de ressources optimisé R8, repackageclasses/allowaccessmodification et règles de stabilité Compose étendues pour des frames encore plus fluides."
+                ),
+                changesEn = listOf(
+                    "✨ [AGSL GLASS & BACKDROP BLUR] Expanded Liquid Glass optical refraction, synced live backdrop blur, and fluid spatial morphing across cards and modals.",
+                    "📳 [NATIVE HAPTICS] High-precision native haptic feedback (VIBRATE permission) on selectors, the Time-Travel scrubber, and key interactions.",
+                    "⚡ [ENGINE & DATE CACHE] Zero-allocation ThreadLocal DateFormatCache across weather assembly, vigilance, radar, and archives plus off-main Room and OkHttp/Moshi warm-up.",
+                    "📦 [R8 & COMPOSE STABILITY] Optimized R8 resource shrinking, repackageclasses/allowaccessmodification, and expanded Compose stability rules for smoother frames."
+                )
+            ),
+            VersionRelease(
                 version = "4.3.0",
                 buildNumber = 45,
                 releaseDate = "25 Décembre 2026",

@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,8 +80,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -91,6 +94,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -114,8 +118,11 @@ import fr.meteomeru.app.ui.util.CardWeatherSurfaceState
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.LocalCardWeatherPhysicsPhaseState
 import fr.meteomeru.app.ui.util.LocalCardWeatherSurfaceState
+import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
 import fr.meteomeru.app.ui.util.PremiumHaptics
+import fr.meteomeru.app.ui.util.SpatialMorphMath
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.ui.util.dynamicSkyBackdropBlur
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppNavigationBus
@@ -628,7 +635,52 @@ fun WeatherScreen(
         AppNavigationBus.consume(req.seq)
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    var rootContainerSizePx by remember { mutableStateOf(IntSize.Zero) }
+    val backdropAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
+    val targetBackdropBlurDp = when {
+        hasActiveOverlay -> 14.dp
+        !activePageHeroVisible -> 4.dp
+        else -> 0.dp
+    }
+    val backdropBlurDpState = animateDpAsState(
+        targetValue = if (backdropAnimationsAllowed) targetBackdropBlurDp else 0.dp,
+        animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 320, easing = FastOutSlowInEasing),
+        label = "skyBackdropBlur"
+    )
+    val aqiMorphOrigin = remember(rootContainerSizePx) {
+        val w = rootContainerSizePx.width.toFloat()
+        val h = rootContainerSizePx.height.toFloat()
+        SpatialMorphMath.computeTransformOrigin(
+            sourceBoundsPx = if (w > 0f && h > 0f) Rect(w * 0.18f, h * 0.56f, w * 0.82f, h * 0.72f) else null,
+            containerSizePx = rootContainerSizePx
+        )
+    }
+    val settingsMorphOrigin = remember(rootContainerSizePx) {
+        val w = rootContainerSizePx.width.toFloat()
+        val h = rootContainerSizePx.height.toFloat()
+        SpatialMorphMath.computeTransformOrigin(
+            sourceBoundsPx = if (w > 0f && h > 0f) Rect(w * 0.86f, h * 0.04f, w * 0.96f, h * 0.10f) else null,
+            containerSizePx = rootContainerSizePx
+        )
+    }
+    val cityManagerMorphOrigin = remember(rootContainerSizePx) {
+        val w = rootContainerSizePx.width.toFloat()
+        val h = rootContainerSizePx.height.toFloat()
+        SpatialMorphMath.computeTransformOrigin(
+            sourceBoundsPx = if (w > 0f && h > 0f) Rect(w * 0.56f, h * 0.04f, w * 0.70f, h * 0.10f) else null,
+            containerSizePx = rootContainerSizePx
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    rootContainerSizePx = coords.size
+                }
+            }
+    ) {
         val activeCloudSlot = activeTimeTravelSlot ?: settledBackgroundReport?.hourly?.firstOrNull()
         val isAtmospherePaused = showSettingsDialog ||
             showCityFavoritesDialog ||
@@ -674,7 +726,12 @@ fun WeatherScreen(
                 sunset = effectiveBackgroundReport.daily.firstOrNull()?.sunset,
                 effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
                 isPaused = isAtmospherePaused,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .dynamicSkyBackdropBlur(
+                        blurRadiusProvider = { backdropBlurDpState.value },
+                        enabled = backdropAnimationsAllowed
+                    ),
                 currentTimeFormatted = effectiveBackgroundReport.current.timeFormatted,
                 visibilityMeters = effectiveBackgroundReport.current.visibilityMeters,
                 cloudCoverLow = activeCloudSlot?.cloudCoverLowPercent,
@@ -1312,40 +1369,45 @@ fun WeatherScreen(
                     AirQualityDetailDialog(
                         airQuality = reportForAqi.airQuality,
                         cityName = activeCity.localizedDisplayName(),
-                        onDismiss = { showAirQualityDetails = false }
+                        onDismiss = { showAirQualityDetails = false },
+                        morphOrigin = aqiMorphOrigin
                     )
                 }
             }
 
             if (showSettingsDialog) {
-                SettingsDialog(
-                    onDismiss = { showSettingsDialog = false },
-                    onClearCache = { viewModel.clearCacheAndRefresh() },
-                    effects3DEnabled = effects3DEnabled,
-                    onToggleEffects3D = { viewModel.toggleEffects3D(it, context) },
-                    currentWeatherCode = displayReport?.current?.weatherCode ?: 1,
-                    currentIsDay = displayReport?.current?.isDay ?: true,
-                    activeCity = activeCity,
-                    selectedSource = selectedSource,
-                    cities = cities,
-                    onWidgetCitySelected = { cityId -> viewModel.syncWidgetForSelectedCity(context, cityId) },
-                    onReplayOnboarding = { forceShowOnboarding = true }
-                )
+                CompositionLocalProvider(LocalModalMorphOrigin provides settingsMorphOrigin) {
+                    SettingsDialog(
+                        onDismiss = { showSettingsDialog = false },
+                        onClearCache = { viewModel.clearCacheAndRefresh() },
+                        effects3DEnabled = effects3DEnabled,
+                        onToggleEffects3D = { viewModel.toggleEffects3D(it, context) },
+                        currentWeatherCode = displayReport?.current?.weatherCode ?: 1,
+                        currentIsDay = displayReport?.current?.isDay ?: true,
+                        activeCity = activeCity,
+                        selectedSource = selectedSource,
+                        cities = cities,
+                        onWidgetCitySelected = { cityId -> viewModel.syncWidgetForSelectedCity(context, cityId) },
+                        onReplayOnboarding = { forceShowOnboarding = true }
+                    )
+                }
             }
 
             if (showCityFavoritesDialog) {
-                CityFavoritesDialog(
-                    cities = cities,
-                    selectedCityIndex = visualTabIndex,
-                    cityReports = cityReports,
-                    isRefreshingAll = isRefreshingAllCities,
-                    onRefreshAllCities = { viewModel.refreshAllFavoriteCities() },
-                    onSelectCity = { idx -> onSelectCityAction(idx) },
-                    onAddCity = { newCity -> viewModel.addFavoriteCity(newCity, context) },
-                    onRemoveCity = { cityId -> viewModel.removeFavoriteCity(cityId, context) },
-                    onMoveCity = { from, to -> viewModel.moveFavoriteCity(from, to, context) },
-                    onDismiss = { showCityFavoritesDialog = false }
-                )
+                CompositionLocalProvider(LocalModalMorphOrigin provides cityManagerMorphOrigin) {
+                    CityFavoritesDialog(
+                        cities = cities,
+                        selectedCityIndex = visualTabIndex,
+                        cityReports = cityReports,
+                        isRefreshingAll = isRefreshingAllCities,
+                        onRefreshAllCities = { viewModel.refreshAllFavoriteCities() },
+                        onSelectCity = { idx -> onSelectCityAction(idx) },
+                        onAddCity = { newCity -> viewModel.addFavoriteCity(newCity, context) },
+                        onRemoveCity = { cityId -> viewModel.removeFavoriteCity(cityId, context) },
+                        onMoveCity = { from, to -> viewModel.moveFavoriteCity(from, to, context) },
+                        onDismiss = { showCityFavoritesDialog = false }
+                    )
+                }
             }
 
             if (showOnboarding) {

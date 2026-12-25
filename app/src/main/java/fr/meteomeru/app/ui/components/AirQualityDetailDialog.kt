@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
+import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.tr
 import java.util.Locale
@@ -47,12 +49,14 @@ import java.util.Locale
 fun AirQualityDetailDialog(
     airQuality: AirQuality,
     cityName: String = "Méru",
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    morphOrigin: TransformOrigin = LocalModalMorphOrigin.current
 ) {
     val ext = LocalExtendedColors.current
     val aqiColor = airQuality.readableBadgeColor(ext.isDark)
     IosLiquidAlertDialog(
         onDismissRequest = onDismiss,
+        morphOrigin = morphOrigin,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(

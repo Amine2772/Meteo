@@ -58,12 +58,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -93,6 +97,7 @@ import fr.meteomeru.app.ui.components.radar.formatRadarFrameTimeLabel
 import fr.meteomeru.app.ui.components.radar.rememberRadarCrossfade
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.WeatherCyan
+import fr.meteomeru.app.ui.util.SpatialMorphMath
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
@@ -193,6 +198,8 @@ fun RainRadarCard(
     var panOffsetX by remember(city.id) { mutableFloatStateOf(0f) }
     var panOffsetY by remember(city.id) { mutableFloatStateOf(0f) }
     var showFullscreen by remember(city.id) { mutableStateOf(false) }
+    val radarCardBoundsRef = remember(city.id) { arrayOfNulls<Rect>(1) }
+    val radarContainerSizeRef = remember(city.id) { arrayOf(IntSize.Zero) }
 
     val isEn = isEnglish()
     val arrivalBadge = remember(minutely15Rain, currentPrecipMm, isEn) {
@@ -584,6 +591,12 @@ fun RainRadarCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    radarCardBoundsRef[0] = coords.boundsInRoot()
+                    radarContainerSizeRef[0] = coords.findRootCoordinates().size
+                }
+            }
             .drawWithCache {
                 val cornerRadius = CornerRadius(24.dp.toPx())
                 val strokeWidth = 1.dp.toPx()
@@ -1367,6 +1380,9 @@ fun RainRadarCard(
     }
 
     if (showFullscreen) {
+        val radarMorphOrigin = remember(showFullscreen) {
+            SpatialMorphMath.computeTransformOrigin(radarCardBoundsRef[0], radarContainerSizeRef[0])
+        }
         FullscreenRainRadarDialog(
             city = city,
             timeline = currentTimeline,
@@ -1402,7 +1418,8 @@ fun RainRadarCard(
                     }
                 }
             },
-            onDismiss = { showFullscreen = false }
+            onDismiss = { showFullscreen = false },
+            morphOrigin = radarMorphOrigin
         )
     }
 }

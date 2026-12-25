@@ -68,6 +68,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.ui.util.LiquidGlassDragMath
+import fr.meteomeru.app.ui.util.LiquidLensRect
+import fr.meteomeru.app.ui.util.liquidGlassOpticalLens
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -383,6 +385,7 @@ private fun TimeTravelLiquidScrubber(
     var bubbleSize by remember { mutableStateOf(IntSize.Zero) }
     var isScrubbing by remember { mutableStateOf(false) }
     var liveDragFrac by remember { mutableFloatStateOf(safeActive.toFloat()) }
+    var dragVelocity by remember { mutableFloatStateOf(0f) }
     var lastHapticIdx by remember { mutableIntStateOf(safeActive) }
 
     val thumbPos = remember { Animatable(safeActive.toFloat()) }
@@ -443,6 +446,31 @@ private fun TimeTravelLiquidScrubber(
                 .fillMaxWidth()
                 .height(34.dp)
                 .onSizeChanged { trackSize = it }
+                .liquidGlassOpticalLens(
+                    lensRect = {
+                        val totalW = trackSize.width.toFloat()
+                        val totalH = trackSize.height.toFloat()
+                        val usableW = (totalW - 2f * padPx - thumbWidthPx).coerceAtLeast(1f)
+                        val progressMax = (count - 1).coerceAtLeast(1).toFloat()
+                        val rawPos = if (isScrubbing) liveDragFrac else thumbPos.value
+                        val pos = rawPos.coerceIn(0f, progressMax)
+                        val lift = thumbLift.value.coerceIn(0f, 1f)
+                        val thumbX = padPx + (pos / progressMax) * usableW
+                        val bloomH = with(density) { 4.dp.toPx() } * lift
+                        val bloomW = with(density) { 6.dp.toPx() } * lift
+                        val lLeft = (thumbX - bloomW * 0.5f)
+                            .coerceIn(1f, (totalW - thumbWidthPx - bloomW - 1f).coerceAtLeast(1f))
+                        val lTop = padPx - bloomH * 0.5f
+                        val lW = thumbWidthPx + bloomW
+                        val lH = (totalH - 2f * padPx) + bloomH
+                        LiquidLensRect(left = lLeft, top = lTop, width = lW, height = lH)
+                    },
+                    cornerRadius = 17.dp,
+                    lift = { thumbLift.value },
+                    velocitySlotsPerSec = { dragVelocity },
+                    isDark = isDark,
+                    animationsAllowed = animationsAllowed
+                )
                 .semantics {
                     contentDescription = scrubberSemanticsDesc
                     stateDescription = scrubberStateDesc
@@ -468,6 +496,9 @@ private fun TimeTravelLiquidScrubber(
                         var engaged = false
                         var abortedVert = false
                         var completedNormally = false
+                        var lastX = downX
+                        var lastEventTimeMs = down.uptimeMillis
+                        var smoothedVel = 0f
                         lastHapticIdx = latestSafeActive
 
                         try {
@@ -490,6 +521,8 @@ private fun TimeTravelLiquidScrubber(
                                         engaged = true
                                         isScrubbing = true
                                         liveDragFrac = xToIdx(change.position.x)
+                                        lastX = change.position.x
+                                        lastEventTimeMs = change.uptimeMillis
                                         latestOnInteraction(true)
                                         if (animationsAllowed) {
                                             scope.launch { thumbLift.animateTo(1f, IosMotion.PressInSpring) }
@@ -502,17 +535,27 @@ private fun TimeTravelLiquidScrubber(
                                     if (change.positionChange() != Offset.Zero) {
                                         change.consume()
                                     }
+                                    val nowMs = change.uptimeMillis
+                                    val dtSec = ((nowMs - lastEventTimeMs) / 1000f).coerceAtLeast(0.008f)
+                                    val slotStridePx = (usableW / (count - 1).coerceAtLeast(1)).coerceAtLeast(1f)
+                                    val instVel = ((change.position.x - lastX) / slotStridePx) / dtSec
+                                    smoothedVel = smoothedVel * 0.65f + instVel * 0.35f
+                                    dragVelocity = smoothedVel
+                                    lastX = change.position.x
+                                    lastEventTimeMs = nowMs
+
                                     val frac = xToIdx(change.position.x)
                                     val idx = LiquidGlassDragMath.fractionToSlotIndex(frac, count)
                                     liveDragFrac = frac
                                     if (idx != lastHapticIdx) {
                                         lastHapticIdx = idx
-                                        PremiumHaptics.tick(view)
+                                        PremiumHaptics.crystallineTick(view)
                                         latestOnScrub(idx)
                                     }
                                 }
                             }
                         } finally {
+                            dragVelocity = 0f
                             if (completedNormally && !abortedVert) {
                                 val finalIdx = if (engaged) {
                                     lastHapticIdx.coerceIn(0, count - 1)
@@ -520,7 +563,7 @@ private fun TimeTravelLiquidScrubber(
                                     LiquidGlassDragMath.fractionToSlotIndex(xToIdx(downX), count)
                                 }
                                 if (!engaged && finalIdx != latestSafeActive) {
-                                    PremiumHaptics.tick(view)
+                                    PremiumHaptics.crystallineTick(view)
                                     latestOnScrub(finalIdx)
                                 } else if (engaged && finalIdx == 0 && latestSafeActive != 0) {
                                     latestOnScrub(0)

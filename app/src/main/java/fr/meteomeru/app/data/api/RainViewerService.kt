@@ -146,9 +146,7 @@ object RainViewerService {
         val stepSec = stepMinutes.coerceAtLeast(15) * 60L
         // Meteosat FDK publishes every 15 min with ~15 min dissemination latency
         val latestAvailableSec = ((nowEpochSec - 15L * 60L) / 900L) * 900L
-        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
-        }
+        val fmt = fr.meteomeru.app.util.DateFormatCache.get("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US, "UTC")
         return (safeCount - 1 downTo 0).map { stepsBack ->
             val ts = latestAvailableSec - stepsBack * stepSec
             SatelliteTimelineFrame(

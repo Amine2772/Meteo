@@ -17,7 +17,7 @@ import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.model.WeatherAlert
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.util.AppStrings
-import java.text.SimpleDateFormat
+import fr.meteomeru.app.util.DateFormatCache
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -206,14 +206,15 @@ internal object WeatherReportAssembler {
 
         val isFrenchCity = isMetropolitanFrance(location)
         val cityTz = resolveCityTimeZone(location, forecastDto.timezone ?: probDto?.timezone)
-        val timeColonFmt = SimpleDateFormat("HH:mm", Locale.ROOT).apply { timeZone = cityTz }
-        val timeHFmt = SimpleDateFormat(if (AppStrings.isEn) "HH:mm" else "HH'h'mm", AppStrings.locale).apply { timeZone = cityTz }
-        val isoHourFmt = SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = cityTz }
+        val cityTzId = cityTz.id
+        val timeColonFmt = DateFormatCache.get("HH:mm", Locale.ROOT, cityTzId)
+        val timeHFmt = DateFormatCache.get(if (AppStrings.isEn) "HH:mm" else "HH'h'mm", AppStrings.locale, cityTzId)
+        val isoHourFmt = DateFormatCache.get("yyyy-MM-dd'T'HH", Locale.US, cityTzId)
 
         val liveDate = Date()
         val effectiveDate = if (isFromCache && cacheTimestamp != null) Date(cacheTimestamp) else liveDate
         val liveLocalHhMm = timeColonFmt.format(liveDate)
-        val todayIsoDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }.format(liveDate)
+        val todayIsoDate = DateFormatCache.format("yyyy-MM-dd", liveDate, Locale.US, cityTzId)
         val nowTimeFormatted = liveLocalHhMm
 
         val liveCityIsoHour = isoHourFmt.format(liveDate)
@@ -958,7 +959,7 @@ internal object WeatherReportAssembler {
         val precips = dto.precipitation ?: return emptyList()
         if (times.isEmpty() || precips.isEmpty()) return emptyList()
 
-        val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply { timeZone = cityTz }
+        val isoFmt = DateFormatCache.get("yyyy-MM-dd'T'HH:mm", Locale.US, cityTz.id)
         var startIdx = -1
         for (i in times.indices) {
             val raw = times[i] ?: continue
@@ -1039,8 +1040,7 @@ internal object WeatherReportAssembler {
                 val d = isoDate.substring(8, 10).toInt()
                 cal.set(y, m, d, 12, 0, 0)
             } else {
-                val isoParser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }
-                cal.time = isoParser.parse(isoDate) ?: Date()
+                cal.time = DateFormatCache.parse("yyyy-MM-dd", isoDate, Locale.US, cityTz.id) ?: Date()
             }
             val dowIdx = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY).coerceIn(0, 6)
             val monthIdx = cal.get(Calendar.MONTH).coerceIn(0, 11)
@@ -1066,8 +1066,7 @@ internal object WeatherReportAssembler {
         val epochSec = iso.toLongOrNull()
         if (epochSec != null && epochSec > 100_000_000L) {
             val pattern = if (isEn) "HH:mm" else "HH'h'mm"
-            val fmt = SimpleDateFormat(pattern, Locale.US).apply { timeZone = cityTz }
-            return fmt.format(Date(epochSec * 1000L))
+            return DateFormatCache.format(pattern, Date(epochSec * 1000L), Locale.US, cityTz.id)
         }
         return iso
     }

@@ -5,6 +5,7 @@ import android.content.ComponentCallbacks2
 import fr.meteomeru.app.data.api.LightPollutionAtlasService
 import fr.meteomeru.app.data.api.NetworkClient
 import fr.meteomeru.app.data.api.RainViewerService
+import fr.meteomeru.app.data.local.AppDatabase
 import fr.meteomeru.app.ui.components.WeatherIconSceneCache
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherSoundscapeManager
@@ -30,6 +31,11 @@ class MeteoApplication : Application() {
         runCatching { NetworkClient.initHttpCache(this) }
         appScope.launch {
             runCatching { WeatherPreferencesManager.init(this@MeteoApplication) }
+            runCatching { AppDatabase.getInstance(this@MeteoApplication) }
+            runCatching {
+                NetworkClient.moshi
+                NetworkClient.okHttpClient
+            }
         }
     }
 

@@ -23,7 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
+import fr.meteomeru.app.util.DateFormatCache
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -263,9 +263,10 @@ class WeatherRepository @JvmOverloads constructor(
                     (nowMs - cachedAtMs) in 0..AROME_CACHE_MAX_TTL_MS
                 ) {
                     val tz = resolveCityTimeZone(location, cachedReport.timezoneId)
-                    val cachedIsoHour = SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = tz }.format(Date(cachedAtMs))
-                    val liveIsoHour = SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = tz }.format(Date(nowMs))
-                    val liveHhMm = SimpleDateFormat("HH:mm", Locale.FRANCE).apply { timeZone = tz }.format(Date(nowMs))
+                    val tzId = tz.id
+                    val cachedIsoHour = DateFormatCache.format("yyyy-MM-dd'T'HH", Date(cachedAtMs), Locale.US, tzId)
+                    val liveIsoHour = DateFormatCache.format("yyyy-MM-dd'T'HH", Date(nowMs), Locale.US, tzId)
+                    val liveHhMm = DateFormatCache.format("HH:mm", Date(nowMs), Locale.FRANCE, tzId)
                     val today = cachedReport.daily.firstOrNull()
                     val expectedIsDay = resolveAstronomicalIsDay(
                         sunriseIso = today?.sunrise,
@@ -276,7 +277,7 @@ class WeatherRepository @JvmOverloads constructor(
                     )
                     if (cachedIsoHour == liveIsoHour && expectedIsDay == cachedReport.current.isDay) {
                         val realignedMinutely = if (cachedReport.minutely15Rain.isNotEmpty()) {
-                            val minFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply { timeZone = tz }
+                            val minFmt = DateFormatCache.get("yyyy-MM-dd'T'HH:mm", Locale.US, tzId)
                             val upcoming = cachedReport.minutely15Rain.filter { slot ->
                                 val ms = try { minFmt.parse(slot.timeIso)?.time } catch (_: Exception) { null }
                                 ms != null && ms >= nowMs - 14L * 60_000L

@@ -6,7 +6,7 @@ import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
 import fr.meteomeru.app.util.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
+import fr.meteomeru.app.util.DateFormatCache
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -157,10 +157,8 @@ object ClimateArchiveService {
         return location.latitude in 48.55..49.70 && location.longitude in 1.55..3.15
     }
 
-    private fun formatIsoDate(cal: Calendar, tz: TimeZone): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
-        return fmt.format(cal.time)
-    }
+    private fun formatIsoDate(cal: Calendar, tz: TimeZone): String =
+        DateFormatCache.format("yyyy-MM-dd", cal.time, Locale.US, tz.id)
 
     /**
      * Prefetches the ERA5 month-to-date daily archive in parallel with primary forecast requests
@@ -340,8 +338,7 @@ object ClimateArchiveService {
             return@withContext null
         }
 
-        val todayIsoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTimeZone }
-        val todayIsoDate = todayIsoFmt.format(cal.time)
+        val todayIsoDate = DateFormatCache.format("yyyy-MM-dd", cal.time, Locale.US, cityTimeZone.id)
         val forecastTodayIdx = forecastDto?.daily?.time?.indexOf(todayIsoDate)?.takeIf { it >= 0 }
         val probTodayIdx = probDto?.daily?.time?.indexOf(todayIsoDate)?.takeIf { it >= 0 }
         val todayRainMm = forecastTodayIdx?.let { forecastDto.daily?.precipitationSum?.getOrNull(it) }

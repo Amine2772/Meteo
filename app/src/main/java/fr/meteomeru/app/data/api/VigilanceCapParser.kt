@@ -10,7 +10,7 @@ import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
 import java.text.Normalizer
-import java.text.SimpleDateFormat
+import fr.meteomeru.app.util.DateFormatCache
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -481,10 +481,7 @@ internal object VigilanceCapParser {
             }
             val noMillis = baseDateTime.substringBefore(".")
             val pattern = if (noMillis.length == 16) "yyyy-MM-dd'T'HH:mm" else "yyyy-MM-dd'T'HH:mm:ss"
-            val sdf = SimpleDateFormat(pattern, Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }
-            val parsedUtcMs = sdf.parse(noMillis)?.time ?: return null
+            val parsedUtcMs = DateFormatCache.parse(pattern, noMillis, Locale.US, "UTC")?.time ?: return null
             parsedUtcMs - tzOffsetMs
         } catch (_: Exception) {
             null
@@ -495,10 +492,7 @@ internal object VigilanceCapParser {
         val epochMs = parseIsoTimestampToEpochMillis(iso) ?: return null
         return try {
             val pattern = if (AppStrings.isEn) "HH:00" else "HH'h'"
-            val out = SimpleDateFormat(pattern, AppStrings.locale).apply {
-                timeZone = TimeZone.getTimeZone("Europe/Paris")
-            }
-            out.format(Date(epochMs))
+            DateFormatCache.format(pattern, Date(epochMs), AppStrings.locale, "Europe/Paris")
         } catch (_: Exception) {
             null
         }
@@ -517,7 +511,7 @@ internal object VigilanceCapParser {
         if (normTargetDept.isBlank() && deptCode.isBlank()) return emptyList()
         val seenCapIds = HashSet<String>()
         val parisTz = TimeZone.getTimeZone("Europe/Paris")
-        val parisDateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = parisTz }
+        val parisDateFmt = DateFormatCache.get("yyyy-MM-dd", Locale.US, "Europe/Paris")
         val tomorrowIsoDate = Calendar.getInstance(parisTz).apply {
             timeInMillis = nowMillis
             add(Calendar.DAY_OF_YEAR, 1)

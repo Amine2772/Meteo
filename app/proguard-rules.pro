@@ -1,4 +1,6 @@
 # Météo Méru — R8 / ProGuard optimization & keep rules
+-repackageclasses 'o'
+-allowaccessmodification
 
 # Keep line numbers & source files for clean crash stack traces
 -keepattributes SourceFile,LineNumberTable

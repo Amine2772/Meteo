@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
@@ -58,6 +59,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -122,6 +126,8 @@ internal fun AstroSpotMapCard(
     var tappedSpot by remember(city.id, city.latitude, city.longitude, radiusKm) {
         mutableStateOf<LightPollutionAtlasService.DarkSkySpot?>(null)
     }
+    val spotCardBoundsRef = remember(city.id) { arrayOfNulls<Rect>(1) }
+    val spotContainerSizeRef = remember(city.id) { arrayOf(IntSize.Zero) }
 
     val isWithinCoverage = city.latitude.isFinite() &&
         city.longitude.isFinite() &&
@@ -150,6 +156,12 @@ internal fun AstroSpotMapCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    spotCardBoundsRef[0] = coords.boundsInRoot()
+                    spotContainerSizeRef[0] = coords.findRootCoordinates().size
+                }
+            }
             .clip(RoundedCornerShape(14.dp))
             .background(ext.subtleSurface)
             .border(1.dp, ext.cardBorder, RoundedCornerShape(14.dp))

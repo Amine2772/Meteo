@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -80,6 +81,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.util.IosLiquidModal
+import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.tr
@@ -120,7 +122,8 @@ internal fun FullscreenRainRadarDialog(
     onTogglePlay: () -> Unit,
     onToggleSpeed: () -> Unit,
     onJumpLive: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    morphOrigin: TransformOrigin = LocalModalMorphOrigin.current
 ) {
     val ext = LocalExtendedColors.current
     val haptic = LocalHapticFeedback.current
@@ -433,7 +436,8 @@ internal fun FullscreenRainRadarDialog(
     IosLiquidModal(
         onDismissRequest = onDismiss,
         dismissOnBackPress = true,
-        dismissOnClickOutside = false
+        dismissOnClickOutside = false,
+        morphOrigin = morphOrigin
     ) { requestDismiss ->
         Surface(
             modifier = Modifier

@@ -1,15 +1,25 @@
 package fr.meteomeru.app.ui.util
 
+import android.content.Context
 import android.os.Build
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.annotation.RequiresApi
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Hardware-tuned tactile haptic waveforms (API 30–36+) with graceful legacy fallbacks.
- * Uses Android View HapticFeedbackConstants directly so Compose UI interactions feel crisp
- * without requiring extra permissions (VIBRATE not required for standard UI feedback).
+ * Hardware-tuned tactile haptic waveforms (API 24–36+) with `VibrationEffect.Composition`
+ * primitives on Android 12+ (API 31+) and graceful `HapticFeedbackConstants` fallbacks.
  */
 object PremiumHaptics {
+
+    internal const val THUNDER_COOLDOWN_MS: Long = 6_000L
+    private val lastThunderRealtimeMs = AtomicLong(-THUNDER_COOLDOWN_MS)
 
     fun tick(view: View) {
         val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -46,5 +56,103 @@ object PremiumHaptics {
             HapticFeedbackConstants.CLOCK_TICK
         }
         view.performHapticFeedback(constant)
+    }
+
+    /**
+     * Ultra-crisp crystalline micro-tick for Liquid Glass scrubbing & hourly detents.
+     * Uses `PRIMITIVE_LOW_TICK` (0.45f) on API 31+ when supported, falling back to [tick].
+     */
+    fun crystallineTick(view: View) {
+        val played = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            tryVibratePrimitives(
+                context = view.context,
+                primitiveIds = intArrayOf(VibrationEffect.Composition.PRIMITIVE_LOW_TICK),
+                scales = floatArrayOf(0.45f)
+            )
+        } else {
+            false
+        }
+        if (!played) {
+            runCatching { tick(view) }
+        }
+    }
+
+    /**
+     * Crisp dual-stage magnetic lock-in haptic for segmented/anchor selection commits.
+     * Uses `PRIMITIVE_CLICK` (0.65f) + `PRIMITIVE_LOW_TICK` (0.35f) on API 31+ when supported,
+     * falling back to [snap].
+     */
+    fun magneticSnap(view: View) {
+        val played = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            tryVibratePrimitives(
+                context = view.context,
+                primitiveIds = intArrayOf(
+                    VibrationEffect.Composition.PRIMITIVE_CLICK,
+                    VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+                ),
+                scales = floatArrayOf(0.65f, 0.35f)
+            )
+        } else {
+            false
+        }
+        if (!played) {
+            runCatching { snap(view) }
+        }
+    }
+
+    /**
+     * Subtle deep thunder rumble synchronized with AGSL lightning flashes.
+     * Uses `PRIMITIVE_THUD` (0.35f) on API 31+, rate-limited to at most once every 6 000 ms,
+     * and completely silent when system haptic feedback is disabled.
+     */
+    fun thunderRumble(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (!isSystemHapticsEnabled(context)) return
+
+        val now = runCatching { SystemClock.elapsedRealtime() }.getOrDefault(0L)
+        while (true) {
+            val prev = lastThunderRealtimeMs.get()
+            if (now - prev < THUNDER_COOLDOWN_MS) return
+            if (lastThunderRealtimeMs.compareAndSet(prev, now)) break
+        }
+
+        tryVibratePrimitives(
+            context = context,
+            primitiveIds = intArrayOf(VibrationEffect.Composition.PRIMITIVE_THUD),
+            scales = floatArrayOf(0.35f)
+        )
+    }
+
+    private fun isSystemHapticsEnabled(context: Context): Boolean = runCatching {
+        Settings.System.getInt(
+            context.contentResolver,
+            Settings.System.HAPTIC_FEEDBACK_ENABLED,
+            1
+        ) != 0
+    }.getOrDefault(false)
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun getDefaultVibrator(context: Context): Vibrator? = runCatching {
+        val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+        manager?.defaultVibrator?.takeIf { it.hasVibrator() }
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun tryVibratePrimitives(
+        context: Context,
+        primitiveIds: IntArray,
+        scales: FloatArray
+    ): Boolean {
+        if (!isSystemHapticsEnabled(context)) return false
+        return runCatching {
+            val vibrator = getDefaultVibrator(context) ?: return@runCatching false
+            if (!vibrator.areAllPrimitivesSupported(*primitiveIds)) return@runCatching false
+            val composition = VibrationEffect.startComposition()
+            for (i in primitiveIds.indices) {
+                composition.addPrimitive(primitiveIds[i], scales[i])
+            }
+            vibrator.vibrate(composition.compose())
+            true
+        }.getOrDefault(false)
     }
 }

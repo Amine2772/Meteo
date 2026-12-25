@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.IntSize
 import fr.meteomeru.app.ui.util.LiquidGlassDragMath
+import fr.meteomeru.app.ui.util.liquidGlassOpticalLens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.role
@@ -624,6 +625,7 @@ internal fun QuickJumpAnchorBar(
     var barSize by remember { mutableStateOf(IntSize.Zero) }
     var isScrubbing by remember { mutableStateOf(false) }
     var liveDragFrac by remember { mutableFloatStateOf(activeSection.toFloat()) }
+    var dragVelocity by remember { mutableFloatStateOf(0f) }
     var scrubHoveredIdx by remember { mutableIntStateOf(activeSection) }
     val scrubPos = remember { Animatable(activeSection.toFloat()) }
     val scrubLift = remember { Animatable(0f) }
@@ -644,6 +646,33 @@ internal fun QuickJumpAnchorBar(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { barSize = it }
+            .liquidGlassOpticalLens(
+                lensRect = {
+                    val count = sections.size.coerceAtLeast(1)
+                    val totalW = barSize.width.toFloat()
+                    val totalH = barSize.height.toFloat()
+                    val slotW = ((totalW - (count - 1) * gapPx) / count).coerceAtLeast(1f)
+                    val livePos = if (isScrubbing) liveDragFrac else continuousSectionPosProvider()
+                    val pos = (livePos ?: animatedSectionPos.value).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+                    val target = if (isScrubbing) scrubHoveredIdx.toFloat() else activeSection.toFloat()
+                    LiquidGlassDragMath.computeInteractiveLensGeometry(
+                        currentPos = pos,
+                        targetPos = target,
+                        velocitySlotsPerSec = dragVelocity,
+                        lift = scrubLift.value,
+                        slotWidth = slotW,
+                        gap = gapPx,
+                        pad = 0f,
+                        totalWidth = totalW,
+                        slotHeight = totalH
+                    )
+                },
+                cornerRadius = 24.dp,
+                lift = { scrubLift.value },
+                velocitySlotsPerSec = { dragVelocity },
+                isDark = ext.isDark,
+                animationsAllowed = animationsAllowed
+            )
             .pointerInput(sections.size, gapPx, animationsAllowed) {
                 val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
@@ -660,6 +689,9 @@ internal fun QuickJumpAnchorBar(
                     var engagedScrub = false
                     var abortedVertical = false
                     var gestureCompleted = false
+                    var lastX = downX
+                    var lastEventTimeMs = down.uptimeMillis
+                    var smoothedVel = 0f
                     var currentHovered = latestActiveSection
                     val holdDelayMs = if (downSlot == latestActiveSection) 45L else 115L
 
@@ -678,7 +710,7 @@ internal fun QuickJumpAnchorBar(
                                 scrubLift.snapTo(1f)
                                 scrubPos.snapTo(downSlot.toFloat())
                             }
-                            PremiumHaptics.tick(view)
+                            PremiumHaptics.crystallineTick(view)
                         }
                     }
 
@@ -711,6 +743,8 @@ internal fun QuickJumpAnchorBar(
                                         padPx = 0f,
                                         gapPx = gapPx
                                     )
+                                    lastX = change.position.x
+                                    lastEventTimeMs = change.uptimeMillis
                                     if (animationsAllowed) {
                                         scope.launch { scrubLift.animateTo(1f, IosMotion.PressInSpring) }
                                     } else {
@@ -723,6 +757,15 @@ internal fun QuickJumpAnchorBar(
                                 if (change.positionChange() != Offset.Zero) {
                                     change.consume()
                                 }
+                                val nowMs = change.uptimeMillis
+                                val dtSec = ((nowMs - lastEventTimeMs) / 1000f).coerceAtLeast(0.008f)
+                                val slotStridePx = (widthPx / count).coerceAtLeast(1f)
+                                val instVel = ((change.position.x - lastX) / slotStridePx) / dtSec
+                                smoothedVel = smoothedVel * 0.65f + instVel * 0.35f
+                                dragVelocity = smoothedVel
+                                lastX = change.position.x
+                                lastEventTimeMs = nowMs
+
                                 val frac = LiquidGlassDragMath.pointerXToFraction(
                                     xPx = change.position.x,
                                     totalWidthPx = widthPx,
@@ -735,15 +778,16 @@ internal fun QuickJumpAnchorBar(
                                 if (nextSlot != currentHovered) {
                                     currentHovered = nextSlot
                                     scrubHoveredIdx = nextSlot
-                                    PremiumHaptics.tick(view)
+                                    PremiumHaptics.crystallineTick(view)
                                 }
                             }
                         }
                     } finally {
                         holdJob.cancel()
+                        dragVelocity = 0f
                         if (gestureCompleted && !abortedVertical) {
                             val targetSlot = if (engagedScrub) currentHovered.coerceIn(0, count - 1) else downSlot
-                            PremiumHaptics.snap(view)
+                            PremiumHaptics.magneticSnap(view)
                             latestOnSelectSection(targetSlot)
                             isScrubbing = false
                             scope.launch {
@@ -959,7 +1003,7 @@ internal fun QuickJumpAnchorBar(
                         selected = activeSection == idx
                         contentDescription = label
                         onClick {
-                            PremiumHaptics.snap(view)
+                            PremiumHaptics.magneticSnap(view)
                             latestOnSelectSection(idx)
                             true
                         }

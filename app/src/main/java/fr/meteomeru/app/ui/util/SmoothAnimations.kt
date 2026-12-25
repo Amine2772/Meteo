@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -445,9 +446,16 @@ fun Modifier.bounceClick(
 )
 
 /**
+ * Ambient spatial pivot used by [IosLiquidModal] / [IosLiquidAlertDialog] when a caller
+ * does not explicitly pass a `morphOrigin` parameter.
+ */
+val LocalModalMorphOrigin = compositionLocalOf { TransformOrigin.Center }
+
+/**
  * Universal iOS 26 Liquid Glass modal presentation wrapper.
- * Drives an animated scrim fade + GPU-only spring bloom (`scale 0.91 -> 1.0`, gentle upward slide,
- * alpha fade) on enter and a crisp smooth exit before invoking [onDismissRequest].
+ * Drives an animated scrim fade + GPU-only spring bloom (`scale -> 1.0`, gentle upward slide,
+ * alpha fade) anchored at [morphOrigin] on enter and a crisp smooth exit back toward
+ * [morphOrigin] before invoking [onDismissRequest].
  * Safe under Robolectric & Power Save Mode (respects [rememberAreAnimationsAllowed]).
  */
 @Composable
@@ -456,6 +464,7 @@ fun IosLiquidModal(
     dismissOnBackPress: Boolean = true,
     dismissOnClickOutside: Boolean = true,
     scrimMaxAlpha: Float = 0.56f,
+    morphOrigin: TransformOrigin = LocalModalMorphOrigin.current,
     content: @Composable (requestDismiss: () -> Unit) -> Unit
 ) {
     val animationsAllowed = rememberAreAnimationsAllowed()
@@ -534,10 +543,13 @@ fun IosLiquidModal(
             Box(
                 modifier = Modifier.graphicsLayer {
                     val p = progress.value.coerceIn(0f, 1.08f)
-                    val s = 0.91f + 0.09f * p
+                    val isCentered = morphOrigin == TransformOrigin.Center
+                    val baseScale = if (isCentered) 0.91f else 0.86f
+                    val s = baseScale + (1f - baseScale) * p
+                    transformOrigin = morphOrigin
                     scaleX = s
                     scaleY = s
-                    translationY = (1f - p) * slideOffsetPx
+                    translationY = (1f - p) * (if (isCentered) slideOffsetPx else slideOffsetPx * 0.45f)
                     alpha = (p * 1.25f).coerceIn(0f, 1f)
                 },
                 contentAlignment = Alignment.Center
@@ -561,12 +573,14 @@ fun IosLiquidAlertDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     containerColor: Color,
     shape: Shape = RoundedCornerShape(24.dp),
-    borderColor: Color = fr.meteomeru.app.ui.theme.LocalExtendedColors.current.cardBorder
+    borderColor: Color = fr.meteomeru.app.ui.theme.LocalExtendedColors.current.cardBorder,
+    morphOrigin: TransformOrigin = LocalModalMorphOrigin.current
 ) {
     IosLiquidModal(
         onDismissRequest = onDismissRequest,
         dismissOnBackPress = true,
-        dismissOnClickOutside = true
+        dismissOnClickOutside = true,
+        morphOrigin = morphOrigin
     ) { _ ->
         Surface(
             modifier = Modifier

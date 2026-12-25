@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.WeatherSoundscapeManager
 import kotlinx.coroutines.delay
@@ -425,6 +426,9 @@ fun WeatherAtmosphere3DView(
                 audioThunderTriggerSec[0] = clockSecondsState.floatValue
                 audioThunderVariant[0] = (signal and 7L).toInt()
                 audioThunderOriginFrac[0] = 0.22f + (((signal * 37L) % 56L) / 100f)
+                if (WeatherSoundscapeManager.isSoundEnabledFlow.value && !isPaused) {
+                    PremiumHaptics.thunderRumble(context)
+                }
             }
         }
     }
