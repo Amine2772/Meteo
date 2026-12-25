@@ -20,5 +20,7 @@ data class WeatherCacheEntity(
     val forecastJson: String,
     val probJson: String?,
     val aqiJson: String?,
-    val fetchedAtTimestamp: Long
+    val fetchedAtTimestamp: Long,
+    val officialVigilanceJson: String? = null,
+    val officialVigilanceTimestampMs: Long = 0L
 )

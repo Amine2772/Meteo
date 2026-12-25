@@ -54,7 +54,7 @@ object MeteoFranceVigilanceService {
     @Volatile
     private var cachedMeteoAlarmXml: Pair<Long, String>? = null
     private const val CACHE_VALIDITY_MS = 10 * 60 * 1000L // 10 minutes cache
-    private const val OFFLINE_CACHE_MAX_AGE_MS = 30 * 60 * 1000L // 30 minutes max for offline vigilance fallback
+    internal const val OFFLINE_CACHE_MAX_AGE_MS = 30 * 60 * 1000L // 30 minutes max for offline vigilance fallback
 
     fun clearCache() {
         departmentCache.clear()
@@ -490,7 +490,12 @@ object MeteoFranceVigilanceService {
                     recommendations = getOfficialRecommendationsForPhenomenon(windPhenom, VigilanceLevel.ROUGE, cityName),
                     eventName = stormTag,
                     sourceLabel = modelSourceTag,
-                    metricBadge = AppStrings.tr("Rafales $gustFormatted", "Gusts $gustFormatted")
+                    metricBadge = AppStrings.tr("Rafales $gustFormatted", "Gusts $gustFormatted"),
+                    windGustKmh = maxGust24h,
+                    pressureHpa = current.surfacePressure,
+                    thresholdKind = WeatherAlert.THRESHOLD_WIND_RED,
+                    peakTimeLabel = peakGustHourLabel,
+                    areaLabel = areaLabel
                 )
             )
         } else if (
@@ -513,7 +518,12 @@ object MeteoFranceVigilanceService {
                     recommendations = getOfficialRecommendationsForPhenomenon(windPhenom, VigilanceLevel.ORANGE, cityName),
                     eventName = stormTag,
                     sourceLabel = modelSourceTag,
-                    metricBadge = AppStrings.tr("Rafales $gustFormatted", "Gusts $gustFormatted")
+                    metricBadge = AppStrings.tr("Rafales $gustFormatted", "Gusts $gustFormatted"),
+                    windGustKmh = maxGust24h,
+                    pressureHpa = current.surfacePressure,
+                    thresholdKind = WeatherAlert.THRESHOLD_WIND_ORANGE,
+                    peakTimeLabel = peakGustHourLabel,
+                    areaLabel = areaLabel
                 )
             )
         } else if (maxGust24h >= 62.0 || (officialWindAlert != null && maxGust24h >= 55.0)) {
@@ -540,7 +550,12 @@ object MeteoFranceVigilanceService {
                     recommendations = getOfficialRecommendationsForPhenomenon(windPhenom, VigilanceLevel.JAUNE, cityName),
                     eventName = resolvedStormName,
                     sourceLabel = modelSourceTag,
-                    metricBadge = AppStrings.tr("Rafales $gustFormatted", "Gusts $gustFormatted")
+                    metricBadge = AppStrings.tr("Rafales $gustFormatted", "Gusts $gustFormatted"),
+                    windGustKmh = maxGust24h,
+                    pressureHpa = current.surfacePressure,
+                    thresholdKind = WeatherAlert.THRESHOLD_WIND_YELLOW,
+                    peakTimeLabel = peakGustHourLabel,
+                    areaLabel = areaLabel
                 )
             )
         }
@@ -595,7 +610,11 @@ object MeteoFranceVigilanceService {
                         AppStrings.tr("Grêle & Rafales", "Hail & Gusts")
                     } else {
                         AppStrings.tr("Foudre & Grains", "Lightning & Squalls")
-                    }
+                    },
+                    windGustKmh = maxGust24h,
+                    thresholdKind = if (isSevereGustyStorm) WeatherAlert.THRESHOLD_STORM_SEVERE else WeatherAlert.THRESHOLD_STORM_MODERATE,
+                    peakTimeLabel = firstStormHour,
+                    areaLabel = areaLabel
                 )
             )
         }
@@ -684,7 +703,11 @@ object MeteoFranceVigilanceService {
                     timeSpan = AppStrings.tr("Aujourd'hui", "Today"),
                     recommendations = getOfficialRecommendationsForPhenomenon(snowPhenom, snowLevel, cityName),
                     sourceLabel = modelSourceTag,
-                    metricBadge = "Min $minTempFormatted"
+                    metricBadge = "Min $minTempFormatted",
+                    tempMinC = minTemp,
+                    thresholdKind = WeatherAlert.THRESHOLD_SNOW_ICE,
+                    peakTimeLabel = firstFreezeHour,
+                    areaLabel = areaLabel
                 )
             )
         }
@@ -711,7 +734,11 @@ object MeteoFranceVigilanceService {
                     timeSpan = AppStrings.tr("Aujourd'hui", "Today"),
                     recommendations = getOfficialRecommendationsForPhenomenon(heatPhenom, heatLevel, cityName),
                     sourceLabel = modelSourceTag,
-                    metricBadge = "Max $maxTempFormatted"
+                    metricBadge = "Max $maxTempFormatted",
+                    tempMinC = minTemp24h,
+                    tempMaxC = maxTemp24h,
+                    thresholdKind = WeatherAlert.THRESHOLD_HEAT,
+                    areaLabel = areaLabel
                 )
             )
         } else if (minTemp24h <= -5.0) {
@@ -731,7 +758,10 @@ object MeteoFranceVigilanceService {
                     timeSpan = AppStrings.tr("Aujourd'hui", "Today"),
                     recommendations = getOfficialRecommendationsForPhenomenon(coldPhenom, coldLevel, cityName),
                     sourceLabel = modelSourceTag,
-                    metricBadge = "Min $minTemp24Formatted"
+                    metricBadge = "Min $minTemp24Formatted",
+                    tempMinC = minTemp24h,
+                    thresholdKind = WeatherAlert.THRESHOLD_COLD,
+                    areaLabel = areaLabel
                 )
             )
         }

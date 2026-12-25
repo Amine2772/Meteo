@@ -1,0 +1,102 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "05333cf6cce102c1d774cf1e3df701aa",
+    "entities": [
+      {
+        "tableName": "weather_cache",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`cacheKey` TEXT NOT NULL, `cityId` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `cityName` TEXT NOT NULL, `forecastJson` TEXT NOT NULL, `probJson` TEXT, `aqiJson` TEXT, `fetchedAtTimestamp` INTEGER NOT NULL, `officialVigilanceJson` TEXT, `officialVigilanceTimestampMs` INTEGER NOT NULL, PRIMARY KEY(`cacheKey`))",
+        "fields": [
+          {
+            "fieldPath": "cacheKey",
+            "columnName": "cacheKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cityId",
+            "columnName": "cityId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceId",
+            "columnName": "sourceId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cityName",
+            "columnName": "cityName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "forecastJson",
+            "columnName": "forecastJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "probJson",
+            "columnName": "probJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "aqiJson",
+            "columnName": "aqiJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fetchedAtTimestamp",
+            "columnName": "fetchedAtTimestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "officialVigilanceJson",
+            "columnName": "officialVigilanceJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "officialVigilanceTimestampMs",
+            "columnName": "officialVigilanceTimestampMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "cacheKey"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_weather_cache_cityId",
+            "unique": false,
+            "columnNames": [
+              "cityId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_weather_cache_cityId` ON `${TABLE_NAME}` (`cityId`)"
+          },
+          {
+            "name": "index_weather_cache_fetchedAtTimestamp",
+            "unique": false,
+            "columnNames": [
+              "fetchedAtTimestamp"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_weather_cache_fetchedAtTimestamp` ON `${TABLE_NAME}` (`fetchedAtTimestamp`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '05333cf6cce102c1d774cf1e3df701aa')"
+    ]
+  }
+}

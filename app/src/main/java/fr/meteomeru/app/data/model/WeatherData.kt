@@ -96,8 +96,154 @@ data class WeatherAlert(
     val recommendations: List<String>,
     val eventName: String? = null,
     val sourceLabel: String = "Météo-France Vigilance",
-    val metricBadge: String? = null
-)
+    val metricBadge: String? = null,
+    val windGustKmh: Double? = null,
+    val tempMinC: Double? = null,
+    val tempMaxC: Double? = null,
+    val pressureHpa: Double? = null,
+    val thresholdKind: String? = null,
+    val peakTimeLabel: String? = null,
+    val areaLabel: String? = null
+) {
+    /**
+     * Dynamically formats the alert metric badge using the active [units] when structured
+     * metric values are present (physical threshold alerts), falling back to [metricBadge]
+     * for official CAP bulletins.
+     */
+    fun localizedMetricBadge(units: fr.meteomeru.app.util.WeatherUnits): String {
+        val fmtGust = { kmh: Double ->
+            fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(kmh, units.windSpeed)
+        }
+        val fmtTemp = { tempC: Double ->
+            fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(tempC, units.temperature, showUnitSymbol = true)
+        }
+        return when (thresholdKind) {
+            THRESHOLD_WIND_RED, THRESHOLD_WIND_ORANGE, THRESHOLD_WIND_YELLOW -> {
+                val gust = windGustKmh ?: return metricBadge.orEmpty()
+                val formatted = fmtGust(gust)
+                AppStrings.tr("Rafales $formatted", "Gusts $formatted")
+            }
+            THRESHOLD_SNOW_ICE, THRESHOLD_COLD -> {
+                val minT = tempMinC ?: return metricBadge.orEmpty()
+                "Min ${fmtTemp(minT)}"
+            }
+            THRESHOLD_HEAT -> {
+                val maxT = tempMaxC ?: return metricBadge.orEmpty()
+                "Max ${fmtTemp(maxT)}"
+            }
+            else -> metricBadge.orEmpty()
+        }
+    }
+
+    /**
+     * Dynamically formats the alert description using the active [units] when structured
+     * metric values are present (physical threshold alerts), falling back to [description]
+     * for official CAP bulletins.
+     */
+    fun localizedDescription(units: fr.meteomeru.app.util.WeatherUnits): String {
+        val fmtGust = { kmh: Double ->
+            fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(kmh, units.windSpeed)
+        }
+        val fmtTemp = { tempC: Double ->
+            fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(tempC, units.temperature, showUnitSymbol = true)
+        }
+        val fmtPressure = { hpa: Double ->
+            fr.meteomeru.app.ui.util.WeatherFormatters.formatPressure(hpa, units.pressure)
+        }
+        val area = areaLabel?.takeIf { it.isNotBlank() } ?: return description
+        val timeClause = peakTimeLabel?.takeIf { it.isNotBlank() }
+        return when (thresholdKind) {
+            THRESHOLD_WIND_RED -> {
+                val gust = windGustKmh ?: return description
+                val pressure = pressureHpa ?: return description
+                val tag = eventName ?: AppStrings.tr("Tempête majeure", "Major storm")
+                val whenStr = timeClause ?: AppStrings.tr("dans les prochaines 24h", "over the next 24h")
+                if (AppStrings.isEn) {
+                    "Extreme storm threshold ($tag): very violent gusts reaching ${fmtGust(gust)} expected $whenStr in $area (pressure ${fmtPressure(pressure)})."
+                } else {
+                    "Seuil tempête extrême ($tag) : rafales très violentes atteignant ${fmtGust(gust)} prévues $whenStr sur $area (pression ${fmtPressure(pressure)})."
+                }
+            }
+            THRESHOLD_WIND_ORANGE -> {
+                val gust = windGustKmh ?: return description
+                val tag = eventName ?: AppStrings.tr("Fort coup de vent", "Strong gale")
+                val whenStr = timeClause ?: AppStrings.tr("dans les prochaines 24h", "over the next 24h")
+                if (AppStrings.isEn) {
+                    "Strong wind warning ($tag): heavy gusts up to ${fmtGust(gust)} expected $whenStr in $area."
+                } else {
+                    "Alerte vent fort ($tag) : fortes rafales jusqu'à ${fmtGust(gust)} prévues $whenStr sur le secteur $area."
+                }
+            }
+            THRESHOLD_WIND_YELLOW -> {
+                val gust = windGustKmh ?: return description
+                val whenStr = timeClause ?: AppStrings.tr("dans les prochaines 24h", "over the next 24h")
+                if (AppStrings.isEn) {
+                    val prefix = if (!eventName.isNullOrBlank()) "$eventName: s" else "S"
+                    "${prefix}trong gusts reaching ${fmtGust(gust)} expected $whenStr in $area. Watch for falling branches and wind-sensitive objects."
+                } else {
+                    val prefix = if (!eventName.isNullOrBlank()) "$eventName : r" else "R"
+                    "${prefix}afales soutenues atteignant ${fmtGust(gust)} prévues $whenStr sur $area. Attention aux chutes de branches et aux objets sensibles au vent."
+                }
+            }
+            THRESHOLD_STORM_SEVERE -> {
+                val gust = windGustKmh ?: return description
+                val fromStr = timeClause ?: AppStrings.tr("en cours", "ongoing")
+                if (AppStrings.isEn) {
+                    "Significant thunderstorm activity expected in $area from $fromStr with strong convective gusts (up to ${fmtGust(gust)}) and hail risk."
+                } else {
+                    "Activité orageuse marquée prévue sur $area dès $fromStr avec fortes rafales sous grains (jusqu'à ${fmtGust(gust)}) et risque de grêle."
+                }
+            }
+            THRESHOLD_STORM_MODERATE -> {
+                val gust = windGustKmh ?: return description
+                val fromStr = timeClause ?: AppStrings.tr("en cours", "ongoing")
+                if (AppStrings.isEn) {
+                    "Thunderstorm activity expected in $area (from $fromStr) with locally heavy showers, lightning, and squalls (${fmtGust(gust)})."
+                } else {
+                    "Activité orageuse prévue sur $area (dès $fromStr) avec averses localement intenses, activité électrique et bourrasques (${fmtGust(gust)})."
+                }
+            }
+            THRESHOLD_SNOW_ICE -> {
+                val minT = tempMinC ?: return description
+                val fromStr = timeClause ?: AppStrings.tr("en cours", "ongoing")
+                if (AppStrings.isEn) {
+                    "Slippery winter road conditions in $area from $fromStr (low ${fmtTemp(minT)}). Risk of black ice or snow accumulation on secondary roads."
+                } else {
+                    "Conditions hivernales glissantes sur $area dès $fromStr (minimale ${fmtTemp(minT)}). Risque de verglas ou de tenue neigeuse sur le réseau routier secondaire."
+                }
+            }
+            THRESHOLD_HEAT -> {
+                val maxT = tempMaxC ?: return description
+                val minT = tempMinC ?: return description
+                if (AppStrings.isEn) {
+                    "Extreme heat in $area with highs reaching ${fmtTemp(maxT)} (overnight low ${fmtTemp(minT)})."
+                } else {
+                    "Forte chaleur sur $area avec des maximales atteignant ${fmtTemp(maxT)} (minimale nocturne ${fmtTemp(minT)})."
+                }
+            }
+            THRESHOLD_COLD -> {
+                val minT = tempMinC ?: return description
+                if (AppStrings.isEn) {
+                    "Bitter cold in $area with low temperatures dropping to ${fmtTemp(minT)}."
+                } else {
+                    "Froid vif sur $area avec une température minimale descendant à ${fmtTemp(minT)}."
+                }
+            }
+            else -> description
+        }
+    }
+
+    companion object {
+        const val THRESHOLD_WIND_RED = "wind_red"
+        const val THRESHOLD_WIND_ORANGE = "wind_orange"
+        const val THRESHOLD_WIND_YELLOW = "wind_yellow"
+        const val THRESHOLD_STORM_SEVERE = "storm_severe"
+        const val THRESHOLD_STORM_MODERATE = "storm_moderate"
+        const val THRESHOLD_SNOW_ICE = "snow_ice"
+        const val THRESHOLD_HEAT = "heat"
+        const val THRESHOLD_COLD = "cold"
+    }
+}
 
 @Immutable
 data class AirQuality(

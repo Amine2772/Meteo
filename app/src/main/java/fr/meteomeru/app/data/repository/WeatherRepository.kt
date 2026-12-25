@@ -184,6 +184,63 @@ class WeatherRepository @JvmOverloads constructor(
 
         internal fun isMetropolitanFrance(location: CityLocation): Boolean =
             WeatherReportAssembler.isMetropolitanFrance(location)
+
+        internal fun serializeOfficialAlerts(alerts: List<WeatherAlert>): String {
+            val array = org.json.JSONArray()
+            for (alert in alerts) {
+                val obj = org.json.JSONObject()
+                obj.put("id", alert.id)
+                obj.put("level", alert.level.name)
+                obj.put("phenomenon", alert.phenomenon)
+                obj.put("description", alert.description)
+                obj.put("timeSpan", alert.timeSpan)
+                val recs = org.json.JSONArray()
+                for (rec in alert.recommendations) {
+                    recs.put(rec)
+                }
+                obj.put("recommendations", recs)
+                if (alert.eventName != null) obj.put("eventName", alert.eventName)
+                obj.put("sourceLabel", alert.sourceLabel)
+                if (alert.metricBadge != null) obj.put("metricBadge", alert.metricBadge)
+                array.put(obj)
+            }
+            return array.toString()
+        }
+
+        internal fun deserializeOfficialAlerts(json: String): List<WeatherAlert>? {
+            return try {
+                val array = org.json.JSONArray(json)
+                val list = ArrayList<WeatherAlert>(array.length())
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val levelName = obj.optString("level", fr.meteomeru.app.data.model.VigilanceLevel.VERT.name)
+                    val level = fr.meteomeru.app.data.model.VigilanceLevel.entries.firstOrNull { it.name == levelName }
+                        ?: fr.meteomeru.app.data.model.VigilanceLevel.VERT
+                    val recsArr = obj.optJSONArray("recommendations")
+                    val recs = if (recsArr != null) {
+                        List(recsArr.length()) { idx -> recsArr.optString(idx) }.filter { it.isNotBlank() }
+                    } else {
+                        emptyList()
+                    }
+                    list.add(
+                        WeatherAlert(
+                            id = obj.optString("id"),
+                            level = level,
+                            phenomenon = obj.optString("phenomenon"),
+                            description = obj.optString("description"),
+                            timeSpan = obj.optString("timeSpan"),
+                            recommendations = recs,
+                            eventName = if (obj.has("eventName") && !obj.isNull("eventName")) obj.optString("eventName") else null,
+                            sourceLabel = obj.optString("sourceLabel", "Météo-France Vigilance"),
+                            metricBadge = if (obj.has("metricBadge") && !obj.isNull("metricBadge")) obj.optString("metricBadge") else null
+                        )
+                    )
+                }
+                list.takeIf { it.isNotEmpty() }
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     override suspend fun clearCache() {
@@ -637,6 +694,15 @@ class WeatherRepository @JvmOverloads constructor(
                             val fJson = forecastAdapter.toJson(forecastDto)
                             val pJson = probDto?.let { forecastAdapter.toJson(it) }
                             val aJson = aqiDto?.let { aqiAdapter.toJson(it) }
+                            val officialAlerts = report.alerts.filter {
+                                it.sourceLabel.contains("Météo-France", ignoreCase = true)
+                            }
+                            val vigJson = if (officialAlerts.isNotEmpty()) {
+                                serializeOfficialAlerts(officialAlerts)
+                            } else {
+                                null
+                            }
+                            val vigTs = if (vigJson != null) now else 0L
                             dao.insertOrUpdate(
                                 fr.meteomeru.app.data.local.WeatherCacheEntity(
                                     cacheKey = "${location.id}_${source.id}",
@@ -646,7 +712,9 @@ class WeatherRepository @JvmOverloads constructor(
                                     forecastJson = fJson,
                                     probJson = pJson,
                                     aqiJson = aJson,
-                                    fetchedAtTimestamp = now
+                                    fetchedAtTimestamp = now,
+                                    officialVigilanceJson = vigJson,
+                                    officialVigilanceTimestampMs = vigTs
                                 )
                             )
                         } catch (ce: CancellationException) {
@@ -711,6 +779,15 @@ class WeatherRepository @JvmOverloads constructor(
                     val aqiDto = entity.aqiJson?.let { aqiAdapter.fromJson(it) }
                     val knownSpaceWeather = fr.meteomeru.app.data.api.NoaaSpaceWeatherService.getLastKnownSpaceWeather()
                         ?: fr.meteomeru.app.data.model.SpaceWeatherInfo.unavailable()
+                    val restoredOfficialAlerts = if (
+                        !entity.officialVigilanceJson.isNullOrBlank() &&
+                        entity.officialVigilanceTimestampMs > 0L &&
+                        (nowMs - entity.officialVigilanceTimestampMs) in 0L..fr.meteomeru.app.data.api.MeteoFranceVigilanceService.OFFLINE_CACHE_MAX_AGE_MS
+                    ) {
+                        deserializeOfficialAlerts(entity.officialVigilanceJson)
+                    } else {
+                        null
+                    }
                     return@withContext WeatherReportAssembler.buildReportFromDtos(
                         location = location,
                         source = actualCachedSource,
@@ -721,6 +798,7 @@ class WeatherRepository @JvmOverloads constructor(
                         aqiDto = aqiDto,
                         isFromCache = true,
                         cacheTimestamp = entity.fetchedAtTimestamp,
+                        remoteOfficialAlerts = restoredOfficialAlerts,
                         spaceWeather = knownSpaceWeather
                     )
                 }

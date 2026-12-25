@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.model.WeatherAlert
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
@@ -462,6 +463,10 @@ fun AlertBannerCard(
 @Composable
 private fun AlertDetailItem(alert: WeatherAlert) {
     val ext = LocalExtendedColors.current
+    val units = LocalWeatherUnits.current
+    val isEn = isEnglish()
+    val localizedBadge = remember(alert, units, isEn) { alert.localizedMetricBadge(units) }
+    val localizedDesc = remember(alert, units, isEn) { alert.localizedDescription(units) }
     val alertColor = remember(alert.level, ext.isDark) {
         when (alert.level) {
             VigilanceLevel.VERT -> if (ext.isDark) Color(0xFF10B981) else Color(0xFF047857)
@@ -518,7 +523,7 @@ private fun AlertDetailItem(alert: WeatherAlert) {
             )
         }
 
-        if (!alert.eventName.isNullOrBlank() || !alert.metricBadge.isNullOrBlank()) {
+        if (!alert.eventName.isNullOrBlank() || localizedBadge.isNotBlank()) {
             Spacer(modifier = Modifier.height(7.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -545,7 +550,7 @@ private fun AlertDetailItem(alert: WeatherAlert) {
                         )
                     }
                 }
-                if (!alert.metricBadge.isNullOrBlank()) {
+                if (localizedBadge.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .weight(1f, fill = false)
@@ -555,7 +560,7 @@ private fun AlertDetailItem(alert: WeatherAlert) {
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         AutoResizedText(
-                            text = alert.metricBadge,
+                            text = localizedBadge,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.5.sp
@@ -572,9 +577,8 @@ private fun AlertDetailItem(alert: WeatherAlert) {
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        val isEn = isEnglish()
-        val displayDescription = remember(alert.description, isEn) {
-            val trimmed = alert.description.trim()
+        val displayDescription = remember(localizedDesc, isEn) {
+            val trimmed = localizedDesc.trim()
             val loc = if (isEn) java.util.Locale.US else java.util.Locale.FRANCE
             if (trimmed.isEmpty()) "" else trimmed.replaceFirstChar { ch ->
                 if (ch.isLowerCase()) ch.titlecase(loc) else ch.toString()
