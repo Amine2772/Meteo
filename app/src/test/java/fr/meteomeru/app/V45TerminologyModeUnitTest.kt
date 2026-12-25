@@ -79,27 +79,27 @@ class V45TerminologyModeUnitTest {
             temperature = 10.0,
             apparentTemperature = 8.0,
             humidity = 72,
-            dewPoint = 5.0,
             windSpeed = 12.0,
             windGusts = 22.0,
             windDirection = 220,
-            surfacePressure = 1016.0,
-            weatherCode = 2,
-            isDay = true,
             precipitation = 0.0,
-            cloudCover = 40,
-            uvIndex = 3.0,
+            weatherCode = 2,
+            surfacePressure = 1016.0,
+            isDay = true,
+            timeFormatted = "14:00",
+            dewPoint = 5.0,
             visibilityMeters = 12000.0
         )
-        val sampleAqi = AirQuality(
+        val sampleAqi = AirQuality.fromEaqi(
             eaqi = 24,
             pm25 = 7.2,
             pm10 = 14.5,
             no2 = 12.0,
             o3 = 52.0,
-            levelName = "Bon",
-            advice = "Air de bonne qualité.",
-            isAvailable = true
+            so2 = 2.0,
+            uv = 3.0,
+            isAvailable = true,
+            isUvAvailable = true
         )
 
         composeTestRule.setContent {
