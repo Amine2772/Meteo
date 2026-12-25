@@ -26,10 +26,15 @@ internal val STAR_COLOR_K = Color(0xFFFFD9B3)
  */
 internal class AtmosphereStrokeCache(density: Float) {
     private val d = density.coerceIn(0.75f, 5.0f)
-    val lightningAura = Stroke(width = 6.2f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val lightningOuter = Stroke(width = 2.4f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val lightningCore = Stroke(width = 1.05f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val lightningBranch = Stroke(width = 0.85f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val lightningAura = Stroke(width = 7.4f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val lightningOuter = Stroke(width = 2.9f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val lightningCore = Stroke(width = 1.25f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val lightningBranch = Stroke(width = 0.95f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val lightningSubBranch = Stroke(width = 0.62f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val sunOpticalRing = Stroke(width = 1.15f * d)
+    val flareRing = Stroke(width = 0.85f * d)
+    val beadShadowRim = Stroke(width = 0.85f * d, cap = StrokeCap.Round)
+    val moonLimbRim = Stroke(width = 0.70f * d)
 }
 
 /**
@@ -142,6 +147,8 @@ internal class AtmosphereParticlePool(val capacity: Int = 96, seed: Long = 42L) 
     val rainStreakLenDp = FloatArray(capacity)
     val rainStrokeWidthDp = FloatArray(capacity)
     val rainStreakAlpha = FloatArray(capacity)
+    val snowInitialAngle = FloatArray(capacity)
+    val snowRotationSpeed = FloatArray(capacity)
 
     init {
         val rand = Random(seed)
@@ -149,21 +156,25 @@ internal class AtmosphereParticlePool(val capacity: Int = 96, seed: Long = 42L) 
             x[i] = rand.nextFloat()
             y[i] = rand.nextFloat()
             // Bias slightly toward far/mid planes for realistic depth density
-            val zi = 0.16f + rand.nextFloat().pow(1.25f) * 0.84f
+            val zi = 0.16f + rand.nextFloat().pow(1.22f) * 0.84f
             z[i] = zi
-            val sp = 0.68f + rand.nextFloat() * 0.90f
+            val sp = 0.72f + rand.nextFloat() * 0.92f
             speed[i] = sp
-            val lenDp = 11f + rand.nextFloat() * 20f
-            val al = 0.34f + rand.nextFloat() * 0.56f
+            val lenDp = 13f + rand.nextFloat() * 22f
+            val al = 0.42f + rand.nextFloat() * 0.52f
             alpha[i] = al
             phase[i] = rand.nextFloat() * ATMOSPHERE_TWO_PI
             flutterFreq2[i] = 1.65f + rand.nextFloat() * 1.40f
             flutterPhase2[i] = rand.nextFloat() * ATMOSPHERE_TWO_PI
 
-            rainFallSpeed[i] = sp * (0.85f + zi * 1.48f)
-            rainStreakLenDp[i] = lenDp * (0.85f + zi * 1.42f)
-            rainStrokeWidthDp[i] = 0.42f + zi * 0.88f
-            rainStreakAlpha[i] = (al * (0.28f + zi * 0.62f)).coerceIn(0.10f, 0.72f)
+            rainFallSpeed[i] = sp * (0.90f + zi * 1.52f)
+            rainStreakLenDp[i] = lenDp * (0.88f + zi * 1.45f)
+            // Crisp legible depth-scaled rain stroke widths (0.7..1.8 dp)
+            rainStrokeWidthDp[i] = (0.70f + ((zi - 0.16f) / 0.84f) * 1.10f).coerceIn(0.70f, 1.80f)
+            rainStreakAlpha[i] = (al * (0.42f + zi * 0.56f)).coerceIn(0.22f, 0.90f)
+            snowInitialAngle[i] = rand.nextFloat() * 360f
+            val rotDir = if (i % 2 == 0) 1f else -1f
+            snowRotationSpeed[i] = rotDir * (14f + rand.nextFloat() * 28f)
         }
     }
 }
@@ -186,10 +197,10 @@ internal class GlassRefractionDrops(val count: Int = 10, seed: Long = 137L) {
             x[i] = 0.06f + rand.nextFloat() * 0.88f
             y[i] = 0.18f + rand.nextFloat() * 0.80f
             val isHero = i < 4
-            radiusDp[i] = if (isHero) 2.0f + rand.nextFloat() * 0.8f else 1.2f + rand.nextFloat() * 0.8f
+            radiusDp[i] = if (isHero) 2.6f + rand.nextFloat() * 1.0f else 1.7f + rand.nextFloat() * 0.9f
             trickleSpeedDp[i] = if (isHero) 0.032f + rand.nextFloat() * 0.028f else 0.0f
             wobblePhase[i] = rand.nextFloat() * ATMOSPHERE_TWO_PI
-            alpha[i] = if (isHero) 0.28f + rand.nextFloat() * 0.16f else 0.18f + rand.nextFloat() * 0.14f
+            alpha[i] = if (isHero) 0.48f + rand.nextFloat() * 0.20f else 0.34f + rand.nextFloat() * 0.18f
         }
     }
 }
@@ -505,19 +516,19 @@ internal class CosmosStarfield(val count: Int = 85, seed: Long = 2026L) {
         for (i in 0 until count) {
             x[i] = rand.nextFloat()
             y[i] = 0.16f + rand.nextFloat() * 0.66f
-            // Power-law brightness: mostly delicate pinpoint stars, 12 medium, 5 bright hero stars
+            // Power-law brightness: razor-sharp pinpoint stars, 14 medium, 8 bright hero stars with 4-pt glints
             when {
-                i < 5 -> {
-                    sizeDp[i] = 1.25f + rand.nextFloat() * 0.45f
-                    baseAlpha[i] = 0.80f + rand.nextFloat() * 0.18f
+                i < 8 -> {
+                    sizeDp[i] = 1.18f + rand.nextFloat() * 0.40f
+                    baseAlpha[i] = 0.84f + rand.nextFloat() * 0.15f
                 }
-                i < 17 -> {
-                    sizeDp[i] = 0.80f + rand.nextFloat() * 0.35f
-                    baseAlpha[i] = 0.54f + rand.nextFloat() * 0.26f
+                i < 22 -> {
+                    sizeDp[i] = 0.75f + rand.nextFloat() * 0.30f
+                    baseAlpha[i] = 0.58f + rand.nextFloat() * 0.24f
                 }
                 else -> {
-                    sizeDp[i] = 0.38f + rand.nextFloat() * 0.34f
-                    baseAlpha[i] = 0.22f + rand.nextFloat() * 0.36f
+                    sizeDp[i] = 0.38f + rand.nextFloat() * 0.30f
+                    baseAlpha[i] = 0.26f + rand.nextFloat() * 0.36f
                 }
             }
             twinkleFreq[i] = 0.9f + rand.nextFloat() * 2.8f

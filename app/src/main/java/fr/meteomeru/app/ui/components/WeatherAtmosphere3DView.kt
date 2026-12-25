@@ -87,8 +87,26 @@ fun FullScreenWeatherAtmosphereView(
         )
     }
 
-    val targetGradientColors = remember(scene, isDay, isDarkTheme) {
-        resolveSkyGradient(scene = scene, isDay = isDay, isDarkTheme = isDarkTheme)
+    val isFreezingFog = weatherCode == 48
+    val rainIntensityTier = remember(scene, weatherCode, precipitationMm) {
+        when {
+            scene == WeatherAtmosphereScene.THUNDERSTORM_3D ||
+                WeatherAtmosphereScene.isHeavyRainCode(weatherCode) ||
+                precipitationMm >= 2.5 -> 2
+            WeatherAtmosphereScene.isModerateRainCode(weatherCode) ||
+                precipitationMm >= 0.6 -> 1
+            else -> 0
+        }
+    }
+
+    val targetGradientColors = remember(scene, isDay, isDarkTheme, isFreezingFog, rainIntensityTier) {
+        resolveSkyGradient(
+            scene = scene,
+            isDay = isDay,
+            isDarkTheme = isDarkTheme,
+            isFreezingFog = isFreezingFog,
+            rainIntensityTier = rainIntensityTier
+        )
     }
     val targetBrush = remember(targetGradientColors) {
         Brush.verticalGradient(targetGradientColors)
@@ -176,12 +194,16 @@ internal fun resolveSkyColorAtFraction(colors: List<Color>, fraction: Float): Co
 private fun resolveSkyGradient(
     scene: WeatherAtmosphereScene,
     isDay: Boolean,
-    isDarkTheme: Boolean
+    isDarkTheme: Boolean,
+    isFreezingFog: Boolean = false,
+    rainIntensityTier: Int = 1
 ): List<Color> {
     val params = AtmosphereAgslShader.computeSceneShaderParams(
         scene = scene,
         isDay = isDay,
-        isLightTheme = !isDarkTheme
+        isLightTheme = !isDarkTheme,
+        isFreezingFog = isFreezingFog,
+        rainIntensityTier = rainIntensityTier
     )
     return listOf(params.skyTop, params.skyMid, params.skyBot)
 }
@@ -242,13 +264,15 @@ fun WeatherAtmosphere3DView(
     val starfield = remember { CosmosStarfield(count = 85) }
     val lightningPool = remember { FractalLightningPool(variantCount = 8) }
     val lightningPath = remember { Path() }
+    val overlayPath = remember { Path() }
     val stormFlashState = remember { StormFlashState() }
     val colorFilterCache = remember { AtmosphereColorFilterCache() }
 
     val agslSurface = remember { AtmosphereAgslShader.tryCreateSurface() }
     val bokehSprite = remember { createSoftBokehSprite(32) }
+    val snowflakeSprite = remember { createCrispSnowflakeSprite(48) }
     val cloudPuffSprite = remember(agslSurface == null) {
-        if (agslSurface == null) createSoftCloudPuffSprite(64) else null
+        if (agslSurface == null) createCrispCloudSprite(96) else null
     }
 
     val isRobolectric = remember {
@@ -634,12 +658,15 @@ fun WeatherAtmosphere3DView(
                         )
                     }
 
-                    // 2. Foreground cinematic particles, celestial bodies & fractal lightning
+                    // 2. Foreground crisp particles, celestial bodies, atmospheric overlays & fractal lightning
                     when (scene) {
                         WeatherAtmosphereScene.SUNNY_DAY -> drawCinematicSunOverlay(
                             width = width,
                             height = height,
                             elapsed = elapsed,
+                            lightPos = lightPos,
+                            strokes = strokes,
+                            overlayPath = overlayPath,
                             bokehSprite = bokehSprite,
                             bokehPool = bokehPool,
                             isGoldenHour = false,
@@ -652,6 +679,9 @@ fun WeatherAtmosphere3DView(
                             width = width,
                             height = height,
                             elapsed = elapsed,
+                            lightPos = lightPos,
+                            strokes = strokes,
+                            overlayPath = overlayPath,
                             bokehSprite = bokehSprite,
                             bokehPool = bokehPool,
                             isGoldenHour = true,
@@ -660,16 +690,49 @@ fun WeatherAtmosphere3DView(
                             parallaxX = px,
                             parallaxY = py
                         )
-                        WeatherAtmosphereScene.PARTLY_CLOUDY_DAY,
-                        WeatherAtmosphereScene.OVERCAST_DAY,
-                        WeatherAtmosphereScene.MIST_FOG -> Unit
+                        WeatherAtmosphereScene.PARTLY_CLOUDY_DAY -> drawPartlyCloudyOverlay(
+                            width = width,
+                            height = height,
+                            elapsed = elapsed,
+                            lightPos = lightPos,
+                            overlayPath = overlayPath,
+                            bokehSprite = bokehSprite,
+                            bokehPool = bokehPool,
+                            isLightTheme = isLightTheme,
+                            parallaxX = px,
+                            parallaxY = py
+                        )
+                        WeatherAtmosphereScene.OVERCAST_DAY -> drawOvercastOverlay(
+                            width = width,
+                            height = height,
+                            elapsed = elapsed,
+                            bokehPool = bokehPool,
+                            windSpeedKmh = windSpeedKmh,
+                            windDirectionDegrees = windDirectionDegrees,
+                            isLightTheme = isLightTheme,
+                            parallaxX = px,
+                            parallaxY = py
+                        )
+                        WeatherAtmosphereScene.MIST_FOG -> drawMistFogOverlay(
+                            width = width,
+                            height = height,
+                            elapsed = elapsed,
+                            bokehPool = bokehPool,
+                            windSpeedKmh = windSpeedKmh,
+                            windDirectionDegrees = windDirectionDegrees,
+                            isDenseFog = isDenseFog,
+                            isFreezingFog = isFreezingFog,
+                            isLightTheme = isLightTheme,
+                            parallaxX = px,
+                            parallaxY = py
+                        )
                         WeatherAtmosphereScene.RAIN_3D -> drawCinematicRainScene(
                             width = width,
                             height = height,
                             elapsed = elapsed,
+                            strokes = strokes,
                             particles = particlePool,
                             glassDrops = glassDroplets,
-                            bokehSprite = bokehSprite,
                             horizonMistBrush = horizonMistBrush,
                             windSpeedKmh = windSpeedKmh,
                             windDirectionDegrees = windDirectionDegrees,
@@ -681,9 +744,9 @@ fun WeatherAtmosphere3DView(
                             width = width,
                             height = height,
                             elapsed = elapsed,
+                            strokes = strokes,
                             particles = particlePool,
                             glassDrops = glassDroplets,
-                            bokehSprite = bokehSprite,
                             horizonMistBrush = horizonMistBrush,
                             windSpeedKmh = windSpeedKmh,
                             windDirectionDegrees = windDirectionDegrees,
@@ -699,7 +762,6 @@ fun WeatherAtmosphere3DView(
                                 strokes = strokes,
                                 particles = particlePool,
                                 glassDrops = glassDroplets,
-                                bokehSprite = bokehSprite,
                                 horizonMistBrush = horizonMistBrush,
                                 lightningPool = lightningPool,
                                 lightningPath = lightningPath,
@@ -715,6 +777,7 @@ fun WeatherAtmosphere3DView(
                             height = height,
                             elapsed = elapsed,
                             particles = particlePool,
+                            snowflakeSprite = snowflakeSprite,
                             bokehSprite = bokehSprite,
                             horizonFrostBrush = horizonFrostBrush,
                             windSpeedKmh = windSpeedKmh,
@@ -727,6 +790,7 @@ fun WeatherAtmosphere3DView(
                                 width = width,
                                 height = height,
                                 elapsed = elapsed,
+                                strokes = strokes,
                                 moonCenter = moonCenter,
                                 moonRadiusPx = moonRadiusPx,
                                 moonGlowBrush = moonGlowBrush,
@@ -747,6 +811,7 @@ fun WeatherAtmosphere3DView(
                                 width = width,
                                 height = height,
                                 elapsed = elapsed,
+                                strokes = strokes,
                                 moonCenter = moonCenter,
                                 moonRadiusPx = moonRadiusPx,
                                 moonGlowBrush = moonGlowBrush,
