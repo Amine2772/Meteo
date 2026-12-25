@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -466,17 +468,21 @@ fun WelcomeOnboardingDialog(
                                 if (useGpsAsStart) ext.accentAmber else ext.subtleBorder,
                                 RoundedCornerShape(14.dp)
                             )
-                            .clickable {
-                                if (useGpsAsStart) {
-                                    pendingGpsEnable = false
-                                    useGpsAsStart = false
-                                } else if (isGpsPermissionGranted) {
-                                    useGpsAsStart = true
-                                } else {
-                                    pendingGpsEnable = true
-                                    onRequestGpsPermission()
+                            .toggleable(
+                                value = useGpsAsStart,
+                                role = Role.Switch,
+                                onValueChange = {
+                                    if (useGpsAsStart) {
+                                        pendingGpsEnable = false
+                                        useGpsAsStart = false
+                                    } else if (isGpsPermissionGranted) {
+                                        useGpsAsStart = true
+                                    } else {
+                                        pendingGpsEnable = true
+                                        onRequestGpsPermission()
+                                    }
                                 }
-                            }
+                            )
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -649,9 +655,12 @@ fun WelcomeOnboardingDialog(
                                     shape = RoundedCornerShape(12.dp),
                                     color = ext.accentCyan.copy(alpha = 0.16f),
                                     border = BorderStroke(1.dp, ext.accentCyan.copy(alpha = 0.55f)),
-                                    modifier = Modifier.clickable {
-                                        if (selectedCities.size > 1) toggleCity(city)
-                                    }
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .widthIn(min = 48.dp)
+                                        .clickable {
+                                            if (selectedCities.size > 1) toggleCity(city)
+                                        }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -712,7 +721,10 @@ fun WelcomeOnboardingDialog(
                                         1.dp,
                                         if (alreadyAdded) ext.accentCyan.copy(alpha = 0.5f) else ext.subtleBorder
                                     ),
-                                    modifier = Modifier.clickable { toggleCity(preset) }
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .widthIn(min = 48.dp)
+                                        .clickable { toggleCity(preset) }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),

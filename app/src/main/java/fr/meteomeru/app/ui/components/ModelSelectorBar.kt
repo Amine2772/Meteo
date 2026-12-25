@@ -1,7 +1,6 @@
 package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,9 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,20 +35,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,12 +84,11 @@ fun ModelSelectorBar(
     val haptic = LocalHapticFeedback.current
     val dockBg = ext.cardBackground
     val dockBorder = ext.cardBorder
-    val idleBorder = ext.divider
 
     var showExplanationDialog by remember { mutableStateOf(false) }
     var showComparisonDrawer by remember(cityName) { mutableStateOf(false) }
     val isExpert = isExpertTerminology()
-    var isExpanded by remember(isExpert) { mutableStateOf(isExpert) }
+    var isExpanded by rememberSaveable(cityName, isExpert) { mutableStateOf(isExpert) }
     val sources = remember { WeatherSource.entries }
 
     Column(
@@ -98,12 +97,22 @@ fun ModelSelectorBar(
             .testTag("model_selector_bar")
     ) {
         if (!isExpert) {
+            val headerStateDesc = if (isExpanded) {
+                tr("Développé", "Expanded")
+            } else {
+                tr("Réduit", "Collapsed")
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(dockBg)
                     .border(1.dp, dockBorder, RoundedCornerShape(16.dp))
+                    .semantics {
+                        role = Role.Button
+                        stateDescription = headerStateDesc
+                    }
                     .bounceClick(pressedScale = 0.98f) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         isExpanded = !isExpanded
@@ -252,9 +261,9 @@ fun ModelSelectorBar(
                                 text = "$reliabilityLabel (${modelComparison.consensusScore}%)",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 9.5.sp
+                                    fontSize = 10.sp
                                 ),
-                                minFontSize = 8.sp,
+                                minFontSize = 10.sp,
                                 color = reliabilityColor.readableOnSurface(ext.isDark),
                                 maxLines = 1,
                                 softWrap = false
@@ -267,6 +276,8 @@ fun ModelSelectorBar(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             if (showComparisonDrawer) ext.accentCyan.copy(alpha = 0.22f)
@@ -285,8 +296,9 @@ fun ModelSelectorBar(
                                 onRequestCompare()
                             }
                         }
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                        .testTag("model_compare_button")
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("model_compare_button"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -312,7 +324,7 @@ fun ModelSelectorBar(
                 IconButton(
                     onClick = { showExplanationDialog = true },
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .testTag("model_info_button")
                 ) {
                     Box(
@@ -347,7 +359,7 @@ fun ModelSelectorBar(
             innerCornerRadius = 12.dp,
             trackPadding = 4.dp,
             itemSpacing = 5.dp,
-            itemMinHeight = 46.dp,
+            itemMinHeight = 48.dp,
             accentColor = ext.accentCyan,
             drawIdleSlotBorders = true,
             onInteractionChange = onInteractionChange,
@@ -382,7 +394,7 @@ fun ModelSelectorBar(
                 AutoResizedText(
                     text = resolutionSubtitle,
                     maxLines = 1,
-                    minFontSize = 8.5.sp,
+                    minFontSize = 10.sp,
                     softWrap = false,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -680,7 +692,7 @@ private fun ModelComparisonDrawer(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp
                             ),
-                            minFontSize = 8.5.sp,
+                            minFontSize = 10.sp,
                             color = if (isSelected) ext.accentCyan else ext.textPrimary,
                             maxLines = 1,
                             softWrap = false
@@ -697,23 +709,23 @@ private fun ModelComparisonDrawer(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp
                             ),
-                            minFontSize = 8.5.sp,
+                            minFontSize = 10.sp,
                             color = ext.textPrimary,
                             maxLines = 1,
                             softWrap = false
                         )
                         AutoResizedText(
                             text = "$rainStr (${entry.todayPrecipProb}%)",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                            minFontSize = 7.5.sp,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            minFontSize = 10.sp,
                             color = if (entry.todayPrecipMm >= 0.5) ext.accentCyan else ext.textSecondary,
                             maxLines = 1,
                             softWrap = false
                         )
                         AutoResizedText(
                             text = tr("Raf. $gustsStr", "Gusts $gustsStr"),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                            minFontSize = 7.5.sp,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            minFontSize = 10.sp,
                             color = ext.textTertiary,
                             maxLines = 1,
                             softWrap = false

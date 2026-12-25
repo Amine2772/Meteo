@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,16 +63,21 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.isExpertTerminology
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.liquidGlassCard
+import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private val EAQI_SUMMARY_REGEX = Regex("""\(EAQI\s+(\d+)\)""")
 
 enum class OutdoorActivityType(
     val id: String,
@@ -167,6 +175,7 @@ object OutdoorActivityPlanner {
 
         val sunriseHour = parseForecastHour(todayForecast?.sunrise)
         val sunsetHour = parseForecastHour(todayForecast?.sunset)
+        val lookaheadSource = if (hourly.isNotEmpty()) hourly else windowSource
 
         val recommendations = OutdoorActivityType.entries.map { type ->
             val rawScores = windowSource.mapIndexed { idx, slot ->
@@ -174,7 +183,7 @@ object OutdoorActivityPlanner {
                     OutdoorActivityType.RUNNING -> scoreRunningHour(slot, airQuality)
                     OutdoorActivityType.CYCLING -> scoreCyclingHour(slot)
                     OutdoorActivityType.LAUNDRY -> scoreLaundryHour(slot)
-                    OutdoorActivityType.GARDENING -> scoreGardeningHour(slot, windowSource, idx)
+                    OutdoorActivityType.GARDENING -> scoreGardeningHour(slot, lookaheadSource, idx)
                     OutdoorActivityType.PHOTO -> scorePhotoHour(slot, sunriseHour, sunsetHour)
                 }
             }
@@ -208,7 +217,7 @@ object OutdoorActivityPlanner {
             for (k in 0 until windowLength) trueBestSum += rawScores[bestStart + k]
             bestAvg = trueBestSum / windowLength
 
-            val finalScore = bestAvg.roundToInt().coerceIn(0, 100)
+            val finalScore = if (bestAvg.isFinite()) bestAvg.roundToInt().coerceIn(0, 100) else 50
             val bestRange = bestStart until (bestStart + windowLength).coerceAtMost(windowSource.size)
             val windowSlots = windowSource.subList(bestRange.first, bestRange.last + 1)
 
@@ -238,7 +247,7 @@ object OutdoorActivityPlanner {
             val maxRainProb = windowSlots.maxOf { it.precipitationProbability }
             val maxWind = windowSlots.maxOf { it.windSpeed }
             val maxGust = windowSlots.maxOf { it.windGusts }
-            val avgHumidity = windowSlots.map { it.humidity }.average().roundToInt()
+            val avgHumidity = windowSlots.map { it.humidity }.average().let { if (it.isFinite()) it.roundToInt() else 50 }
 
             val tempFmt = WeatherFormatters.formatTemperature(avgTemp, units.temperature, showUnitSymbol = true)
             val windFmt = WeatherFormatters.formatWindSpeed(maxWind, units.windSpeed)
@@ -253,7 +262,7 @@ object OutdoorActivityPlanner {
                 avgHumidity = avgHumidity,
                 eaqi = if (airQuality.isAvailable) airQuality.eaqi else 0,
                 windowLabel = "$startHourLabel–$endHourLabel",
-                futureRainLikely = hasRainShortlyAfter(windowSource, bestRange.last)
+                futureRainLikely = hasRainShortlyAfter(lookaheadSource, bestRange.last)
             )
 
             val airLabel = if (airQuality.isAvailable) airQuality.localizedLevelName() else AppStrings.tr("N/D", "N/A")
@@ -329,7 +338,7 @@ object OutdoorActivityPlanner {
             airQuality.isAvailable && airQuality.eaqi > 60 -> score.coerceAtMost(55.0)
             else -> score
         }
-        return capped.roundToInt().coerceIn(5, 100)
+        return if (capped.isFinite()) capped.roundToInt().coerceIn(5, 100) else 50
     }
 
     private fun scoreCyclingHour(h: HourlyForecast): Int {
@@ -347,7 +356,7 @@ object OutdoorActivityPlanner {
         if (h.windGusts > 30.0) score -= (h.windGusts - 30.0) * 1.15
         if (h.weatherCode == 45 || h.weatherCode == 48) score -= 32.0
         if (!h.isDay) score -= 18.0
-        return score.roundToInt().coerceIn(5, 100)
+        return if (score.isFinite()) score.roundToInt().coerceIn(5, 100) else 50
     }
 
     private fun scoreLaundryHour(h: HourlyForecast): Int {
@@ -377,7 +386,7 @@ object OutdoorActivityPlanner {
             h.windSpeed < 4.0 -> score -= 5.0
         }
         if (!h.isDay) score -= 38.0
-        return score.roundToInt().coerceIn(5, 100)
+        return if (score.isFinite()) score.roundToInt().coerceIn(5, 100) else 50
     }
 
     private fun scoreGardeningHour(
@@ -399,7 +408,7 @@ object OutdoorActivityPlanner {
         if (hasRainShortlyAfter(allHours, index)) {
             score -= 18.0
         }
-        return score.roundToInt().coerceIn(5, 100)
+        return if (score.isFinite()) score.roundToInt().coerceIn(5, 100) else 50
     }
 
     private fun scorePhotoHour(
@@ -601,6 +610,8 @@ fun OutdoorActivityPlannerCard(
 ) {
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
+    val isExpert = isExpertTerminology()
+    val animationsAllowed = rememberAreAnimationsAllowed()
 
     val isEn = isEnglish()
     val plan = remember(hourly, current, airQuality, todayForecast, units, isEn) {
@@ -621,24 +632,12 @@ fun OutdoorActivityPlannerCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val cr = CornerRadius(24.dp.toPx())
-                val sw = 1.dp.toPx()
-                val hs = sw / 2f
-                val stroke = Stroke(width = sw)
-                val bTopLeft = Offset(hs, hs)
-                val bSize = Size(size.width - sw, size.height - sw)
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = cr)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = bTopLeft,
-                        size = bSize,
-                        cornerRadius = cr,
-                        style = stroke
-                    )
-                }
-            }
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
             .testTag("outdoor_activity_planner_card")
     ) {
         Column(
@@ -788,9 +787,10 @@ fun OutdoorActivityPlannerCard(
             )
             val barRevealProgress = remember { Animatable(1f) }
             val hasRenderedBarsRef = remember { BooleanArray(1) }
-            LaunchedEffect(selectedRec.type) {
-                if (!hasRenderedBarsRef[0]) {
+            LaunchedEffect(selectedRec.type, animationsAllowed) {
+                if (!hasRenderedBarsRef[0] || !animationsAllowed) {
                     hasRenderedBarsRef[0] = true
+                    barRevealProgress.snapTo(1f)
                 } else {
                     barRevealProgress.snapTo(0.28f)
                     barRevealProgress.animateTo(1f, animationSpec = IosMotion.FluidFloatSpring)
@@ -832,7 +832,8 @@ fun OutdoorActivityPlannerCard(
                         score = selectedRec.score,
                         targetColor = targetScoreColor,
                         trackColor = trackColor,
-                        secondaryTextColor = ext.textTertiary
+                        secondaryTextColor = ext.textTertiary,
+                        animationsAllowed = animationsAllowed
                     )
 
                     Spacer(modifier = Modifier.width(12.dp))
@@ -911,8 +912,16 @@ fun OutdoorActivityPlannerCard(
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             }
+                            val eaqiPrefix = term("indice air ", "air index ", "EAQI ", "EAQI ")
+                            val summaryText = if (isExpert) {
+                                rec.summary
+                            } else {
+                                rec.summary.replace(EAQI_SUMMARY_REGEX) { match ->
+                                    "(${eaqiPrefix}${match.groupValues[1]})"
+                                }
+                            }
                             Text(
-                                text = rec.summary,
+                                text = summaryText,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp
@@ -939,11 +948,16 @@ fun OutdoorActivityPlannerCard(
                             if (slot.isBestWindow) base else base.copy(alpha = 0.36f)
                         }
                     }
+                    val barChartDesc = tr(
+                        "Évolution horaire de la qualité pour ${selectedRec.type.localizedFullTitle()}, meilleur créneau : ${selectedRec.bestWindowLabel}",
+                        "Hourly quality chart for ${selectedRec.type.localizedFullTitle()}, best window: ${selectedRec.bestWindowLabel}"
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(22.dp)
+                                .semantics { contentDescription = barChartDesc }
                         ) {
                             val count = selectedRec.slots.size
                             val gap = 3.dp.toPx()
@@ -996,21 +1010,22 @@ private fun ActivityScoreRing(
     score: Int,
     targetColor: Color,
     trackColor: Color,
-    secondaryTextColor: Color
+    secondaryTextColor: Color,
+    animationsAllowed: Boolean = true
 ) {
     val animatedScoreColor = animateColorAsState(
         targetValue = targetColor,
-        animationSpec = IosMotion.ColorSpring,
+        animationSpec = if (animationsAllowed) IosMotion.ColorSpring else snap(),
         label = "activity_score_color"
     )
     val animatedArcFraction = animateFloatAsState(
         targetValue = (score / 100f).coerceIn(0f, 1f),
-        animationSpec = IosMotion.FluidFloatSpring,
+        animationSpec = if (animationsAllowed) IosMotion.FluidFloatSpring else snap(),
         label = "activity_arc_sweep"
     )
     val animatedScoreInt by animateIntAsState(
         targetValue = score,
-        animationSpec = IosMotion.TempIntSpring,
+        animationSpec = if (animationsAllowed) IosMotion.TempIntSpring else snap(),
         label = "activity_score_int"
     )
 

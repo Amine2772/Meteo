@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.AudioAcousticsMode
 import fr.meteomeru.app.util.DynamicWeatherIconManager
@@ -152,7 +156,23 @@ internal fun SettingsDynamicIconCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = isAutoSync,
+                        role = Role.Switch,
+                        onValueChange = { enabled ->
+                            DynamicWeatherIconManager.setAutoSyncEnabled(context, enabled)
+                            if (enabled) {
+                                DynamicWeatherIconManager.updateIconForWeather(
+                                    context = context,
+                                    weatherCode = currentWeatherCode,
+                                    isDay = currentIsDay
+                                )
+                            }
+                        }
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -173,16 +193,7 @@ internal fun SettingsDynamicIconCard(
                 }
                 Switch(
                     checked = isAutoSync,
-                    onCheckedChange = { enabled ->
-                        DynamicWeatherIconManager.setAutoSyncEnabled(context, enabled)
-                        if (enabled) {
-                            DynamicWeatherIconManager.updateIconForWeather(
-                                context = context,
-                                weatherCode = currentWeatherCode,
-                                isDay = currentIsDay
-                            )
-                        }
-                    },
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = accentCyan,
                         checkedTrackColor = accentCyan.copy(alpha = 0.35f)
@@ -309,7 +320,17 @@ internal fun SettingsSoundscapeCard() {
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = isSoundEnabled,
+                        role = Role.Switch,
+                        onValueChange = { enabled ->
+                            WeatherSoundscapeManager.setSoundEnabled(context, enabled)
+                        }
+                    )
+                    .testTag("toggle_sound_ambiance_switch"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -356,10 +377,7 @@ internal fun SettingsSoundscapeCard() {
                 }
                 Switch(
                     checked = isSoundEnabled,
-                    onCheckedChange = { enabled ->
-                        WeatherSoundscapeManager.setSoundEnabled(context, enabled)
-                    },
-                    modifier = Modifier.testTag("toggle_sound_ambiance_switch"),
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = accentAmber,
                         checkedTrackColor = accentAmber.copy(alpha = 0.35f)
@@ -408,7 +426,9 @@ internal fun SettingsSoundscapeCard() {
             }
 
             Text(
-                text = tr(
+                text = term(
+                    "Ambiance 4 couches continue sans coupure • Fondu doux & respecte vos autres apps audio",
+                    "Seamless 4-layer ambient audio • Smooth fade & respects your other audio apps",
                     "Moteur DSP 4 couches • 32 kHz continu sans boucle • Fondu 50 ms & AudioFocus Android",
                     "4-layer DSP engine • Seamless 32 kHz synthesis • 50 ms fade & Android AudioFocus"
                 ),
@@ -475,7 +495,16 @@ internal fun SettingsSoundscapeCard() {
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = isSoundAutoSync,
+                        role = Role.Switch,
+                        onValueChange = { auto ->
+                            WeatherSoundscapeManager.setAutoSync(context, auto)
+                        }
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -496,9 +525,7 @@ internal fun SettingsSoundscapeCard() {
                 }
                 Switch(
                     checked = isSoundAutoSync,
-                    onCheckedChange = { auto ->
-                        WeatherSoundscapeManager.setAutoSync(context, auto)
-                    },
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = accentCyan,
                         checkedTrackColor = accentCyan.copy(alpha = 0.35f)
@@ -509,7 +536,17 @@ internal fun SettingsSoundscapeCard() {
             Spacer(modifier = Modifier.height(6.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = mixWithMusic,
+                        role = Role.Switch,
+                        onValueChange = { enabled ->
+                            WeatherSoundscapeManager.setMixWithMusic(context, enabled)
+                        }
+                    )
+                    .testTag("toggle_mix_with_music_switch"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -530,10 +567,7 @@ internal fun SettingsSoundscapeCard() {
                 }
                 Switch(
                     checked = mixWithMusic,
-                    onCheckedChange = { enabled ->
-                        WeatherSoundscapeManager.setMixWithMusic(context, enabled)
-                    },
-                    modifier = Modifier.testTag("toggle_mix_with_music_switch"),
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = accentCyan,
                         checkedTrackColor = accentCyan.copy(alpha = 0.35f)
@@ -544,7 +578,17 @@ internal fun SettingsSoundscapeCard() {
             Spacer(modifier = Modifier.height(6.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = backgroundPlayback,
+                        role = Role.Switch,
+                        onValueChange = { enabled ->
+                            WeatherSoundscapeManager.setBackgroundPlayback(context, enabled)
+                        }
+                    )
+                    .testTag("toggle_background_playback_switch"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -565,10 +609,7 @@ internal fun SettingsSoundscapeCard() {
                 }
                 Switch(
                     checked = backgroundPlayback,
-                    onCheckedChange = { enabled ->
-                        WeatherSoundscapeManager.setBackgroundPlayback(context, enabled)
-                    },
-                    modifier = Modifier.testTag("toggle_background_playback_switch"),
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = accentAmber,
                         checkedTrackColor = accentAmber.copy(alpha = 0.35f)

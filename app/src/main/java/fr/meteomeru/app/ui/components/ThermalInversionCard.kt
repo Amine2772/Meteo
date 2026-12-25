@@ -7,20 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.Forest
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Thermostat
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,23 +32,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.CurrentConditions
-import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
-import fr.meteomeru.app.ui.theme.isExpertTerminology
-import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.theme.WeatherAmber
-import fr.meteomeru.app.ui.theme.WeatherCyan
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.readableOnSurface
-import fr.meteomeru.app.ui.util.liquidGlassCard
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.util.AppStrings
-import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
-import java.util.Locale
-import kotlin.math.exp
 import kotlin.math.roundToInt
 
 
@@ -74,7 +62,7 @@ fun ThermalInversionCard(
     val subtleBorder = ext.divider
 
     val isEn = isEnglish()
-    val isExpert = fr.meteomeru.app.ui.theme.isExpertTerminology()
+    val isExpert = isExpertTerminology()
     val thermalInversion = remember(current, hourly, city, units, isEn, isExpert) {
         computeThermalInversionTelemetry(current, hourly, city, units, isExpert = isExpert)
     }
@@ -132,7 +120,6 @@ fun ThermalInversionCard(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            val isExpert = isExpertTerminology()
                             val displayInversionTitle = if (isExpert) {
                                 thermalInversion.statusTitle
                             } else if (thermalInversion.isInversionActive) {
@@ -325,7 +312,7 @@ fun ThermalInversionCard(
                         val rightPrimaryText = if (thermalInversion.isMeasuredProbe) {
                             "${WeatherFormatters.formatTemperature(thermalInversion.plateauTempC, units.temperature, showUnitSymbol = true, decimals = 1)} • " + tr("Sonde Nord", "North Probe")
                         } else {
-                            val visStr = if (current.isVisibilityAvailable) {
+                            val visStr = if (current.isVisibilityAvailable && current.visibilityMeters.isFinite()) {
                                 val visKm = current.visibilityMeters / 1000.0
                                 if (visKm >= 1.0) "${String.format(AppStrings.locale, "%.1f", visKm)} km" else "${current.visibilityMeters.roundToInt()} m"
                             } else {

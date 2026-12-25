@@ -7,19 +7,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.Forest
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,32 +26,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.CurrentConditions
-import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
-import fr.meteomeru.app.ui.theme.isExpertTerminology
-import fr.meteomeru.app.ui.theme.term
-import fr.meteomeru.app.ui.theme.WeatherAmber
-import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.theme.readableOnSurface
-import fr.meteomeru.app.ui.util.liquidGlassCard
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.util.AppStrings
-import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
-import java.util.Locale
-import kotlin.math.exp
-import kotlin.math.roundToInt
 
 
 @Composable
@@ -206,13 +191,16 @@ fun HomeComfortCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (current.temperature < 24.0) {
-                                tr(
+                            text = when {
+                                current.temperature < 19.0 -> tr(
                                     "Conseiller d'aération (Projection à ${WeatherFormatters.formatTemperature(19.0, units.temperature, showUnitSymbol = true)})",
                                     "Ventilation advisor (Projected at ${WeatherFormatters.formatTemperature(19.0, units.temperature, showUnitSymbol = true)})"
                                 )
-                            } else {
-                                tr(
+                                current.temperature < 24.0 -> tr(
+                                    "Conseiller d'aération (Air extérieur tempéré)",
+                                    "Ventilation advisor (Mild outdoor air)"
+                                )
+                                else -> tr(
                                     "Conseiller d'aération (Gestion chaleur estivale)",
                                     "Ventilation advisor (Summer heat management)"
                                 )

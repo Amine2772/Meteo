@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,8 +65,10 @@ import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.HourlyForecast
+import fr.meteomeru.app.data.repository.WeatherReportAssembler
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
@@ -73,7 +80,6 @@ import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
 import java.util.Calendar
 import java.util.Locale
-import java.util.TimeZone
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -123,9 +129,10 @@ object PollenHealthAnalyzer {
         monthOverride: Int? = null,
         hasActiveAlert: Boolean = false,
         units: WeatherUnits = WeatherUnits(),
-        timezoneId: String = "Europe/Paris"
+        timezoneId: String = "Europe/Paris",
+        isExpert: Boolean = true
     ): PollenSituationAssessment {
-        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        val tz = WeatherReportAssembler.resolveCityTimeZone(city, timezoneId)
         val cal = Calendar.getInstance(tz)
         val month = monthOverride ?: (cal.get(Calendar.MONTH) + 1)
         val dayOfMonth = if (monthOverride != null) 15 else cal.get(Calendar.DAY_OF_MONTH)
@@ -348,15 +355,29 @@ object PollenHealthAnalyzer {
                 )
             }
             val outOfCoverageExplain = if (!isInCamsEuropeZone) {
-                AppStrings.tr(
-                    "Le modèle Copernicus CAMS (Open-Meteo) ne fournit les concentrations polliniques que sur la zone européenne. Aucune valeur estimée n'est inventée pour éviter toute information erronée.",
-                    "The Copernicus CAMS model (Open-Meteo) only covers pollen concentrations within Europe. No estimated values are fabricated."
-                )
+                if (isExpert) {
+                    AppStrings.tr(
+                        "Le modèle Copernicus CAMS (Open-Meteo) ne fournit les concentrations polliniques que sur la zone européenne. Aucune valeur estimée n'est inventée pour éviter toute information erronée.",
+                        "The Copernicus CAMS model (Open-Meteo) only covers pollen concentrations within Europe. No estimated values are fabricated."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Le service européen de suivi des pollens ne couvre que l'Europe. Aucune estimation n'est inventée pour éviter toute erreur.",
+                        "The European pollen monitoring service only covers Europe. No estimated values are fabricated."
+                    )
+                }
             } else {
-                AppStrings.tr(
-                    "Le flux aérobiologique Copernicus CAMS (Open-Meteo) n'a pas renvoyé de mesure pour cet emplacement ou est actuellement hors saison.",
-                    "The Copernicus CAMS aerobiological feed (Open-Meteo) returned no reading for this location or it is currently off-season."
-                )
+                if (isExpert) {
+                    AppStrings.tr(
+                        "Le flux aérobiologique Copernicus CAMS (Open-Meteo) n'a pas renvoyé de mesure pour cet emplacement ou est actuellement hors saison.",
+                        "The Copernicus CAMS aerobiological feed (Open-Meteo) returned no reading for this location or it is currently off-season."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Le service de suivi des pollens n'a pas renvoyé de mesure pour ce lieu ou la saison est terminée.",
+                        "The pollen monitoring service returned no reading for this location or the season is over."
+                    )
+                }
             }
             return PollenSituationAssessment(
                 overallRaepIndex = 0,
@@ -370,20 +391,36 @@ object PollenHealthAnalyzer {
                 dominantGrains = 0.0,
                 isLiveCamsData = false,
                 sourceName = if (!isInCamsEuropeZone) {
-                    AppStrings.tr("Hors zone CAMS Europe", "Outside CAMS Europe")
+                    if (isExpert) AppStrings.tr("Hors zone CAMS Europe", "Outside CAMS Europe")
+                    else AppStrings.tr("Hors zone Europe", "Outside Europe")
                 } else {
-                    AppStrings.tr("Copernicus CAMS (indisponible)", "Copernicus CAMS (unavailable)")
+                    if (isExpert) AppStrings.tr("Copernicus CAMS (indisponible)", "Copernicus CAMS (unavailable)")
+                    else AppStrings.tr("Service européen (indisponible)", "European service (unavailable)")
                 },
                 sourceSubtitle = if (!isInCamsEuropeZone) {
-                    AppStrings.tr(
-                        "Couverture Copernicus CAMS limitée à l'Europe (Open-Meteo)",
-                        "Copernicus CAMS coverage limited to Europe (Open-Meteo)"
-                    )
+                    if (isExpert) {
+                        AppStrings.tr(
+                            "Couverture Copernicus CAMS limitée à l'Europe (Open-Meteo)",
+                            "Copernicus CAMS coverage limited to Europe (Open-Meteo)"
+                        )
+                    } else {
+                        AppStrings.tr(
+                            "Couverture pollen limitée à l'Europe",
+                            "Pollen coverage limited to Europe"
+                        )
+                    }
                 } else {
-                    AppStrings.tr(
-                        "Modèle aérobiologique européen Copernicus CAMS via Open-Meteo",
-                        "European Copernicus CAMS aerobiological model via Open-Meteo"
-                    )
+                    if (isExpert) {
+                        AppStrings.tr(
+                            "Modèle aérobiologique européen Copernicus CAMS via Open-Meteo",
+                            "European Copernicus CAMS aerobiological model via Open-Meteo"
+                        )
+                    } else {
+                        AppStrings.tr(
+                            "Service européen de suivi des pollens via Open-Meteo",
+                            "European pollen monitoring service via Open-Meteo"
+                        )
+                    }
                 },
                 taxa = taxa,
                 situationHeadline = outOfCoverageTitle,
@@ -430,10 +467,17 @@ object PollenHealthAnalyzer {
                 "Bonne nouvelle à $cityDisplayName : la pluie plaque les grains de pollen au sol",
                 "Good news in $cityDisplayName: rain settles pollen grains to the ground"
             )
-            isAmplifiedByPollution -> AppStrings.tr(
-                "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5) : gêne amplifiée à $cityDisplayName",
-                "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5): amplified irritation in $cityDisplayName"
-            )
+            isAmplifiedByPollution -> if (isExpert) {
+                AppStrings.tr(
+                    "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5) : gêne amplifiée à $cityDisplayName",
+                    "Pollen (${dominantTaxon.nameFr}) + pollution (O₃ / PM2.5): amplified irritation in $cityDisplayName"
+                )
+            } else {
+                AppStrings.tr(
+                    "Pollen (${dominantTaxon.nameFr}) + pollution de l'air : gêne amplifiée à $cityDisplayName",
+                    "Pollen (${dominantTaxon.nameFr}) + air pollution: amplified irritation in $cityDisplayName"
+                )
+            }
             overallRaep >= 4 -> AppStrings.tr(
                 "Forte concentration de pollen à $cityDisplayName (${dominantTaxon.nameFr})",
                 "High pollen concentration in $cityDisplayName (${dominantTaxon.nameFr})"
@@ -470,10 +514,17 @@ object PollenHealthAnalyzer {
                 "La pluie plaque les grains de pollen au sol et assainit temporairement l'air extérieur.",
                 "Rain keeps pollen grains pinned to the ground and temporarily clears the outdoor air."
             )
-            hasMoldWeather && maxTaxonRaep <= 1 -> AppStrings.tr(
-                "Les concentrations polliniques CAMS sont très faibles. L'humidité automnale (${current.humidity}%) peut toutefois favoriser les spores de moisissures en sous-bois.",
-                "CAMS pollen levels are very low. Autumn humidity (${current.humidity}%) may still encourage mold spores in wooded areas."
-            )
+            hasMoldWeather && maxTaxonRaep <= 1 -> if (isExpert) {
+                AppStrings.tr(
+                    "Les concentrations polliniques CAMS sont très faibles. L'humidité automnale (${current.humidity}%) peut toutefois favoriser les spores de moisissures en sous-bois.",
+                    "CAMS pollen levels are very low. Autumn humidity (${current.humidity}%) may still encourage mold spores in wooded areas."
+                )
+            } else {
+                AppStrings.tr(
+                    "Les niveaux de pollen sont très faibles. L'humidité automnale (${current.humidity}%) peut toutefois favoriser les moisissures en sous-bois.",
+                    "Pollen levels are very low. Autumn humidity (${current.humidity}%) may still encourage mold spores in wooded areas."
+                )
+            }
             current.windSpeed >= 22.0 && maxTaxonRaep >= 2 -> AppStrings.tr(
                 "Avec ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)} de vent, les grains de pollen restent facilement en suspension dans l'air.",
                 "With ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)} winds, pollen grains stay airborne easily."
@@ -487,17 +538,25 @@ object PollenHealthAnalyzer {
                         "${overallLabel.lowercase(AppStrings.locale)} pollen risk"
                     )
                 }
-                AppStrings.tr(
-                    "Mesure Copernicus CAMS en temps réel (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, vent ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}) : $riskPhrase.",
-                    "Live Copernicus CAMS reading (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, wind ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}): $riskPhrase."
-                )
+                if (isExpert) {
+                    AppStrings.tr(
+                        "Mesure Copernicus CAMS en temps réel (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, vent ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}) : $riskPhrase.",
+                        "Live Copernicus CAMS reading (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, wind ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}): $riskPhrase."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Mesure en temps réel (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, vent ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}) : $riskPhrase.",
+                        "Live reading (${WeatherFormatters.formatTemperature(current.temperature, units.temperature, showUnitSymbol = true)}, wind ${WeatherFormatters.formatWindSpeed(current.windSpeed, units.windSpeed)}): $riskPhrase."
+                    )
+                }
             }
         }
 
         val dominantDisplay = when {
             maxTaxonRaep == 0 && isWinterOffSeason -> AppStrings.tr("Aucun (hors saison)", "None (off-season)")
             maxTaxonRaep == 0 -> AppStrings.tr("Aucun détecté", "None detected")
-            else -> "${dominantTaxon.nameFr} (${formatGrains(dominantTaxon.grainsPerM3)} ${AppStrings.tr("gr/m³", "grains/m³")})"
+            isExpert -> "${dominantTaxon.nameFr} (${formatGrains(dominantTaxon.grainsPerM3)} ${AppStrings.tr("gr/m³", "grains/m³")})"
+            else -> "${dominantTaxon.nameFr} (${formatGrains(dominantTaxon.grainsPerM3)} ${AppStrings.tr("grains", "grains")})"
         }
 
         return PollenSituationAssessment(
@@ -507,11 +566,18 @@ object PollenHealthAnalyzer {
             dominantAllergenName = dominantDisplay,
             dominantGrains = dominantTaxon.grainsPerM3,
             isLiveCamsData = true,
-            sourceName = "Copernicus CAMS (Europe)",
-            sourceSubtitle = AppStrings.tr(
-                "Modèle aérobiologique européen Copernicus CAMS (~10 km via Open-Meteo)",
-                "European Copernicus CAMS aerobiological model (~10 km via Open-Meteo)"
-            ),
+            sourceName = if (isExpert) "Copernicus CAMS (Europe)" else AppStrings.tr("Suivi européen (pollens)", "European pollen tracker"),
+            sourceSubtitle = if (isExpert) {
+                AppStrings.tr(
+                    "Modèle aérobiologique européen Copernicus CAMS (~10 km via Open-Meteo)",
+                    "European Copernicus CAMS aerobiological model (~10 km via Open-Meteo)"
+                )
+            } else {
+                AppStrings.tr(
+                    "Service européen de suivi des pollens via Open-Meteo",
+                    "European pollen monitoring service via Open-Meteo"
+                )
+            },
             taxa = taxa,
             situationHeadline = situationHeadline,
             weatherSimpleExplanation = weatherSimpleExplanation,
@@ -595,7 +661,8 @@ fun PollenAllergyCard(
     val summaryTailBg = if (ext.isDark) Color(0xFF0F1E36).copy(alpha = 0.72f) else ext.cardElevated
 
     val isEn = isEnglish()
-    val assessment = remember(airQuality, current, hourly, city, hasActiveAlert, units, timezoneId, isEn) {
+    val isExpert = isExpertTerminology()
+    val assessment = remember(airQuality, current, hourly, city, hasActiveAlert, units, timezoneId, isEn, isExpert) {
         PollenHealthAnalyzer.analyze(
             airQuality = airQuality,
             current = current,
@@ -603,7 +670,8 @@ fun PollenAllergyCard(
             city = city,
             hasActiveAlert = hasActiveAlert,
             units = units,
-            timezoneId = timezoneId
+            timezoneId = timezoneId,
+            isExpert = isExpert
         )
     }
 
@@ -685,7 +753,7 @@ fun PollenAllergyCard(
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
-                                minFontSize = 8.sp,
+                                minFontSize = 10.sp,
                                 color = if (assessment.isLiveCamsData) ext.accentCyan else ext.textSecondary,
                                 maxLines = 1,
                                 softWrap = false,
@@ -701,18 +769,22 @@ fun PollenAllergyCard(
                     onClick = { showDetailDialog = true },
                     shape = RoundedCornerShape(10.dp),
                     color = ext.pillBackground,
-                    modifier = Modifier.testTag("pollen_details_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("pollen_details_button")
                 ) {
-                    AutoResizedText(
-                        text = tr("Tous les pollens", "All pollen"),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.5.sp
-                        ),
-                        minFontSize = 8.5.sp,
-                        color = ext.accentCyan,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        AutoResizedText(
+                            text = tr("Tous les pollens", "All pollen"),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp
+                            ),
+                            minFontSize = 10.sp,
+                            color = ext.accentCyan,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
 
@@ -817,11 +889,17 @@ fun PollenAllergyCard(
                             animationSpec = IosMotion.SnappyFloatSpring,
                             label = "pollen_low_season_chevron"
                         )
+                        val lowSeasonStateDesc = if (isExpandedInLowSeason) tr("Déplié", "Expanded") else tr("Replié", "Collapsed")
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(ext.pillBackground)
+                                .semantics {
+                                    role = Role.Button
+                                    stateDescription = lowSeasonStateDesc
+                                }
                                 .clickable { isExpandedInLowSeason = !isExpandedInLowSeason }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -839,7 +917,7 @@ fun PollenAllergyCard(
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                minFontSize = 8.5.sp,
+                                minFontSize = 10.sp,
                                 color = ext.accentCyan,
                                 maxLines = 1,
                                 softWrap = false,
@@ -897,9 +975,11 @@ fun PollenAllergyCard(
                 label = "body_effects_border"
             )
 
+            val bodyEffectsStateDesc = if (showBodyEffects) tr("Déplié", "Expanded") else tr("Replié", "Collapsed")
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .drawWithCache {
                         val cr = CornerRadius(14.dp.toPx(), 14.dp.toPx())
@@ -918,6 +998,10 @@ fun PollenAllergyCard(
                                 style = stroke
                             )
                         }
+                    }
+                    .semantics {
+                        role = Role.Button
+                        stateDescription = bodyEffectsStateDesc
                     }
                     .clickable { showBodyEffects = !showBodyEffects }
                     .testTag("toggle_pollen_body_effects_button")
@@ -953,7 +1037,7 @@ fun PollenAllergyCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 ),
-                                minFontSize = 9.5.sp,
+                                minFontSize = 10.sp,
                                 color = ext.textPrimary,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1036,6 +1120,7 @@ fun PollenAllergyCard(
                 label = "tips_border"
             )
 
+            val tipsStateDesc = if (showSimpleTips) tr("Déplié", "Expanded") else tr("Replié", "Collapsed")
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1057,6 +1142,11 @@ fun PollenAllergyCard(
                                 style = stroke
                             )
                         }
+                    }
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        role = Role.Button
+                        stateDescription = tipsStateDesc
                     }
                     .clickable { showSimpleTips = !showSimpleTips }
                     .testTag("toggle_pollen_tips_button")
@@ -1092,7 +1182,7 @@ fun PollenAllergyCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 ),
-                                minFontSize = 9.5.sp,
+                                minFontSize = 10.sp,
                                 color = ext.textPrimary,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1191,15 +1281,15 @@ private fun SimplePollenPill(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.5.sp
                 ),
-                minFontSize = 9.sp,
+                minFontSize = 10.sp,
                 color = ext.textPrimary,
                 maxLines = 1,
                 softWrap = false
             )
             AutoResizedText(
                 text = taxon.simpleCategory,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                minFontSize = 7.5.sp,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                minFontSize = 10.sp,
                 color = ext.textSecondary,
                 maxLines = 1,
                 softWrap = false
@@ -1221,7 +1311,7 @@ private fun SimplePollenPill(
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.5.sp
                     ),
-                    minFontSize = 8.5.sp,
+                    minFontSize = 10.sp,
                     color = taxon.color.readableOnSurface(ext.isDark),
                     maxLines = 1,
                     softWrap = false
@@ -1294,6 +1384,7 @@ fun PollenDetailDialog(
     onDismiss: () -> Unit
 ) {
     val ext = LocalExtendedColors.current
+    val isExpert = isExpertTerminology()
     IosLiquidAlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1360,7 +1451,8 @@ fun PollenDetailDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (assessment.isLiveCamsData && taxon.isMeasured) {
-                                        "${taxon.riskLabel} • ${PollenHealthAnalyzer.formatGrains(taxon.grainsPerM3)} ${tr("gr/m³", "grains/m³")}"
+                                        val unitLabel = if (isExpert) tr("gr/m³", "grains/m³") else tr("grains", "grains")
+                                        "${taxon.riskLabel} • ${PollenHealthAnalyzer.formatGrains(taxon.grainsPerM3)} $unitLabel"
                                     } else {
                                         tr("Non mesuré", "Not measured")
                                     },

@@ -80,6 +80,7 @@ import fr.meteomeru.app.ui.components.RadarArrivalBadge
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherCyan
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
 import fr.meteomeru.app.ui.util.WeatherFormatters
@@ -525,9 +526,26 @@ internal fun FullscreenRainRadarDialog(
                 }
 
                 // Fullscreen Slippy Map Canvas with unlimited pan, double-tap & continuous pinch zoom
+                val fsViewportDesc = when (selectedLayer) {
+                    RadarMapLayer.HYBRID -> tr(
+                        "Carte radar pluie et nuages plein écran pour ${city.localizedDisplayName()}, zoom $fsZoom. Glisser pour déplacer, pincer ou double-toucher pour zoomer.",
+                        "Fullscreen rain and cloud radar map for ${city.localizedDisplayName()}, zoom $fsZoom. Drag to pan, pinch or double-tap to zoom."
+                    )
+                    RadarMapLayer.SATELLITE_IR -> tr(
+                        "Carte satellite des nuages plein écran pour ${city.localizedDisplayName()}, zoom $fsZoom. Glisser pour déplacer, pincer ou double-toucher pour zoomer.",
+                        "Fullscreen satellite cloud map for ${city.localizedDisplayName()}, zoom $fsZoom. Drag to pan, pinch or double-tap to zoom."
+                    )
+                    RadarMapLayer.RAIN_RADAR -> tr(
+                        "Carte radar des précipitations plein écran pour ${city.localizedDisplayName()}, zoom $fsZoom. Glisser pour déplacer, pincer ou double-toucher pour zoomer.",
+                        "Fullscreen precipitation radar map for ${city.localizedDisplayName()}, zoom $fsZoom. Drag to pan, pinch or double-tap to zoom."
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .semantics {
+                            contentDescription = fsViewportDesc
+                        }
                         .pointerInput(city.id, tilePx) {
                             detectTapGestures(
                                 onDoubleTap = {
@@ -948,26 +966,33 @@ internal fun FullscreenRainRadarDialog(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .background(WeatherCyan.copy(alpha = 0.22f))
-                                .border(1.dp, WeatherCyan.copy(alpha = 0.55f), CircleShape)
-                                .bounceClick(pressedScale = 0.94f) {
+                                .bounceClick(pressedScale = 0.94f, role = Role.Button) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onTogglePlay()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) {
-                                    tr("Mettre en pause le radar", "Pause radar animation")
-                                } else {
-                                    tr("Lire l'animation radar", "Play radar animation")
-                                },
-                                tint = WeatherCyan,
-                                modifier = Modifier.size(19.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(WeatherCyan.copy(alpha = 0.22f))
+                                    .border(1.dp, WeatherCyan.copy(alpha = 0.55f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) {
+                                        tr("Mettre en pause le radar", "Pause radar animation")
+                                    } else {
+                                        tr("Lire l'animation radar", "Play radar animation")
+                                    },
+                                    tint = WeatherCyan,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         // Keep value-driven Slider overload for smooth external playback-timer synchronization.
@@ -1050,9 +1075,19 @@ internal fun FullscreenRainRadarDialog(
                         if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
                             Text(
                                 text = if (fsIsEumetsat) {
-                                    tr("EUMETSAT IR • Boucle 2h30", "EUMETSAT IR • 2.5h loop")
+                                    term(
+                                        "Nuages • Boucle 2h30",
+                                        "Clouds • 2.5h loop",
+                                        "EUMETSAT IR • Boucle 2h30",
+                                        "EUMETSAT IR • 2.5h loop"
+                                    )
                                 } else {
-                                    "NASA GIBS MODIS"
+                                    term(
+                                        "Nuages • Temps réel",
+                                        "Clouds • Live",
+                                        "NASA GIBS MODIS",
+                                        "NASA GIBS MODIS"
+                                    )
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                 color = Color(0xFFCBD5E1)

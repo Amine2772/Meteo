@@ -1,6 +1,8 @@
 package fr.meteomeru.app.ui.components
 
 import androidx.compose.runtime.Immutable
+import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.repository.WeatherReportAssembler
 import fr.meteomeru.app.util.AppStrings
 import java.util.Calendar
 import java.util.TimeZone
@@ -155,10 +157,19 @@ object SolarTwilightCalculator {
         timezoneId: String = "Europe/Paris",
         nowMillis: Long = System.currentTimeMillis()
     ): SolarTwilightInfo {
-        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        val tz = WeatherReportAssembler.resolveCityTimeZone(
+            location = CityLocation(id = "coord", name = "", latitude = latitude, longitude = longitude),
+            apiTimezone = timezoneId
+        )
         val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
         val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
-        val tzOffsetHours = tz.getOffset(nowMillis) / 3_600_000.0
+        val noonCal = (cal.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val tzOffsetHours = tz.getOffset(noonCal.timeInMillis) / 3_600_000.0
 
         // Fractional year gamma in radians (NOAA solar equations)
         val gamma = 2.0 * PI / 365.0 * (dayOfYear - 1)
@@ -301,7 +312,10 @@ fun calculateSunTime(
         } else null
     }
     val currentMins = parsedLocalMins ?: run {
-        val tz = try { TimeZone.getTimeZone(fallbackTimeZoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        val tz = WeatherReportAssembler.resolveCityTimeZone(
+            location = CityLocation.MERU,
+            apiTimezone = fallbackTimeZoneId
+        )
         val cal = Calendar.getInstance(tz)
         cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
     }

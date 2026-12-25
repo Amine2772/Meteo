@@ -1,65 +1,21 @@
 package fr.meteomeru.app.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.Forest
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Thermostat
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
-import fr.meteomeru.app.ui.theme.LocalExtendedColors
-import fr.meteomeru.app.ui.theme.LocalWeatherUnits
-import fr.meteomeru.app.ui.theme.isExpertTerminology
-import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.WeatherCyan
-import fr.meteomeru.app.ui.theme.readableOnSurface
-import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.WeatherUnits
-import fr.meteomeru.app.util.isEnglish
-import fr.meteomeru.app.util.tr
-import java.util.Locale
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
 
-@androidx.compose.runtime.Immutable
+@Immutable
 data class VentilationAdviceData(
     val absoluteHumidityGm3: Double,
     val projectedIndoorRh19C: Int,
@@ -74,7 +30,7 @@ data class VentilationAdviceData(
     val thermalLossColor: Color
 )
 
-@androidx.compose.runtime.Immutable
+@Immutable
 data class ForestTrailTelemetryData(
     val soilMoistureM3: Double,
     val soilTempC: Double,
@@ -90,7 +46,7 @@ data class ForestTrailTelemetryData(
     val isSoilTelemetryEstimated: Boolean = false
 )
 
-@androidx.compose.runtime.Immutable
+@Immutable
 data class ThermalInversionTelemetryData(
     val isInversionActive: Boolean,
     val valleyTempC: Double,
@@ -121,10 +77,8 @@ fun computeThermalInversionTelemetry(
     val valleyElev = current.valleyElevationMeters
     val plateauElev = current.plateauElevationMeters
 
-    val isMeruOrEsches = city.id.contains("meru", ignoreCase = true) ||
-        city.name.contains("Méru", ignoreCase = true) ||
-        city.name.contains("Meru", ignoreCase = true) ||
-        city.postalCode == "60110" ||
+    val isMeruOrEsches = city.isDefault ||
+        city.id == "city_meru" ||
         (city.latitude in 49.15..49.32 && city.longitude in 2.02..2.25)
 
     // True only when a real secondary plateau probe measurement was fetched (or explicitly provided in tests)
@@ -406,16 +360,19 @@ fun computeVentilationAndHomeComfort(
     units: WeatherUnits = WeatherUnits()
 ): VentilationAdviceData {
     // 1. Outdoor Absolute Humidity (g/m³) & Projection into a 19°C heated room
-    val tExt = current.temperature
+    val safeTExt = if (current.temperature.isFinite()) current.temperature else 15.0
+    val tExt = safeTExt
     val rhExt = current.humidity.coerceIn(1, 100)
     // Magnus saturation vapor pressure (hPa)
     val pSatExt = 6.112 * exp((17.67 * tExt) / (tExt + 243.5))
     val vaporPressureHpa = pSatExt * (rhExt / 100.0)
-    val absHumidityGm3 = (216.7 * vaporPressureHpa) / (273.15 + tExt)
+    val rawAbsHumidity = (216.7 * vaporPressureHpa) / (273.15 + tExt)
+    val absHumidityGm3 = if (rawAbsHumidity.isFinite()) rawAbsHumidity else 0.0
 
     // Saturation vapor pressure at 19.0°C indoor reference temperature (21.964 hPa)
     val pSat19C = 6.112 * exp((17.67 * 19.0) / (19.0 + 243.5))
-    val projectedRh19C = ((vaporPressureHpa / pSat19C) * 100.0).roundToInt().coerceIn(15, 100)
+    val rawProjectedRh = (vaporPressureHpa / pSat19C) * 100.0
+    val projectedRh19C = if (rawProjectedRh.isFinite()) rawProjectedRh.roundToInt().coerceIn(15, 100) else 50
     val absFormatted = String.format(AppStrings.locale, "%.1f", absHumidityGm3)
     val tExtFmt = WeatherFormatters.formatTemperature(tExt, units.temperature, showUnitSymbol = true)
     val ref19Fmt = WeatherFormatters.formatTemperature(19.0, units.temperature, showUnitSymbol = true)
@@ -815,8 +772,11 @@ fun computeForestAndSoilTelemetry(
     }
 
     // 3. Risque résiduel en sous-bois : séparer rafales passées (-12h) et rafales prévues (+12h)
-    val pastPeakGust = maxOf(current.past12hMaxGusts, current.windGusts).roundToInt()
-    val futurePeakGust = (slice24.take(12).maxOfOrNull { it.windGusts } ?: current.windGusts).roundToInt()
+    val safePastGust = if (current.past12hMaxGusts.isFinite()) current.past12hMaxGusts else 0.0
+    val safeCurGust = if (current.windGusts.isFinite()) current.windGusts else 0.0
+    val pastPeakGust = maxOf(safePastGust, safeCurGust).roundToInt()
+    val rawFutureGust = slice24.take(12).map { it.windGusts }.filter { it.isFinite() }.maxOrNull() ?: safeCurGust
+    val futurePeakGust = if (rawFutureGust.isFinite()) rawFutureGust.roundToInt() else 0
     val peakGust12h = maxOf(pastPeakGust, futurePeakGust)
     val hasResidualRisk = peakGust12h >= 55
     val pastGustFmt = WeatherFormatters.formatWindSpeed(pastPeakGust.toDouble(), units.windSpeed)

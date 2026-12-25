@@ -3,7 +3,6 @@ package fr.meteomeru.app.ui.components
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,11 +66,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.meteomeru.app.data.model.AppVersionInfo
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.VersionRelease
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
 import fr.meteomeru.app.ui.util.IosMotion
@@ -245,7 +247,33 @@ internal fun SettingsAlertsNotificationCard() {
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = alertsEnabled,
+                        role = Role.Switch,
+                        onValueChange = { enable ->
+                            if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    permissionDeniedNote = false
+                                    WeatherNotificationPrefs.setAlertsEnabled(context, true)
+                                    WeatherNotificationScheduler.syncSchedule(context)
+                                } else {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            } else {
+                                permissionDeniedNote = false
+                                WeatherNotificationPrefs.setAlertsEnabled(context, enable)
+                                WeatherNotificationScheduler.syncSchedule(context)
+                            }
+                        }
+                    )
+                    .testTag("toggle_weather_alerts_switch"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -283,7 +311,12 @@ internal fun SettingsAlertsNotificationCard() {
                         )
                         Text(
                             text = if (alertsEnabled) {
-                                tr("Surveillance horaire active (WorkManager)", "Hourly monitoring active (WorkManager)")
+                                term(
+                                    "Surveillance horaire active en arrière-plan",
+                                    "Hourly background monitoring active",
+                                    "Surveillance horaire active (WorkManager)",
+                                    "Hourly monitoring active (WorkManager)"
+                                )
                             } else {
                                 tr(
                                     "Vigilance, pluie 1h, brouillard & soirée Astro/Aurores",
@@ -297,26 +330,7 @@ internal fun SettingsAlertsNotificationCard() {
                 }
                 Switch(
                     checked = alertsEnabled,
-                    onCheckedChange = { enable ->
-                        if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            val granted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.POST_NOTIFICATIONS
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (granted) {
-                                permissionDeniedNote = false
-                                WeatherNotificationPrefs.setAlertsEnabled(context, true)
-                                WeatherNotificationScheduler.syncSchedule(context)
-                            } else {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        } else {
-                            permissionDeniedNote = false
-                            WeatherNotificationPrefs.setAlertsEnabled(context, enable)
-                            WeatherNotificationScheduler.syncSchedule(context)
-                        }
-                    },
-                    modifier = Modifier.testTag("toggle_weather_alerts_switch"),
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = accentCyan
@@ -414,7 +428,12 @@ internal fun SettingsAlertsNotificationCard() {
                     )
                     NotificationSubToggleRow(
                         title = tr("Ciel clair / Fenêtre Aurore", "Clear Sky / Aurora Window"),
-                        subtitle = tr("Prévient en soirée si ciel dégagé sans Lune ou activité aurore (Kp) favorable", "Evening alert on clear moonless skies or favorable aurora (Kp) activity"),
+                        subtitle = term(
+                            "Prévient en soirée si ciel dégagé sans Lune ou risque d'aurores",
+                            "Evening alert on clear moonless skies or likely auroras",
+                            "Prévient en soirée si ciel dégagé sans Lune ou activité aurore (Kp) favorable",
+                            "Evening alert on clear moonless skies or favorable aurora (Kp) activity"
+                        ),
                         checked = astroAuroraEnabled,
                         testTag = "toggle_alert_astro",
                         onCheckedChange = {
@@ -439,6 +458,7 @@ private fun NotificationSubToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(ext.subtleSurface)
             .toggleable(
@@ -568,6 +588,11 @@ private fun ChangelogItem(
     }
 
     val ext = LocalExtendedColors.current
+    val expandStateDesc = if (isExpanded) {
+        AppStrings.tr("Déplié", "Expanded")
+    } else {
+        AppStrings.tr("Replié", "Collapsed")
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -580,11 +605,7 @@ private fun ChangelogItem(
             )
             .semantics {
                 role = Role.Button
-                stateDescription = if (isExpanded) {
-                    AppStrings.tr("Déplié", "Expanded")
-                } else {
-                    AppStrings.tr("Replié", "Collapsed")
-                }
+                stateDescription = expandStateDesc
             }
             .clickable { onToggle() }
             .padding(14.dp)
@@ -815,7 +836,12 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                     accentColor = ext.accentCyan
                 )
                 PrivacySectionBlock(
-                    title = tr("3. Stockage local, Auto Backup, Audio DSP & Widget", "3. Local storage, Auto Backup, DSP Audio & Widget"),
+                    title = term(
+                        "3. Stockage local, Sauvegarde, Audio & Widget",
+                        "3. Local storage, Backup, Audio & Widget",
+                        "3. Stockage local, Auto Backup, Audio DSP & Widget",
+                        "3. Local storage, Auto Backup, DSP Audio & Widget"
+                    ),
                     body = tr(
                         "• Le cache hors-ligne (Room SQLite) et le cache pollution lumineuse restent exclusivement sur votre appareil et peuvent être effacés via « Vider le cache ».\n• Seules vos préférences non sensibles (favoris manuels non-GPS, unités, thème, modules) peuvent utiliser Android Auto Backup (désactivable dans Android) ; la base Room, les widgets, notifications et coordonnées GPS en sont exclus.\n• L'ambiance sonore météo est synthétisée à 100 % en local (aucun accès microphone).\n• Le widget Glance, les alertes locales WorkManager et le partage PNG (FileProvider) fonctionnent uniquement selon vos actions et réglages.",
                         "• Offline weather cache (Room SQLite) and light pollution cache remain strictly on your device and can be cleared via 'Clear Data Cache'.\n• Only non-sensitive settings (manual cities, units, theme, language, modules) may use Android Auto Backup; the Room database, widgets, notifications and GPS coordinates are excluded.\n• Weather soundscapes are 100% locally synthesized in real time (zero microphone access).\n• The Glance home widget, WorkManager alerts and PNG forecast sharing (FileProvider) operate strictly according to your actions and settings."
@@ -839,7 +865,7 @@ internal fun PrivacyPolicyAlertDialog(onDismiss: () -> Unit) {
                         context.startActivity(
                             Intent(
                                 Intent.ACTION_VIEW,
-                                Uri.parse("https://amine2772.github.io/Meteo/privacy-policy.html")
+                                "https://amine2772.github.io/Meteo/privacy-policy.html".toUri()
                             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                     }
@@ -1000,7 +1026,7 @@ internal fun SettingsUpdateCheckerRow() {
                         ?: AppUpdateChecker.DEFAULT_RELEASES_PAGE_URL
                     fr.meteomeru.app.util.runSuspendQuietly {
                         context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                            Intent(Intent.ACTION_VIEW, targetUrl.toUri())
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                     }

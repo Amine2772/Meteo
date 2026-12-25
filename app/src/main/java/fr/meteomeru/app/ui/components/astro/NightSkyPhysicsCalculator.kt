@@ -1,6 +1,8 @@
 package fr.meteomeru.app.ui.components.astro
 
+import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.HourlyForecast
+import fr.meteomeru.app.data.repository.WeatherReportAssembler
 import fr.meteomeru.app.ui.components.SolarTwilightCalculator
 import fr.meteomeru.app.ui.components.VisiblePlanetInfo
 import fr.meteomeru.app.util.AppStrings
@@ -379,7 +381,10 @@ internal object NightSkyPhysicsCalculator {
         timezoneId: String,
         nowMillis: Long = System.currentTimeMillis()
     ): Pair<Long, Long> {
-        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        val tz = WeatherReportAssembler.resolveCityTimeZone(
+            location = CityLocation(id = "coord", name = "", latitude = latitude, longitude = longitude),
+            apiTimezone = timezoneId
+        )
         val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
         val twToday = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, nowMillis)
         val nowLocalMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)

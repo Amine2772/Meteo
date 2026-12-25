@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.AirQuality
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.IosLiquidAlertDialog
 import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
@@ -82,7 +83,9 @@ fun AirQualityDetailDialog(
                         color = ext.textPrimary
                     )
                     Text(
-                        text = tr(
+                        text = term(
+                            "Qualité de l'air extérieur • Modèle européen",
+                            "Outdoor air quality • European model",
                             "Indice Européen EEA (EAQI) • Copernicus CAMS",
                             "European Air Quality Index (EAQI) • Copernicus CAMS"
                         ),
@@ -147,24 +150,49 @@ fun AirQualityDetailDialog(
 
                     // Uniform WHO 2021 short-term guideline normalization:
                     // ratio 0.50 = 100% of WHO limit; Amber > 0.40 (80% WHO); Red > 0.70 (140% WHO)
+                    val isExpert = isExpertTerminology()
                     PollutantRow(
                         label = term("Particules fines", "Fine particles", "Particules fines (PM2.5)", "Fine particles (PM2.5)"),
-                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm25),
-                        reference = tr("Seuil OMS 2021 (24h) : < 15 µg/m³", "WHO 2021 limit (24h): < 15 µg/m³"),
+                        value = if (isExpert) {
+                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm25)
+                        } else {
+                            plainPollutantReading(airQuality.pm25, 15.0)
+                        },
+                        reference = term(
+                            "Seuil OMS (24h) : moins de 15",
+                            "WHO limit (24h): below 15",
+                            "Seuil OMS 2021 (24h) : < 15 µg/m³",
+                            "WHO 2021 limit (24h): < 15 µg/m³"
+                        ),
                         ratio = (airQuality.pm25 / 30.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
                         label = term("Poussières", "Dust particles", "Particules (PM10)", "Coarse particles (PM10)"),
-                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm10),
-                        reference = tr("Seuil OMS 2021 (24h) : < 45 µg/m³", "WHO 2021 limit (24h): < 45 µg/m³"),
+                        value = if (isExpert) {
+                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm10)
+                        } else {
+                            plainPollutantReading(airQuality.pm10, 45.0)
+                        },
+                        reference = term(
+                            "Seuil OMS (24h) : moins de 45",
+                            "WHO limit (24h): below 45",
+                            "Seuil OMS 2021 (24h) : < 45 µg/m³",
+                            "WHO 2021 limit (24h): < 45 µg/m³"
+                        ),
                         ratio = (airQuality.pm10 / 90.0).toFloat().coerceIn(0f, 1f)
                     )
 
                     PollutantRow(
                         label = term("Gaz trafic", "Traffic gas", "Dioxyde d'azote (NO₂)", "Nitrogen dioxide (NO₂)"),
-                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.no2),
-                        reference = tr(
+                        value = if (isExpert) {
+                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.no2)
+                        } else {
+                            plainPollutantReading(airQuality.no2, 25.0)
+                        },
+                        reference = term(
+                            "Seuil OMS (24h) : moins de 25 • Trafic & combustion",
+                            "WHO limit (24h): below 25 • Traffic & combustion",
                             "Seuil OMS 2021 (24h) : < 25 µg/m³ • Trafic & combustion",
                             "WHO 2021 limit (24h): < 25 µg/m³ • Traffic & combustion"
                         ),
@@ -172,9 +200,15 @@ fun AirQualityDetailDialog(
                     )
 
                     PollutantRow(
-                        label = tr("Ozone (O₃)", "Ozone (O₃)"),
-                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.o3),
-                        reference = tr(
+                        label = term("Ozone (air d'été)", "Ozone (summer air)", "Ozone (O₃)", "Ozone (O₃)"),
+                        value = if (isExpert) {
+                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.o3)
+                        } else {
+                            plainPollutantReading(airQuality.o3, 100.0)
+                        },
+                        reference = term(
+                            "Seuil OMS (8h) : moins de 100 • Formé sous ensoleillement",
+                            "WHO limit (8h): below 100 • Forms in sunlight",
                             "Seuil OMS 2021 (8h) : < 100 µg/m³ • Formé sous ensoleillement",
                             "WHO 2021 limit (8h): < 100 µg/m³ • Forms in sunlight"
                         ),
@@ -182,9 +216,15 @@ fun AirQualityDetailDialog(
                     )
 
                     PollutantRow(
-                        label = tr("Dioxyde de soufre (SO₂)", "Sulfur dioxide (SO₂)"),
-                        value = String.format(AppStrings.locale, "%.1f µg/m³", airQuality.so2),
-                        reference = tr(
+                        label = term("Soufre (chauffage & industrie)", "Sulfur (heating & industry)", "Dioxyde de soufre (SO₂)", "Sulfur dioxide (SO₂)"),
+                        value = if (isExpert) {
+                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.so2)
+                        } else {
+                            plainPollutantReading(airQuality.so2, 40.0)
+                        },
+                        reference = term(
+                            "Seuil OMS (24h) : moins de 40 • Industrie & chauffage",
+                            "WHO limit (24h): below 40 • Industry & heating",
                             "Seuil OMS 2021 (24h) : < 40 µg/m³ • Industrie & chauffage",
                             "WHO 2021 limit (24h): < 40 µg/m³ • Industry & heating"
                         ),
@@ -275,7 +315,9 @@ fun AirQualityDetailDialog(
                 )
 
                 Text(
-                    text = tr(
+                    text = term(
+                        "Source : Service européen de surveillance de l'air via Open-Meteo • Repères santé OMS 2021.",
+                        "Source: European air monitoring service via Open-Meteo • WHO 2021 health guidelines.",
                         "Source : Modèle Copernicus CAMS via Open-Meteo • Échelle officielle EEA (EAQI) & lignes directrices OMS 2021.",
                         "Source: Copernicus CAMS model via Open-Meteo • Official EEA scale (EAQI) & WHO 2021 guidelines."
                     ),
@@ -295,6 +337,17 @@ fun AirQualityDetailDialog(
         containerColor = ext.dialogBackground,
         shape = RoundedCornerShape(24.dp)
     )
+}
+
+@Composable
+private fun plainPollutantReading(value: Double, whoLimit: Double): String {
+    val formatted = String.format(AppStrings.locale, "%.1f", value)
+    val level = when {
+        value > whoLimit * 1.4 -> tr("Élevé", "High")
+        value > whoLimit * 0.8 -> tr("Modéré", "Moderate")
+        else -> tr("Faible", "Low")
+    }
+    return "$formatted • $level"
 }
 
 @Composable

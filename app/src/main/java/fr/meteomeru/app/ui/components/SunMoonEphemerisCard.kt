@@ -70,7 +70,7 @@ fun SunCyclesAndMoonCard(
     timezoneId: String = "Europe/Paris",
     modifier: Modifier = Modifier
 ) {
-    val computedTwilights = remember(city.latitude, city.longitude, timezoneId, todayForecast?.dateLabel) {
+    val computedTwilights = remember(city.latitude, city.longitude, timezoneId, todayForecast?.dateLabel, current.timeFormatted.substringBefore('T')) {
         SolarTwilightCalculator.computeTwilights(city.latitude, city.longitude, timezoneId)
     }
     val sunriseRaw = todayForecast?.sunrise?.takeIf { it.isNotBlank() && it != "—" }

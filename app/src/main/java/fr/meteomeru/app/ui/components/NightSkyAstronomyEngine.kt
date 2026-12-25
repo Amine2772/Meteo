@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import fr.meteomeru.app.data.api.NoaaSpaceWeatherService
 import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.repository.WeatherReportAssembler
 import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.SpaceWeatherInfo
@@ -238,7 +239,7 @@ object NightSkyAstronomyEngine {
         atlasPending: Boolean = false,
         isExpert: Boolean = false
     ): CompleteNightSkyReport {
-        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+        val tz = WeatherReportAssembler.resolveCityTimeZone(city, timezoneId)
         val bortle = resolveBortleProfile(city, atlasSample, atlasPending)
         val (nightStartMs, nightEndMs) = resolveTonightSpanUtcMs(city.latitude, city.longitude, timezoneId, nowMillis)
         val rawSpanMs = (nightEndMs - nightStartMs).coerceAtLeast(0L)
@@ -1006,6 +1007,7 @@ object NightSkyAstronomyEngine {
                 city = city,
                 tz = tz,
                 nightStartMs = nightStartMs,
+                nightEndMs = nightEndMs,
                 moonIlluminationPct = moonInfo.illuminationPercent,
                 hourSlotByHourOfDay = hourSlotByHourOfDay
             )
@@ -1098,32 +1100,35 @@ object NightSkyAstronomyEngine {
         )
     }
 
-        private val rawPrimeHours = intArrayOf(21, 22, 23, 0, 1, 2, 3, 4, 5)
         private fun buildPrimeNightWindowScores(
             city: CityLocation,
             tz: TimeZone,
             nightStartMs: Long,
+            nightEndMs: Long,
             moonIlluminationPct: Int,
             hourSlotByHourOfDay: Map<Int, HourlyForecast>
         ): Pair<List<HourlyNightWindowScore>, String> {
-            val baseCal = Calendar.getInstance(tz).apply {
-                timeInMillis = nightStartMs
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
+            // Step forward by real UTC hours (+3_600_000L) across [nightStartMs..nightEndMs]
+            // so winter dark hours (18h-20h) are included and spring-forward DST never duplicates an hour.
+            val startHourUtcMs = ((nightStartMs + 1_800_000L) / 3_600_000L) * 3_600_000L
+            val endHourUtcMs = (nightEndMs / 3_600_000L) * 3_600_000L
+            val candidateSlotMs = ArrayList<Long>()
+            var cursorMs = startHourUtcMs
+            while (cursorMs <= endHourUtcMs && candidateSlotMs.size < 16) {
+                candidateSlotMs.add(cursorMs)
+                cursorMs += 3_600_000L
             }
-            val tempScores = ArrayList<HourlyNightWindowScore>(rawPrimeHours.size)
-            for (h in rawPrimeHours) {
-                val slotCal = (baseCal.clone() as Calendar).apply {
-                    val baseHour = baseCal.get(Calendar.HOUR_OF_DAY)
-                    set(Calendar.HOUR_OF_DAY, h)
-                    if (h < 12 && baseHour >= 12) {
-                        add(Calendar.DAY_OF_YEAR, 1)
-                    } else if (h >= 12 && baseHour < 12) {
-                        add(Calendar.DAY_OF_YEAR, -1)
-                    }
+            if (candidateSlotMs.isEmpty()) {
+                val baseHourMs = (nightStartMs / 3_600_000L) * 3_600_000L
+                for (offset in 0 until 9) {
+                    candidateSlotMs.add(baseHourMs + offset * 3_600_000L)
                 }
-                val slotMs = slotCal.timeInMillis
+            }
+            val slotCal = Calendar.getInstance(tz)
+            val tempScores = ArrayList<HourlyNightWindowScore>(candidateSlotMs.size)
+            for (slotMs in candidateSlotMs) {
+                slotCal.timeInMillis = slotMs
+                val h = slotCal.get(Calendar.HOUR_OF_DAY)
                 val sunAlt = computeSunAltitudeDeg(city.latitude, city.longitude, slotMs)
                 val (moonAlt, _) = computeMoonHorizontal(city.latitude, city.longitude, slotMs)
                 val isMoonUp = moonAlt > 0.0 && moonIlluminationPct > 12
@@ -1264,7 +1269,7 @@ object NightSkyAstronomyEngine {
         val amber = WeatherAmber
         val cyan = Color(0xFF06B6D4)
         val green = Color(0xFF10B981)
-        val defaultCoreDir = if (latitude >= 0.0) AppStrings.tr("Sud", "South") else AppStrings.tr("Nord", "North")
+        val defaultCoreDir = if (latitude >= -29.0) AppStrings.tr("Sud", "South") else AppStrings.tr("Nord", "North")
         val offCoreBandDesc = if (latitude >= 0.0) {
             AppStrings.tr("Cassiopée → Orion", "Cassiopeia → Orion")
         } else {

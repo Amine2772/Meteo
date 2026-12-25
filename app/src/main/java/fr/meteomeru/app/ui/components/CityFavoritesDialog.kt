@@ -82,7 +82,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
-import org.json.JSONObject
 import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.Calendar
@@ -876,7 +875,7 @@ fun CityFavoritesDialog(
                                     WeatherFormatters.formatTemperature(it.current.temperature, units.temperature)
                                 }
                             }
-                            val liveLocalClock = remember(liveReport?.timezoneId) {
+                            val liveLocalClock = remember(liveReport?.timezoneId, isEn) {
                                 formatCityLocalClock(liveReport?.timezoneId)
                             }
                             val liveRangeAndCond = remember(liveReport, units.temperature, isEn) {
@@ -892,7 +891,12 @@ fun CityFavoritesDialog(
                                     }
                                 }
                             }
-                            Row(
+                            val firstMovableIdx = if (cities.firstOrNull()?.isGps == true) 1 else 0
+                            val canReorderList = !city.isGps && (cities.size - firstMovableIdx > 1)
+                            val canDeleteCity = !city.isGps && cities.count { !it.isGps } > 1
+                            val hasActionRow = canReorderList || canDeleteCity
+                            val cityLabel = city.localizedDisplayName()
+                            Column(
                                 modifier = Modifier
                                     .animateItem(
                                         fadeInSpec = androidx.compose.animation.core.tween(180),
@@ -911,166 +915,126 @@ fun CityFavoritesDialog(
                                         onSelectCity(idx)
                                         requestDismiss()
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                    .testTag("city_item_${city.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .padding(
+                                        start = 12.dp,
+                                        end = 12.dp,
+                                        top = 10.dp,
+                                        bottom = if (hasActionRow) 4.dp else 10.dp
+                                    )
+                                    .testTag("city_item_${city.id}")
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (city.isGps) accentAmber.copy(alpha = 0.22f)
-                                                else if (isSelected) accentCyan.copy(alpha = 0.22f)
-                                                else ext.subtleSurface
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (liveReport != null) {
-                                            ModernWeatherIcon(
-                                                weatherCode = liveReport.current.weatherCode,
-                                                isDay = liveReport.current.isDay,
-                                                size = 24.dp,
-                                                animated = false
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = if (city.isGps) Icons.Rounded.MyLocation else Icons.Rounded.LocationOn,
-                                                contentDescription = null,
-                                                tint = if (city.isGps) accentAmber else if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = city.localizedDisplayName(),
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 14.sp
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (city.isGps) accentAmber.copy(alpha = 0.22f)
+                                                    else if (isSelected) accentCyan.copy(alpha = 0.22f)
+                                                    else ext.subtleSurface
                                                 ),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                            if (liveTempStr != null) {
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(accentCyan.copy(alpha = 0.16f))
-                                                        .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                                                ) {
-                                                    Text(
-                                                        text = liveTempStr,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontWeight = FontWeight.Bold,
-                                                            fontSize = 10.5.sp
-                                                        ),
-                                                        color = accentCyan,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                }
-                                            }
-                                            if (city.isDefault && liveTempStr == null) {
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(4.dp))
-                                                        .background(ext.subtleSurface)
-                                                        .border(0.8.dp, ext.subtleBorder, RoundedCornerShape(4.dp))
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                                ) {
-                                                    Text(
-                                                        text = tr("Par défaut", "Primary"),
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        val locDept = city.localizedDepartment()
-                                        val subtitleLine = buildString {
-                                            if (liveLocalClock != null) {
-                                                append(liveLocalClock)
-                                                append(" • ")
-                                            }
-                                            if (liveRangeAndCond != null) {
-                                                append(liveRangeAndCond)
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (liveReport != null) {
+                                                ModernWeatherIcon(
+                                                    weatherCode = liveReport.current.weatherCode,
+                                                    isDay = liveReport.current.isDay,
+                                                    size = 24.dp,
+                                                    animated = false
+                                                )
                                             } else {
-                                                append(locDept)
-                                                if (city.postalCode.isNotBlank()) {
-                                                    append(" • ")
-                                                    append(city.postalCode)
-                                                }
+                                                Icon(
+                                                    imageVector = if (city.isGps) Icons.Rounded.MyLocation else Icons.Rounded.LocationOn,
+                                                    contentDescription = null,
+                                                    tint = if (city.isGps) accentAmber else if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
                                             }
                                         }
-                                        Text(
-                                            text = subtitleLine,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    val firstMovableIdx = if (cities.firstOrNull()?.isGps == true) 1 else 0
-                                    val canReorderList = cities.size - firstMovableIdx > 1
-                                    if (!city.isGps && canReorderList) {
-                                        val canMoveUp = idx > firstMovableIdx
-                                        val canMoveDown = idx < cities.lastIndex
-                                        IconButton(
-                                            onClick = {
-                                                if (canMoveUp) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onMoveCity(idx, idx - 1)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = cityLabel,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.sp
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                if (liveTempStr != null) {
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(accentCyan.copy(alpha = 0.16f))
+                                                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = liveTempStr,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 10.5.sp
+                                                            ),
+                                                            color = accentCyan,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
                                                 }
-                                            },
-                                            enabled = canMoveUp,
-                                            modifier = Modifier
-                                                .width(34.dp)
-                                                .height(44.dp)
-                                                .testTag("move_up_city_${city.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                                contentDescription = tr("Monter ${city.localizedDisplayName()}", "Move ${city.localizedDisplayName()} up"),
-                                                tint = if (canMoveUp) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
-                                                modifier = Modifier.size(18.dp)
+                                                if (city.isDefault && liveTempStr == null) {
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(ext.subtleSurface)
+                                                            .border(0.8.dp, ext.subtleBorder, RoundedCornerShape(4.dp))
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = tr("Par défaut", "Primary"),
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            val locDept = city.localizedDepartment()
+                                            val subtitleLine = buildString {
+                                                if (liveLocalClock != null) {
+                                                    append(liveLocalClock)
+                                                    append(" • ")
+                                                }
+                                                if (liveRangeAndCond != null) {
+                                                    append(liveRangeAndCond)
+                                                } else {
+                                                    append(locDept)
+                                                    if (city.postalCode.isNotBlank()) {
+                                                        append(" • ")
+                                                        append(city.postalCode)
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = subtitleLine,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        IconButton(
-                                            onClick = {
-                                                if (canMoveDown) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onMoveCity(idx, idx + 1)
-                                                }
-                                            },
-                                            enabled = canMoveDown,
-                                            modifier = Modifier
-                                                .width(34.dp)
-                                                .height(44.dp)
-                                                .testTag("move_down_city_${city.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                                contentDescription = tr("Descendre ${city.localizedDisplayName()}", "Move ${city.localizedDisplayName()} down"),
-                                                tint = if (canMoveDown) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(2.dp))
                                     }
 
                                     if (isSelected) {
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Box(
                                             modifier = Modifier
                                                 .size(24.dp)
@@ -1085,26 +1049,84 @@ fun CityFavoritesDialog(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
-                                        Spacer(modifier = Modifier.width(4.dp))
                                     }
+                                }
 
-                                    val canDeleteCity = !city.isGps && cities.count { !it.isGps } > 1
-                                    if (canDeleteCity) {
-                                        IconButton(
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onRemoveCity(city.id)
-                                            },
-                                            modifier = Modifier
-                                                .width(34.dp)
-                                                .height(44.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = tr("Supprimer", "Delete"),
-                                                tint = Color(0xFFEF4444).copy(alpha = 0.85f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                if (hasActionRow) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(0.8.dp)
+                                            .background(ext.subtleBorder)
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        if (canReorderList) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                val canMoveUp = idx > firstMovableIdx
+                                                val canMoveDown = idx < cities.lastIndex
+                                                IconButton(
+                                                    onClick = {
+                                                        if (canMoveUp) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            onMoveCity(idx, idx - 1)
+                                                        }
+                                                    },
+                                                    enabled = canMoveUp,
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("move_up_city_${city.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                        contentDescription = tr("Monter $cityLabel", "Move $cityLabel up"),
+                                                        tint = if (canMoveUp) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        if (canMoveDown) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            onMoveCity(idx, idx + 1)
+                                                        }
+                                                    },
+                                                    enabled = canMoveDown,
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("move_down_city_${city.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                        contentDescription = tr("Descendre $cityLabel", "Move $cityLabel down"),
+                                                        tint = if (canMoveDown) accentCyan else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Spacer(modifier = Modifier.width(1.dp))
+                                        }
+
+                                        if (canDeleteCity) {
+                                            IconButton(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onRemoveCity(city.id)
+                                                },
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = tr("Supprimer $cityLabel", "Delete $cityLabel"),
+                                                    tint = Color(0xFFEF4444).copy(alpha = 0.85f),
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }

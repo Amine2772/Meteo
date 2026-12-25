@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,6 +70,7 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.readableOnSurface
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
@@ -287,7 +289,12 @@ fun SettingsDialog(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 SettingsCategoryHeader(
                                     icon = Icons.Rounded.AutoAwesome,
-                                    title = tr("Ambiance Sonore DSP", "DSP Ambient Soundscape")
+                                    title = term(
+                                        "Ambiance Sonore",
+                                        "Ambient Soundscape",
+                                        "Ambiance Sonore DSP",
+                                        "DSP Ambient Soundscape"
+                                    )
                                 )
                                 SettingsSoundscapeCard()
                             }
@@ -622,7 +629,7 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = tr("Archives Climatiques ERA5", "ERA5 Climate Archive"),
+            title = term("Archives Climatiques", "Climate Archive", "Archives Climatiques ERA5", "ERA5 Climate Archive"),
             subtitle = tr("Normales 1991–2020 & records datés", "1991–2020 normals & dated extremes"),
             checked = config.showClimateArchive,
             accentColor = accentCyan,
@@ -649,7 +656,7 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = tr("Maison (VMC) & Sentiers Forêt", "Home Ventilation & Forest Trails"),
+            title = term("Aération Maison & Sentiers Forêt", "Home Airing & Forest Trails", "Maison (VMC) & Sentiers Forêt", "Home Ventilation & Forest Trails"),
             subtitle = tr("Aération, fenêtres de toit & état des sols", "Air exchange, roof windows & ground/mud status"),
             checked = config.showHomeAndForest,
             accentColor = accentCyan,
@@ -658,8 +665,8 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = tr("Astronomie, Lune 3D & NOAA", "Astronomy, 3D Moon & NOAA"),
-            subtitle = tr("Éphéméride, nuit noire, Bortle & aurores", "Ephemeris, dark sky, Bortle & aurora kp"),
+            title = term("Astronomie, Lune 3D & Aurores", "Astronomy, 3D Moon & Auroras", "Astronomie, Lune 3D & NOAA", "Astronomy, 3D Moon & NOAA"),
+            subtitle = term("Éphéméride, nuit noire & aurores", "Ephemeris, dark sky & auroras", "Éphéméride, nuit noire, Bortle & aurores", "Ephemeris, dark sky, Bortle & aurora kp"),
             checked = config.showAstroSpace,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -667,8 +674,8 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = tr("Allergies & Pollens CAMS", "Allergies & CAMS Pollen"),
-            subtitle = tr("Indice RAEP et suivi des 6 taxons", "Allergy index & 6-taxon pollen tracking"),
+            title = term("Allergies & Pollens", "Allergies & Pollen", "Allergies & Pollens CAMS", "Allergies & CAMS Pollen"),
+            subtitle = term("Risque allergique et suivi des 6 pollens", "Allergy risk & 6-pollen tracking", "Indice RAEP et suivi des 6 taxons", "Allergy index & 6-taxon pollen tracking"),
             checked = config.showPollen,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -689,6 +696,7 @@ private fun ModuleToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .toggleable(
                 value = checked,
                 role = Role.Switch,

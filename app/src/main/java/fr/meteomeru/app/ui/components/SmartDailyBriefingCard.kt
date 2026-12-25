@@ -646,8 +646,11 @@ internal fun computeSmartWeatherAdvice(
             )
         }
 
-        val riseClean = todaySunrise?.takeIf { it.isNotBlank() }
-        val setClean = todaySunset?.takeIf { it.isNotBlank() }
+        val rawRiseClean = todaySunrise?.takeIf { it.isNotBlank() && it != "—" }
+        val rawSetClean = todaySunset?.takeIf { it.isNotBlank() && it != "—" }
+        val isPolarEqual = rawRiseClean != null && rawSetClean != null && rawRiseClean == rawSetClean
+        val riseClean = if (isPolarEqual) null else rawRiseClean?.let { WeatherFormatters.formatLocalizedClock(it) }
+        val setClean = if (isPolarEqual) null else rawSetClean?.let { WeatherFormatters.formatLocalizedClock(it) }
         val sentence2 = when {
             current.isDay && effectiveUv >= 5.5 -> {
                 val uvFmt = String.format(AppStrings.locale, "%.0f", effectiveUv)

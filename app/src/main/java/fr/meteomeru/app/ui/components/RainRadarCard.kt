@@ -85,6 +85,7 @@ import fr.meteomeru.app.data.api.RainRadarTimeline
 import fr.meteomeru.app.data.api.RainViewerService
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MinutelyRainSlot
+import fr.meteomeru.app.data.repository.WeatherReportAssembler
 import fr.meteomeru.app.ui.components.radar.FullscreenRainRadarDialog
 import fr.meteomeru.app.ui.components.radar.RADAR_INTENSITY_BRUSH
 import fr.meteomeru.app.ui.components.radar.RadarIntensityLegend
@@ -98,6 +99,7 @@ import fr.meteomeru.app.ui.components.radar.rememberRadarCrossfade
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.WeatherCyan
 import fr.meteomeru.app.ui.theme.isExpertTerminology
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.SpatialMorphMath
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.ui.util.liquidGlassCard
@@ -113,7 +115,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import fr.meteomeru.app.util.DateFormatCache
-import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -520,8 +521,8 @@ fun RainRadarCard(
         }
     }
 
-    val frameTimeFormatter = remember(timezoneId, isEn) {
-        val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+    val frameTimeFormatter = remember(city, timezoneId, isEn) {
+        val tz = WeatherReportAssembler.resolveCityTimeZone(city, timezoneId)
         DateFormatCache.get("HH:mm", AppStrings.locale, tz.id)
     }
 
@@ -602,7 +603,12 @@ fun RainRadarCard(
                         Text(
                             text = when (selectedLayer) {
                                 RadarMapLayer.HYBRID -> tr("Hybride Radar + Satellite • ${city.localizedDisplayName()}", "Hybrid Radar + Satellite • ${city.localizedDisplayName()}")
-                                RadarMapLayer.SATELLITE_IR -> tr("Satellite IR • ${city.localizedDisplayName()}", "Satellite IR • ${city.localizedDisplayName()}")
+                                RadarMapLayer.SATELLITE_IR -> term(
+                                    "Nuages (satellite) • ${city.localizedDisplayName()}",
+                                    "Clouds (satellite) • ${city.localizedDisplayName()}",
+                                    "Satellite IR • ${city.localizedDisplayName()}",
+                                    "Satellite IR • ${city.localizedDisplayName()}"
+                                )
                                 RadarMapLayer.RAIN_RADAR -> tr("Précipitations RainViewer • ${city.localizedDisplayName()}", "RainViewer precipitation • ${city.localizedDisplayName()}")
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
@@ -655,6 +661,20 @@ fun RainRadarCard(
 
             // Interactive Slippy Map Viewport
             val isPanned = abs(panOffsetX) > 4f || abs(panOffsetY) > 4f
+            val radarViewportDesc = when (selectedLayer) {
+                RadarMapLayer.HYBRID -> tr(
+                    "Carte radar pluie et nuages pour ${city.localizedDisplayName()}, zoom $zoom. Glisser pour déplacer, double-toucher pour zoomer.",
+                    "Rain and cloud radar map for ${city.localizedDisplayName()}, zoom $zoom. Drag to pan, double-tap to zoom."
+                )
+                RadarMapLayer.SATELLITE_IR -> tr(
+                    "Carte satellite des nuages pour ${city.localizedDisplayName()}, zoom $zoom. Glisser pour déplacer, double-toucher pour zoomer.",
+                    "Satellite cloud map for ${city.localizedDisplayName()}, zoom $zoom. Drag to pan, double-tap to zoom."
+                )
+                RadarMapLayer.RAIN_RADAR -> tr(
+                    "Carte radar des précipitations pour ${city.localizedDisplayName()}, zoom $zoom. Glisser pour déplacer, double-toucher pour zoomer.",
+                    "Precipitation radar map for ${city.localizedDisplayName()}, zoom $zoom. Drag to pan, double-tap to zoom."
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -662,6 +682,9 @@ fun RainRadarCard(
                     .clip(RoundedCornerShape(18.dp))
                     .background(if (ext.isDark) Color(0xFF0A1424) else Color(0xFFDDE8F4))
                     .border(1.dp, ext.cardBorder, RoundedCornerShape(18.dp))
+                    .semantics {
+                        contentDescription = radarViewportDesc
+                    }
                     .pointerInput(city.id) {
                         detectTapGestures(
                             onDoubleTap = {
@@ -1074,8 +1097,7 @@ fun RainRadarCard(
                         },
                         enabled = zoom < RainViewerService.MAX_MAP_ZOOM,
                         modifier = Modifier
-                            .width(40.dp)
-                            .height(44.dp)
+                            .size(44.dp)
                             .testTag("radar_zoom_in_button")
                     ) {
                         Icon(
@@ -1096,8 +1118,7 @@ fun RainRadarCard(
                         },
                         enabled = zoom > RainViewerService.MIN_RADAR_ZOOM,
                         modifier = Modifier
-                            .width(40.dp)
-                            .height(44.dp)
+                            .size(44.dp)
                             .testTag("radar_zoom_out_button")
                     ) {
                         Icon(
@@ -1114,8 +1135,7 @@ fun RainRadarCard(
                             panOffsetY = 0f
                         },
                         modifier = Modifier
-                            .width(40.dp)
-                            .height(44.dp)
+                            .size(44.dp)
                             .testTag("radar_recenter_button")
                     ) {
                         Icon(
@@ -1282,9 +1302,19 @@ fun RainRadarCard(
             if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
                 Text(
                     text = if (isEumetsat) {
-                        tr("Satellite IR Meteosat (EUMETSAT) • Boucle 2h30", "Meteosat IR Satellite (EUMETSAT) • 2.5h loop")
+                        term(
+                            "Images nuages en direct • Boucle 2h30",
+                            "Live cloud imagery • 2.5h loop",
+                            "Satellite IR Meteosat (EUMETSAT) • Boucle 2h30",
+                            "Meteosat IR Satellite (EUMETSAT) • 2.5h loop"
+                        )
                     } else {
-                        tr("Satellite MODIS Terra (NASA GIBS) • Imagerie temps réel", "MODIS Terra Satellite (NASA GIBS) • Live imagery")
+                        term(
+                            "Images nuages en direct • Temps réel",
+                            "Live cloud imagery • Real-time",
+                            "Satellite MODIS Terra (NASA GIBS) • Imagerie temps réel",
+                            "MODIS Terra Satellite (NASA GIBS) • Live imagery"
+                        )
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = ext.textSecondary

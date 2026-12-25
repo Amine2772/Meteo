@@ -3,7 +3,8 @@ package fr.meteomeru.app.ui.components
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
@@ -59,9 +59,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -126,8 +123,6 @@ internal fun AstroSpotMapCard(
     var tappedSpot by remember(city.id, city.latitude, city.longitude, radiusKm) {
         mutableStateOf<LightPollutionAtlasService.DarkSkySpot?>(null)
     }
-    val spotCardBoundsRef = remember(city.id) { arrayOfNulls<Rect>(1) }
-    val spotContainerSizeRef = remember(city.id) { arrayOf(IntSize.Zero) }
 
     val isWithinCoverage = city.latitude.isFinite() &&
         city.longitude.isFinite() &&
@@ -156,12 +151,6 @@ internal fun AstroSpotMapCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { coords ->
-                if (coords.isAttached) {
-                    spotCardBoundsRef[0] = coords.boundsInRoot()
-                    spotContainerSizeRef[0] = coords.findRootCoordinates().size
-                }
-            }
             .clip(RoundedCornerShape(14.dp))
             .background(ext.subtleSurface)
             .border(1.dp, ext.cardBorder, RoundedCornerShape(14.dp))
@@ -743,14 +732,14 @@ internal fun AstroSpotMapCard(
                                     val latFmt = String.format(Locale.US, "%.5f", activeSpot.latitude)
                                     val lonFmt = String.format(Locale.US, "%.5f", activeSpot.longitude)
                                     val spotTag = if (AppStrings.isEn) "Astro+Spot" else "Spot+Astro"
-                                    val geoUri = Uri.parse("geo:$latFmt,$lonFmt?q=$latFmt,$lonFmt($spotTag)")
+                                    val geoUri = "geo:$latFmt,$lonFmt?q=$latFmt,$lonFmt($spotTag)".toUri()
                                     val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
                                         if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
                                     runCatching {
                                         context.startActivity(geoIntent)
                                     }.onFailure {
-                                        val osmUri = Uri.parse("https://www.openstreetmap.org/?mlat=$latFmt&mlon=$lonFmt#map=13/$latFmt/$lonFmt")
+                                        val osmUri = "https://www.openstreetmap.org/?mlat=$latFmt&mlon=$lonFmt#map=13/$latFmt/$lonFmt".toUri()
                                         val webIntent = Intent(Intent.ACTION_VIEW, osmUri).apply {
                                             if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         }
@@ -914,7 +903,7 @@ private fun buildViirsHeatmapBitmap(map: LightPollutionAtlasService.LocalLightPo
     val pixels = IntArray(expected) { i ->
         LightPollutionAtlasService.lpiToHeatmapArgb(map.lpiGrid[i])
     }
-    return Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888).apply {
+    return createBitmap(n, n, Bitmap.Config.ARGB_8888).apply {
         setPixels(pixels, 0, n, 0, 0, n, n)
     }
 }

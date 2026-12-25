@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,8 +42,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +56,7 @@ import fr.meteomeru.app.data.api.NoaaSpaceWeatherService
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.ClimateArchiveSummary
 import fr.meteomeru.app.data.model.SpaceWeatherInfo
+import fr.meteomeru.app.data.repository.WeatherReportAssembler
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.term
@@ -59,11 +65,10 @@ import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.WeatherFormatters
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.tr
 import java.util.Calendar
-import java.util.Locale
-import java.util.TimeZone
 import kotlin.math.roundToInt
 
 /**
@@ -113,9 +118,18 @@ fun ClimateArchiveCard(
         }
     }
     val rainSign = if (rainDeltaPct > 0) "+" else ""
-    val rainFraction = (safeRainAcc / (safeRainNorm * 1.4).coerceAtLeast(1.0))
-        .toFloat()
-        .let { if (it.isFinite()) it.coerceIn(0.06f, 1f) else 0.06f }
+    val rainTarget = if (hasProratedWindow && observedDays < totalDays && expectedRainToDate > 0.0) {
+        expectedRainToDate
+    } else {
+        safeRainNorm
+    }
+    val rainFraction = if (safeRainAcc <= 0.0) {
+        0f
+    } else {
+        (safeRainAcc / (rainTarget * 1.4).coerceAtLeast(1.0))
+            .toFloat()
+            .let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+    }
 
     val sunDeltaPct = remember(safeSunAcc, expectedSunToDate) {
         if (expectedSunToDate > 1.0) {
@@ -138,38 +152,41 @@ fun ClimateArchiveCard(
         }
     }
     val sunSign = if (sunDeltaPct > 0) "+" else ""
-    val sunFraction = (safeSunAcc / (safeSunNorm * 1.25).coerceAtLeast(1.0))
-        .toFloat()
-        .let { if (it.isFinite()) it.coerceIn(0.06f, 1f) else 0.06f }
+    val sunTarget = if (hasProratedWindow && observedDays < totalDays && expectedSunToDate > 0.0) {
+        expectedSunToDate
+    } else {
+        safeSunNorm
+    }
+    val sunFraction = if (safeSunAcc <= 0.0) {
+        0f
+    } else {
+        (safeSunAcc / (sunTarget * 1.25).coerceAtLeast(1.0))
+            .toFloat()
+            .let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+    }
 
     val cardBg = ext.cardBackground
     val cardBorder = ext.cardBorder
     val subtleBg = ext.subtleSurface
     val trackBg = if (ext.isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE2E8F0)
     val isExpert = isExpertTerminology()
-    var isExpanded by remember(isExpert) { mutableStateOf(isExpert) }
+    var isExpanded by rememberSaveable(cityName, isExpert) { mutableStateOf(isExpert) }
+    val toggleStateDesc = if (isExpanded) tr("Déplié", "Expanded") else tr("Replié", "Collapsed")
+    val toggleClickLabel = if (isExpanded) {
+        tr("Réduire le bilan climatique", "Collapse climate balance")
+    } else {
+        tr("Afficher le bilan climatique", "Expand climate balance")
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val corner = CornerRadius(22.dp.toPx(), 22.dp.toPx())
-                val strokeW = 1.dp.toPx()
-                val halfStroke = strokeW / 2f
-                val borderStroke = Stroke(width = strokeW)
-                val borderTopLeft = Offset(halfStroke, halfStroke)
-                val borderSize = Size(size.width - strokeW, size.height - strokeW)
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = corner)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = corner,
-                        style = borderStroke
-                    )
-                }
-            }
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
             .testTag("climate_archive_card")
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(if (isExpanded) 12.dp else 0.dp)
@@ -179,12 +196,13 @@ fun ClimateArchiveCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
+                    .semantics {
+                        role = Role.Button
+                        stateDescription = toggleStateDesc
+                    }
                     .clickable(
-                        onClickLabel = if (isExpanded) {
-                            tr("Réduire le bilan climatique", "Collapse climate balance")
-                        } else {
-                            tr("Afficher le bilan climatique", "Expand climate balance")
-                        }
+                        role = Role.Button,
+                        onClickLabel = toggleClickLabel
                     ) { isExpanded = !isExpanded }
                     .testTag("climate_archive_compact_toggle"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -221,8 +239,13 @@ fun ClimateArchiveCard(
                         Text(
                             text = if (isExpanded) {
                                 "${archive.localizedNormalsSourceLabel()} • $cityName"
-                            } else {
+                            } else if (archive.hasLocalNormals && safeRainNorm > 0.0 && canJudgeMonthlyAnomaly) {
                                 "${tr("Pluie", "Rain")} $rainSign$rainDeltaPct% • $rainQualif"
+                            } else {
+                                tr(
+                                    "Début de mois (${observedDays}j) • ${safeRainAcc.roundToInt()} mm",
+                                    "Early month (${observedDays}d) • ${safeRainAcc.roundToInt()} mm"
+                                )
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = ext.textSecondary,
@@ -279,31 +302,19 @@ fun ClimateArchiveCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .drawWithCache {
-                            val corner = CornerRadius(12.dp.toPx(), 12.dp.toPx())
-                            val strokeW = 1.dp.toPx()
-                            val halfStroke = strokeW / 2f
-                            val borderStroke = Stroke(width = strokeW)
-                            val borderTopLeft = Offset(halfStroke, halfStroke)
-                            val borderSize = Size(size.width - strokeW, size.height - strokeW)
-                            onDrawBehind {
-                                drawRoundRect(color = subtleBg, cornerRadius = corner)
-                                drawRoundRect(
-                                    color = cardBorder,
-                                    topLeft = borderTopLeft,
-                                    size = borderSize,
-                                    cornerRadius = corner,
-                                    style = borderStroke
-                                )
-                            }
-                        }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(subtleBg)
+                        .border(1.dp, cardBorder, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val monthName = archive.localizedMonthName()
                     Text(
-                        text = tr(
-                            "Extrêmes observés en ${archive.localizedMonthName()} (ERA5, latence 2–5j)",
-                            "Observed extremes in ${archive.localizedMonthName()} (ERA5, 2–5d lag)"
+                        text = term(
+                            "Extrêmes observés en $monthName (données récentes)",
+                            "Observed extremes in $monthName (recent data)",
+                            "Extrêmes observés en $monthName (ERA5, latence 2–5j)",
+                            "Observed extremes in $monthName (ERA5, 2–5d lag)"
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
@@ -333,24 +344,9 @@ fun ClimateArchiveCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .drawWithCache {
-                        val corner = CornerRadius(12.dp.toPx(), 12.dp.toPx())
-                        val strokeW = 1.dp.toPx()
-                        val halfStroke = strokeW / 2f
-                        val borderStroke = Stroke(width = strokeW)
-                        val borderTopLeft = Offset(halfStroke, halfStroke)
-                        val borderSize = Size(size.width - strokeW, size.height - strokeW)
-                        onDrawBehind {
-                            drawRoundRect(color = subtleBg, cornerRadius = corner)
-                            drawRoundRect(
-                                color = cardBorder,
-                                topLeft = borderTopLeft,
-                                size = borderSize,
-                                cornerRadius = corner,
-                                style = borderStroke
-                            )
-                        }
-                    }
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(subtleBg)
+                    .border(1.dp, cardBorder, RoundedCornerShape(12.dp))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -374,36 +370,46 @@ fun ClimateArchiveCard(
                             Spacer(modifier = Modifier.width(5.dp))
                             val isSingleYearEra5Ref = archive.normalsSourceLabel.contains("Référence ERA5 locale", ignoreCase = true) ||
                                 archive.normalsSourceLabel.contains("Local ERA5 reference", ignoreCase = true)
+                            val monthName = archive.localizedMonthName()
+                            val rainAccInt = safeRainAcc.roundToInt()
+                            val rainExpInt = expectedRainToDate.roundToInt()
+                            val rainNormInt = safeRainNorm.roundToInt()
                             val rainSummary = if (archive.hasLocalNormals && safeRainNorm > 0.0) {
                                 if (hasProratedWindow && observedDays < totalDays) {
                                     if (isSingleYearEra5Ref) {
-                                        tr(
-                                            "Cumul ${observedDays}j : ${safeRainAcc.roundToInt()} mm (att. ~${expectedRainToDate.roundToInt()} mm • réf. N-1)",
-                                            "${observedDays}d total: ${safeRainAcc.roundToInt()} mm (exp. ~${expectedRainToDate.roundToInt()} mm • prev. yr)"
+                                        term(
+                                            "Cumul ${observedDays}j : $rainAccInt mm (att. ~$rainExpInt mm • an dernier)",
+                                            "${observedDays}d total: $rainAccInt mm (exp. ~$rainExpInt mm • last yr)",
+                                            "Cumul ${observedDays}j : $rainAccInt mm (att. ~$rainExpInt mm • réf. N-1)",
+                                            "${observedDays}d total: $rainAccInt mm (exp. ~$rainExpInt mm • prev. yr)"
                                         )
                                     } else {
                                         tr(
-                                            "Cumul ${observedDays}j : ${safeRainAcc.roundToInt()} mm (att. ~${expectedRainToDate.roundToInt()} / ${safeRainNorm.roundToInt()} mm)",
-                                            "${observedDays}d total: ${safeRainAcc.roundToInt()} mm (exp. ~${expectedRainToDate.roundToInt()} / ${safeRainNorm.roundToInt()} mm)"
+                                            "Cumul ${observedDays}j : $rainAccInt mm (att. ~$rainExpInt / $rainNormInt mm)",
+                                            "${observedDays}d total: $rainAccInt mm (exp. ~$rainExpInt / $rainNormInt mm)"
                                         )
                                     }
                                 } else {
                                     if (isSingleYearEra5Ref) {
-                                        tr(
-                                            "Cumul ${archive.localizedMonthName()} : ${safeRainAcc.roundToInt()} mm (réf. N-1 : ${safeRainNorm.roundToInt()} mm)",
-                                            "${archive.localizedMonthName()} total: ${safeRainAcc.roundToInt()} mm (prev. yr: ${safeRainNorm.roundToInt()} mm)"
+                                        term(
+                                            "Cumul $monthName : $rainAccInt mm (an dernier : $rainNormInt mm)",
+                                            "$monthName total: $rainAccInt mm (last yr: $rainNormInt mm)",
+                                            "Cumul $monthName : $rainAccInt mm (réf. N-1 : $rainNormInt mm)",
+                                            "$monthName total: $rainAccInt mm (prev. yr: $rainNormInt mm)"
                                         )
                                     } else {
                                         tr(
-                                            "Cumul ${archive.localizedMonthName()} : ${safeRainAcc.roundToInt()} mm (normale ${safeRainNorm.roundToInt()} mm)",
-                                            "${archive.localizedMonthName()} total: ${safeRainAcc.roundToInt()} mm (normal ${safeRainNorm.roundToInt()} mm)"
+                                            "Cumul $monthName : $rainAccInt mm (normale $rainNormInt mm)",
+                                            "$monthName total: $rainAccInt mm (normal $rainNormInt mm)"
                                         )
                                     }
                                 }
                             } else {
-                                tr(
-                                    "Cumul ${archive.localizedMonthName()} (ERA5) : ${safeRainAcc.roundToInt()} mm",
-                                    "${archive.localizedMonthName()} total (ERA5): ${safeRainAcc.roundToInt()} mm"
+                                term(
+                                    "Cumul $monthName : $rainAccInt mm",
+                                    "$monthName total: $rainAccInt mm",
+                                    "Cumul $monthName (ERA5) : $rainAccInt mm",
+                                    "$monthName total (ERA5): $rainAccInt mm"
                                 )
                             }
                             AutoResizedText(
@@ -412,7 +418,7 @@ fun ClimateArchiveCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp
                                 ),
-                                minFontSize = 9.5.sp,
+                                minFontSize = 10.sp,
                                 color = ext.textPrimary,
                                 maxLines = 1,
                                 softWrap = false
@@ -452,11 +458,13 @@ fun ClimateArchiveCard(
                                             size = size,
                                             cornerRadius = corner
                                         )
-                                        drawRoundRect(
-                                            color = Color(0xFF38BDF8),
-                                            size = fillSize,
-                                            cornerRadius = corner
-                                        )
+                                        if (rainFraction > 0f) {
+                                            drawRoundRect(
+                                                color = Color(0xFF38BDF8),
+                                                size = fillSize,
+                                                cornerRadius = corner
+                                            )
+                                        }
                                     }
                                 }
                         )
@@ -483,36 +491,46 @@ fun ClimateArchiveCard(
                             Spacer(modifier = Modifier.width(5.dp))
                             val isSingleYearEra5Ref = archive.normalsSourceLabel.contains("Référence ERA5 locale", ignoreCase = true) ||
                                 archive.normalsSourceLabel.contains("Local ERA5 reference", ignoreCase = true)
+                            val monthName = archive.localizedMonthName()
+                            val sunAccInt = safeSunAcc.roundToInt()
+                            val sunExpInt = expectedSunToDate.roundToInt()
+                            val sunNormInt = safeSunNorm.roundToInt()
                             val sunSummary = if (archive.hasLocalNormals && safeSunNorm > 0.0) {
                                 if (hasProratedWindow && observedDays < totalDays) {
                                     if (isSingleYearEra5Ref) {
-                                        tr(
-                                            "Soleil ${observedDays}j : ${safeSunAcc.roundToInt()} h (att. ~${expectedSunToDate.roundToInt()} h • réf. N-1)",
-                                            "Sun ${observedDays}d: ${safeSunAcc.roundToInt()} h (exp. ~${expectedSunToDate.roundToInt()} h • prev. yr)"
+                                        term(
+                                            "Soleil ${observedDays}j : $sunAccInt h (att. ~$sunExpInt h • an dernier)",
+                                            "Sun ${observedDays}d: $sunAccInt h (exp. ~$sunExpInt h • last yr)",
+                                            "Soleil ${observedDays}j : $sunAccInt h (att. ~$sunExpInt h • réf. N-1)",
+                                            "Sun ${observedDays}d: $sunAccInt h (exp. ~$sunExpInt h • prev. yr)"
                                         )
                                     } else {
                                         tr(
-                                            "Soleil ${observedDays}j : ${safeSunAcc.roundToInt()} h (att. ~${expectedSunToDate.roundToInt()} / ${safeSunNorm.roundToInt()} h)",
-                                            "Sun ${observedDays}d: ${safeSunAcc.roundToInt()} h (exp. ~${expectedSunToDate.roundToInt()} / ${safeSunNorm.roundToInt()} h)"
+                                            "Soleil ${observedDays}j : $sunAccInt h (att. ~$sunExpInt / $sunNormInt h)",
+                                            "Sun ${observedDays}d: $sunAccInt h (exp. ~$sunExpInt / $sunNormInt h)"
                                         )
                                     }
                                 } else {
                                     if (isSingleYearEra5Ref) {
-                                        tr(
-                                            "Ensoleillement ${archive.localizedMonthName()} : ${safeSunAcc.roundToInt()} h (réf. N-1 : ${safeSunNorm.roundToInt()} h)",
-                                            "${archive.localizedMonthName()} sunshine: ${safeSunAcc.roundToInt()} h (prev. yr: ${safeSunNorm.roundToInt()} h)"
+                                        term(
+                                            "Ensoleillement $monthName : $sunAccInt h (an dernier : $sunNormInt h)",
+                                            "$monthName sunshine: $sunAccInt h (last yr: $sunNormInt h)",
+                                            "Ensoleillement $monthName : $sunAccInt h (réf. N-1 : $sunNormInt h)",
+                                            "$monthName sunshine: $sunAccInt h (prev. yr: $sunNormInt h)"
                                         )
                                     } else {
                                         tr(
-                                            "Ensoleillement ${archive.localizedMonthName()} : ${safeSunAcc.roundToInt()} h (normale ${safeSunNorm.roundToInt()} h)",
-                                            "${archive.localizedMonthName()} sunshine: ${safeSunAcc.roundToInt()} h (normal ${safeSunNorm.roundToInt()} h)"
+                                            "Ensoleillement $monthName : $sunAccInt h (normale $sunNormInt h)",
+                                            "$monthName sunshine: $sunAccInt h (normal $sunNormInt h)"
                                         )
                                     }
                                 }
                             } else {
-                                tr(
-                                    "Ensoleillement ${archive.localizedMonthName()} (ERA5) : ${safeSunAcc.roundToInt()} h",
-                                    "${archive.localizedMonthName()} sunshine (ERA5): ${safeSunAcc.roundToInt()} h"
+                                term(
+                                    "Ensoleillement $monthName : $sunAccInt h",
+                                    "$monthName sunshine: $sunAccInt h",
+                                    "Ensoleillement $monthName (ERA5) : $sunAccInt h",
+                                    "$monthName sunshine (ERA5): $sunAccInt h"
                                 )
                             }
                             AutoResizedText(
@@ -521,7 +539,7 @@ fun ClimateArchiveCard(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp
                                 ),
-                                minFontSize = 9.5.sp,
+                                minFontSize = 10.sp,
                                 color = ext.textPrimary,
                                 maxLines = 1,
                                 softWrap = false
@@ -561,11 +579,13 @@ fun ClimateArchiveCard(
                                             size = size,
                                             cornerRadius = corner
                                         )
-                                        drawRoundRect(
-                                            color = WeatherAmber,
-                                            size = fillSize,
-                                            cornerRadius = corner
-                                        )
+                                        if (sunFraction > 0f) {
+                                            drawRoundRect(
+                                                color = WeatherAmber,
+                                                size = fillSize,
+                                                cornerRadius = corner
+                                            )
+                                        }
                                     }
                                 }
                         )
@@ -591,8 +611,20 @@ fun DeepSkyAndSpaceWeatherPanel(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
+    val isExpert = isExpertTerminology()
     val timeline = nightReport.timeline
     val showMoonGlareBand = timeline.hasAstronomicalNight && nightReport.moonInfo.illuminationPercent > 12
+    val nightTimelineDesc = if (timeline.hasAstronomicalNight) {
+        tr(
+            "Frise de la nuit du coucher ${timeline.sunsetLabel} au lever ${timeline.sunriseLabel}, nuit astronomique ${timeline.astroDuskLabel} à ${timeline.astroDawnLabel}, ${timeline.trueDarkWindowLabel}",
+            "Night timeline from sunset ${timeline.sunsetLabel} to sunrise ${timeline.sunriseLabel}, astronomical night ${timeline.astroDuskLabel} to ${timeline.astroDawnLabel}, ${timeline.trueDarkWindowLabel}"
+        )
+    } else {
+        tr(
+            "Frise de la nuit du coucher ${timeline.sunsetLabel} au lever ${timeline.sunriseLabel}, crépuscule persistant, ${timeline.trueDarkWindowLabel}",
+            "Night timeline from sunset ${timeline.sunsetLabel} to sunrise ${timeline.sunriseLabel}, persistent twilight, ${timeline.trueDarkWindowLabel}"
+        )
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -622,7 +654,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp
                     ),
-                    minFontSize = 9.5.sp,
+                    minFontSize = 10.sp,
                     color = ext.textPrimary,
                     maxLines = 1,
                     softWrap = false,
@@ -635,7 +667,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp
                     ),
-                    minFontSize = 8.sp,
+                    minFontSize = 10.sp,
                     color = ext.accentCyan,
                     maxLines = 1,
                     softWrap = false
@@ -647,6 +679,7 @@ fun DeepSkyAndSpaceWeatherPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(26.dp)
+                    .semantics { contentDescription = nightTimelineDesc }
                     .clip(RoundedCornerShape(7.dp))
                     .border(1.dp, ext.cardBorder, RoundedCornerShape(7.dp))
                     .drawWithCache {
@@ -740,8 +773,8 @@ fun DeepSkyAndSpaceWeatherPanel(
             ) {
                 AutoResizedText(
                     text = tr("Coucher ", "Sunset ") + timeline.sunsetLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                    minFontSize = 7.5.sp,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    minFontSize = 10.sp,
                     color = ext.textSecondary,
                     maxLines = 1,
                     softWrap = false
@@ -755,8 +788,8 @@ fun DeepSkyAndSpaceWeatherPanel(
                     } else {
                         tr("Crépuscule persistant (> -18°)", "Persistent twilight (> -18°)")
                     },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Medium),
-                    minFontSize = 7.5.sp,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                    minFontSize = 10.sp,
                     color = ext.textPrimary,
                     maxLines = 1,
                     softWrap = false,
@@ -764,8 +797,8 @@ fun DeepSkyAndSpaceWeatherPanel(
                 )
                 AutoResizedText(
                     text = tr("Lever ", "Sunrise ") + timeline.sunriseLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                    minFontSize = 7.5.sp,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    minFontSize = 10.sp,
                     color = ext.textSecondary,
                     maxLines = 1,
                     softWrap = false
@@ -838,19 +871,32 @@ fun DeepSkyAndSpaceWeatherPanel(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Public,
-                        contentDescription = tr("Activité solaire NOAA", "NOAA solar activity"),
+                        contentDescription = term(
+                            "Activité solaire",
+                            "Solar activity",
+                            "Activité solaire NOAA",
+                            "NOAA solar activity"
+                        ),
                         tint = kpColor.readableOnSurface(ext.isDark),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
+                    val kpFormatted = String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)
                     Text(
                         text = if (spaceWeather.isLiveData) {
-                            tr(
-                                "Aurores & NOAA : Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} / 9",
-                                "Aurora & NOAA: Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} / 9"
+                            term(
+                                "Aurores : intensité $kpFormatted / 9",
+                                "Aurora: intensity $kpFormatted / 9",
+                                "Aurores & NOAA : Kp $kpFormatted / 9",
+                                "Aurora & NOAA: Kp $kpFormatted / 9"
                             )
                         } else {
-                            tr("Aurores & NOAA : Hors-ligne", "Aurora & NOAA: Offline")
+                            term(
+                                "Aurores : hors-ligne",
+                                "Aurora: offline",
+                                "Aurores & NOAA : Hors-ligne",
+                                "Aurora & NOAA: Offline"
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = FontWeight.Bold,
@@ -907,10 +953,18 @@ fun DeepSkyAndSpaceWeatherPanel(
             }
 
             val bortleClass = nightReport.bortle.bortleClass
-            val bortleNote = if (bortleClass in 1..9) " (Bortle $bortleClass)" else ""
+            val bortleLabel = term(
+                "ciel niveau $bortleClass/9",
+                "sky level $bortleClass/9",
+                "Bortle $bortleClass",
+                "Bortle $bortleClass"
+            )
+            val bortleNote = if (bortleClass in 1..9) " ($bortleLabel)" else ""
             val geomagLabel = spaceWeather.localizedGeomagStatus()
             val auroraText = when {
-                !spaceWeather.isLiveData -> tr(
+                !spaceWeather.isLiveData -> term(
+                    "Données d'aurores momentanément indisponibles (aucune valeur simulée). Reconnectez-vous pour l'indice en direct.",
+                    "Aurora data temporarily unavailable (no simulated values). Reconnect for live index.",
                     "Données NOAA SWPC momentanément inaccessibles (aucune valeur simulée). Reconnectez-vous pour l'indice Kp en direct.",
                     "NOAA SWPC data temporarily unreachable (no simulated values). Reconnect for live Kp index."
                 )
@@ -934,20 +988,27 @@ fun DeepSkyAndSpaceWeatherPanel(
                     }
                     val pStr = fmtKp(probableThreshold)
                     val phStr = fmtKp(photoThreshold ?: probableThreshold)
+                    val kpMaxStr = String.format(AppStrings.locale, "%.1f", spaceWeather.kpMax24h)
                     val thresholdDetail = if (photoThreshold != null && photoThreshold < probableThreshold) {
-                        tr(
+                        term(
+                            "À $latDisplay, il faut une intensité ≥ $pStr/9 à l'œil nu (ou ≥ $phStr/9 en photo au $horizonDir).",
+                            "At $latDisplay, intensity ≥ $pStr/9 is needed naked-eye (or ≥ $phStr/9 on camera toward $horizonDir).",
                             "À $latDisplay, il faut Kp ≥ $pStr à l'œil nu (ou Kp ≥ $phStr en photo au $horizonDir).",
                             "At $latDisplay, Kp ≥ $pStr is needed naked-eye (or Kp ≥ $phStr on camera toward $horizonDir)."
                         )
                     } else {
-                        tr(
+                        term(
+                            "À $latDisplay, il faut une intensité ≥ $pStr/9 vers l'horizon $horizonDir.",
+                            "At $latDisplay, intensity ≥ $pStr/9 is needed toward the $horizonDir horizon.",
                             "À $latDisplay, il faut Kp ≥ $pStr vers l'horizon $horizonDir.",
                             "At $latDisplay, Kp ≥ $pStr is needed toward the $horizonDir horizon."
                         )
                     }
-                    tr(
-                        "Activité géomagnétique : $geomagLabel (max 24h : Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail",
-                        "Geomagnetic activity: $geomagLabel (24h max: Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpMax24h)}) • $thresholdDetail"
+                    term(
+                        "Activité solaire : $geomagLabel (max 24h : $kpMaxStr/9) • $thresholdDetail",
+                        "Solar activity: $geomagLabel (24h max: $kpMaxStr/9) • $thresholdDetail",
+                        "Activité géomagnétique : $geomagLabel (max 24h : Kp $kpMaxStr) • $thresholdDetail",
+                        "Geomagnetic activity: $geomagLabel (24h max: Kp $kpMaxStr) • $thresholdDetail"
                     )
                 }
             }
@@ -1027,12 +1088,25 @@ fun DeepSkyAndSpaceWeatherPanel(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = tr("Étoiles filantes (Calendrier IMO)", "Meteor Showers (IMO Calendar)"),
+                        text = term(
+                            "Étoiles filantes",
+                            "Meteor Showers",
+                            "Étoiles filantes (Calendrier IMO)",
+                            "Meteor Showers (IMO Calendar)"
+                        ),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = ext.textSecondary
                     )
+                    val simpleRatePrefix = tr("env. ", "about ")
+                    val displayMeteorSummary = if (isExpert) {
+                        nightReport.meteorShowerSummary
+                    } else {
+                        nightReport.meteorShowerSummary.replace(ZHR_REGEX) { match ->
+                            "$simpleRatePrefix${match.groupValues[1]}"
+                        }
+                    }
                     Text(
-                        text = nightReport.meteorShowerSummary,
+                        text = displayMeteorSummary,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.5.sp,
@@ -1073,6 +1147,8 @@ private fun TimelineLegendDot(
     }
 }
 
+private val ZHR_REGEX = Regex("""ZHR\s*~?\s*([\d–-]+/h)""")
+
 /**
  * Official International Meteor Organization (IMO) annual visual meteor shower active date windows.
  * Never fabricates activity outside official IMO date bounds and explicitly states peak date & peak ZHR.
@@ -1083,7 +1159,10 @@ internal fun computeActiveMeteorShower(
     dayOverride: Int? = null,
     latitude: Double = 49.2372
 ): String {
-    val tz = try { TimeZone.getTimeZone(timezoneId) } catch (_: Exception) { TimeZone.getTimeZone("Europe/Paris") }
+    val tz = WeatherReportAssembler.resolveCityTimeZone(
+        CityLocation(id = "astro", name = "", latitude = latitude, longitude = 0.0),
+        timezoneId
+    )
     val cal = Calendar.getInstance(tz)
     val month = monthOverride ?: (cal.get(Calendar.MONTH) + 1) // 1..12
     val day = dayOverride ?: cal.get(Calendar.DAY_OF_MONTH)
