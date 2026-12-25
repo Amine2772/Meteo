@@ -3600,6 +3600,7 @@ class ExampleUnitTest {
       assertEquals("North", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(0.0))
       assertEquals("West", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(270.0))
       val byVersion = fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory.associateBy { it.version }
+      assertTrue(byVersion["4.6.0"]?.localizedTitle()?.contains("Ergonomics & Modularity v4.6") == true)
       assertTrue(byVersion["4.5.2"]?.localizedTitle()?.contains("Audit v4.5.2") == true)
       assertTrue(byVersion["4.5.1"]?.localizedTitle()?.contains("Full Audit v4.5.1") == true)
       assertTrue(byVersion["4.5.0"]?.localizedTitle()?.contains("Simple & Expert Mode v4.5") == true)
@@ -3608,10 +3609,10 @@ class ExampleUnitTest {
       assertTrue(byVersion["4.3.0"]?.localizedTitle()?.contains("Craft v4.3") == true)
       assertTrue(byVersion["4.2.0"]?.localizedTitle()?.contains("Modular Architecture v4.2") == true)
       assertTrue(byVersion["4.1.0"]?.localizedTitle()?.contains("Audio DSP Pro v4.1") == true)
-      assertTrue(byVersion["4.0.2"]?.localizedTitle()?.contains("Clothing") == true)
-      assertTrue(byVersion["4.0.1"]?.localizedTitle()?.contains("Liquid Glass") == true)
-      assertTrue(byVersion["4.0.0"]?.localizedTitle()?.contains("Full Audit") == true || byVersion["3.12.1"]?.localizedTitle()?.contains("Full Audit") == true)
-      assertTrue(fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory.any { it.localizedTitle().contains("Deep") })
+      assertTrue(byVersion["4.0.3"]?.localizedTitle()?.contains("Clothing") == true)
+      assertTrue(byVersion["4.0.2"]?.localizedTitle()?.contains("Liquid Glass") == true)
+      assertTrue(byVersion["4.0.1"]?.localizedTitle()?.contains("Full Audit") == true)
+      assertTrue(byVersion["4.0.0"]?.localizedTitle()?.contains("Deep") == true)
 
       // 5. NightSkyAstronomyEngine
       assertEquals("North", fr.meteomeru.app.ui.components.NightSkyAstronomyEngine.azimuthToFrenchCompass(0.0))
