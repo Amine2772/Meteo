@@ -5,6 +5,11 @@ Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque ses
 ## État courant
 - **Dernière release publiée :** `v4.7.0` (Build `52`) — audit 360° complet (sécurité/vie privée GPS, fiabilité hors-ligne Room, Audio DSP & cycle de vie FGS, Android 14+ Tile, 120 Hz LTPO & accessibilité TalkBack/fontScale ≥ 1,3×, précision astronomie/climat/jardinage, mode Simple intégral FR/EN, 0 warning Kotlin, 0 erreur Lint).
 
+## Terminé (Vague d'ingénierie post-v4.7.0 — Build 52)
+- [x] **Room hors-ligne vigilance, `exportSchema = true` & alertes réactives (`room-alerts`)** : Room v3 (`MIGRATION_2_3`, schéma versionné `app/schemas/fr.meteomeru.app.data.local.AppDatabase/3.json`), persistance de la vigilance officielle Météo-France en cache Room non-GPS restaurée hors-ligne uniquement dans la fenêtre 30 min (`OFFLINE_CACHE_MAX_AGE_MS`), champs physiques structurés + `localizedMetricBadge(units)`/`localizedDescription(units)` consommés par `AlertBannerCard` pour bascule métrique ↔ impérial instantanée, et suite `RoomVigilanceAndHttpOrchestrationUnitTest` avec serveur HTTP JDK 21 réel (302, payload surdimensionné/chunked, gzip-bomb, fallback Room HTTP 500/`IOException`).
+- [x] **Migration `Modifier.composed` → `Modifier.Node` & suite `@Preview` étendue (`modifier-previews`)** : `LiquidGlassAgslEffect.kt` (`LayoutModifierNode`) et `CardWeatherPhysics.kt` (`DrawModifierNode` + `CompositionLocalConsumerModifierNode`) migrés sans aucune occurrence de `Modifier.composed`, 12 nouvelles `@Preview` debug ajoutées dans `WeatherCorePreviews.kt` (16 au total, couvrant cartes avancées et dialogues en Clair/Sombre, Simple/Expert, 360/600 dp, police 1,35×), et suite `ModifierNodesAndPreviewsUnitTest`.
+- [x] **Modularisation cartes/moteurs, `androidTest` & fix cache SDK CI (`modular-cards`, `modular-large-ci`)** : extractions de `CitySearchEngine.kt` (`CityFavoritesDialog` 1 232 → 945 L), `DeepSkyAndSpaceWeatherPanel.kt` (`ClimateArchiveCard` 1 293 → 596 L), `RainRadarTileController.kt` (`RainRadarCard` 1 400 → 1 080 L & `RainRadarFullscreenDialog` 1 121 → 808 L, `noStore` obligatoire), `PollenHealthAnalyzer.kt` (`PollenAllergyCard` 1 501 → 931 L), `NightSkyWindowScorer.kt` (`NightSkyAstronomyEngine` 1 505 → 1 032 L) et `WeatherCurvesMath.kt` (`WeatherCurvesCard` 1 306 → 1 179 L) ; ajout des tests Compose instrumentés `WeatherCoreComposeInstrumentedTest.kt` ; correction des permissions `${SDK_ROOT}/platforms` + cache clé `v2` dans `.github/workflows/android-ci.yml` et `.github/workflows/release-apk.yml`.
+
 ## Terminé (Audit 360° v4.7.0 — Build 52)
 - [x] **Données, Réseau & Sécurité (`data-sec`)** : fallback Room hors-ligne dans un contexte non annulé, alignement `expectedSource` (cache cycle + Room), TTL `lastSuccessfulReportsByCityId`, GPS approximatif Android 12+ (`≤ 10 km`), classification GPS frontalière sécurisée, `noStore` complet sur tuiles radar / VIIRS / vigilance GPS (redirections cross-origin désactivées), CAP stale → `Failure`, unités impériales dans les alertes physiques, allowlist APK stricte `github.com/Amine2772/Meteo/releases/download/*.apk`, compteurs ERA5 pluie/soleil indépendants, VIIRS 404 isolé par `(année, tuile)`, `updateDashboardModules` cold-start atomique, purge `shared_weather`, `app/lint.xml` valide.
 - [x] **Audio DSP, Cycle de vie & Workers (`audio-lifecycle`)** : `MeteoQuickSettingsTileService` API 34+ (`PendingIntent`), survie de la lecture audio en arrière-plan (`MainActivity`/`MeteoApplication`/pause notification/focus transitoire), `engineGeneration` `AtomicLong`, `serviceStarted` synchronisé via `onDestroy`, IPC hors Main Thread, DSP `fadeOutGain` sans data race, sous-titres FR génériques, `WeatherAlertWorker` retry sur cache + purge Room + fuseau horaire ville, `WeatherNotificationScheduler` sérialisé via `Mutex`, `WeatherViewModel` annulation des jobs au changement de langue & synchro widget sur suppression favori.
@@ -29,12 +34,9 @@ Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque ses
 ## Backlog priorisé
 
 ### Technique / Modularité
-- [ ] Découper progressivement les plus gros fichiers UI restants (>1 000 L) :
-  - `ui/components/NightSkyAstronomyEngine.kt` (1 419 L)
-  - `ui/components/RainRadarCard.kt` (~1 360 L)
-  - `ui/components/PollenAllergyCard.kt` (1 357 L)
-  - `ui/components/WeatherCurvesCard.kt` (1 211 L)
-  - `ui/screens/WeatherViewModel.kt` (1 274 L) & `ui/screens/WeatherScreen.kt` (1 222 L)
+- [ ] Découper progressivement les derniers fichiers > 1 000 L si de nouvelles fonctionnalités les enrichissent :
+  - `ui/screens/WeatherViewModel.kt` (1 282 L) & `ui/screens/WeatherScreen.kt` (1 239 L)
+  - `ui/components/WeatherCurvesCard.kt` (1 179 L), `ui/components/RainRadarCard.kt` (1 080 L), `ui/components/NightSkyAstronomyEngine.kt` (1 032 L)
 - [ ] Ajouter un test dédié pour les nouvelles options du script `bump-version.ps1` ou un check CI de stabilité Compose si besoin.
 
 ### Publication Google Play
@@ -46,6 +48,5 @@ Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque ses
 
 ## Décisions & repères
 - **Java local** : toujours pointer `JAVA_HOME` sur `C:\Program Files\Java\jdk-21.0.11` (le shim Oracle `javapath\java.exe` peut se bloquer dans la sandbox).
-- **Point connu Windows Robolectric** : `SecurityAndAuditV42UnitTest.weatherShareHelper_sanitizesPathTraversalCityIdAndHandlesHostileStrings` retourne `false` sur Windows (à investiguer côté `FileProvider` / séparateur `\` vs `/` — passe sur Linux CI).
 - **CI GitHub Actions** : reste l'autorité finale pour `testDebugUnitTest`, `lintVitalRelease`, R8 `assembleRelease` et signature `apksigner` des releases.
 - **Release process** : voir `.agents/skills/meteo-meru-release/SKILL.md` et `scripts/bump-version.ps1`.
