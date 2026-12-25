@@ -448,7 +448,7 @@ private fun TimeTravelLiquidScrubber(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(36.dp)
                 .onSizeChanged { trackSize = it }
                 .liquidGlassOpticalLens(
                     lensRect = {
@@ -947,7 +947,7 @@ private fun HourlyDetailStrip(
             Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onClose)
                     .testTag("hourly_detail_close_button"),

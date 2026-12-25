@@ -57,6 +57,7 @@ internal fun WeatherCityPage(
     isWideLayout: Boolean,
     horizontalContentPadding: Dp,
     horizontalSafeInsets: WindowInsets,
+    topContentPadding: Dp = 4.dp,
     selectedSource: WeatherSource,
     effects3DEnabled: Boolean,
     isFirstFrameSettled: Boolean,
@@ -76,6 +77,7 @@ internal fun WeatherCityPage(
     activePageScrollToTopRef: Array<() -> Unit>,
     activePageSectionPosReader: MutableState<(() -> Float?)?>,
     onActiveSectionChanged: (Int, Boolean) -> Unit,
+    onCityBarVisibilityChanged: (Boolean) -> Unit = {},
     onRequestLocationPermission: () -> Unit,
     onSelectTimeTravelIndex: (Int?) -> Unit,
     onRequestCompare: () -> Unit,
@@ -150,14 +152,20 @@ internal fun WeatherCityPage(
                 sectionLayout.resolveSectionForItem(listState.firstVisibleItemIndex)
             }
             val heroVis = pageReport == null || listState.firstVisibleItemIndex <= baseOffset
-            Triple(isCurrent, sec, heroVis)
+            val cityBarVis = pageReport == null || (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 36)
+            listOf(isCurrent, sec, heroVis, cityBarVis)
         }
             .distinctUntilChanged()
-            .collect { (isCurrent, sec, heroVis) ->
+            .collect { state ->
+                val isCurrent = state[0] as Boolean
+                val sec = state[1] as Int
+                val heroVis = state[2] as Boolean
+                val cityBarVis = state[3] as Boolean
                 pageSectionIdx = sec
                 isPageHeroVisible = heroVis
                 if (isCurrent) {
                     onActiveSectionChanged(sec, heroVis)
+                    onCityBarVisibilityChanged(cityBarVis)
                 }
             }
     }
@@ -268,7 +276,7 @@ internal fun WeatherCityPage(
         contentPadding = PaddingValues(
             start = horizontalContentPadding,
             end = horizontalContentPadding,
-            top = 4.dp,
+            top = topContentPadding,
             bottom = navBarBottomPadding + 28.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)

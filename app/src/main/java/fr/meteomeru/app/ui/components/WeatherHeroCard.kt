@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -331,7 +330,6 @@ fun WeatherHeroCard(
                     if (timeTravelLabel != null && onExitTimeTravel != null) {
                         Box(
                             modifier = Modifier
-                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -763,7 +761,6 @@ fun WeatherHeroCard(
 
                     Row(
                         modifier = Modifier
-                            .heightIn(min = if (onRefresh != null) 48.dp else 0.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .then(
                                 if (onRefresh != null) {

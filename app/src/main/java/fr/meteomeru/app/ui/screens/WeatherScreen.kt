@@ -10,13 +10,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -84,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -288,6 +288,7 @@ fun WeatherScreen(
 
     var activePageSectionIndex by remember { mutableIntStateOf(0) }
     var activePageHeroVisible by remember { mutableStateOf(true) }
+    var activePageAtTopForCityBar by remember { mutableStateOf(true) }
     val activePageSectionPosReader = remember { mutableStateOf<(() -> Float?)?>(null) }
     var isNestedGestureActive by remember { mutableStateOf(false) }
     // Plain non-state refs so switching cities never triggers extra root WeatherScreen recompositions!
@@ -995,61 +996,21 @@ fun WeatherScreen(
                     .only(WindowInsetsSides.Horizontal)
                     .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
 
-                Column(
+                Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .widthIn(max = 1040.dp)
                         .fillMaxSize()
                 ) {
-                    // Single shared CityTabBar pinned once above HorizontalPager;
-                    // smoothly collapses while scrolled down (with hysteresis) and reappears on hero or pager swipe.
-                    val rawShowCityTabBar = activePageHeroVisible || pagerState.isScrollInProgress
-                    var showCityTabBar by remember { mutableStateOf(true) }
-                    LaunchedEffect(rawShowCityTabBar) {
-                        if (rawShowCityTabBar) {
-                            showCityTabBar = true
-                        } else {
-                            delay(140L)
-                            showCityTabBar = false
-                        }
-                    }
-                    AnimatedVisibility(
-                        visible = showCityTabBar,
-                        enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(180)) + fadeIn(tween(180)),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(160)) + fadeOut(tween(160))
-                    ) {
-                        CityTabBar(
-                            cities = cities,
-                            selectedCityIndex = visualTabIndex,
-                            onSelectCity = onSelectCityAction,
-                            onOpenCityManager = onOpenCityManagerCallback,
-                            cityReports = cityReports,
-                            isCompact = false,
-                            enableTestTags = true,
-                            livePageOffsetProvider = {
-                                pagerState.currentPage + pagerState.currentPageOffsetFraction
-                            },
-                            modifier = Modifier
-                                .windowInsetsPadding(horizontalSafeInsets)
-                                .padding(
-                                    start = horizontalContentPadding,
-                                    end = horizontalContentPadding,
-                                    top = 8.dp,
-                                    bottom = 4.dp
-                                )
-                        )
-                    }
-
-                    // Single persistent PullToRefreshBox OUTSIDE HorizontalPager:
-                    // - Created once for the entire screen lifetime (never torn down/rebuilt on city switches)
-                    // - Eliminates Material 3 NestedScrollModifierNode churn during HorizontalPager swipes
+                    // Single persistent PullToRefreshBox OUTSIDE HorizontalPager at a CONSTANT height:
+                    // - CityTabBar floats above via GPU graphicsLayer (never resizes LazyColumn viewport,
+                    //   so hiding/showing CityTabBar can mathematically never cause a scroll bounce loop).
                     PullToRefreshBox(
                         state = pullToRefreshState,
                         isRefreshing = isRefreshing,
                         onRefresh = onRefreshCallback,
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .testTag("weather_pull_to_refresh")
                     ) {
                         HorizontalPager(
@@ -1094,6 +1055,11 @@ fun WeatherScreen(
                                     if (activePageHeroVisible != heroVis) activePageHeroVisible = heroVis
                                 }
                             }
+                            val onCityBarVisibilityChangedCallback = remember {
+                                { visible: Boolean ->
+                                    if (activePageAtTopForCityBar != visible) activePageAtTopForCityBar = visible
+                                }
+                            }
                             val onRequestLocationPermissionCallback = remember(locationPermissionLauncher) {
                                 {
                                     locationPermissionLauncher.launch(
@@ -1117,6 +1083,7 @@ fun WeatherScreen(
                                 isWideLayout = isWideLayout,
                                 horizontalContentPadding = horizontalContentPadding,
                                 horizontalSafeInsets = horizontalSafeInsets,
+                                topContentPadding = 52.dp,
                                 selectedSource = selectedSource,
                                 effects3DEnabled = effects3DEnabled,
                                 isFirstFrameSettled = isFirstFrameSettled,
@@ -1136,6 +1103,7 @@ fun WeatherScreen(
                                 activePageScrollToTopRef = activePageScrollToTopRef,
                                 activePageSectionPosReader = activePageSectionPosReader,
                                 onActiveSectionChanged = onActiveSectionChangedCallback,
+                                onCityBarVisibilityChanged = onCityBarVisibilityChangedCallback,
                                 onRequestLocationPermission = onRequestLocationPermissionCallback,
                                 onSelectTimeTravelIndex = onSelectTimeTravelCallback,
                                 onRequestCompare = onPageRequestCompare,
@@ -1147,6 +1115,41 @@ fun WeatherScreen(
                                 onNestedGestureActiveChange = onNestedGestureActiveChangeCallback
                             )
                         }
+                    }
+
+                    // Floating CityTabBar overlay animated strictly on GPU via graphicsLayer
+                    val showCityTabBar = activePageAtTopForCityBar || pagerState.isScrollInProgress
+                    val cityBarProgress by animateFloatAsState(
+                        targetValue = if (showCityTabBar) 1f else 0f,
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        label = "cityTabBarSlide"
+                    )
+                    if (showCityTabBar || cityBarProgress > 0.01f) {
+                        CityTabBar(
+                            cities = cities,
+                            selectedCityIndex = visualTabIndex,
+                            onSelectCity = onSelectCityAction,
+                            onOpenCityManager = onOpenCityManagerCallback,
+                            cityReports = cityReports,
+                            isCompact = false,
+                            enableTestTags = true,
+                            livePageOffsetProvider = {
+                                pagerState.currentPage + pagerState.currentPageOffsetFraction
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .windowInsetsPadding(horizontalSafeInsets)
+                                .padding(
+                                    start = horizontalContentPadding,
+                                    end = horizontalContentPadding,
+                                    top = 8.dp,
+                                    bottom = 4.dp
+                                )
+                                .graphicsLayer {
+                                    translationY = -size.height * (1f - cityBarProgress)
+                                    alpha = cityBarProgress
+                                }
+                        )
                     }
                 }
 

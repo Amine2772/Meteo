@@ -105,7 +105,6 @@ fun ModelSelectorBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(dockBg)
                     .border(1.dp, dockBorder, RoundedCornerShape(16.dp))
@@ -276,8 +275,8 @@ fun ModelSelectorBar(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .widthIn(min = 48.dp)
+                        .heightIn(min = 36.dp)
+                        .widthIn(min = 36.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             if (showComparisonDrawer) ext.accentCyan.copy(alpha = 0.22f)
@@ -324,7 +323,7 @@ fun ModelSelectorBar(
                 IconButton(
                     onClick = { showExplanationDialog = true },
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(36.dp)
                         .testTag("model_info_button")
                 ) {
                     Box(
@@ -359,7 +358,7 @@ fun ModelSelectorBar(
             innerCornerRadius = 12.dp,
             trackPadding = 4.dp,
             itemSpacing = 5.dp,
-            itemMinHeight = 48.dp,
+            itemMinHeight = 40.dp,
             accentColor = ext.accentCyan,
             drawIdleSlotBorders = true,
             onInteractionChange = onInteractionChange,

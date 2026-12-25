@@ -656,8 +656,6 @@ fun WelcomeOnboardingDialog(
                                     color = ext.accentCyan.copy(alpha = 0.16f),
                                     border = BorderStroke(1.dp, ext.accentCyan.copy(alpha = 0.55f)),
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .widthIn(min = 48.dp)
                                         .clickable {
                                             if (selectedCities.size > 1) toggleCity(city)
                                         }
@@ -722,8 +720,6 @@ fun WelcomeOnboardingDialog(
                                         if (alreadyAdded) ext.accentCyan.copy(alpha = 0.5f) else ext.subtleBorder
                                     ),
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .widthIn(min = 48.dp)
                                         .clickable { toggleCity(preset) }
                                 ) {
                                     Row(

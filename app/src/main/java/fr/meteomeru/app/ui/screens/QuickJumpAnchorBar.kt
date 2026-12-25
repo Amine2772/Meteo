@@ -457,7 +457,7 @@ internal fun QuickJumpAnchorBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = if (isLargeFont) 48.dp else 42.dp)
                     .clip(RoundedCornerShape(50))
                     .semantics {
                         role = androidx.compose.ui.semantics.Role.Tab

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -296,7 +295,6 @@ fun WeatherCurvesCard(
                 // Repère Température
                 Row(
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
                             PremiumHaptics.tick(view)
@@ -328,7 +326,6 @@ fun WeatherCurvesCard(
                 // Repère Humidité (Turquoise distinct)
                 Row(
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
                             PremiumHaptics.tick(view)
@@ -360,7 +357,6 @@ fun WeatherCurvesCard(
                 // Repère Pluie (Histogramme bleu azur)
                 Row(
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(7.dp))
                         .clickable {
                             PremiumHaptics.tick(view)
@@ -514,7 +510,7 @@ fun WeatherCurvesCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .clickable { selectedIndex = null }
                                     .testTag("curves_scrub_reset_button"),

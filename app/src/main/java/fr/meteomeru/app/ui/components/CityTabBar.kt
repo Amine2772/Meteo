@@ -138,14 +138,14 @@ fun CityTabBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp),
+                .heightIn(min = if (isCompact) 36.dp else 40.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             LazyRow(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = if (isCompact) 36.dp else 40.dp)
                     .selectableGroup()
                     .clip(RoundedCornerShape(12.dp)),
                 contentPadding = PaddingValues(horizontal = 2.dp),

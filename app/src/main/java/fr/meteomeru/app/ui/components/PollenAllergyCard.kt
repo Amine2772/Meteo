@@ -200,7 +200,6 @@ fun PollenAllergyCard(
                     shape = RoundedCornerShape(10.dp),
                     color = ext.pillBackground,
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
                         .testTag("pollen_details_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -323,7 +322,6 @@ fun PollenAllergyCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(ext.pillBackground)
                                 .semantics {
