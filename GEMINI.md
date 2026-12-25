@@ -1,5 +1,7 @@
 # Météo Méru — Règles du projet
 
+> **Repères rapides (à lire en début de session)** : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (carte des packages et points d'entrée), [docs/WORKPLAN.md](docs/WORKPLAN.md) (plan de travail vivant), [.agents/skills/meteo-meru-dev/SKILL.md](.agents/skills/meteo-meru-dev/SKILL.md) (recettes de dev) et [.agents/skills/meteo-meru-release/SKILL.md](.agents/skills/meteo-meru-release/SKILL.md) (procédure de release).
+
 ## 1. Sécurité & Secrets
 - Ne jamais commiter, modifier, afficher ni exposer `my-upload-key.jks` ou tout secret/mot de passe de signature.
 - Ne jamais désactiver les protections réseau ou XML (`usesCleartextTraffic="false"`, `FEATURE_PROCESS_DOCDECL = false`, allowlists HTTPS strictes).
@@ -26,4 +28,6 @@
 
 ## 5. Environnement Windows & CI
 - Shell hôte : **Windows PowerShell 5.1** (enchaîner avec `;` et vérifier `$LASTEXITCODE` ; ne jamais utiliser `&&`, `||` ni des utilitaires POSIX).
-- Tant que `gradlew.bat` et le Android SDK local ne sont pas installés, toute compilation, exécution de tests (`testDebugUnitTest`), Lint (`lintVitalRelease`), build R8 (`assembleRelease`) et vérification `apksigner` **doivent** être validées via **GitHub Actions CI** avant de conclure.
+- **Java local** : pointer `JAVA_HOME` sur `C:\Program Files\Java\jdk-21.0.11` (le shim Oracle `javapath\java.exe` peut se bloquer dans la sandbox).
+- **Vérification locale (sans téléphone requis)** : utiliser `powershell -ExecutionPolicy Bypass -File scripts/preflight.ps1` (contrôle statique < 1 s) puis `scripts/preflight.ps1 -Test` (ou `.\gradlew.bat testDebugUnitTest --tests "..." --no-daemon`) avant de pousser.
+- **Autorité finale CI** : GitHub Actions (`Android CI`) reste la validation finale pour `testDebugUnitTest`, `lintVitalRelease`, build R8 `assembleRelease` et signature `apksigner` des releases.

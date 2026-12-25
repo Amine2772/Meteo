@@ -6,18 +6,23 @@ Merci de votre intérêt pour **Météo Méru** ! Que ce soit pour signaler un b
 
 ## Prérequis & environnement local
 
-- **JDK :** 17 ou supérieur
-- **Android SDK :** API 36 (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 24`)
-- **IDE recommandé :** Android Studio récent (Kotlin 2.2.10, Jetpack Compose Material 3)
+- **JDK :** 21
+- **Android SDK :** API 37.1 (`compileSdk = 37.1`, `targetSdk = 36`, `minSdk = 24`)
+- **Stack :** Kotlin 2.5.0, AGP 9.5.3, Gradle 9.9.4, Jetpack Compose Material 3
 
 ### Commandes utiles
 
 ```bash
-# Compiler l'APK de débogage
+# Linux / macOS
 ./gradlew assembleDebug
-
-# Lancer la suite de tests unitaires & Robolectric
 ./gradlew testDebugUnitTest
+```
+
+```powershell
+# Windows (PowerShell 5.1)
+powershell -ExecutionPolicy Bypass -File scripts/preflight.ps1
+powershell -ExecutionPolicy Bypass -File scripts/preflight.ps1 -Test
+.\gradlew.bat assembleDebug
 ```
 
 ---

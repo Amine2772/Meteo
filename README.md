@@ -23,6 +23,8 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 
 ## Fonctionnalités principales
 
+- **Nouveautés v4.6.0 (Ergonomie & Modularité)** : **barre haute épurée** (3 icônes : Son, Partage, Réglages + nom complet de la ville et chevron d'accès rapide), **barre des villes repliable au défilement** avec retour en haut au clic sur l'onglet actif, **mode Simple encore plus léger** (sélecteur de modèles & Archives ERA5 repliés par défaut), **choix Simple / Expert dès l'onboarding**, **presets « Essentiel » / « Complet »** dans les Réglages et découpage modulaire (`WeatherScreen`, `WeatherTopBar`, `WeatherViewModel`).
+- **Nouveautés v4.5.0 (Mode Simple & Expert)** : **langage météo clair par défaut** (FR/EN) pour tous (« Buée & Givre », « Brouillard & froid de vallée », « Aération & confort maison », « Normales de saison »), bascule instantanée vers le **mode Expert** (termes météorologiques techniques) et adaptation de l'export PNG partagé (`WeatherShareHelper`).
 - **Nouveautés v4.4.0 (Craft & Engine)** : **verre optique AGSL intégral & flou backdrop réel**, **morphing spatial fluide**, **haptique native haute précision** (permission automatique `VIBRATE`), **cache `ThreadLocal` `DateFormatCache`** zéro-allocation, **préchauffage IO** (`Room` + `OkHttp/Moshi`), **optimisation R8 avancée** (`android.r8.optimizedResourceShrinking=true`, `-repackageclasses 'o'`, `-allowaccessmodification`) et règles de stabilité Compose étendues.
 - **Nouveautés v4.3.0 (Craft)** : **verre optique AGSL** (lentille Liquid Glass à réfraction convexe, dispersion chromatique RGB et éclat Fresnel directionnel sur Android 13+), **physique météo des cartes** (éclaboussures de pluie animées `RAIN_SPLASH`, givre cristallin `FROST_RIM`, neige `SNOW_CAP` synchronisés avec le Voyage dans le Temps), **radar fluide** (crossfade advecté par le vent réel `1×`/`2×` + légende d'intensité bilingue) et **APK allégé** (polices variables Google Fonts & suppression des PNG `mipmap-xxxhdpi` redondants, ~440,5 Ko économisés).
 - **Design Liquid Glass (iOS 26), Ergonomie native & Layout adaptatif** : sélecteurs tactiles glissables à effet verre liquide (`LiquidGlassSelector`), physique ressorts (`IosMotion`), **`SplashScreen` zéro-flash**, navigation Retour intelligente (`BackHandler` : `Time-Travel → Synthèse → quitter`), mise en page adaptative **2 colonnes (`≥ 600 dp`)**, support police XL (`fontScale ≥ 1.3f`) + TalkBack et **100 % bilingue Français / Anglais**.
@@ -96,11 +98,20 @@ Meteo/
 Prérequis : **JDK 21** et **Android SDK (API 37.1)**.
 
 ```bash
-# Compiler l'APK de débogage
+# Linux / macOS
 ./gradlew assembleDebug
-
-# Lancer la suite de tests unitaires & Robolectric
 ./gradlew testDebugUnitTest
+```
+
+```powershell
+# Windows (PowerShell 5.1) — contrôle statique rapide
+powershell -ExecutionPolicy Bypass -File scripts/preflight.ps1
+
+# Contrôle statique + suite complète de tests unitaires & Robolectric
+powershell -ExecutionPolicy Bypass -File scripts/preflight.ps1 -Test
+
+# Compilation de l'APK de débogage
+.\gradlew.bat assembleDebug
 ```
 
 ---

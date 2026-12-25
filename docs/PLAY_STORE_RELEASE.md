@@ -1,6 +1,6 @@
 # Guide de Publication Google Play — Météo Méru
 
-Ce document regroupe les éléments prêts à copier/utiliser pour publier **Météo Méru** (`v3.6.0`, `versionCode = 29`) sur la Google Play Console.
+Ce document regroupe les éléments prêts à copier/utiliser pour publier **Météo Méru** (`v4.6.0`, `versionCode = 51`) sur la Google Play Console.
 
 ---
 

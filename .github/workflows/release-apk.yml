@@ -32,6 +32,18 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
+      - name: Resolve Android SDK platform path
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_PLATFORM_371_DIR=${SDK_ROOT}/platforms/android-37.1" >> "$GITHUB_ENV"
+
+      - name: Cache Android SDK platform 37.1
+        id: cache-sdk-platform
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.ANDROID_PLATFORM_371_DIR }}
+          key: android-platform-37.1-${{ runner.os }}-v1
+
       - name: Ensure Android SDK platform 37.1 & licenses
         run: |
           set -e
@@ -41,7 +53,11 @@ jobs:
             SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1)"
           fi
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.1"
+          if [ ! -d "$ANDROID_PLATFORM_371_DIR" ]; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.1"
+          else
+            echo "Android SDK platform 37.1 restored from cache."
+          fi
 
       - name: Resolve & validate release tag
         id: resolve_tag

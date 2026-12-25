@@ -22,7 +22,7 @@ Pour une nouvelle version `vX.Y.Z` et un `buildNumber` séquentiel `N` (toujours
    powershell -ExecutionPolicy Bypass -File scripts/bump-version.ps1 -Version "X.Y.Z" -Build N -CheckOnly
    ```
    (Met à jour `app/build.gradle.kts`, `.github/workflows/release-apk.yml`, `README.md`, `SECURITY.md`, `PRIVACY_POLICY.md`, `privacy-policy.html` et vérifie `AppVersionInfo.kt`.)
-3. Les tests d'historique (`ExampleUnitTest`, `ApiContractParserUnitTest`, `V43`–`V45`) sont résilients aux nouveaux builds et n'ont plus besoin de retouche d'index manuelle.
+3. Les tests d'historique (`WeatherCoreAndFormattersUnitTest`, `RepositoryCacheAndViewModelUnitTest`, `ApiContractParserUnitTest`, `V43`–`V45`) sont résilients aux nouveaux builds et n'ont plus besoin de retouche d'index manuelle.
 
 ## Étape 2 — Contrôles rapides pré-push
 Avant `git push`, vérifier par recherche :
