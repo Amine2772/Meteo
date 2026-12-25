@@ -37,7 +37,7 @@ import java.util.TimeZone
  * - Météo-France / MeteoAlarm Vigilance CAP Atom XML (Alert, Update, Cancel, Error, malformed/empty, FR polish)
  * - Open-Meteo / ECMWF / AirQuality Moshi contracts & NOAA Kp / solar wind parsers (null/NaN/out-of-bounds)
  * - EUMETSAT / NASA GIBS geographic coverage, timelines, and URL construction
- * - AppVersionInfo (4.2.0 Build 44, strictly descending build numbers, EN translations present)
+ * - AppVersionInfo (4.3.0 Build 45, strictly descending build numbers, EN translations present)
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -425,28 +425,28 @@ class ApiContractParserUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // 4. AppVersionInfo (v4.2.0 / Build 44)
+    // 4. AppVersionInfo (v4.3.0 / Build 45)
     // -------------------------------------------------------------------------
 
     @Test
-    fun appVersionInfo_v420Build44IsSequentialAndLocalizedInEnglish() {
-        assertEquals("4.2.0", AppVersionInfo.currentVersionName)
-        assertEquals(44, AppVersionInfo.currentVersionCode)
+    fun appVersionInfo_v430Build45IsSequentialAndLocalizedInEnglish() {
+        assertEquals("4.3.0", AppVersionInfo.currentVersionName)
+        assertEquals(45, AppVersionInfo.currentVersionCode)
         assertEquals(BuildConfig.VERSION_NAME, AppVersionInfo.currentVersionName)
         assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
 
         val releases = AppVersionInfo.releaseHistory
-        assertEquals(44, releases.size)
-        assertEquals("4.2.0", releases.first().version)
-        assertEquals(44, releases.first().buildNumber)
+        assertEquals(45, releases.size)
+        assertEquals("4.3.0", releases.first().version)
+        assertEquals(45, releases.first().buildNumber)
 
-        // Strictly descending build sequence 44..1
+        // Strictly descending build sequence 45..1
         releases.forEachIndexed { idx, release ->
-            assertEquals(44 - idx, release.buildNumber)
+            assertEquals(45 - idx, release.buildNumber)
             assertTrue("Release ${release.version} must have FR changes", release.changes.isNotEmpty())
         }
 
-        // English translations must be present for v4.2.0 (Build 44)
+        // English translations must be present for v4.3.0 (Build 45)
         val latest = releases.first()
         assertFalse(latest.releaseDateEn.isNullOrBlank())
         assertFalse(latest.titleEn.isNullOrBlank())

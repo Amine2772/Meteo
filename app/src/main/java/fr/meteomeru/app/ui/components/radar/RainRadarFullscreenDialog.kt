@@ -165,12 +165,12 @@ internal fun FullscreenRainRadarDialog(
     val radarCrossfade = rememberRadarCrossfade(
         targetKey = if (wantsRadar) activeFrame?.path else null,
         enabled = areAnimationsAllowed,
-        durationMs = 260
+        durationMs = if (isFastPlayback) 300 else 600
     )
     val satCrossfade = rememberRadarCrossfade(
         targetKey = if (wantsSatellite && fsIsEumetsat) activeSatFrame?.isoUtc else null,
         enabled = areAnimationsAllowed,
-        durationMs = 360
+        durationMs = if (isFastPlayback) 460 else 860
     )
     val overlayPaints = rememberRadarOverlayPaints()
     val windUnit = LocalWeatherUnits.current.windSpeed
@@ -656,6 +656,7 @@ internal fun FullscreenRainRadarDialog(
                         }
 
                         // 2. Satellite IR clouds (underneath radar in HYBRID mode)
+                        val isFlowActive = isPlaying && areAnimationsAllowed
                         if (wantsSatellite) {
                             val satAlpha = when {
                                 selectedLayer == RadarMapLayer.HYBRID && fsIsEumetsat -> 0.56f
@@ -663,6 +664,16 @@ internal fun FullscreenRainRadarDialog(
                                 fsIsEumetsat -> 0.72f
                                 else -> 0.85f
                             }
+                            val satAdvection = if (isFlowActive && fsIsEumetsat) {
+                                RadarWindAdvectionMath.computeFrameAdvectionPx(
+                                    windSpeedKmh = windSpeedKmh,
+                                    windDirectionDeg = windDirectionDeg,
+                                    frameDeltaMinutes = 30.0,
+                                    latitudeDeg = viewCenterLatLon.first,
+                                    zoom = fsZoom,
+                                    tilePx = tilePx
+                                )
+                            } else Offset.Zero
                             drawCrossfadedSatelliteLayer(
                                 specs = fsTileSpecs,
                                 tiles = fsTiles,
@@ -675,12 +686,24 @@ internal fun FullscreenRainRadarDialog(
                                 tileIntSize = tileIntSize,
                                 mapZoom = fsZoom,
                                 targetAlpha = satAlpha,
-                                crossfadeProgress = if (fsIsEumetsat) satCrossfade.progress.value else 1f
+                                crossfadeProgress = if (fsIsEumetsat) satCrossfade.progress.value else 1f,
+                                advectDxPx = satAdvection.x,
+                                advectDyPx = satAdvection.y
                             )
                         }
 
                         // 3. RainViewer precipitation nuclei (ON TOP of clouds in HYBRID mode)
                         if (wantsRadar && timeline != null && activeFrame != null) {
+                            val radarAdvection = if (isFlowActive) {
+                                RadarWindAdvectionMath.computeFrameAdvectionPx(
+                                    windSpeedKmh = windSpeedKmh,
+                                    windDirectionDeg = windDirectionDeg,
+                                    frameDeltaMinutes = 10.0,
+                                    latitudeDeg = viewCenterLatLon.first,
+                                    zoom = fsZoom,
+                                    tilePx = tilePx
+                                )
+                            } else Offset.Zero
                             drawCrossfadedRadarLayer(
                                 specs = fsTileSpecs,
                                 tiles = fsTiles,
@@ -693,7 +716,9 @@ internal fun FullscreenRainRadarDialog(
                                 tileIntSize = tileIntSize,
                                 mapZoom = fsZoom,
                                 targetAlpha = if (selectedLayer == RadarMapLayer.HYBRID) 0.82f else 0.78f,
-                                crossfadeProgress = radarCrossfade.progress.value
+                                crossfadeProgress = radarCrossfade.progress.value,
+                                advectDxPx = radarAdvection.x,
+                                advectDyPx = radarAdvection.y
                             )
                         }
 
@@ -1044,6 +1069,10 @@ internal fun FullscreenRainRadarDialog(
                             }
                         }
                     }
+                    RadarIntensityLegend(
+                        selectedLayer = selectedLayer,
+                        textColor = Color(0xFFCBD5E1).copy(alpha = 0.85f)
+                    )
                 }
             }
         }

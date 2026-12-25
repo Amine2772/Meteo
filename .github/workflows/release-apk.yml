@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Nom du tag/version à publier (ex: v4.2.0 — vide = auto-détecté)'
+        description: 'Nom du tag/version à publier (ex: v4.3.0 — vide = auto-détecté)'
         required: false
-        default: 'v4.2.0'
+        default: 'v4.3.0'
 
 permissions:
   contents: write

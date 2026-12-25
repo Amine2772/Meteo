@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -107,9 +108,15 @@ import fr.meteomeru.app.ui.components.SettingsDialog
 import fr.meteomeru.app.ui.components.WelcomeOnboardingDialog
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.util.CardWeatherPhysicsResolver
+import fr.meteomeru.app.ui.util.CardWeatherSurfaceMode
+import fr.meteomeru.app.ui.util.CardWeatherSurfaceState
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.LocalCardWeatherPhysicsPhaseState
+import fr.meteomeru.app.ui.util.LocalCardWeatherSurfaceState
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppNavigationBus
 import fr.meteomeru.app.util.AppShortcutsHelper
@@ -627,6 +634,35 @@ fun WeatherScreen(
             showCityFavoritesDialog ||
             showAirQualityDetails ||
             showOnboarding
+        val cardAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
+        val cardWeatherSurfaceState = remember(
+            effectiveBackgroundReport?.current?.weatherCode,
+            effectiveBackgroundReport?.current?.precipitation,
+            effectiveBackgroundReport?.current?.temperature,
+            effectiveBackgroundReport?.current?.windSpeed,
+            ext.isDark,
+            cardAnimationsAllowed
+        ) {
+            val current = effectiveBackgroundReport?.current
+            if (current != null) {
+                CardWeatherPhysicsResolver.resolve(
+                    weatherCode = current.weatherCode,
+                    precipitationMm = current.precipitation,
+                    temperatureC = current.temperature,
+                    windSpeedKmh = current.windSpeed,
+                    isDark = ext.isDark,
+                    animationsAllowed = cardAnimationsAllowed
+                )
+            } else {
+                CardWeatherSurfaceState(
+                    mode = CardWeatherSurfaceMode.NONE,
+                    intensity = 0f,
+                    windDrift = 0f,
+                    isDark = ext.isDark,
+                    animationsAllowed = false
+                )
+            }
+        }
         if (effectiveBackgroundReport != null) {
             fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView(
                 weatherCode = effectiveBackgroundReport.current.weatherCode,
@@ -834,7 +870,11 @@ fun WeatherScreen(
             }
         }
 
-        Scaffold(
+        CardWeatherPhysicsProvider(
+            state = cardWeatherSurfaceState,
+            isPaused = isAtmospherePaused
+        ) {
+            Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -1340,7 +1380,38 @@ fun WeatherScreen(
                 )
             }
         }
+        }
     }
+}
+
+@Composable
+private fun CardWeatherPhysicsProvider(
+    state: CardWeatherSurfaceState,
+    isPaused: Boolean,
+    content: @Composable () -> Unit
+) {
+    val cardPhysicsPhase = remember { mutableFloatStateOf(0f) }
+    val shouldAnimateRain = state.mode == CardWeatherSurfaceMode.RAIN_SPLASH &&
+        state.animationsAllowed &&
+        !isPaused
+    LaunchedEffect(shouldAnimateRain) {
+        if (!shouldAnimateRain) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        while (true) {
+            withFrameNanos { nowNanos ->
+                if (lastFrameNanos != 0L) {
+                    val dtSec = ((nowNanos - lastFrameNanos) * 1e-9f).coerceIn(0f, 0.05f)
+                    cardPhysicsPhase.floatValue = (cardPhysicsPhase.floatValue + dtSec) % 1000f
+                }
+                lastFrameNanos = nowNanos
+            }
+        }
+    }
+    CompositionLocalProvider(
+        LocalCardWeatherSurfaceState provides state,
+        LocalCardWeatherPhysicsPhaseState provides cardPhysicsPhase,
+        content = content
+    )
 }
 
 @Composable

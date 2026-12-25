@@ -5,7 +5,7 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 [![Android](https://img.shields.io/badge/Android-API%2024%E2%80%9337%20(7.0%20%E2%86%92%2017)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
-[![Version](https://img.shields.io/badge/Version-4.2.0%20(Build%2044)-06B6D4)](https://github.com/Amine2772/Meteo/releases/latest)
+[![Version](https://img.shields.io/badge/Version-4.3.0%20(Build%2045)-06B6D4)](https://github.com/Amine2772/Meteo/releases/latest)
 [![Langues](https://img.shields.io/badge/Langues-FR%20%2F%20EN-8B5CF6)](#fonctionnalit%C3%A9s-principales)
 [![Confidentialité](https://img.shields.io/badge/Cl%C3%A9s%20API-0%20requise-10B981)](#confidentialit%C3%A9)
 [![CI](https://github.com/Amine2772/Meteo/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Amine2772/Meteo/actions/workflows/android-ci.yml)
@@ -23,6 +23,7 @@ Application météo Android native ultra-locale conçue pour **Méru (60110, Ois
 
 ## Fonctionnalités principales
 
+- **Nouveautés v4.3.0 (Craft)** : **verre optique AGSL** (lentille Liquid Glass à réfraction convexe, dispersion chromatique RGB et éclat Fresnel directionnel sur Android 13+), **physique météo des cartes** (éclaboussures de pluie animées `RAIN_SPLASH`, givre cristallin `FROST_RIM`, neige `SNOW_CAP` synchronisés avec le Voyage dans le Temps), **radar fluide** (crossfade advecté par le vent réel `1×`/`2×` + légende d'intensité bilingue) et **APK allégé** (polices variables Google Fonts & suppression des PNG `mipmap-xxxhdpi` redondants, ~440,5 Ko économisés).
 - **Design Liquid Glass (iOS 26), Ergonomie native & Layout adaptatif** : sélecteurs tactiles glissables à effet verre liquide (`LiquidGlassSelector`), physique ressorts (`IosMotion`), **`SplashScreen` zéro-flash**, navigation Retour intelligente (`BackHandler` : `Time-Travel → Synthèse → quitter`), mise en page adaptative **2 colonnes (`≥ 600 dp`)**, support police XL (`fontScale ≥ 1.3f`) + TalkBack et **100 % bilingue Français / Anglais**.
 - **Voyage dans le Temps Live (24h)** : curseur tactile temporel synchronisé en direct avec le ciel 3D, les températures, l'orientation et la force du vent, les courbes interactives et l'aperçu sonore DSP.
 - **Atmosphère 3D AGSL & Météo physique** : ciel procédural GPU (Android 13+) avec positions astronomiques réelles du Soleil et de la Lune, 3 étages nuageux (`bas / moyen / élevé`), précipitations, éclairs synchronisés, micro-parallaxe gyroscope et cadence **LTPO adaptative (30 / 120 Hz)** avec mise en pause automatique hors écran.

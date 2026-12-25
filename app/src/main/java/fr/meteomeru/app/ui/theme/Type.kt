@@ -4,24 +4,65 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.R
 
 val OutfitFontFamily = FontFamily(
-    Font(R.font.outfit_light, FontWeight.Light),
-    Font(R.font.outfit_regular, FontWeight.Normal),
-    Font(R.font.outfit_medium, FontWeight.Medium),
-    Font(R.font.outfit_semibold, FontWeight.SemiBold),
-    Font(R.font.outfit_bold, FontWeight.Bold),
-    Font(R.font.outfit_extrabold, FontWeight.ExtraBold)
+    Font(
+        resId = R.font.outfit_variable,
+        weight = FontWeight.Light,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.Light.weight))
+    ),
+    Font(
+        resId = R.font.outfit_variable,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.Normal.weight))
+    ),
+    Font(
+        resId = R.font.outfit_variable,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.Medium.weight))
+    ),
+    Font(
+        resId = R.font.outfit_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.SemiBold.weight))
+    ),
+    Font(
+        resId = R.font.outfit_variable,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.Bold.weight))
+    ),
+    Font(
+        resId = R.font.outfit_variable,
+        weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.ExtraBold.weight))
+    )
 )
 
 val PlusJakartaFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans_regular, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold)
+    Font(
+        resId = R.font.plus_jakarta_sans_variable,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.Normal.weight))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans_variable,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.Medium.weight))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.SemiBold.weight))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans_variable,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.Bold.weight))
+    )
 )
 
 private const val TABULAR_NUMS = "tnum"

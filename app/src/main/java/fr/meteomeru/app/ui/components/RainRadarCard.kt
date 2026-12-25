@@ -83,8 +83,10 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MinutelyRainSlot
 import fr.meteomeru.app.ui.components.radar.FullscreenRainRadarDialog
 import fr.meteomeru.app.ui.components.radar.RADAR_INTENSITY_BRUSH
+import fr.meteomeru.app.ui.components.radar.RadarIntensityLegend
 import fr.meteomeru.app.ui.components.radar.RadarLayerSwitcher
 import fr.meteomeru.app.ui.components.radar.RadarTileDrawSpec
+import fr.meteomeru.app.ui.components.radar.RadarWindAdvectionMath
 import fr.meteomeru.app.ui.components.radar.drawCrossfadedRadarLayer
 import fr.meteomeru.app.ui.components.radar.drawCrossfadedSatelliteLayer
 import fr.meteomeru.app.ui.components.radar.formatRadarFrameTimeLabel
@@ -238,12 +240,12 @@ fun RainRadarCard(
     val radarCrossfade = rememberRadarCrossfade(
         targetKey = if (wantsRadar) activeFrame?.path else null,
         enabled = areAnimationsAllowed && !showFullscreen,
-        durationMs = 260
+        durationMs = if (isFastPlayback) 300 else 600
     )
     val satCrossfade = rememberRadarCrossfade(
         targetKey = if (wantsSatellite && isEumetsat) activeSatFrame?.isoUtc else null,
         enabled = areAnimationsAllowed && !showFullscreen,
-        durationMs = 360
+        durationMs = if (isFastPlayback) 460 else 860
     )
 
     // Fetch RainViewer timeline strictly when this page is active & settled
@@ -861,6 +863,7 @@ fun RainRadarCard(
                     }
 
                     // 2. Satellite IR Cloud Overlay (underneath RainViewer in HYBRID mode)
+                    val isFlowActive = isPlaying && areAnimationsAllowed
                     if (wantsSatellite) {
                         val satAlpha = when {
                             selectedLayer == RadarMapLayer.HYBRID && isEumetsat -> 0.56f
@@ -868,6 +871,16 @@ fun RainRadarCard(
                             isEumetsat -> 0.72f
                             else -> 0.85f
                         }
+                        val satAdvection = if (isFlowActive && isEumetsat) {
+                            RadarWindAdvectionMath.computeFrameAdvectionPx(
+                                windSpeedKmh = windSpeedKmh,
+                                windDirectionDeg = windDirectionDeg,
+                                frameDeltaMinutes = 30.0,
+                                latitudeDeg = city.latitude,
+                                zoom = zoom,
+                                tilePx = tilePx
+                            )
+                        } else Offset.Zero
                         drawCrossfadedSatelliteLayer(
                             specs = inlineTileSpecs,
                             tiles = loadedTiles,
@@ -880,12 +893,24 @@ fun RainRadarCard(
                             tileIntSize = tileIntSize,
                             mapZoom = zoom,
                             targetAlpha = satAlpha,
-                            crossfadeProgress = if (isEumetsat) satCrossfade.progress.value else 1f
+                            crossfadeProgress = if (isEumetsat) satCrossfade.progress.value else 1f,
+                            advectDxPx = satAdvection.x,
+                            advectDyPx = satAdvection.y
                         )
                     }
 
                     // 3. RainViewer Precipitation Nuclei (ON TOP of clouds in HYBRID mode)
                     if (wantsRadar && currentTimeline != null && activeFrame != null) {
+                        val radarAdvection = if (isFlowActive) {
+                            RadarWindAdvectionMath.computeFrameAdvectionPx(
+                                windSpeedKmh = windSpeedKmh,
+                                windDirectionDeg = windDirectionDeg,
+                                frameDeltaMinutes = 10.0,
+                                latitudeDeg = city.latitude,
+                                zoom = zoom,
+                                tilePx = tilePx
+                            )
+                        } else Offset.Zero
                         drawCrossfadedRadarLayer(
                             specs = inlineTileSpecs,
                             tiles = loadedTiles,
@@ -898,7 +923,9 @@ fun RainRadarCard(
                             tileIntSize = tileIntSize,
                             mapZoom = zoom,
                             targetAlpha = if (selectedLayer == RadarMapLayer.HYBRID) 0.82f else 0.78f,
-                            crossfadeProgress = radarCrossfade.progress.value
+                            crossfadeProgress = radarCrossfade.progress.value,
+                            advectDxPx = radarAdvection.x,
+                            advectDyPx = radarAdvection.y
                         )
                     }
 
@@ -1331,6 +1358,11 @@ fun RainRadarCard(
                     )
                 }
             }
+            Spacer(modifier = Modifier.height(3.dp))
+            RadarIntensityLegend(
+                selectedLayer = selectedLayer,
+                textColor = ext.textSecondary.copy(alpha = 0.85f)
+            )
         }
     }
 

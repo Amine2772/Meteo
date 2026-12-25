@@ -237,6 +237,33 @@ fun <T> LiquidGlassSegmentedBar(
             .fillMaxWidth()
             .selectableGroup()
             .onSizeChanged { barSize = it }
+            .liquidGlassOpticalLens(
+                lensRect = {
+                    val count = items.size.coerceAtLeast(1)
+                    val totalW = barSize.width.toFloat()
+                    val totalH = barSize.height.toFloat()
+                    val slotW = ((totalW - 2f * padPx - (count - 1) * gapPx) / count).coerceAtLeast(1f)
+                    val slotH = (totalH - 2f * padPx).coerceAtLeast(1f)
+                    val pos = if (isScrubbing) liveDragFrac else lensPos.value
+                    val target = if (isScrubbing) hoveredIndex.toFloat() else safeSelectedIndex.toFloat()
+                    LiquidGlassDragMath.computeInteractiveLensGeometry(
+                        currentPos = pos,
+                        targetPos = target,
+                        velocitySlotsPerSec = dragVelocity,
+                        lift = lensLift.value,
+                        slotWidth = slotW,
+                        gap = gapPx,
+                        pad = padPx,
+                        totalWidth = totalW,
+                        slotHeight = slotH
+                    )
+                },
+                cornerRadius = innerCornerRadius,
+                lift = { lensLift.value },
+                velocitySlotsPerSec = { dragVelocity },
+                isDark = isDark,
+                animationsAllowed = animationsAllowed
+            )
             .pointerInput(items.size, padPx, gapPx, animationsAllowed) {
                 val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {

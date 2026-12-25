@@ -28,6 +28,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.3.0",
+                buildNumber = 45,
+                releaseDate = "25 Décembre 2026",
+                releaseDateEn = "December 25, 2026",
+                title = "Craft v4.3 — Verre Optique AGSL, Physique des Cartes, Radar Fluide & APK Allégé",
+                titleEn = "Craft v4.3 — AGSL Optical Glass, Card Physics, Fluid Radar & Slim APK",
+                isMajor = true,
+                changes = listOf(
+                    "✨ [VERRE OPTIQUE AGSL] Lentille optique Liquid Glass accélérée GPU (réfraction convexe, dispersion chromatique RGB sur les bords courbes et éclat Fresnel directionnel, Android 13+ avec repli Canvas API 24–32).",
+                    "🌧️ [PHYSIQUE DES CARTES] Physique météo sur l'arête supérieure des cartes phares : éclaboussures de pluie animées (RAIN_SPLASH), givre cristallin (FROST_RIM) et neige (SNOW_CAP) synchronisés avec le Voyage dans le Temps.",
+                    "🛰 [RADAR FLUIDE] Crossfade radar/satellite advecté par le vent réel (vitesse 1×/2×) et légende d'intensité compacte bilingue FR/EN.",
+                    "📦 [APK ALLÉGÉ] Migration vers les polices variables Google Fonts (Outfit & Plus Jakarta Sans, 2 fichiers TTF au lieu de 10) et suppression des 12 PNG mipmap-xxxhdpi redondants (~440,5 Ko économisés)."
+                ),
+                changesEn = listOf(
+                    "✨ [AGSL OPTICAL GLASS] GPU-accelerated Liquid Glass optical lens (convex refraction, subtle RGB chromatic dispersion along curved edges, and directional Fresnel sheen on Android 13+ with Canvas fallback on API 24–32).",
+                    "🌧️ [CARD PHYSICS] Weather surface physics along key cards' top edge: animated rain splashes (RAIN_SPLASH), crystalline frost rim (FROST_RIM), and snow cap (SNOW_CAP) synced with Time-Travel.",
+                    "🛰 [FLUID RADAR] Wind-advected crossfade animation across radar/satellite time frames (1×/2× speed) and a compact bilingual FR/EN intensity legend.",
+                    "📦 [SLIM APK] Migrated to official Google Fonts variable fonts (Outfit & Plus Jakarta Sans, 2 TTF files instead of 10) and removed 12 redundant mipmap-xxxhdpi PNGs (~440.5 KB saved)."
+                )
+            ),
+            VersionRelease(
                 version = "4.2.0",
                 buildNumber = 44,
                 releaseDate = "25 Décembre 2026",

@@ -5,6 +5,9 @@ import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,7 +16,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -24,7 +29,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -97,6 +104,7 @@ internal fun <T> rememberRadarCrossfade(
     durationMs: Int = 260
 ): RadarCrossfadeState<T> {
     val state = remember { RadarCrossfadeState<T>(targetKey) }
+    val latestDurationMs by rememberUpdatedState(durationMs.coerceAtLeast(1))
     LaunchedEffect(targetKey, enabled) {
         if (targetKey == state.currentKey) return@LaunchedEffect
         if (!enabled || state.currentKey == null || targetKey == null) {
@@ -109,12 +117,55 @@ internal fun <T> rememberRadarCrossfade(
             state.progress.snapTo(0f)
             state.progress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
+                animationSpec = tween(durationMillis = latestDurationMs, easing = LinearEasing)
             )
             state.previousKey = null
         }
     }
     return state
+}
+
+internal object RadarWindAdvectionMath {
+    fun smoothstep(t: Float): Float {
+        if (!t.isFinite()) return 0f
+        val x = t.coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+
+    /**
+     * Computes pixel advection displacement per radar/satellite frame along the downwind
+     * direction (+180° from meteorological FROM direction, matching drawDistanceRingsAndWindArrow).
+     * Returns Offset.Zero when windSpeedKmh < 2.0 or any input is non-finite.
+     */
+    fun computeFrameAdvectionPx(
+        windSpeedKmh: Double,
+        windDirectionDeg: Int,
+        frameDeltaMinutes: Double,
+        latitudeDeg: Double,
+        zoom: Int,
+        tilePx: Float
+    ): Offset {
+        if (!windSpeedKmh.isFinite() || windSpeedKmh < 2.0 ||
+            !frameDeltaMinutes.isFinite() || frameDeltaMinutes <= 0.0 ||
+            !latitudeDeg.isFinite() ||
+            !tilePx.isFinite() || tilePx <= 0f
+        ) {
+            return Offset.Zero
+        }
+        val metersPerPx = computeMercatorMetersPerPixel(latitudeDeg, zoom, tilePx)
+        if (!metersPerPx.isFinite() || metersPerPx <= 0.0) return Offset.Zero
+
+        val distanceMeters = (windSpeedKmh * 1000.0 / 3600.0) * (frameDeltaMinutes * 60.0)
+        val rawPx = (distanceMeters / metersPerPx).toFloat()
+        if (!rawPx.isFinite() || rawPx <= 0f) return Offset.Zero
+
+        val clampedPx = rawPx.coerceIn(0f, 0.35f * tilePx)
+        val toDeg = ((windDirectionDeg % 360) + 360 + 180) % 360
+        val rad = Math.toRadians(toDeg.toDouble())
+        val dirX = sin(rad).toFloat()
+        val dirY = -cos(rad).toFloat()
+        return Offset(dirX * clampedPx, dirY * clampedPx)
+    }
 }
 
 internal fun computeMercatorMetersPerPixel(
@@ -290,46 +341,54 @@ internal fun DrawScope.drawCrossfadedSatelliteLayer(
     tileIntSize: IntSize,
     mapZoom: Int,
     targetAlpha: Float,
-    crossfadeProgress: Float
+    crossfadeProgress: Float,
+    advectDxPx: Float = 0f,
+    advectDyPx: Float = 0f
 ) {
-    val drawPrev = crossfadeProgress < 0.999f
-    val prevAlpha = targetAlpha * (1f - crossfadeProgress)
-    val currAlpha = targetAlpha * crossfadeProgress
+    val p = crossfadeProgress.coerceIn(0f, 1f)
+    val eased = RadarWindAdvectionMath.smoothstep(p)
+    val drawPrev = p < 0.999f
+    val prevAlpha = targetAlpha * (1f - eased)
+    val currAlpha = targetAlpha * eased
+    val prevShiftX = p * advectDxPx
+    val prevShiftY = p * advectDyPx
+    val currShiftX = -(1f - p) * advectDxPx
+    val currShiftY = -(1f - p) * advectDyPx
 
-    for (i in specs.indices) {
-        val spec = specs[i]
-        val dstOffset = IntOffset(
-            (originLeft + spec.dx * tilePx).roundToInt(),
-            (originTop + spec.dy * tilePx).roundToInt()
-        )
-        if (drawPrev) {
-            val prevUrl = spec.prevSatelliteUrl
-            val prevBmp = if (prevUrl != null && prevUrl != spec.satelliteUrl) tiles[prevUrl] else null
-            if (prevBmp != null && prevAlpha > 0.01f) {
-                val crop = getOrComputeSatCrop(spec, mapZoom, prevBmp, cropCache, cropCacheW, cropCacheH, i)
-                drawImage(
-                    image = prevBmp,
-                    srcOffset = IntOffset(crop.left, crop.top),
-                    srcSize = IntSize(crop.width, crop.height),
-                    dstOffset = dstOffset,
-                    dstSize = tileIntSize,
-                    alpha = prevAlpha,
-                    filterQuality = FilterQuality.Medium
-                )
+    clipRect(left = 0f, top = 0f, right = size.width, bottom = size.height) {
+        for (i in specs.indices) {
+            val spec = specs[i]
+            val baseX = originLeft + spec.dx * tilePx
+            val baseY = originTop + spec.dy * tilePx
+            if (drawPrev) {
+                val prevUrl = spec.prevSatelliteUrl
+                val prevBmp = if (prevUrl != null && prevUrl != spec.satelliteUrl) tiles[prevUrl] else null
+                if (prevBmp != null && prevAlpha > 0.01f) {
+                    val crop = getOrComputeSatCrop(spec, mapZoom, prevBmp, cropCache, cropCacheW, cropCacheH, i)
+                    drawImage(
+                        image = prevBmp,
+                        srcOffset = IntOffset(crop.left, crop.top),
+                        srcSize = IntSize(crop.width, crop.height),
+                        dstOffset = IntOffset((baseX + prevShiftX).roundToInt(), (baseY + prevShiftY).roundToInt()),
+                        dstSize = tileIntSize,
+                        alpha = prevAlpha,
+                        filterQuality = FilterQuality.Medium
+                    )
+                }
             }
+            val currUrl = spec.satelliteUrl ?: continue
+            val currBmp = tiles[currUrl] ?: continue
+            val crop = getOrComputeSatCrop(spec, mapZoom, currBmp, cropCache, cropCacheW, cropCacheH, i)
+            drawImage(
+                image = currBmp,
+                srcOffset = IntOffset(crop.left, crop.top),
+                srcSize = IntSize(crop.width, crop.height),
+                dstOffset = IntOffset((baseX + currShiftX).roundToInt(), (baseY + currShiftY).roundToInt()),
+                dstSize = tileIntSize,
+                alpha = currAlpha,
+                filterQuality = FilterQuality.Medium
+            )
         }
-        val currUrl = spec.satelliteUrl ?: continue
-        val currBmp = tiles[currUrl] ?: continue
-        val crop = getOrComputeSatCrop(spec, mapZoom, currBmp, cropCache, cropCacheW, cropCacheH, i)
-        drawImage(
-            image = currBmp,
-            srcOffset = IntOffset(crop.left, crop.top),
-            srcSize = IntSize(crop.width, crop.height),
-            dstOffset = dstOffset,
-            dstSize = tileIntSize,
-            alpha = currAlpha,
-            filterQuality = FilterQuality.Medium
-        )
     }
 }
 
@@ -345,46 +404,54 @@ internal fun DrawScope.drawCrossfadedRadarLayer(
     tileIntSize: IntSize,
     mapZoom: Int,
     targetAlpha: Float,
-    crossfadeProgress: Float
+    crossfadeProgress: Float,
+    advectDxPx: Float = 0f,
+    advectDyPx: Float = 0f
 ) {
-    val drawPrev = crossfadeProgress < 0.999f
-    val prevAlpha = targetAlpha * (1f - crossfadeProgress)
-    val currAlpha = targetAlpha * crossfadeProgress
+    val p = crossfadeProgress.coerceIn(0f, 1f)
+    val eased = RadarWindAdvectionMath.smoothstep(p)
+    val drawPrev = p < 0.999f
+    val prevAlpha = targetAlpha * (1f - eased)
+    val currAlpha = targetAlpha * eased
+    val prevShiftX = p * advectDxPx
+    val prevShiftY = p * advectDyPx
+    val currShiftX = -(1f - p) * advectDxPx
+    val currShiftY = -(1f - p) * advectDyPx
 
-    for (i in specs.indices) {
-        val spec = specs[i]
-        val dstOffset = IntOffset(
-            (originLeft + spec.dx * tilePx).roundToInt(),
-            (originTop + spec.dy * tilePx).roundToInt()
-        )
-        if (drawPrev) {
-            val prevUrl = spec.prevRadarUrl
-            val prevBmp = if (prevUrl != null && prevUrl != spec.radarUrl) tiles[prevUrl] else null
-            if (prevBmp != null && prevAlpha > 0.01f) {
-                val crop = getOrComputeRadarCrop(spec, mapZoom, prevBmp, cropCache, cropCacheW, cropCacheH, i)
-                drawImage(
-                    image = prevBmp,
-                    srcOffset = IntOffset(crop.left, crop.top),
-                    srcSize = IntSize(crop.width, crop.height),
-                    dstOffset = dstOffset,
-                    dstSize = tileIntSize,
-                    alpha = prevAlpha,
-                    filterQuality = FilterQuality.Medium
-                )
+    clipRect(left = 0f, top = 0f, right = size.width, bottom = size.height) {
+        for (i in specs.indices) {
+            val spec = specs[i]
+            val baseX = originLeft + spec.dx * tilePx
+            val baseY = originTop + spec.dy * tilePx
+            if (drawPrev) {
+                val prevUrl = spec.prevRadarUrl
+                val prevBmp = if (prevUrl != null && prevUrl != spec.radarUrl) tiles[prevUrl] else null
+                if (prevBmp != null && prevAlpha > 0.01f) {
+                    val crop = getOrComputeRadarCrop(spec, mapZoom, prevBmp, cropCache, cropCacheW, cropCacheH, i)
+                    drawImage(
+                        image = prevBmp,
+                        srcOffset = IntOffset(crop.left, crop.top),
+                        srcSize = IntSize(crop.width, crop.height),
+                        dstOffset = IntOffset((baseX + prevShiftX).roundToInt(), (baseY + prevShiftY).roundToInt()),
+                        dstSize = tileIntSize,
+                        alpha = prevAlpha,
+                        filterQuality = FilterQuality.Medium
+                    )
+                }
             }
+            val currUrl = spec.radarUrl ?: continue
+            val currBmp = tiles[currUrl] ?: continue
+            val crop = getOrComputeRadarCrop(spec, mapZoom, currBmp, cropCache, cropCacheW, cropCacheH, i)
+            drawImage(
+                image = currBmp,
+                srcOffset = IntOffset(crop.left, crop.top),
+                srcSize = IntSize(crop.width, crop.height),
+                dstOffset = IntOffset((baseX + currShiftX).roundToInt(), (baseY + currShiftY).roundToInt()),
+                dstSize = tileIntSize,
+                alpha = currAlpha,
+                filterQuality = FilterQuality.Medium
+            )
         }
-        val currUrl = spec.radarUrl ?: continue
-        val currBmp = tiles[currUrl] ?: continue
-        val crop = getOrComputeRadarCrop(spec, mapZoom, currBmp, cropCache, cropCacheW, cropCacheH, i)
-        drawImage(
-            image = currBmp,
-            srcOffset = IntOffset(crop.left, crop.top),
-            srcSize = IntSize(crop.width, crop.height),
-            dstOffset = dstOffset,
-            dstSize = tileIntSize,
-            alpha = currAlpha,
-            filterQuality = FilterQuality.Medium
-        )
     }
 }
 
@@ -475,6 +542,30 @@ internal fun formatRadarFrameTimeLabel(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun RadarIntensityLegend(
+    selectedLayer: RadarMapLayer,
+    textColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+                tr("Nuages bas → Hauts/Froids IR", "Low → High/Cold IR clouds")
+            } else {
+                tr("Bruine · Pluie · Forte · Orage", "Drizzle · Rain · Heavy · Storm")
+            },
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

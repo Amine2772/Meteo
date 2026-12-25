@@ -52,7 +52,8 @@ fun Modifier.liquidGlassCard(
     isDark: Boolean,
     cornerRadius: Dp = 24.dp,
     borderWidth: Dp = 1.dp,
-    specularHighlightAlpha: Float = if (isDark) 0.24f else 0.72f
+    specularHighlightAlpha: Float = if (isDark) 0.24f else 0.72f,
+    enableWeatherPhysics: Boolean = false
 ): Modifier = this.drawWithCache {
     val cr = CornerRadius(cornerRadius.toPx())
     val sw = borderWidth.toPx()
@@ -93,4 +94,6 @@ fun Modifier.liquidGlassCard(
             style = borderStroke
         )
     }
+}.let { modifier ->
+    if (enableWeatherPhysics) modifier.weatherCardPhysicsOverlay(cornerRadius = cornerRadius) else modifier
 }

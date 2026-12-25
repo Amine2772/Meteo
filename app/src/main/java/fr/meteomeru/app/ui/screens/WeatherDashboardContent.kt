@@ -62,6 +62,7 @@ import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.ModelConsensusSummary
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
+import fr.meteomeru.app.ui.util.weatherCardPhysicsOverlay
 import fr.meteomeru.app.ui.components.AirQualityMetricCard
 import fr.meteomeru.app.ui.components.AlertBannerCard
 import fr.meteomeru.app.ui.components.AstroNightSkyCard
@@ -214,7 +215,7 @@ internal fun LazyListScope.weatherDashboardItems(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(modifier = Modifier.weight(1.1f)) {
+                Box(modifier = Modifier.weight(1.1f).weatherCardPhysicsOverlay(cornerRadius = 28.dp)) {
                     WeatherHeroCard(
                         current = heroConditions,
                         todayForecast = todayForecast,
@@ -229,7 +230,7 @@ internal fun LazyListScope.weatherDashboardItems(
                         onRefresh = onRefresh
                     )
                 }
-                Box(modifier = Modifier.weight(0.9f)) {
+                Box(modifier = Modifier.weight(0.9f).weatherCardPhysicsOverlay(cornerRadius = 22.dp)) {
                     SmartDailyBriefingCard(
                         current = report.current,
                         hourly = report.hourly,
@@ -248,7 +249,9 @@ internal fun LazyListScope.weatherDashboardItems(
         }
         if (hasRainNextHour) {
             item(key = "${city.id}_rain_next_hour", contentType = "rain_next_hour") {
-                RainNextHourCard(slots = report.minutely15Rain)
+                Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 22.dp)) {
+                    RainNextHourCard(slots = report.minutely15Rain)
+                }
             }
         }
         val isFrenchCity = isFrenchCityPrecomputed
@@ -280,23 +283,27 @@ internal fun LazyListScope.weatherDashboardItems(
         // First Screen Hierarchy (Portrait): Immediate temperature glance (Hero) right at the top,
         // followed by contextual 15-min rain nowcast, vigilance banner, briefing, and model selector
         item(key = "${city.id}_hero_card", contentType = "hero_card") {
-            WeatherHeroCard(
-                current = heroConditions,
-                todayForecast = report.daily.firstOrNull(),
-                activeSource = report.activeSource,
-                lastUpdated = report.lastUpdated,
-                effects3DEnabled = effects3DEnabled,
-                freezeHeroMotion = freezeHeroMotionProvider(),
-                city = city,
-                isGpsPermissionGranted = isGpsPermissionGranted,
-                timeTravelLabel = timeTravelLabel,
-                onExitTimeTravel = exitTimeTravel,
-                onRefresh = onRefresh
-            )
+            Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 28.dp)) {
+                WeatherHeroCard(
+                    current = heroConditions,
+                    todayForecast = report.daily.firstOrNull(),
+                    activeSource = report.activeSource,
+                    lastUpdated = report.lastUpdated,
+                    effects3DEnabled = effects3DEnabled,
+                    freezeHeroMotion = freezeHeroMotionProvider(),
+                    city = city,
+                    isGpsPermissionGranted = isGpsPermissionGranted,
+                    timeTravelLabel = timeTravelLabel,
+                    onExitTimeTravel = exitTimeTravel,
+                    onRefresh = onRefresh
+                )
+            }
         }
         if (hasRainNextHour) {
             item(key = "${city.id}_rain_next_hour", contentType = "rain_next_hour") {
-                RainNextHourCard(slots = report.minutely15Rain)
+                Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 22.dp)) {
+                    RainNextHourCard(slots = report.minutely15Rain)
+                }
             }
         }
         val isFrenchCity = isFrenchCityPrecomputed
@@ -314,19 +321,21 @@ internal fun LazyListScope.weatherDashboardItems(
             )
         }
         item(key = "${city.id}_briefing", contentType = "briefing") {
-            SmartDailyBriefingCard(
-                current = report.current,
-                hourly = report.hourly,
-                todayForecast = todayForecast,
-                cityName = report.cityName,
-                uvIndex = report.airQuality.uvIndex,
-                isFromCache = report.isFromCache,
-                isOnline = isOnline,
-                alerts = report.alerts,
-                minutely15Rain = report.minutely15Rain,
-                todaySunrise = todayForecast?.sunrise,
-                todaySunset = todayForecast?.sunset
-            )
+            Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 22.dp)) {
+                SmartDailyBriefingCard(
+                    current = report.current,
+                    hourly = report.hourly,
+                    todayForecast = todayForecast,
+                    cityName = report.cityName,
+                    uvIndex = report.airQuality.uvIndex,
+                    isFromCache = report.isFromCache,
+                    isOnline = isOnline,
+                    alerts = report.alerts,
+                    minutely15Rain = report.minutely15Rain,
+                    todaySunrise = todayForecast?.sunrise,
+                    todaySunset = todayForecast?.sunset
+                )
+            }
         }
         item(key = "${city.id}_model_selector", contentType = "model_selector") {
             ModelSelectorBar(
@@ -343,24 +352,28 @@ internal fun LazyListScope.weatherDashboardItems(
 
     // Hourly Forecast Carousel (next 24h) + Interactive Live Time-Travel Scrubber
     item(key = "${city.id}_hourly", contentType = "hourly") {
-        HourlyForecastRow(
-            hourly = report.hourly,
-            activeTimeTravelIndex = timeTravelHourIndex,
-            sunrise = todayForecast?.sunrise,
-            sunset = todayForecast?.sunset,
-            onSelectTimeTravelIndex = onSelectTimeTravelIndex,
-            onInteractionActiveChange = onNestedGestureActiveChange
-        )
+        Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 22.dp)) {
+            HourlyForecastRow(
+                hourly = report.hourly,
+                activeTimeTravelIndex = timeTravelHourIndex,
+                sunrise = todayForecast?.sunrise,
+                sunset = todayForecast?.sunset,
+                onSelectTimeTravelIndex = onSelectTimeTravelIndex,
+                onInteractionActiveChange = onNestedGestureActiveChange
+            )
+        }
     }
 
     // SECTION 1: 24h Interactive Curves + Live Animated Rain Radar + 7-Day Forecast + ERA5 Archive
     item(key = "${city.id}_curves", contentType = "curves") {
-        WeatherCurvesCard(
-            hourly = report.hourly,
-            activeSource = report.activeSource,
-            timeTravelHourIndex = timeTravelHourIndex,
-            onInteractionActiveChange = onNestedGestureActiveChange
-        )
+        Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 24.dp)) {
+            WeatherCurvesCard(
+                hourly = report.hourly,
+                activeSource = report.activeSource,
+                timeTravelHourIndex = timeTravelHourIndex,
+                onInteractionActiveChange = onNestedGestureActiveChange
+            )
+        }
     }
 
     if (modulesConfig.showRadar) {
@@ -379,10 +392,12 @@ internal fun LazyListScope.weatherDashboardItems(
     }
 
     item(key = "${city.id}_daily", contentType = "daily") {
-        DailyForecastSection(
-            daily = report.daily,
-            cityName = report.cityName
-        )
+        Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 24.dp)) {
+            DailyForecastSection(
+                daily = report.daily,
+                cityName = report.cityName
+            )
+        }
     }
 
     if (modulesConfig.showClimateArchive && report.climateArchive != null) {
