@@ -5,14 +5,17 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidatePlacement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -171,57 +174,138 @@ fun Modifier.liquidGlassOpticalLens(
     velocitySlotsPerSec: () -> Float,
     isDark: Boolean,
     animationsAllowed: Boolean
-): Modifier = composed {
+): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !animationsAllowed) {
-        return@composed this
+        return this
     }
-    val shader = remember {
-        runCatching { RuntimeShader(LIQUID_GLASS_LENS_AGSL) }.getOrNull()
-    } ?: return@composed this
+    return this then LiquidGlassOpticalLensElement(
+        lensRect = lensRect,
+        cornerRadius = cornerRadius,
+        lift = lift,
+        velocitySlotsPerSec = velocitySlotsPerSec,
+        isDark = isDark,
+        animationsAllowed = animationsAllowed
+    )
+}
 
-    val effectCache = remember { LiquidGlassEffectCache() }
-    val latestLensRect by rememberUpdatedState(lensRect)
-    val latestLift by rememberUpdatedState(lift)
-    val latestVelocity by rememberUpdatedState(velocitySlotsPerSec)
-    val latestIsDark by rememberUpdatedState(isDark)
-    val latestCornerRadius by rememberUpdatedState(cornerRadius)
+private data class LiquidGlassOpticalLensElement(
+    val lensRect: () -> LiquidLensRect,
+    val cornerRadius: Dp,
+    val lift: () -> Float,
+    val velocitySlotsPerSec: () -> Float,
+    val isDark: Boolean,
+    val animationsAllowed: Boolean
+) : ModifierNodeElement<LiquidGlassOpticalLensNode>() {
 
-    this.graphicsLayer {
-        if (size.width <= 1f || size.height <= 1f) {
-            renderEffect = null
-            return@graphicsLayer
+    override fun create(): LiquidGlassOpticalLensNode = LiquidGlassOpticalLensNode(
+        lensRect = lensRect,
+        cornerRadius = cornerRadius,
+        lift = lift,
+        velocitySlotsPerSec = velocitySlotsPerSec,
+        isDark = isDark,
+        animationsAllowed = animationsAllowed
+    )
+
+    override fun update(node: LiquidGlassOpticalLensNode) {
+        val changed = node.cornerRadius != cornerRadius ||
+            node.isDark != isDark ||
+            node.animationsAllowed != animationsAllowed ||
+            node.lensRect !== lensRect ||
+            node.lift !== lift ||
+            node.velocitySlotsPerSec !== velocitySlotsPerSec
+        node.lensRect = lensRect
+        node.cornerRadius = cornerRadius
+        node.lift = lift
+        node.velocitySlotsPerSec = velocitySlotsPerSec
+        node.isDark = isDark
+        node.animationsAllowed = animationsAllowed
+        if (changed) {
+            node.invalidatePlacement()
         }
-        val rect = latestLensRect()
-        if (rect.width <= 1f || rect.height <= 1f) {
-            renderEffect = null
-            return@graphicsLayer
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "liquidGlassOpticalLens"
+        properties["cornerRadius"] = cornerRadius
+        properties["isDark"] = isDark
+        properties["animationsAllowed"] = animationsAllowed
+    }
+}
+
+private class LiquidGlassOpticalLensNode(
+    var lensRect: () -> LiquidLensRect,
+    var cornerRadius: Dp,
+    var lift: () -> Float,
+    var velocitySlotsPerSec: () -> Float,
+    var isDark: Boolean,
+    var animationsAllowed: Boolean
+) : Modifier.Node(), LayoutModifierNode {
+
+    private var shaderAttempted: Boolean = false
+    private var shader: RuntimeShader? = null
+    private val effectCache = LiquidGlassEffectCache()
+
+    private fun getOrCreateShader(): RuntimeShader? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        if (!shaderAttempted) {
+            shaderAttempted = true
+            shader = runCatching { RuntimeShader(LIQUID_GLASS_LENS_AGSL) }.getOrNull()
         }
-        val rawLift = latestLift()
-        val safeLift = if (rawLift.isFinite()) rawLift.coerceIn(0f, 1f) else 0f
-        val rawVelocity = latestVelocity()
-        val safeVelocity = if (rawVelocity.isFinite()) rawVelocity else 0f
-        val isIdle = LiquidGlassOpticalMath.isLensIdle(safeLift, safeVelocity)
-        if (isIdle) {
-            renderEffect = null
-            return@graphicsLayer
+        return shader
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !animationsAllowed) {
+                    renderEffect = null
+                    return@placeWithLayer
+                }
+                if (size.width <= 1f || size.height <= 1f) {
+                    renderEffect = null
+                    return@placeWithLayer
+                }
+                val rect = lensRect()
+                if (rect.width <= 1f || rect.height <= 1f) {
+                    renderEffect = null
+                    return@placeWithLayer
+                }
+                val rawLift = lift()
+                val safeLift = if (rawLift.isFinite()) rawLift.coerceIn(0f, 1f) else 0f
+                val rawVelocity = velocitySlotsPerSec()
+                val safeVelocity = if (rawVelocity.isFinite()) rawVelocity else 0f
+                if (LiquidGlassOpticalMath.isLensIdle(safeLift, safeVelocity)) {
+                    renderEffect = null
+                    return@placeWithLayer
+                }
+                val activeShader = getOrCreateShader()
+                if (activeShader == null) {
+                    renderEffect = null
+                    return@placeWithLayer
+                }
+                val optical = LiquidGlassOpticalMath.compute(
+                    lift = safeLift,
+                    velocitySlotsPerSec = safeVelocity,
+                    isDark = isDark
+                )
+                val radiusPx = (cornerRadius.toPx() + 3.dp.toPx() * safeLift)
+                    .coerceIn(0f, minOf(rect.width, rect.height) * 0.5f)
+                renderEffect = effectCache.getOrCreate(
+                    shader = activeShader,
+                    width = size.width,
+                    height = size.height,
+                    rect = rect,
+                    cornerRadiusPx = radiusPx,
+                    optical = optical,
+                    lift = safeLift,
+                    isDark = isDark
+                )
+            }
         }
-        val optical = LiquidGlassOpticalMath.compute(
-            lift = safeLift,
-            velocitySlotsPerSec = safeVelocity,
-            isDark = latestIsDark
-        )
-        val radiusPx = (latestCornerRadius.toPx() + 3.dp.toPx() * safeLift)
-            .coerceIn(0f, minOf(rect.width, rect.height) * 0.5f)
-        renderEffect = effectCache.getOrCreate(
-            shader = shader,
-            width = size.width,
-            height = size.height,
-            rect = rect,
-            cornerRadiusPx = radiusPx,
-            optical = optical,
-            lift = safeLift,
-            isDark = latestIsDark
-        )
     }
 }
 
