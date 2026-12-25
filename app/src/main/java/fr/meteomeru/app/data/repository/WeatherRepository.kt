@@ -365,7 +365,12 @@ class WeatherRepository @JvmOverloads constructor(
         forceRefresh: Boolean = false,
         includeAuxiliaryTelemetry: Boolean = true,
         includeAqiAndPlateau: Boolean = true
-    ): MeruWeatherReport = coroutineScope {
+    ): MeruWeatherReport {
+        val expectedSource = if (source == WeatherSource.AROME_HD && !isFrenchCity) {
+            WeatherSource.BEST_MATCH
+        } else {
+            source
+        }
         NetworkClient.warmUp()
         val effectiveWeatherApi = if (location.isGps && weatherApi === NetworkClient.weatherApi) {
             NetworkClient.noStoreWeatherApi
@@ -378,7 +383,8 @@ class WeatherRepository @JvmOverloads constructor(
             airQualityApi
         }
 
-        try {
+        return try {
+            coroutineScope {
             val aqiDeferred = async {
                 if (!includeAqiAndPlateau) return@async null
                 kotlinx.coroutines.withTimeoutOrNull(4500L) {
@@ -606,7 +612,7 @@ class WeatherRepository @JvmOverloads constructor(
             } else {
                 report
             }
-            if (effectiveSource == source && (includeAqiAndPlateau || existingCycle == null || !existingCycle.aqiAndPlateauIncluded)) {
+            if (effectiveSource == expectedSource && (includeAqiAndPlateau || existingCycle == null || !existingCycle.aqiAndPlateauIncluded)) {
                 putBounded(
                     aromeCycleCache,
                     cacheKey,
@@ -623,7 +629,7 @@ class WeatherRepository @JvmOverloads constructor(
 
             fr.meteomeru.app.util.NetworkConnectivityHelper.markOnline()
 
-            if (!location.isGps && includeAqiAndPlateau) {
+            if (!location.isGps && includeAqiAndPlateau && effectiveSource == expectedSource) {
                 cacheDao?.let { dao ->
                     withContext(kotlinx.coroutines.Dispatchers.IO) {
                         try {
@@ -649,16 +655,17 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
-            if (includeAqiAndPlateau || getBounded(lastSuccessfulReportsByCityId, cacheKey) == null) {
+            if (includeAqiAndPlateau) {
                 putBounded(lastSuccessfulReportsByCityId, cacheKey, report)
             }
             report
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (networkEx: Exception) {
             val cachedReport = getCachedReportForLocation(location, source)
             if (cachedReport != null) {
-                return@coroutineScope if (cachedReport.isFromCache) cachedReport else cachedReport.copy(isFromCache = true)
+                return if (cachedReport.isFromCache) cachedReport else cachedReport.copy(isFromCache = true)
             }
             throw networkEx
         }
@@ -722,13 +729,17 @@ class WeatherRepository @JvmOverloads constructor(
         }
         val exactMemoryCached = getBounded(lastSuccessfulReportsByCityId, key)
         if (exactMemoryCached != null &&
+            (nowMs - (exactMemoryCached.cacheTimestamp ?: 0L)) in 0L..maxCacheAgeMs &&
             (!location.isGps || (abs(exactMemoryCached.latitude - lat) < 0.02 && abs(exactMemoryCached.longitude - lon) < 0.02))
         ) {
             return@withContext exactMemoryCached.copy(isFromCache = true)
         }
         val sameCityOtherSource = WeatherSource.entries
             .mapNotNull { candidate -> getBounded(lastSuccessfulReportsByCityId, "${location.id}_${candidate.id}") }
-            .filter { !location.isGps || (abs(it.latitude - lat) < 0.02 && abs(it.longitude - lon) < 0.02) }
+            .filter { report ->
+                (nowMs - (report.cacheTimestamp ?: 0L)) in 0L..maxCacheAgeMs &&
+                    (!location.isGps || (abs(report.latitude - lat) < 0.02 && abs(report.longitude - lon) < 0.02))
+            }
             .maxByOrNull { it.cacheTimestamp ?: 0L }
         if (sameCityOtherSource != null) {
             return@withContext sameCityOtherSource.copy(isFromCache = true)

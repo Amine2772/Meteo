@@ -17,11 +17,7 @@ object AppUpdateChecker {
     private const val RELEASES_LATEST_API_URL = "https://api.github.com/repos/Amine2772/Meteo/releases/latest"
     internal const val DEFAULT_RELEASES_PAGE_URL = "https://github.com/Amine2772/Meteo/releases/latest"
     private const val MAX_RESPONSE_BYTES = 256L * 1024L
-    private val ALLOWED_APK_HOSTS = setOf(
-        "github.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com"
-    )
+    private const val ALLOWED_APK_PATH_PREFIX = "/Amine2772/Meteo/releases/download/"
 
     sealed class UpdateCheckResult {
         data class UpToDate(val latestTag: String) : UpdateCheckResult()
@@ -46,11 +42,11 @@ object AppUpdateChecker {
         val parsed = raw?.trim()?.toHttpUrlOrNull() ?: return null
         if (!parsed.isHttps || parsed.port != 443) return null
         if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
-        val host = parsed.host.lowercase()
-        if (host !in ALLOWED_APK_HOSTS) return null
-        if (host == "github.com" && !parsed.encodedPath.startsWith("/Amine2772/Meteo/releases/download/")) {
-            return null
-        }
+        if (parsed.query != null || parsed.fragment != null) return null
+        if (parsed.host.lowercase() != "github.com") return null
+        val path = parsed.encodedPath
+        if (!path.startsWith(ALLOWED_APK_PATH_PREFIX)) return null
+        if (!path.endsWith(".apk", ignoreCase = true)) return null
         return parsed.toString()
     }
 

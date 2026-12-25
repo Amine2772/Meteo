@@ -21,7 +21,6 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.roundToInt
 
 /**
  * Official Météo-France Vigilance & Local Weather Threshold Service.
@@ -131,7 +130,8 @@ object MeteoFranceVigilanceService {
      */
     suspend fun fetchRemoteDepartmentAlerts(
         location: CityLocation,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        noStore: Boolean = false
     ): List<WeatherAlert> = withContext(Dispatchers.IO) {
         val deptCode = resolveDepartmentCode(location) ?: return@withContext emptyList()
         if (!isOfficialMfDeptCode(deptCode)) return@withContext emptyList()
@@ -148,7 +148,7 @@ object MeteoFranceVigilanceService {
                 key = cacheKey,
                 bypassExisting = forceRefresh
             ) {
-                fetchLiveMeteoFranceVigilance(deptCode, deptName, deptCityLabel, forceRefresh = forceRefresh)
+                fetchLiveMeteoFranceVigilance(deptCode, deptName, deptCityLabel, forceRefresh = forceRefresh, noStore = noStore)
             }
             when (result) {
                 is VigilanceFetchResult.Success -> {
@@ -176,7 +176,8 @@ object MeteoFranceVigilanceService {
         hourly: List<HourlyForecast>,
         daily: List<DailyForecast> = emptyList(),
         aqi: AirQuality,
-        remoteOfficialAlerts: List<WeatherAlert>? = null
+        remoteOfficialAlerts: List<WeatherAlert>? = null,
+        units: fr.meteomeru.app.util.WeatherUnits = fr.meteomeru.app.util.WeatherPreferencesManager.unitsFlow.value
     ): List<WeatherAlert> {
         val deptCode = resolveDepartmentCode(location)
         val deptName = deptCode?.let { VigilanceCapParser.CODE_TO_FRENCH_DEPT_NAME[it] } ?: location.department.substringBefore("(").trim()
@@ -195,7 +196,8 @@ object MeteoFranceVigilanceService {
             hourly = hourly,
             daily = daily,
             aqi = aqi,
-            remoteAlerts = effectiveRemote
+            remoteAlerts = effectiveRemote,
+            units = units
         )
 
         return mergeOfficialAndPhysicalAlerts(effectiveRemote, physicalAlerts)
@@ -205,14 +207,15 @@ object MeteoFranceVigilanceService {
         deptCode: String,
         deptName: String,
         cityName: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        noStore: Boolean = false
     ): VigilanceFetchResult {
         val (openDataResult, meteoAlarmResult) = coroutineScope {
             val openDataDeferred = async {
-                fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null, forceRefresh = forceRefresh)
+                fetchFromMeteoFranceOpenData(deptCode, deptName, cityName, liveStormName = null, forceRefresh = forceRefresh, noStore = noStore)
             }
             val meteoAlarmDeferred = async {
-                fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null, forceRefresh = forceRefresh)
+                fetchFromMeteoAlarmFranceCapFeed(deptCode, deptName, cityName, liveStormName = null, forceRefresh = forceRefresh, noStore = noStore)
             }
             openDataDeferred.await() to meteoAlarmDeferred.await()
         }
@@ -263,7 +266,8 @@ object MeteoFranceVigilanceService {
         deptName: String,
         cityName: String,
         liveStormName: String?,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        noStore: Boolean = false
     ): VigilanceFetchResult {
         val url = "https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/weatherref-france-vigilance-meteo-departement/records"
             .toHttpUrl()
@@ -276,12 +280,15 @@ object MeteoFranceVigilanceService {
                 .url(url)
                 .header("Accept", "application/json")
                 .header("User-Agent", "MeteoMeru/${fr.meteomeru.app.data.model.AppVersionInfo.currentVersionName} (Android)")
-            if (forceRefresh) {
+            if (noStore) {
+                reqBuilder.cacheControl(okhttp3.CacheControl.Builder().noStore().noCache().build())
+            } else if (forceRefresh) {
                 reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
             }
             val request = reqBuilder.build()
 
-            val call = NetworkClient.okHttpClient.newCall(request)
+            val client = if (noStore) NetworkClient.noStoreOkHttpClient else NetworkClient.okHttpClient
+            val call = client.newCall(request)
             with(NetworkClient) { call.awaitResponse() }.use { response ->
                 if (!response.isSuccessful) return VigilanceFetchResult.Failure
                 val body = NetworkClient.readResponseBodyBounded(response, MAX_VIGILANCE_BODY_BYTES) ?: return VigilanceFetchResult.Failure
@@ -325,7 +332,8 @@ object MeteoFranceVigilanceService {
         deptName: String,
         cityName: String,
         liveStormName: String? = null,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        noStore: Boolean = false
     ): VigilanceFetchResult {
         return try {
             val now = System.currentTimeMillis()
@@ -343,20 +351,24 @@ object MeteoFranceVigilanceService {
                         val reqBuilder = Request.Builder()
                             .url(METEOALARM_FRANCE_FEED_URL)
                             .header("Accept", "application/atom+xml, application/xml, text/xml")
-                        if (forceRefresh) {
+                        if (noStore) {
+                            reqBuilder.cacheControl(okhttp3.CacheControl.Builder().noStore().noCache().build())
+                        } else if (forceRefresh) {
                             reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
                         }
-                        val call = NetworkClient.okHttpClient.newCall(reqBuilder.build())
+                        val client = if (noStore) NetworkClient.noStoreOkHttpClient else NetworkClient.okHttpClient
+                        val call = client.newCall(reqBuilder.build())
                         val fetchedXml = with(NetworkClient) { call.awaitResponse() }.use { resp ->
                             if (resp.isSuccessful) NetworkClient.readResponseBodyBounded(resp, MAX_VIGILANCE_BODY_BYTES) else null
                         }
-                        if (!fetchedXml.isNullOrBlank()) {
-                            cachedMeteoAlarmXml = recheckNow to fetchedXml
+                        if (fetchedXml.isNullOrBlank()) {
+                            return VigilanceFetchResult.Failure
                         }
-                        fetchedXml ?: recheck?.second
+                        cachedMeteoAlarmXml = recheckNow to fetchedXml
+                        fetchedXml
                     }
                 }
-            } ?: return VigilanceFetchResult.Failure
+            }
 
             VigilanceFetchResult.Success(
                 VigilanceCapParser.parseMeteoAlarmFranceAtomXml(xmlContent, deptCode, deptName, cityName, liveStormName)
@@ -380,9 +392,19 @@ object MeteoFranceVigilanceService {
         hourly: List<HourlyForecast>,
         @Suppress("UNUSED_PARAMETER") daily: List<DailyForecast>,
         aqi: AirQuality,
-        remoteAlerts: List<WeatherAlert>
+        remoteAlerts: List<WeatherAlert>,
+        units: fr.meteomeru.app.util.WeatherUnits = fr.meteomeru.app.util.WeatherPreferencesManager.unitsFlow.value
     ): List<WeatherAlert> {
         val alerts = mutableListOf<WeatherAlert>()
+        val fmtGust: (Double) -> String = { kmh ->
+            fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(kmh, units.windSpeed)
+        }
+        val fmtTemp: (Double) -> String = { tempC ->
+            fr.meteomeru.app.ui.util.WeatherFormatters.formatTemperature(tempC, units.temperature, showUnitSymbol = true)
+        }
+        val fmtPressure: (Double) -> String = { hpa ->
+            fr.meteomeru.app.ui.util.WeatherFormatters.formatPressure(hpa, units.pressure)
+        }
         val cityName = location.name.ifBlank { AppStrings.tr("votre commune", "your area") }
         val areaLabel = when {
             deptName.isNotBlank() && deptCode != null -> "$cityName • $deptName ($deptCode)"
@@ -450,6 +472,8 @@ object MeteoFranceVigilanceService {
 
         // 1. VENT VIOLENT
         val windPhenom = AppStrings.tr("Vent violent", "Severe Wind")
+        val gustFormatted = fmtGust(maxGust24h)
+        val pressureFormatted = fmtPressure(current.surfacePressure)
         if (maxGust24h >= 120.0) {
             val stormTag = resolvedStormName ?: AppStrings.tr("Tempête majeure", "Major storm")
             alerts.add(
@@ -458,15 +482,15 @@ object MeteoFranceVigilanceService {
                     level = VigilanceLevel.ROUGE,
                     phenomenon = windPhenom,
                     description = if (AppStrings.isEn) {
-                        "Extreme storm threshold ($stormTag): very violent gusts reaching ${maxGust24h.roundToInt()} km/h expected $peakGustHourLabel in $areaLabel (pressure ${current.surfacePressure.roundToInt()} hPa)."
+                        "Extreme storm threshold ($stormTag): very violent gusts reaching $gustFormatted expected $peakGustHourLabel in $areaLabel (pressure $pressureFormatted)."
                     } else {
-                        "Seuil tempête extrême ($stormTag) : rafales très violentes atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel (pression ${current.surfacePressure.roundToInt()} hPa)."
+                        "Seuil tempête extrême ($stormTag) : rafales très violentes atteignant $gustFormatted prévues $peakGustHourLabel sur $areaLabel (pression $pressureFormatted)."
                     },
                     timeSpan = gustTimeSpan,
                     recommendations = getOfficialRecommendationsForPhenomenon(windPhenom, VigilanceLevel.ROUGE, cityName),
                     eventName = stormTag,
                     sourceLabel = modelSourceTag,
-                    metricBadge = AppStrings.tr("Rafales ${maxGust24h.roundToInt()} km/h", "Gusts ${maxGust24h.roundToInt()} km/h")
+                    metricBadge = AppStrings.tr("Rafales $gustFormatted", "Gusts $gustFormatted")
                 )
             )
         } else if (
@@ -481,29 +505,29 @@ object MeteoFranceVigilanceService {
                     level = VigilanceLevel.ORANGE,
                     phenomenon = windPhenom,
                     description = if (AppStrings.isEn) {
-                        "Strong wind warning ($stormTag): heavy gusts up to ${maxGust24h.roundToInt()} km/h expected $peakGustHourLabel in $areaLabel."
+                        "Strong wind warning ($stormTag): heavy gusts up to $gustFormatted expected $peakGustHourLabel in $areaLabel."
                     } else {
-                        "Alerte vent fort ($stormTag) : fortes rafales jusqu'à ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur le secteur $areaLabel."
+                        "Alerte vent fort ($stormTag) : fortes rafales jusqu'à $gustFormatted prévues $peakGustHourLabel sur le secteur $areaLabel."
                     },
                     timeSpan = gustTimeSpan,
                     recommendations = getOfficialRecommendationsForPhenomenon(windPhenom, VigilanceLevel.ORANGE, cityName),
                     eventName = stormTag,
                     sourceLabel = modelSourceTag,
-                    metricBadge = AppStrings.tr("Rafales ${maxGust24h.roundToInt()} km/h", "Gusts ${maxGust24h.roundToInt()} km/h")
+                    metricBadge = AppStrings.tr("Rafales $gustFormatted", "Gusts $gustFormatted")
                 )
             )
         } else if (maxGust24h >= 62.0 || (officialWindAlert != null && maxGust24h >= 55.0)) {
             val windYellowDesc = if (AppStrings.isEn) {
                 if (resolvedStormName != null) {
-                    "$resolvedStormName: strong gusts reaching ${maxGust24h.roundToInt()} km/h expected $peakGustHourLabel in $areaLabel. Watch for falling branches and wind-sensitive objects."
+                    "$resolvedStormName: strong gusts reaching $gustFormatted expected $peakGustHourLabel in $areaLabel. Watch for falling branches and wind-sensitive objects."
                 } else {
-                    "Strong gusts reaching ${maxGust24h.roundToInt()} km/h expected $peakGustHourLabel in $areaLabel. Watch for falling branches and wind-sensitive objects."
+                    "Strong gusts reaching $gustFormatted expected $peakGustHourLabel in $areaLabel. Watch for falling branches and wind-sensitive objects."
                 }
             } else {
                 if (resolvedStormName != null) {
-                    "$resolvedStormName : rafales soutenues atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel. Attention aux chutes de branches et aux objets sensibles au vent."
+                    "$resolvedStormName : rafales soutenues atteignant $gustFormatted prévues $peakGustHourLabel sur $areaLabel. Attention aux chutes de branches et aux objets sensibles au vent."
                 } else {
-                    "Rafales soutenues atteignant ${maxGust24h.roundToInt()} km/h prévues $peakGustHourLabel sur $areaLabel. Attention aux chutes de branches et aux objets sensibles au vent."
+                    "Rafales soutenues atteignant $gustFormatted prévues $peakGustHourLabel sur $areaLabel. Attention aux chutes de branches et aux objets sensibles au vent."
                 }
             }
             alerts.add(
@@ -516,7 +540,7 @@ object MeteoFranceVigilanceService {
                     recommendations = getOfficialRecommendationsForPhenomenon(windPhenom, VigilanceLevel.JAUNE, cityName),
                     eventName = resolvedStormName,
                     sourceLabel = modelSourceTag,
-                    metricBadge = AppStrings.tr("Rafales ${maxGust24h.roundToInt()} km/h", "Gusts ${maxGust24h.roundToInt()} km/h")
+                    metricBadge = AppStrings.tr("Rafales $gustFormatted", "Gusts $gustFormatted")
                 )
             )
         }
@@ -544,15 +568,15 @@ object MeteoFranceVigilanceService {
 
             val stormDesc = if (AppStrings.isEn) {
                 if (isSevereGustyStorm) {
-                    "Significant thunderstorm activity expected in $areaLabel from $firstStormHour with strong convective gusts (up to ${maxGust24h.roundToInt()} km/h) and hail risk."
+                    "Significant thunderstorm activity expected in $areaLabel from $firstStormHour with strong convective gusts (up to $gustFormatted) and hail risk."
                 } else {
-                    "Thunderstorm activity expected in $areaLabel (from $firstStormHour) with locally heavy showers, lightning, and squalls (${maxGust24h.roundToInt()} km/h)."
+                    "Thunderstorm activity expected in $areaLabel (from $firstStormHour) with locally heavy showers, lightning, and squalls ($gustFormatted)."
                 }
             } else {
                 if (isSevereGustyStorm) {
-                    "Activité orageuse marquée prévue sur $areaLabel dès $firstStormHour avec fortes rafales sous grains (jusqu'à ${maxGust24h.roundToInt()} km/h) et risque de grêle."
+                    "Activité orageuse marquée prévue sur $areaLabel dès $firstStormHour avec fortes rafales sous grains (jusqu'à $gustFormatted) et risque de grêle."
                 } else {
-                    "Activité orageuse prévue sur $areaLabel (dès $firstStormHour) avec averses localement intenses, activité électrique et bourrasques (${maxGust24h.roundToInt()} km/h)."
+                    "Activité orageuse prévue sur $areaLabel (dès $firstStormHour) avec averses localement intenses, activité électrique et bourrasques ($gustFormatted)."
                 }
             }
 
@@ -646,20 +670,21 @@ object MeteoFranceVigilanceService {
             val isHeavySnow = snowOrFreezingHours.any { it.weatherCode in listOf(67, 75, 86) }
             val snowLevel = if (isHeavySnow) VigilanceLevel.ORANGE else VigilanceLevel.JAUNE
             val snowPhenom = AppStrings.tr("Neige-Verglas", "Snow-Ice")
+            val minTempFormatted = fmtTemp(minTemp)
             alerts.add(
                 WeatherAlert(
                     id = "mf_neige_verglas",
                     level = snowLevel,
                     phenomenon = snowPhenom,
                     description = if (AppStrings.isEn) {
-                        "Slippery winter road conditions in $areaLabel from $firstFreezeHour (low ${String.format(AppStrings.locale, "%.1f", minTemp)}°C). Risk of black ice or snow accumulation on secondary roads."
+                        "Slippery winter road conditions in $areaLabel from $firstFreezeHour (low $minTempFormatted). Risk of black ice or snow accumulation on secondary roads."
                     } else {
-                        "Conditions hivernales glissantes sur $areaLabel dès $firstFreezeHour (minimale ${String.format(Locale.FRANCE, "%.1f", minTemp)}°C). Risque de verglas ou de tenue neigeuse sur le réseau routier secondaire."
+                        "Conditions hivernales glissantes sur $areaLabel dès $firstFreezeHour (minimale $minTempFormatted). Risque de verglas ou de tenue neigeuse sur le réseau routier secondaire."
                     },
                     timeSpan = AppStrings.tr("Aujourd'hui", "Today"),
                     recommendations = getOfficialRecommendationsForPhenomenon(snowPhenom, snowLevel, cityName),
                     sourceLabel = modelSourceTag,
-                    metricBadge = "Min ${String.format(AppStrings.locale, "%.1f", minTemp)}°C"
+                    metricBadge = "Min $minTempFormatted"
                 )
             )
         }
@@ -671,39 +696,42 @@ object MeteoFranceVigilanceService {
         if (maxTemp24h >= 34.0) {
             val heatLevel = if (maxTemp24h >= 37.0 && minTemp24h >= 20.0) VigilanceLevel.ORANGE else VigilanceLevel.JAUNE
             val heatPhenom = AppStrings.tr("Canicule", "Heatwave")
+            val maxTempFormatted = fmtTemp(maxTemp24h)
+            val minTemp24Formatted = fmtTemp(minTemp24h)
             alerts.add(
                 WeatherAlert(
                     id = "mf_canicule",
                     level = heatLevel,
                     phenomenon = heatPhenom,
                     description = if (AppStrings.isEn) {
-                        "Extreme heat in $areaLabel with highs reaching ${maxTemp24h.roundToInt()}°C (overnight low ${minTemp24h.roundToInt()}°C)."
+                        "Extreme heat in $areaLabel with highs reaching $maxTempFormatted (overnight low $minTemp24Formatted)."
                     } else {
-                        "Forte chaleur sur $areaLabel avec des maximales atteignant ${maxTemp24h.roundToInt()}°C (minimale nocturne ${minTemp24h.roundToInt()}°C)."
+                        "Forte chaleur sur $areaLabel avec des maximales atteignant $maxTempFormatted (minimale nocturne $minTemp24Formatted)."
                     },
                     timeSpan = AppStrings.tr("Aujourd'hui", "Today"),
                     recommendations = getOfficialRecommendationsForPhenomenon(heatPhenom, heatLevel, cityName),
                     sourceLabel = modelSourceTag,
-                    metricBadge = "Max ${maxTemp24h.roundToInt()}°C"
+                    metricBadge = "Max $maxTempFormatted"
                 )
             )
         } else if (minTemp24h <= -5.0) {
             val coldLevel = if (minTemp24h <= -10.0) VigilanceLevel.ORANGE else VigilanceLevel.JAUNE
             val coldPhenom = AppStrings.tr("Grand Froid", "Extreme Cold")
+            val minTemp24Formatted = fmtTemp(minTemp24h)
             alerts.add(
                 WeatherAlert(
                     id = "mf_grand_froid",
                     level = coldLevel,
                     phenomenon = coldPhenom,
                     description = if (AppStrings.isEn) {
-                        "Bitter cold in $areaLabel with low temperatures dropping to ${minTemp24h.roundToInt()}°C."
+                        "Bitter cold in $areaLabel with low temperatures dropping to $minTemp24Formatted."
                     } else {
-                        "Froid vif sur $areaLabel avec une température minimale descendant à ${minTemp24h.roundToInt()}°C."
+                        "Froid vif sur $areaLabel avec une température minimale descendant à $minTemp24Formatted."
                     },
                     timeSpan = AppStrings.tr("Aujourd'hui", "Today"),
                     recommendations = getOfficialRecommendationsForPhenomenon(coldPhenom, coldLevel, cityName),
                     sourceLabel = modelSourceTag,
-                    metricBadge = "Min ${minTemp24h.roundToInt()}°C"
+                    metricBadge = "Min $minTemp24Formatted"
                 )
             )
         }

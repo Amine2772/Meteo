@@ -201,10 +201,9 @@ internal object VigilanceCapParser {
         // 3. Check 5-digit French postal code only when location has verified French provenance
         val hasVerifiedFrenchOrigin = cc in FRENCH_VIGILANCE_COUNTRIES ||
             location.isDefault ||
-            location.id.startsWith("city_") ||
+            (location.id.startsWith("city_") && !location.isGps) ||
             location.id.startsWith("pop_") ||
-            location.id.startsWith("fr_") ||
-            location.isGps
+            location.id.startsWith("fr_")
         val postal = location.postalCode.trim()
         if (hasVerifiedFrenchOrigin && postal.length == 5 && postal.all { it.isDigit() }) {
             return when {

@@ -278,7 +278,28 @@ object WeatherPreferencesManager {
             if (KEY_AUDIO_MIX_WITH_MUSIC !in modifiedBeforeInit) _audioMixWithMusicFlow.value = mixWithMusic
             if (KEY_AUDIO_BACKGROUND_PLAYBACK !in modifiedBeforeInit) _audioBackgroundPlaybackFlow.value = backgroundPlayback
             if (KEY_AUDIO_LAYER_BED !in modifiedBeforeInit) _audioLayerMixFlow.value = layerMix
-            if (KEY_MOD_RAIN_1H !in modifiedBeforeInit) _dashboardModulesFlow.value = modules
+            if (KEY_MOD_RAIN_1H !in modifiedBeforeInit ||
+                KEY_MOD_RADAR !in modifiedBeforeInit ||
+                KEY_MOD_ARCHIVE !in modifiedBeforeInit ||
+                KEY_MOD_ACTIVITY_PLANNER !in modifiedBeforeInit ||
+                KEY_MOD_INVERSION !in modifiedBeforeInit ||
+                KEY_MOD_HOME_FOREST !in modifiedBeforeInit ||
+                KEY_MOD_ASTRO !in modifiedBeforeInit ||
+                KEY_MOD_POLLEN !in modifiedBeforeInit
+            ) {
+                _dashboardModulesFlow.update { cur ->
+                    DashboardModulesConfig(
+                        showRainNextHour = if (KEY_MOD_RAIN_1H in modifiedBeforeInit) cur.showRainNextHour else modules.showRainNextHour,
+                        showRadar = if (KEY_MOD_RADAR in modifiedBeforeInit) cur.showRadar else modules.showRadar,
+                        showClimateArchive = if (KEY_MOD_ARCHIVE in modifiedBeforeInit) cur.showClimateArchive else modules.showClimateArchive,
+                        showActivityPlanner = if (KEY_MOD_ACTIVITY_PLANNER in modifiedBeforeInit) cur.showActivityPlanner else modules.showActivityPlanner,
+                        showThermalInversion = if (KEY_MOD_INVERSION in modifiedBeforeInit) cur.showThermalInversion else modules.showThermalInversion,
+                        showHomeAndForest = if (KEY_MOD_HOME_FOREST in modifiedBeforeInit) cur.showHomeAndForest else modules.showHomeAndForest,
+                        showAstroSpace = if (KEY_MOD_ASTRO in modifiedBeforeInit) cur.showAstroSpace else modules.showAstroSpace,
+                        showPollen = if (KEY_MOD_POLLEN in modifiedBeforeInit) cur.showPollen else modules.showPollen
+                    )
+                }
+            }
             if (KEY_WIDGET_ALERT_CITY_ID !in modifiedBeforeInit) _widgetAlertCityIdFlow.value = savedWidgetCityId
             if (KEY_APP_LANGUAGE !in modifiedBeforeInit) {
                 _languageFlow.value = savedLanguage
@@ -495,18 +516,29 @@ object WeatherPreferencesManager {
     ) {
         val appContext = context.applicationContext ?: context
         if (isInitialized) {
-            var snapshot = _dashboardModulesFlow.value
-            _dashboardModulesFlow.update { cur -> transform(cur).also { snapshot = it } }
+            _dashboardModulesFlow.update(transform)
             ioScope.launch {
-                persistDashboardModules(appContext, snapshot)
+                persistDashboardModules(appContext, _dashboardModulesFlow.value)
             }
         } else {
-            markDirtyIfUninitialized(KEY_MOD_RAIN_1H)
-            var snapshot = _dashboardModulesFlow.value
-            _dashboardModulesFlow.update { cur -> transform(cur).also { snapshot = it } }
+            val before = _dashboardModulesFlow.value
+            val after = transform(before)
+            synchronized(initLock) {
+                if (!isInitialized) {
+                    if (after.showRainNextHour != before.showRainNextHour) modifiedBeforeInit.add(KEY_MOD_RAIN_1H)
+                    if (after.showRadar != before.showRadar) modifiedBeforeInit.add(KEY_MOD_RADAR)
+                    if (after.showClimateArchive != before.showClimateArchive) modifiedBeforeInit.add(KEY_MOD_ARCHIVE)
+                    if (after.showActivityPlanner != before.showActivityPlanner) modifiedBeforeInit.add(KEY_MOD_ACTIVITY_PLANNER)
+                    if (after.showThermalInversion != before.showThermalInversion) modifiedBeforeInit.add(KEY_MOD_INVERSION)
+                    if (after.showHomeAndForest != before.showHomeAndForest) modifiedBeforeInit.add(KEY_MOD_HOME_FOREST)
+                    if (after.showAstroSpace != before.showAstroSpace) modifiedBeforeInit.add(KEY_MOD_ASTRO)
+                    if (after.showPollen != before.showPollen) modifiedBeforeInit.add(KEY_MOD_POLLEN)
+                }
+            }
+            _dashboardModulesFlow.update(transform)
             ioScope.launch {
                 init(appContext)
-                persistDashboardModules(appContext, snapshot)
+                persistDashboardModules(appContext, _dashboardModulesFlow.value)
             }
         }
     }

@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.VigilanceLevel
@@ -49,6 +50,17 @@ object WeatherShareHelper {
     private val SANS_BOLD: Typeface by lazy { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
     private val SANS_NORMAL: Typeface by lazy { Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
 
+    internal fun purgeStaleSharedFiles(context: Context, maxAgeMs: Long = 3600_000L) {
+        val dir = File(context.cacheDir, "shared_weather")
+        if (!dir.exists()) return
+        val cutoffMs = System.currentTimeMillis() - maxAgeMs
+        dir.listFiles()?.forEach { stale ->
+            if (stale.isFile && stale.lastModified() < cutoffMs) {
+                runQuietly { stale.delete() }
+            }
+        }
+    }
+
     suspend fun shareWeatherCard(
         context: Context,
         city: CityLocation,
@@ -61,12 +73,7 @@ object WeatherShareHelper {
                 val bitmap = renderWeatherCardBitmap(city, report, units, terminologyMode)
                 try {
                     val dir = File(context.cacheDir, "shared_weather").apply { mkdirs() }
-                    val cutoffMs = System.currentTimeMillis() - 3600_000L
-                    dir.listFiles()?.forEach { stale ->
-                        if (stale.isFile && stale.lastModified() < cutoffMs) {
-                            runQuietly { stale.delete() }
-                        }
-                    }
+                    purgeStaleSharedFiles(context)
                     val safeId = city.id.replace(SAFE_FILENAME_REGEX, "_")
                     val outFile = File(dir, "meteo_${safeId}_${System.currentTimeMillis()}.png")
                     FileOutputStream(outFile).buffered().use { fos ->
@@ -161,7 +168,7 @@ object WeatherShareHelper {
     ): Bitmap {
         val width = 1080
         val height = 1480
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         val current = report.current

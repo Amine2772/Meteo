@@ -39,6 +39,7 @@ object LocationServiceHelper {
     private const val TAG = "LocationServiceHelper"
     private const val MAX_LOCATION_AGE_MS = 30L * 60_000L
     private const val MAX_LOCATION_ACCURACY_M = 2_000f
+    private const val MAX_COARSE_LOCATION_ACCURACY_M = 10_000f
     private val legacyGeocoderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     internal fun isFreshReliableLocation(
@@ -47,24 +48,31 @@ object LocationServiceHelper {
         timeMs: Long,
         hasAccuracy: Boolean,
         accuracyMeters: Float,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        coarseOnly: Boolean = false
     ): Boolean {
         if (!latitude.isFinite() || !longitude.isFinite()) return false
         if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return false
         if (abs(latitude) < 1e-4 && abs(longitude) < 1e-4) return false
         if (timeMs > 0L && (nowMs - timeMs) > MAX_LOCATION_AGE_MS) return false
-        if (hasAccuracy && (!accuracyMeters.isFinite() || accuracyMeters > MAX_LOCATION_ACCURACY_M)) return false
+        val maxAccuracy = if (coarseOnly) MAX_COARSE_LOCATION_ACCURACY_M else MAX_LOCATION_ACCURACY_M
+        if (hasAccuracy && (!accuracyMeters.isFinite() || accuracyMeters > maxAccuracy)) return false
         return true
     }
 
-    private fun isFreshReliableAndroidLocation(loc: Location, nowMs: Long = System.currentTimeMillis()): Boolean =
+    private fun isFreshReliableAndroidLocation(
+        loc: Location,
+        nowMs: Long = System.currentTimeMillis(),
+        coarseOnly: Boolean = false
+    ): Boolean =
         isFreshReliableLocation(
             latitude = loc.latitude,
             longitude = loc.longitude,
             timeMs = loc.time,
             hasAccuracy = loc.hasAccuracy(),
             accuracyMeters = loc.accuracy,
-            nowMs = nowMs
+            nowMs = nowMs,
+            coarseOnly = coarseOnly
         )
 
     fun hasLocationPermission(context: Context): Boolean {
@@ -96,6 +104,11 @@ object LocationServiceHelper {
     @SuppressLint("MissingPermission")
     private suspend fun fetchRawLocation(context: Context): Location? {
         val appCtx = context.applicationContext ?: context
+        val hasFine = ContextCompat.checkSelfPermission(
+            appCtx,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarseOnly = !hasFine
         // Try Google Play Services Fused Location first (bounded 4.5s timeout so OEM GPS never hangs)
         try {
             val fusedClient = LocationServices.getFusedLocationProviderClient(appCtx)
@@ -105,13 +118,13 @@ object LocationServiceHelper {
                 suspendCancellableCoroutine<Location?> { cont ->
                     fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
                         .addOnSuccessListener { loc ->
-                            if (loc != null && isFreshReliableAndroidLocation(loc)) {
+                            if (loc != null && isFreshReliableAndroidLocation(loc, coarseOnly = coarseOnly)) {
                                 if (cont.isActive) cont.resume(loc)
                             } else {
                                 // Fallback to last known location
                                 fusedClient.lastLocation
                                     .addOnSuccessListener { lastLoc ->
-                                        val validLast = lastLoc?.takeIf { isFreshReliableAndroidLocation(it) }
+                                        val validLast = lastLoc?.takeIf { isFreshReliableAndroidLocation(it, coarseOnly = coarseOnly) }
                                         if (cont.isActive) cont.resume(validLast)
                                     }
                                     .addOnFailureListener {
@@ -146,10 +159,6 @@ object LocationServiceHelper {
         // Native Android LocationManager fallback executed strictly off Main Thread
         return withContext(Dispatchers.IO) {
             val locManager = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return@withContext null
-            val hasFine = ContextCompat.checkSelfPermission(
-                appCtx,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
             val providers = buildList {
                 // Only query GPS/PASSIVE providers when ACCESS_FINE_LOCATION is granted (coarse-only can throw or stall)
                 if (hasFine) {
@@ -163,7 +172,7 @@ object LocationServiceHelper {
                 try {
                     if (locManager.isProviderEnabled(p)) {
                         val loc = locManager.getLastKnownLocation(p)
-                        if (loc != null && isFreshReliableAndroidLocation(loc) && (bestLocation == null || loc.time > bestLocation.time)) {
+                        if (loc != null && isFreshReliableAndroidLocation(loc, coarseOnly = coarseOnly) && (bestLocation == null || loc.time > bestLocation.time)) {
                             bestLocation = loc
                         }
                     }

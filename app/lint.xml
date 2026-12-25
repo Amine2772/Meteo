@@ -3,7 +3,7 @@
     <!-- Strict security & correctness defaults -->
     <issue id="ExportedService" severity="error" />
     <issue id="ExportedReceiver" severity="error" />
-    <issue id="CleartextTraffic" severity="error" />
+    <issue id="InsecureBaseConfiguration" severity="error" />
     <issue id="HardcodedDebugMode" severity="error" />
     <issue id="SetJavaScriptEnabled" severity="error" />
     <issue id="TrustAllX509TrustManager" severity="error" />

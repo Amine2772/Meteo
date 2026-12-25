@@ -475,23 +475,46 @@ object RainViewerService {
             host == "gibs.earthdata.nasa.gov"
     }
 
+    private val tileOkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        NetworkClient.okHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
+    private val noStoreTileOkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        NetworkClient.noStoreOkHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
     /**
      * Loads and decodes a tile into the 28 MB LRU cache.
      * - Opaque ArcGIS canvas basemaps, EUMETSAT IR RGB PNGs & NASA GIBS JPEGs (`isOpaqueBasemap = true`) are decoded in `RGB_565` (2x less RAM).
      * - Transparent RainViewer precipitation & reference label tiles (`isOpaqueBasemap = false`) preserve alpha in `ARGB_8888`.
+     * - When `noStore = true`, routes through the cache-less OkHttpClient so GPS-derived tile URLs never touch disk cache.
      */
-    suspend fun loadTile(url: String, isOpaqueBasemap: Boolean = false): ImageBitmap? {
+    suspend fun loadTile(
+        url: String,
+        isOpaqueBasemap: Boolean = false,
+        noStore: Boolean = false
+    ): ImageBitmap? {
         if (!isAllowedTileUrl(url)) return null
         getCachedTile(url)?.let { return it }
         return inFlightTileLoads.execute(url) {
             getCachedTile(url)?.let { return@execute it }
             withContext(Dispatchers.IO) {
                 try {
-                    val req = Request.Builder()
+                    val reqBuilder = Request.Builder()
                         .url(url)
                         .header("User-Agent", TILE_USER_AGENT)
-                        .build()
-                    NetworkClient.okHttpClient.newCall(req).let { call ->
+                    if (noStore) {
+                        reqBuilder.cacheControl(okhttp3.CacheControl.Builder().noStore().noCache().build())
+                    }
+                    val req = reqBuilder.build()
+                    val client = if (noStore) noStoreTileOkHttpClient else tileOkHttpClient
+                    client.newCall(req).let { call ->
                         with(NetworkClient) { call.awaitResponse() }
                     }.use { resp ->
                         if (!resp.isSuccessful) return@withContext null

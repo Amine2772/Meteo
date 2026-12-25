@@ -382,7 +382,9 @@ data class ClimateArchiveSummary(
     val observedLowDateLabel: String? = null,
     val observedDaysCount: Int = 0,
     val daysInMonth: Int = 30,
-    val monthIndex: Int = -1
+    val monthIndex: Int = -1,
+    val observedRainDaysCount: Int = observedDaysCount,
+    val observedSunDaysCount: Int = observedDaysCount
 ) {
     fun localizedMonthName(): String {
         val idx = monthIndex

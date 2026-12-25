@@ -374,8 +374,8 @@ object NetworkClient {
         if (warmedUp) return
         synchronized(this) {
             if (warmedUp) return
-            moshi.adapter(ForecastResponseDto::class.java)
-            moshi.adapter(AirQualityResponseDto::class.java)
+            val _ = moshi.adapter(ForecastResponseDto::class.java)
+            val _ = moshi.adapter(AirQualityResponseDto::class.java)
             weatherApi
             airQualityApi
             archiveApi

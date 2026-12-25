@@ -357,11 +357,18 @@ object ClimateArchiveService {
         val pastSunList = archiveDto?.daily?.sunshineDuration?.filterNotNull().orEmpty()
         val pastRain = pastRainList.sum()
         val pastSunSec = pastSunList.sum()
-        // Account for Open-Meteo ERA5 ~2–5 day publication lag cleanly using non-null observation counts
-        val observedEra5Days = if (pastRainList.isNotEmpty() || pastSunList.isNotEmpty()) {
-            pastRainList.size.takeIf { it > 0 } ?: pastSunList.size
-        } else 0
-        val observedDaysCount = (observedEra5Days + 1).coerceIn(1, dayOfMonth)
+        // Account for Open-Meteo ERA5 ~2–5 day publication lag cleanly using independent non-null observation counts
+        val hasTodayRain = forecastTodayIdx?.let { forecastDto.daily.precipitationSum?.getOrNull(it) } != null ||
+            probTodayIdx?.let { probDto.daily.precipitationSum?.getOrNull(it) } != null ||
+            forecastDto?.daily?.precipitationSum?.firstOrNull() != null ||
+            probDto?.daily?.precipitationSum?.firstOrNull() != null
+        val hasTodaySun = probTodayIdx?.let { probDto.daily.sunshineDuration?.getOrNull(it) } != null ||
+            forecastTodayIdx?.let { forecastDto.daily.sunshineDuration?.getOrNull(it) } != null ||
+            probDto?.daily?.sunshineDuration?.firstOrNull() != null ||
+            forecastDto?.daily?.sunshineDuration?.firstOrNull() != null
+        val observedRainDaysCount = (pastRainList.size + if (hasTodayRain) 1 else 0).coerceIn(0, dayOfMonth)
+        val observedSunDaysCount = (pastSunList.size + if (hasTodaySun) 1 else 0).coerceIn(0, dayOfMonth)
+        val observedDaysCount = maxOf(observedRainDaysCount, observedSunDaysCount).coerceIn(1, dayOfMonth)
         val accumulatedRainMm = round((pastRain + todayRainMm) * 10.0) / 10.0
         val accumulatedSunHours = round(((pastSunSec + todaySunSec) / 3600.0) * 10.0) / 10.0
 
@@ -391,7 +398,9 @@ object ClimateArchiveService {
                 observedLowDateLabel = observedExtremes?.lowDateLabel,
                 observedDaysCount = observedDaysCount,
                 daysInMonth = daysInMonth,
-                monthIndex = monthIdx
+                monthIndex = monthIdx,
+                observedRainDaysCount = observedRainDaysCount,
+                observedSunDaysCount = observedSunDaysCount
             )
         }
 
@@ -428,7 +437,9 @@ object ClimateArchiveService {
             observedLowDateLabel = observedExtremes?.lowDateLabel,
             observedDaysCount = observedDaysCount,
             daysInMonth = daysInMonth,
-            monthIndex = monthIdx
+            monthIndex = monthIdx,
+            observedRainDaysCount = observedRainDaysCount,
+            observedSunDaysCount = observedSunDaysCount
         )
     }
 

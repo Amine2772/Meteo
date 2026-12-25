@@ -179,10 +179,11 @@ internal object WeatherReportAssembler {
         val hasFrenchDept = MeteoFranceVigilanceService.resolveDepartmentCode(location)
             ?.let { !it.startsWith("97") && it != "AND" } == true
         if (hasFrenchDept) return true
-        val hasFrenchPostal = location.postalCode.length == 5 &&
+        val hasVerifiedFrenchPostal = location.postalCode.length == 5 &&
             location.postalCode.all { it.isDigit() } &&
-            !location.postalCode.startsWith("97")
-        return hasFrenchPostal || location.isGps
+            !location.postalCode.startsWith("97") &&
+            (!location.isGps || cc in setOf("FR", "MC", "AD"))
+        return hasVerifiedFrenchPostal || (location.isGps && cc in setOf("FR", "MC", "AD"))
     }
 
     fun buildReportFromDtos(

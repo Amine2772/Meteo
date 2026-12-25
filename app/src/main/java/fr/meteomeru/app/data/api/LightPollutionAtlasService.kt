@@ -47,7 +47,12 @@ object LightPollutionAtlasService {
     private const val MAX_PERSISTED_ENTRIES = 64
     private const val MAX_DECODED_TILES = 6
     const val DEFAULT_MAP_GRID_SIZE = 65
-    private val ATLAS_YEARS = intArrayOf(2025, 2024)
+    private val ATLAS_YEARS: IntArray by lazy {
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val minYear = 2024
+        val topYear = maxOf(currentYear, minYear)
+        (topYear downTo maxOf(minYear, topYear - 2)).toList().toIntArray()
+    }
 
     /** Natural (unpolluted) zenith sky brightness used by the atlas, in mag/arcsec². */
     private const val NATURAL_SKY_MPSAS = 22.0
@@ -211,6 +216,7 @@ object LightPollutionAtlasService {
             memoryCache.clear()
         }
         tileFailureUntil.clear()
+        notFoundYearTiles.clear()
         prefsLoaded = false
     }
 
@@ -262,7 +268,8 @@ object LightPollutionAtlasService {
         context: Context,
         latitude: Double,
         longitude: Double,
-        persist: Boolean
+        persist: Boolean,
+        noStore: Boolean = !persist
     ): SkyBrightnessSample? = withContext(Dispatchers.IO) {
         val cell = cellFor(latitude, longitude) ?: return@withContext null
         getCachedMemorySample(cell.key)?.let { return@withContext it }
@@ -275,7 +282,7 @@ object LightPollutionAtlasService {
         if (System.currentTimeMillis() < failedUntil) return@withContext null
 
         val tile = tileDeduplicator.execute(cell.tileKey) {
-            obtainTile(cell.tileX, cell.tileY)
+            obtainTile(cell.tileX, cell.tileY, noStore = noStore)
         } ?: run {
             tileFailureUntil[cell.tileKey] = System.currentTimeMillis() + FAILURE_BACKOFF_MS
             return@withContext null
@@ -302,7 +309,8 @@ object LightPollutionAtlasService {
         longitude: Double,
         radiusKm: Double = 30.0,
         gridSize: Int = DEFAULT_MAP_GRID_SIZE,
-        forceRetry: Boolean = false
+        forceRetry: Boolean = false,
+        noStore: Boolean = false
     ): LocalLightPollutionMap? = withContext(Dispatchers.IO) {
         if (!latitude.isFinite() || !longitude.isFinite() || latitude !in -65.0..75.0) {
             return@withContext null
@@ -385,7 +393,7 @@ object LightPollutionAtlasService {
                         return@async tileKey to null
                     }
                     val tile = tileDeduplicator.execute(tileKey) {
-                        obtainTile(bounds.tileX, bounds.tileY)
+                        obtainTile(bounds.tileX, bounds.tileY, noStore = noStore)
                     }
                     if (tile != null) {
                         tileFailureUntil.remove(tileKey)
@@ -627,23 +635,27 @@ object LightPollutionAtlasService {
         }
     }
 
-    @Volatile
-    private var skipUnpublishedYear2025 = false
+    private val notFoundYearTiles = ConcurrentHashMap.newKeySet<String>()
 
-    private suspend fun obtainTile(tileX: Int, tileY: Int): DecodedTile? {
+    private suspend fun obtainTile(
+        tileX: Int,
+        tileY: Int,
+        noStore: Boolean = false
+    ): DecodedTile? {
         val key = "${tileX}_${tileY}"
         synchronized(tileLock) { tileCache[key] }?.let { return it }
         for (year in ATLAS_YEARS) {
-            if (year == 2025 && skipUnpublishedYear2025) continue
-            when (val result = downloadTile(year, tileX, tileY)) {
+            val yearTileKey = "${year}_$key"
+            if (yearTileKey in notFoundYearTiles) continue
+            when (val result = downloadTile(year, tileX, tileY, noStore = noStore)) {
                 is TileDownload.Ok -> {
                     val decoded = DecodedTile(key, tileX, tileY, year, result.data)
                     synchronized(tileLock) { tileCache[key] = decoded }
                     return decoded
                 }
                 TileDownload.NotFound -> {
-                    if (year == 2025) skipUnpublishedYear2025 = true
-                    continue // newest year not published yet → previous year
+                    notFoundYearTiles.add(yearTileKey)
+                    continue // newest year not published yet for this tile → previous year
                 }
                 TileDownload.Failed -> return null
             }
@@ -657,15 +669,38 @@ object LightPollutionAtlasService {
         data object Failed : TileDownload()
     }
 
-    private suspend fun downloadTile(year: Int, tileX: Int, tileY: Int): TileDownload {
+    internal suspend fun downloadTileForTest(
+        year: Int,
+        tileX: Int,
+        tileY: Int,
+        noStore: Boolean = false
+    ): Boolean = downloadTile(year, tileX, tileY, noStore) is TileDownload.Ok
+
+    internal fun isYearTileMarkedNotFound(year: Int, tileX: Int, tileY: Int): Boolean =
+        "${year}_${tileX}_${tileY}" in notFoundYearTiles
+
+    internal fun markYearTileNotFoundForTest(year: Int, tileX: Int, tileY: Int) {
+        notFoundYearTiles.add("${year}_${tileX}_${tileY}")
+    }
+
+    private suspend fun downloadTile(
+        year: Int,
+        tileX: Int,
+        tileY: Int,
+        noStore: Boolean = false
+    ): TileDownload {
         val url = "https://djlorenz.github.io/astronomy/binary_tiles/$year/binary_tile_${tileX}_${tileY}.dat.gz"
-        val request = Request.Builder()
+        val reqBuilder = Request.Builder()
             .url(url)
             // Ask for the raw .gz file so OkHttp never transparently double-decodes it
             .header("Accept-Encoding", "identity")
-            .build()
+        if (noStore) {
+            reqBuilder.cacheControl(okhttp3.CacheControl.Builder().noStore().noCache().build())
+        }
+        val request = reqBuilder.build()
         return try {
-            val call = NetworkClient.okHttpClient.newCall(request)
+            val client = if (noStore) NetworkClient.noStoreOkHttpClient else NetworkClient.okHttpClient
+            val call = client.newCall(request)
             with(NetworkClient) { call.awaitResponse() }.use { response ->
                 when {
                     response.code == 404 -> TileDownload.NotFound
