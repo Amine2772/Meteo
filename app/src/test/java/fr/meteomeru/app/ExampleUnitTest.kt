@@ -3600,28 +3600,31 @@ class ExampleUnitTest {
       assertEquals("North", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(0.0))
       assertEquals("West", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(270.0))
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[0].localizedTitle().contains("Simple & Expert Mode v4.5")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[0].localizedTitle().contains("Full Audit v4.5.1")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Liquid Glass Design Consistency v4.4.1")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Simple & Expert Mode v4.5")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Craft & Engine v4.4")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Liquid Glass Design Consistency v4.4.1")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[3].localizedTitle().contains("Craft v4.3")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[3].localizedTitle().contains("Craft & Engine v4.4")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[4].localizedTitle().contains("Modular Architecture v4.2")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[4].localizedTitle().contains("Craft v4.3")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[5].localizedTitle().contains("Audio DSP Pro v4.1")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[5].localizedTitle().contains("Modular Architecture v4.2")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[6].localizedTitle().contains("Clothing")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[6].localizedTitle().contains("Audio DSP Pro v4.1")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[7].localizedTitle().contains("Liquid Glass")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[7].localizedTitle().contains("Clothing")
+      )
+      assertTrue(
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[8].localizedTitle().contains("Liquid Glass")
       )
       assertTrue(
         fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[8].localizedTitle().contains("Full Audit")
