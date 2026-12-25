@@ -1,5 +1,7 @@
 package fr.meteomeru.app
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.squareup.moshi.Moshi
 import fr.meteomeru.app.data.api.AirQualityResponseDto
 import fr.meteomeru.app.data.api.ForecastResponseDto
@@ -13,6 +15,8 @@ import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.data.repository.WeatherRepository
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.WeatherPreferencesManager
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,10 +44,22 @@ import java.util.TimeZone
 class ApiContractParserUnitTest {
 
     private val moshi: Moshi = Moshi.Builder().build()
+    private var previousLanguage: AppLanguage = AppLanguage.SYSTEM
 
     @Before
     fun setUp() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        WeatherPreferencesManager.init(ctx)
+        previousLanguage = AppStrings.currentLanguage
+        WeatherPreferencesManager.setAppLanguage(ctx, AppLanguage.FRENCH)
         AppStrings.currentLanguage = AppLanguage.FRENCH
+    }
+
+    @After
+    fun tearDown() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        WeatherPreferencesManager.setAppLanguage(ctx, previousLanguage)
+        AppStrings.currentLanguage = previousLanguage
     }
 
     // -------------------------------------------------------------------------
