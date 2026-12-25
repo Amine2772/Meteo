@@ -3589,28 +3589,31 @@ class ExampleUnitTest {
       assertEquals("North", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(0.0))
       assertEquals("West", fr.meteomeru.app.data.api.LightPollutionAtlasService.compassLabelFromBearing(270.0))
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[0].localizedTitle().contains("Audio DSP Pro v4.1")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[0].localizedTitle().contains("Modular Architecture v4.2")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Clothing")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[1].localizedTitle().contains("Audio DSP Pro v4.1")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Liquid Glass")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[2].localizedTitle().contains("Clothing")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[3].localizedTitle().contains("Full Audit")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[3].localizedTitle().contains("Liquid Glass")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[4].localizedTitle().contains("Deep")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[4].localizedTitle().contains("Full Audit")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[5].localizedTitle().contains("Audit v6")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[5].localizedTitle().contains("Deep")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[6].localizedTitle().contains("Time-Travel")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[6].localizedTitle().contains("Audit v6")
       )
       assertTrue(
-        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[7].localizedTitle().contains("Liquid Glass")
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[7].localizedTitle().contains("Time-Travel")
+      )
+      assertTrue(
+        fr.meteomeru.app.data.model.AppVersionInfo.releaseHistory[8].localizedTitle().contains("Liquid Glass")
       )
 
       // 5. NightSkyAstronomyEngine
