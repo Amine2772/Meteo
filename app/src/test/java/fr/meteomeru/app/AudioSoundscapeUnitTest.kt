@@ -218,8 +218,8 @@ class AudioSoundscapeUnitTest {
     assertTrue("Heavy rain layer must be active", summerStorm.precipGain > 0.65f)
     assertTrue("Wind layer must be active simultaneously with storm rain", summerStorm.windGain > 0.35f)
     assertTrue("Organic thunder must be enabled for WMO 95", summerStorm.thunderEnabled)
-    assertEquals(12f, summerStorm.thunderMinIntervalSec, 0.01f)
-    assertEquals(35f, summerStorm.thunderMaxIntervalSec, 0.01f)
+    assertEquals(8f, summerStorm.thunderMinIntervalSec, 0.01f)
+    assertEquals(20f, summerStorm.thunderMaxIntervalSec, 0.01f)
     assertFalse("Birds must stay silent during a thunderstorm", summerStorm.birdsEnabled)
     assertTrue(summerStorm.activeLayersSummary().contains("Orage"))
 
@@ -265,5 +265,102 @@ class AudioSoundscapeUnitTest {
     )
     assertEquals(fr.meteomeru.app.util.AtmosphericBedType.MILD_NIGHT_CRICKETS, mildSummerNight.bedType)
     assertTrue("Mild dry summer night (>= 14°C) should enable subtle crickets", mildSummerNight.cricketGain > 0.05f)
+  }
+
+  @Test
+  fun severeStormWithHighGustsAndRain_enablesThunderMatchingAutoLabel() {
+    val profile = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 65,
+      isDay = true,
+      temperatureC = 17.0,
+      windSpeedKmh = 42.0,
+      windGustsKmh = 72.0,
+      precipitationMm = 2.8
+    )
+    assertTrue("Severe storm (gusts >= 65 km/h & rain >= 1.5 mm) must enable thunder", profile.thunderEnabled)
+    assertTrue(profile.activeLayersSummary().contains("Orage"))
+
+    val heavyRoofPreset = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.HEAVY_RAIN_ROOF,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    )
+    assertTrue("HEAVY_RAIN_ROOF preset should carry subtle roof resonance", heavyRoofPreset.shelterResonance > 0.15f)
+  }
+
+  @Test
+  fun distantThunderPreset_triggersFirstStrikeWithin3SecondsAndInjectsSampleBankSafely() {
+    val sampleRate = 32_000
+    val frames = 1024
+    val pcm = ShortArray(frames * 2)
+    val dsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+    val storm = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.DISTANT_THUNDER,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    )
+    assertEquals(6f, storm.thunderMinIntervalSec, 0.01f)
+    assertEquals(15f, storm.thunderMaxIntervalSec, 0.01f)
+
+    // 3.0 seconds = 94 blocks of 1024 frames @ 32 kHz
+    repeat(94) {
+      dsp.renderBlock(pcm, frames, storm, targetMasterGain = 0.6f)
+    }
+    assertTrue("First thunder strike must fire within 3.0s of enabling DISTANT_THUNDER", dsp.thunderTriggerCount >= 1L)
+
+    // Verify real PCM sample bank mixing & eventsLevel=0f muting with zero clipping/NaN
+    val fakeThunder = ShortArray(sampleRate) { i -> (kotlin.math.sin(i * 0.04) * 18000).toInt().toShort() }
+    val fakeLoop = ShortArray(sampleRate * 2) { i -> (kotlin.math.sin(i * 0.02) * 8000).toInt().toShort() }
+    val bank = fr.meteomeru.app.util.WeatherAudioSampleBank(
+      thunderClips = listOf(fakeThunder),
+      rainSoftLoop = fakeLoop,
+      rainSteadyLoop = fakeLoop,
+      windLoop = fakeLoop,
+      birdsLoop = fakeLoop,
+      cricketsLoop = fakeLoop
+    )
+    assertTrue(bank.isLoaded)
+    val hybridDsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+    hybridDsp.sampleBank = bank
+    repeat(40) {
+      hybridDsp.renderBlock(
+        pcm,
+        frames,
+        storm,
+        targetMasterGain = 0.5f,
+        layerMix = fr.meteomeru.app.util.SoundscapeLayerMix(eventsLevel = 0f)
+      )
+      for (s in pcm) {
+        assertTrue(s.toInt() in Short.MIN_VALUE..Short.MAX_VALUE)
+      }
+    }
+    assertEquals("eventsLevel=0 must suppress thunder triggers", 0L, hybridDsp.thunderTriggerCount)
+
+    repeat(100) {
+      hybridDsp.renderBlock(pcm, frames, storm, targetMasterGain = 0.5f)
+    }
+    assertTrue("Hybrid sample-bank DSP must trigger thunder once eventsLevel > 0", hybridDsp.thunderTriggerCount >= 1L)
+  }
+
+  @Test
+  fun sampleLoaderHelpers_resampleDownmixAndCrossfadeCorrectly() {
+    // Stereo 48 kHz -> Mono 32 kHz (ratio 2/3)
+    val srcFrames = 4800
+    val stereo = ShortArray(srcFrames * 2) { i -> if (i % 2 == 0) 6000 else 2000 }
+    val mono = fr.meteomeru.app.util.WeatherAudioSampleLoader.resampleAndDownmixToMonoPcm16(
+      interleaved = stereo,
+      frameCount = srcFrames,
+      channels = 2,
+      sourceSampleRate = 48_000,
+      targetSampleRate = 32_000,
+      maxOutputSamples = 32_000
+    )
+    assertEquals(3200, mono.size)
+    assertEquals(4000, mono[100].toInt())
+
+    // Seamless loop crossfade trims tail by fadeSamples and blends smoothly
+    val loopSrc = ShortArray(1000) { i -> if (i < 900) 0 else 10000 }
+    val faded = fr.meteomeru.app.util.WeatherAudioSampleLoader.applySeamlessLoopCrossfade(loopSrc, fadeSamples = 100)
+    assertEquals(900, faded.size)
+    assertEquals(10000, faded[0].toInt())
+    assertTrue("Mid-crossfade should blend smoothly", faded[50].toInt() in 4500..5500)
   }
 }

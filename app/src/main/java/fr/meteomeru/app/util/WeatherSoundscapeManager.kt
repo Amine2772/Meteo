@@ -46,7 +46,7 @@ enum class WeatherAmbianceType(
     DISTANT_THUNDER(
         title = "Orage, éclairs & tonnerre",
         shortLabel = "Orage & roulements aléatoires",
-        subtitle = "Pluie d'orage enveloppante, rafales et roulements de tonnerre espacés (12–35 s)",
+        subtitle = "Pluie d'orage enveloppante, rafales et roulements de tonnerre espacés (6–20 s)",
         emoji = "⛈️"
     ),
     WIND_TREES(
@@ -122,8 +122,8 @@ enum class WeatherAmbianceType(
             "Crisp sleet impacts and steady cold gusts"
         )
         DISTANT_THUNDER -> AppStrings.tr(
-            "Pluie d'orage enveloppante, rafales et roulements de tonnerre espacés (12–35 s)",
-            "Immersive storm rain, gusts, and spaced thunder rumbles (12–35 s)"
+            "Pluie d'orage enveloppante, rafales et roulements de tonnerre espacés (6–20 s)",
+            "Immersive storm rain, gusts, and spaced thunder rumbles (6–20 s)"
         )
         WIND_TREES -> AppStrings.tr(
             "Vent continu modulé en temps réel balayant les plaines dégagées",

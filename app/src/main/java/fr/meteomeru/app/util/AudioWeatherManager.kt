@@ -155,6 +155,10 @@ object AudioWeatherManager {
     @Volatile
     private var activeDsp: FourLayerWeatherDsp? = null
     @Volatile
+    private var cachedSampleBank: WeatherAudioSampleBank? = null
+    @Volatile
+    private var sampleBankLoadStarted = false
+    @Volatile
     private var fadeOutPending: Boolean = false
     private val audioTrackLock = Any()
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -1174,9 +1178,21 @@ object AudioWeatherManager {
 
         val pcmBuffer = ShortArray(BUFFER_FRAMES * CHANNELS)
         val dsp = FourLayerWeatherDsp(SAMPLE_RATE)
+        dsp.sampleBank = cachedSampleBank ?: WeatherAudioSampleBank.EMPTY
         dsp.resetFadeOut()
         fadeOutPending = false
         activeDsp = dsp
+        if (cachedSampleBank == null && !sampleBankLoadStarted) {
+            sampleBankLoadStarted = true
+            ioScope.launch {
+                val loaded = WeatherAudioSampleLoader.loadFromResources(
+                    context = context.applicationContext ?: context,
+                    targetSampleRate = SAMPLE_RATE
+                )
+                cachedSampleBank = loaded
+                activeDsp?.sampleBank = loaded
+            }
+        }
         var lastThunderCount = dsp.thunderTriggerCount
         var fadeDrainBlocksLeft = 3
 

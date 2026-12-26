@@ -387,7 +387,7 @@ data class SoundscapeMixProfile(
             }
 
             // --- Layer 4: Stochastic events ---
-            val thunderEnabled = isStorm
+            val thunderEnabled = isStorm || (!isSnow && !isSleetHail && safeGusts >= 65.0 && safePrecip >= 1.5)
             val birdsEnabled = isDay &&
                 isDry &&
                 !isFog &&
@@ -413,8 +413,8 @@ data class SoundscapeMixProfile(
                 shelterResonance = shelterResonance,
                 windowGlassImpact = windowGlassImpact,
                 thunderEnabled = thunderEnabled,
-                thunderMinIntervalSec = 12f,
-                thunderMaxIntervalSec = 35f,
+                thunderMinIntervalSec = 8f,
+                thunderMaxIntervalSec = 20f,
                 birdsEnabled = birdsEnabled,
                 sparseDropsEnabled = sparseDropsEnabled,
                 temperatureC = safeTemp,
@@ -468,7 +468,13 @@ data class SoundscapeMixProfile(
                 windGustsKmh = 42.0,
                 precipitationMm = 3.2,
                 acousticsMode = acousticsMode
-            )
+            ).let { base ->
+                if (acousticsMode == AudioAcousticsMode.EXTERIOR) {
+                    base.copy(shelterResonance = 0.24f)
+                } else {
+                    base
+                }
+            }
             WeatherAmbianceType.HAIL_SLEET_ICE -> fromWeather(
                 weatherCode = 77,
                 isDay = true,
@@ -486,6 +492,10 @@ data class SoundscapeMixProfile(
                 windGustsKmh = 54.0,
                 precipitationMm = 3.8,
                 acousticsMode = acousticsMode
+            ).copy(
+                thunderEnabled = true,
+                thunderMinIntervalSec = 6f,
+                thunderMaxIntervalSec = 15f
             )
             WeatherAmbianceType.WIND_TREES -> fromWeather(
                 weatherCode = 2,
