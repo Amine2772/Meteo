@@ -647,7 +647,11 @@ fun WeatherScreen(
 
     var rootContainerSizePx by remember { mutableStateOf(IntSize.Zero) }
     val backdropAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
-    val targetBackdropBlurDp = if (hasActiveOverlay) 14.dp else 0.dp
+    val targetBackdropBlurDp = when {
+        hasActiveOverlay -> 14.dp
+        !activePageHeroVisible -> 4.dp
+        else -> 0.dp
+    }
     val backdropBlurDpState = animateDpAsState(
         targetValue = if (backdropAnimationsAllowed) targetBackdropBlurDp else 0.dp,
         animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 180, easing = FastOutSlowInEasing),
@@ -688,9 +692,7 @@ fun WeatherScreen(
             }
     ) {
         val activeCloudSlot = activeTimeTravelSlot ?: settledBackgroundReport?.hourly?.firstOrNull()
-        val isAtmospherePaused = hasActiveOverlay ||
-            pagerState.isScrollInProgress ||
-            !activePageHeroVisible
+        val isAtmospherePaused = hasActiveOverlay || pagerState.isScrollInProgress
         val cardAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
         val cardWeatherSurfaceState = remember(
             effectiveBackgroundReport?.current?.weatherCode,
@@ -735,7 +737,7 @@ fun WeatherScreen(
                     .fillMaxSize()
                     .dynamicSkyBackdropBlur(
                         blurRadiusProvider = { backdropBlurDpState.value },
-                        enabled = backdropAnimationsAllowed && hasActiveOverlay
+                        enabled = backdropAnimationsAllowed && (hasActiveOverlay || !activePageHeroVisible || backdropBlurDpState.value > 0.1.dp)
                     ),
                 currentTimeFormatted = effectiveBackgroundReport.current.timeFormatted,
                 visibilityMeters = effectiveBackgroundReport.current.visibilityMeters,
