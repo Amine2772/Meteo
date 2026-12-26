@@ -3,7 +3,12 @@
 Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque session significative** pour garder une continuité immédiate d'un chat à l'autre.
 
 ## État courant
-- **Dernière release publiée :** `v4.9.0` (Build `56`) — Moteur météo OpenGL ES 3.0 (nuages volumétriques 3D, pluie/neige en perspective 3D, gouttes réfractives), Liquid Glass AGSL permanent + flou au scroll, refonte Audio hybride CC0/CC-BY + DSP 4 couches, courbes thermiques 7 paliers + Humidité violette pointillée, et emblèmes Soleil/Lune 2.5D/3D photoréalistes.
+- **Dernière release publiée :** `v4.9.1` (Build `57`) — Correctifs perf/bugs OpenGL ES 3.0 (`requestStopAsync` non bloquant, frame 0 immédiate, anti-overdraw fallback, FBO 1/3 résolution + LUT partagée, raymarch adaptatif 10–12 étapes, 20 fps hors Hero, clamp pluie proche caméra, garde éclairs) et audio non bloquant (`sampleLoaderScope`, `INFO_OUTPUT_FORMAT_CHANGED`, `MAX_EMPTY_POLLS`).
+
+## Terminé (v4.9.1 — Build 57 : Correctifs Perf OpenGL ES 3.0 & Audio)
+- [x] **OpenGL ES 3.0 perf & cycle de vie (`001961d`)** : démontage asynchrone sans `join()` UI (`WeatherGlTextureView.kt`, `WeatherGlRenderer.kt`), rendu immédiat frame 0 + suppression overdraw fallback (`WeatherAtmosphere3DView.kt`), FBO 1/3 résolution, `sharedNoiseLutBytes`, `evaluateCloudDensityFast`, raymarch adaptatif 10–12 étapes (`WeatherGlShaders.kt`), cadence `20 fps` hors Hero (`WeatherScreen.kt`), clamp traits pluie proche caméra et garde buffer éclairs.
+- [x] **Audio non bloquant & décodeur OGG sécurisé (`001961d`)** : `sampleLoaderScope` dédié + retry si échec (`AudioWeatherManager.kt`), recalcul `maxSourceSamples`/`maxInterleaved` sur `INFO_OUTPUT_FORMAT_CHANGED` et `MAX_EMPTY_POLLS = 500` (`WeatherAudioSampleBank.kt`).
+- [x] **Tests & Lint** : 3 nouveaux tests dans `VisualOverhaulV49UnitTest.kt` (**259/259 tests verts**, 0 warning Kotlin, `lintDebug` : 0 erreur / 0 warning).
 
 ## Terminé (v4.9.0 — Build 56 : OpenGL ES 3.0, Liquid Glass, Audio Hybride & Soleil/Lune 3D)
 - [x] **Moteur météo OpenGL ES 3.0 (`gl-atmosphere-engine`)** : `WeatherGlShaders.kt`, `WeatherGlRenderer.kt`, `WeatherGlTextureView.kt` dans `TextureView` (LUT tileable 256×256, nuages volumétriques 3D raymarchés 14 étapes, pluie/grêle/neige en perspective 3D, gouttes réfractives `uSceneTex` stick-slip, cycle de vie EGL sans fuite, fallback Canvas nettoyé).

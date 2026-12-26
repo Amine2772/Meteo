@@ -1,6 +1,6 @@
 # Architecture — Météo Méru
 
-Carte synthétique du dépôt (**v4.9.0 / Build 56**, 125 fichiers Kotlin en `main`) pour orienter rapidement chaque session de développement sans ré-explorer tout l'arbre source.
+Carte synthétique du dépôt (**v4.9.1 / Build 57**, 125 fichiers Kotlin en `main`) pour orienter rapidement chaque session de développement sans ré-explorer tout l'arbre source.
 
 ## Structure des packages (`app/src/main/java/fr/meteomeru/app/`)
 

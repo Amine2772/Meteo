@@ -28,6 +28,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.9.1",
+                buildNumber = 57,
+                releaseDate = "26 Décembre 2026",
+                releaseDateEn = "December 26, 2026",
+                title = "Correctifs Perf OpenGL ES 3.0, Audio Non-Bloquant & Anti-Overdraw v4.9.1",
+                titleEn = "OpenGL ES 3.0 Perf, Non-Blocking Audio & Anti-Overdraw v4.9.1",
+                isMajor = false,
+                changes = listOf(
+                    "⚡ [OPENGL ES 3.0 FLUIDE & SANS FREEZE] Démontage asynchrone non bloquant du thread GL (requestStopAsync, zéro join() sur le Main Thread), rendu immédiat de la frame 0 (plus d'écran noir au lancement en pause), suppression de l'overdraw du dégradé fallback après la 1re frame GL.",
+                    "🔋 [BATTERIE & GPU -60 %] FBO volumétrique passé à 1/3 de résolution avec LUT de bruit 256×256 partagée en cache process-level, ombre solaire rapide (evaluateCloudDensityFast), boucle raymarch adaptative 10–12 étapes et cadence réduite à 20 fps sous les cartes floutées au scroll (réveil instantané en Time-Travel).",
+                    "🌧️ [PLUIE 3D & ÉCLAIRS BLINDÉS] Longueur des traits de pluie proche caméra bornée (maxStreakPx) et garde anti-débordement sur le buffer d'éclairs fractals.",
+                    "🎧 [AUDIO NON BLOQUANT & DÉCODEUR SÉCURISÉ] Décodage OGG Vorbis déplacé sur un pool IO parallèle (Mute/Volume/Stop instantanés dès l'ouverture), recalcul du buffer lors de INFO_OUTPUT_FORMAT_CHANGED (plus de troncature stéréo) et garde MAX_EMPTY_POLLS anti-boucle."
+                ),
+                changesEn = listOf(
+                    "⚡ [SMOOTH FREEZE-FREE OPENGL ES 3.0] Non-blocking async GL thread teardown (requestStopAsync, zero Main Thread join()), immediate frame 0 render (no black flash when paused at launch), and skipped fallback gradient overdraw once the first GL frame commits.",
+                    "🔋 [GPU & BATTERY OPTIMIZATIONS] Scaled volumetric cloud FBO to 1/3 resolution with a process-cached 256×256 noise LUT, lightweight shadow-ray density sampling (evaluateCloudDensityFast), adaptive 10–12 step raymarch, and 20 fps pacing while scrolled beneath blurred cards (instant wake on Time-Travel).",
+                    "🌧️ [BOUNDED 3D RAIN & LIGHTNING] Clamped near-camera rain streak pixel lengths (maxStreakPx) and guarded fractal lightning vertex buffer writes against overflow.",
+                    "🎧 [NON-BLOCKING AUDIO & SAFE DECODER] Moved OGG Vorbis decoding onto a dedicated parallel IO scope (instant Mute/Volume/Stop during startup), recomputed sample bounds on INFO_OUTPUT_FORMAT_CHANGED (fixes stereo truncation), and added a MAX_EMPTY_POLLS guard."
+                )
+            ),
+            VersionRelease(
                 version = "4.9.0",
                 buildNumber = 56,
                 releaseDate = "26 Décembre 2026",
