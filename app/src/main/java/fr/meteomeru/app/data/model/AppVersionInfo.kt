@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.9.2",
+                buildNumber = 58,
+                releaseDate = "26 Décembre 2026",
+                releaseDateEn = "December 26, 2026",
+                title = "Fix OpenGL ES 3.0 Nuages 3D, Vrai Liquid Glass & Aperçu 3D v4.9.2",
+                titleEn = "OpenGL ES 3.0 3D Clouds Fix, True Liquid Glass & 3D Preview v4.9.2",
+                isMajor = false,
+                changes = listOf(
+                    "☁️ [OPENGL ES 3.0 FIABILISÉ & NUAGES 3D VISIBLES] Ajout du fallback EGL_OPENGL_ES2_BIT + logs Log.e explicites dans initEgl30()/compileShader()/linkProgram() pour éviter la bascule silencieuse sur le fallback 2D. Recalibrage complet de evaluateCloudDensity() (contraste Perlin-Worley étendu, profil vertical après seuil, érosion sur les bords et éclairage nocturne lunaire rehaussé) + flou GPU natif 9-tap dans Pass 2 (uBlurAmount).",
+                    "🧊 [VRAI LIQUID GLASS RESTAURÉ] Cartes et en-tête passés en verre translucide calibré WCAG (GlassCardBackground 65 %, headerBackground translucide, GlassCardBackgroundLight 77 %), double bordure interne spéculaire, correction de la souscription Snapshot dans LiquidGlassOpticalLensNode, réfraction/dispersion Fresnel amplifiées et pilule active QuickJumpAnchorBar translucide.",
+                    "🎬 [APERÇU SCÈNE 3D EN DIRECT] Sélecteur de prévisualisation météo 3D intégré dans Paramètres (Réel, Soleil, Nuages 3D, Pluie 3D, Orage, Neige 3D, Nuit) avec pilule de retour instantané à la météo réelle."
+                ),
+                changesEn = listOf(
+                    "☁️ [RELIABLE OPENGL ES 3.0 & VISIBLE 3D CLOUDS] Added EGL_OPENGL_ES2_BIT fallback + explicit Log.e diagnostics in initEgl30()/compileShader()/linkProgram() so devices never silently fall back to 2D Canvas. Recalibrated evaluateCloudDensity() (expanded Perlin-Worley contrast, post-threshold vertical profile, edge-only erosion, and lifted lunar night lighting) plus native 9-tap Pass 2 GPU blur (uBlurAmount).",
+                    "🧊 [TRUE LIQUID GLASS RESTORED] Upgraded cards and header to WCAG-verified translucent glass (GlassCardBackground 65%, translucent headerBackground, GlassCardBackgroundLight 77%), added inner depth rim sheen, fixed Snapshot observation in LiquidGlassOpticalLensNode, boosted AGSL Fresnel refraction/dispersion, and made QuickJumpAnchorBar's active pill translucent.",
+                    "🎬 [LIVE 3D SCENE PREVIEW] Added a live 3D weather scene preview selector in Settings (Live, Sunny, 3D Clouds, 3D Rain, Storm, 3D Snow, Night) with a one-tap reset pill to return to real weather."
+                )
+            ),
+            VersionRelease(
                 version = "4.9.1",
                 buildNumber = 57,
                 releaseDate = "26 Décembre 2026",

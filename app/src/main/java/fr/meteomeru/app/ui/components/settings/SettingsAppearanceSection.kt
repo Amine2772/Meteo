@@ -6,9 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +27,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,9 +35,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.util.AppLanguage
@@ -432,12 +440,15 @@ private fun SettingsUnitRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Settings3DEffectsCard(
     effects3DEnabled: Boolean,
-    onToggleEffects3D: (Boolean) -> Unit
+    onToggleEffects3D: (Boolean) -> Unit,
+    onPreviewSceneSelected: (() -> Unit)? = null
 ) {
     val ext = LocalExtendedColors.current
+    val activePreview by WeatherScenePreviewController.activePreset.collectAsStateWithLifecycle()
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -447,57 +458,120 @@ internal fun Settings3DEffectsCard(
             .padding(14.dp)
             .testTag("toggle_3d_effects_item")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .toggleable(
-                    value = effects3DEnabled,
-                    role = Role.Switch,
-                    onValueChange = onToggleEffects3D
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = effects3DEnabled,
+                        role = Role.Switch,
+                        onValueChange = onToggleEffects3D
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.ViewInAr,
-                    contentDescription = null,
-                    tint = ext.accentCyan,
-                    modifier = Modifier.size(20.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ViewInAr,
+                        contentDescription = null,
+                        tint = ext.accentCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = tr("Effets météo 2.5D / 3D", "2.5D / 3D Weather Effects"),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (effects3DEnabled) {
+                                tr(
+                                    "Nuages volumétriques 3D, pluie 3D, gouttes sur vitre & éclairs OpenGL",
+                                    "3D volumetric clouds, 3D rain, glass droplets & OpenGL lightning"
+                                )
+                            } else {
+                                tr("Effets désactivés (mode statique)", "Effects disabled (static mode)")
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = if (effects3DEnabled) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = effects3DEnabled,
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = ext.accentCyan,
+                        checkedTrackColor = ext.accentCyan.copy(alpha = 0.35f)
+                    )
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = tr("Effets météo 2.5D / 3D", "2.5D / 3D Weather Effects"),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (effects3DEnabled) {
-                            tr(
-                                "Pluie, gouttes d'eau sur vitre, éclairs & rayons solaires actifs",
-                                "Rain, glass droplets, lightning & sunbeams active"
+            }
+
+            if (effects3DEnabled) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = tr("Aperçu scène 3D en direct", "Live 3D Scene Preview"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    WeatherScenePreviewPreset.entries.forEach { preset ->
+                        val isSelected = activePreview == preset
+                        val label = preset.localizedLabel()
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isSelected) ext.accentCyan.copy(alpha = if (ext.isDark) 0.24f else 0.16f)
+                                    else ext.subtleSurface
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isSelected) ext.accentCyan else ext.subtleBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .semantics {
+                                    role = Role.Button
+                                    selected = isSelected
+                                }
+                                .clickable {
+                                    WeatherScenePreviewController.select(preset)
+                                    if (preset != WeatherScenePreviewPreset.LIVE) {
+                                        onPreviewSceneSelected?.invoke()
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("preview_3d_${preset.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = if (isSelected) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                        } else {
-                            tr("Effets désactivés (mode statique)", "Effects disabled (static mode)")
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = if (effects3DEnabled) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        }
+                    }
                 }
             }
-            Switch(
-                checked = effects3DEnabled,
-                onCheckedChange = null,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = ext.accentCyan,
-                    checkedTrackColor = ext.accentCyan.copy(alpha = 0.35f)
-                )
-            )
         }
     }
 }

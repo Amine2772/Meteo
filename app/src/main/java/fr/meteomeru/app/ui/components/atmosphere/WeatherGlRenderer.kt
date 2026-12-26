@@ -11,6 +11,7 @@ import android.opengl.GLES30
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.graphics.Color
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -790,6 +791,9 @@ internal class WeatherGlRenderThread(
     private var isReducedRate: Boolean = false
 
     @Volatile
+    private var blurFraction: Float = 0f
+
+    @Volatile
     private var isRunning: Boolean = true
 
     @Volatile
@@ -881,6 +885,7 @@ internal class WeatherGlRenderThread(
     private var uCompSunColor = -1
     private var uCompHorizonTint = -1
     private var uCompHorizonAlpha = -1
+    private var uCompBlurAmount = -1
 
     private var uPrecipLightTheme = -1
     private var uPrecipLightningBoost = -1
@@ -935,6 +940,15 @@ internal class WeatherGlRenderThread(
     fun setReducedRate(reduced: Boolean) {
         if (isReducedRate == reduced) return
         isReducedRate = reduced
+        pauseLock.withLock {
+            pauseCondition.signalAll()
+        }
+    }
+
+    fun setBlurFraction(fraction: Float) {
+        val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+        if (abs(blurFraction - clamped) <= 0.004f) return
+        blurFraction = clamped
         pauseLock.withLock {
             pauseCondition.signalAll()
         }
@@ -1060,7 +1074,8 @@ internal class WeatherGlRenderThread(
                     }
                 }
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Log.e(TAG, "Unhandled exception in WeatherGlRenderThread", t)
             if (isRunning) {
                 notifyGlUnavailable()
             }
@@ -1215,6 +1230,9 @@ internal class WeatherGlRenderThread(
                 GLES30.glUniform3f(uCompHorizonTint, 0f, 0f, 0f)
                 GLES30.glUniform1f(uCompHorizonAlpha, 0f)
             }
+        }
+        if (uCompBlurAmount >= 0) {
+            GLES30.glUniform1f(uCompBlurAmount, blurFraction)
         }
 
         GLES30.glBindVertexArray(quadVao)
@@ -1629,12 +1647,18 @@ internal class WeatherGlRenderThread(
 
     private fun initEgl30(): Boolean {
         eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
-        if (eglDisplay == EGL14.EGL_NO_DISPLAY) return false
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
+            Log.e(TAG, "eglGetDisplay failed (EGL_NO_DISPLAY)")
+            return false
+        }
 
         val version = IntArray(2)
-        if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) return false
+        if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) {
+            Log.e(TAG, "eglInitialize failed: err=0x${Integer.toHexString(EGL14.eglGetError())}")
+            return false
+        }
 
-        val configAttribs = intArrayOf(
+        val es3ConfigAttribs = intArrayOf(
             EGL14.EGL_RED_SIZE, 8,
             EGL14.EGL_GREEN_SIZE, 8,
             EGL14.EGL_BLUE_SIZE, 8,
@@ -1647,10 +1671,29 @@ internal class WeatherGlRenderThread(
         )
         val configs = arrayOfNulls<EGLConfig>(1)
         val numConfigs = IntArray(1)
-        if (!EGL14.eglChooseConfig(eglDisplay, configAttribs, 0, configs, 0, 1, numConfigs, 0) ||
-            numConfigs[0] <= 0
-        ) {
-            return false
+        var ok = EGL14.eglChooseConfig(eglDisplay, es3ConfigAttribs, 0, configs, 0, 1, numConfigs, 0) &&
+            numConfigs[0] > 0 && configs[0] != null
+        if (!ok) {
+            // Many Qualcomm/Mali/Xiaomi EGL drivers expose ES 3.0 contexts via EGL_OPENGL_ES2_BIT.
+            val es2ConfigAttribs = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_DEPTH_SIZE, 0,
+                EGL14.EGL_STENCIL_SIZE, 0,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL14.EGL_NONE
+            )
+            numConfigs[0] = 0
+            ok = EGL14.eglChooseConfig(eglDisplay, es2ConfigAttribs, 0, configs, 0, 1, numConfigs, 0) &&
+                numConfigs[0] > 0 && configs[0] != null
+            if (!ok) {
+                Log.e(TAG, "eglChooseConfig failed for ES3 and ES2 fallback: err=0x${Integer.toHexString(EGL14.eglGetError())}")
+                return false
+            }
+            Log.e(TAG, "eglChooseConfig fell back to EGL_OPENGL_ES2_BIT for ES 3.0 context")
         }
         val config = configs[0] ?: return false
 
@@ -1659,13 +1702,22 @@ internal class WeatherGlRenderThread(
             EGL14.EGL_NONE
         )
         eglContext = EGL14.eglCreateContext(eglDisplay, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
-        if (eglContext == EGL14.EGL_NO_CONTEXT) return false
+        if (eglContext == EGL14.EGL_NO_CONTEXT) {
+            Log.e(TAG, "eglCreateContext(ES3) failed: err=0x${Integer.toHexString(EGL14.eglGetError())}")
+            return false
+        }
 
         val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
         eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, config, surfaceTexture, surfaceAttribs, 0)
-        if (eglSurface == EGL14.EGL_NO_SURFACE) return false
+        if (eglSurface == EGL14.EGL_NO_SURFACE) {
+            Log.e(TAG, "eglCreateWindowSurface failed: err=0x${Integer.toHexString(EGL14.eglGetError())}")
+            return false
+        }
 
-        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) return false
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+            Log.e(TAG, "eglMakeCurrent failed: err=0x${Integer.toHexString(EGL14.eglGetError())}")
+            return false
+        }
         return true
     }
 
@@ -1734,6 +1786,7 @@ internal class WeatherGlRenderThread(
         uCompSunColor = GLES30.glGetUniformLocation(compositeProg, "uSunColor")
         uCompHorizonTint = GLES30.glGetUniformLocation(compositeProg, "uHorizonTint")
         uCompHorizonAlpha = GLES30.glGetUniformLocation(compositeProg, "uHorizonTintAlpha")
+        uCompBlurAmount = GLES30.glGetUniformLocation(compositeProg, "uBlurAmount")
 
         uPrecipLightTheme = GLES30.glGetUniformLocation(precipProg, "uIsLightTheme")
         uPrecipLightningBoost = GLES30.glGetUniformLocation(precipProg, "uLightningBoost")
@@ -1941,6 +1994,7 @@ internal class WeatherGlRenderThread(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
 
         if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.e(TAG, "FBO incomplete: status=0x${Integer.toHexString(status)} (${targetW}x${targetH})")
             deleteHalfResFbo()
             return false
         }
@@ -1989,6 +2043,7 @@ internal class WeatherGlRenderThread(
         val status = IntArray(1)
         GLES30.glGetProgramiv(prog, GLES30.GL_LINK_STATUS, status, 0)
         if (status[0] == 0) {
+            Log.e(TAG, "Program link failed: ${GLES30.glGetProgramInfoLog(prog)}")
             GLES30.glDeleteProgram(prog)
             return 0
         }
@@ -1997,12 +2052,16 @@ internal class WeatherGlRenderThread(
 
     private fun compileShader(type: Int, source: String): Int {
         val shader = GLES30.glCreateShader(type)
-        if (shader == 0) return 0
+        if (shader == 0) {
+            Log.e(TAG, "glCreateShader failed for type=$type")
+            return 0
+        }
         GLES30.glShaderSource(shader, source)
         GLES30.glCompileShader(shader)
         val status = IntArray(1)
         GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
         if (status[0] == 0) {
+            Log.e(TAG, "Shader compile failed (type=$type): ${GLES30.glGetShaderInfoLog(shader)}")
             GLES30.glDeleteShader(shader)
             return 0
         }
@@ -2093,6 +2152,7 @@ internal class WeatherGlRenderThread(
     }
 
     companion object {
+        private const val TAG = "WeatherGlEngine"
         private const val MAX_STAR_QUADS = 86
         private const val STAR_FLOATS_PER_VERTEX = 9
         private const val MAX_LIGHTNING_QUADS = 40

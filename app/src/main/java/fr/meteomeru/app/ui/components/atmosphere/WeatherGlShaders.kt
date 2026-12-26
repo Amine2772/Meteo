@@ -256,48 +256,54 @@ float henyeyGreenstein(float cosTheta, float g) {
 
 // Evaluates 3D sculpted cumulus cloud density at world position p inside the curved slab
 float evaluateCloudDensity(vec3 p, float heightFrac, vec2 windDrift, float coverage, float lowWeight, float midWeight) {
-    // Domain-warped 3D coordinates for organic billowing cumulus turrets
-    vec3 baseCoord = vec3(p.xz * 0.088 + windDrift, p.y * 0.34 + uTime * 0.004);
+    // Domain-warped 3D coordinates sized so multiple cumulus towers frame a portrait viewport
+    vec3 baseCoord = vec3(p.xz * 0.155 + windDrift, p.y * 0.34 + uTime * 0.004);
     vec4 baseTex = sampleNoise3D(baseCoord);
 
-    // Combine smooth Perlin carrier (R) with inverted Worley billow lobes (G)
-    float billow = mix(baseTex.r, baseTex.g, 0.56);
+    // Expand Perlin (R) and inverted Worley billow (G) contrast so cumulus domes read vividly
+    float perlin = smoothstep(0.18, 0.82, baseTex.r);
+    float worley = smoothstep(0.12, 0.90, baseTex.g);
+    float billow = clamp(mix(perlin, worley, 0.58) + perlin * worley * 0.26, 0.0, 1.0);
 
-    // Vertical cumulus shape: crisp flatter base, fluffy towering cauliflower domes
-    float baseShape = smoothstep(0.0, 0.18, heightFrac);
-    float topHeight = mix(0.72, 1.0, clamp(lowWeight * 0.45 + midWeight * 0.55 + billow * 0.30, 0.0, 1.0));
-    float topShape = smoothstep(topHeight, topHeight * 0.46, heightFrac);
+    // Vertical cumulus shape: stays at 1.0 across the cloud core, flat base, towering cauliflower top
+    float baseShape = smoothstep(0.0, 0.15, heightFrac);
+    float topHeight = mix(0.76, 1.0, clamp(lowWeight * 0.45 + midWeight * 0.55 + billow * 0.25, 0.0, 1.0));
+    float topShape = smoothstep(topHeight, topHeight * 0.52, heightFrac);
     float verticalProfile = baseShape * topShape;
 
-    // Coverage remapping: sparse distinct puffs on sunny days, lush deck at overcast/storm
-    float threshold = mix(0.74, 0.22, coverage);
-    float baseDensity = clamp((billow * verticalProfile - threshold) / max(1.0 - threshold, 0.16), 0.0, 1.0);
-    if (baseDensity <= 0.003) {
+    // Coverage remapping BEFORE vertical profile so cores never collapse to 0.0
+    float threshold = mix(0.68, 0.18, clamp(coverage, 0.0, 1.0));
+    float baseDensity = clamp((billow - threshold) / max(1.0 - threshold, 0.22), 0.0, 1.0);
+    baseDensity *= verticalProfile;
+    if (baseDensity <= 0.004) {
         return 0.0;
     }
 
-    // High-frequency Worley/Perlin edge erosion from B/A channels (zero flat streaks)
-    vec2 detailUv = p.xz * 0.24 + windDrift * 1.45 + vec2(p.y * 0.21, -p.y * 0.17);
+    // High-frequency Worley/Perlin edge erosion applied only at fringes to preserve fluffy cores
+    vec2 detailUv = p.xz * 0.30 + windDrift * 1.45 + vec2(p.y * 0.22, -p.y * 0.18);
     vec4 detailTex = texture(uNoiseTex, detailUv);
-    float erosion = (1.0 - (detailTex.b * 0.68 + detailTex.a * 0.32)) * (0.28 + 0.16 * heightFrac);
-    float sculpted = clamp(baseDensity - erosion * (1.0 - baseDensity * 0.55), 0.0, 1.0);
+    float detailNoise = detailTex.b * 0.65 + detailTex.a * 0.35;
+    float erosion = (1.0 - detailNoise) * 0.34 * (1.0 - baseDensity) * (1.0 - baseDensity);
+    float sculpted = clamp(baseDensity - erosion, 0.0, 1.0);
 
-    // Smooth cauliflower contour tightening
-    return smoothstep(0.02, 0.78, sculpted);
+    return smoothstep(0.02, 0.68, sculpted);
 }
 
 // Lightweight shadow-ray density evaluator: skips the secondary detailTex fetch
 // (cuts directional lighting texture bandwidth by ~40% with identical soft self-shadowing).
 float evaluateCloudDensityFast(vec3 p, float heightFrac, vec2 windDrift, float coverage, float lowWeight, float midWeight) {
-    vec3 baseCoord = vec3(p.xz * 0.088 + windDrift, p.y * 0.34 + uTime * 0.004);
+    vec3 baseCoord = vec3(p.xz * 0.155 + windDrift, p.y * 0.34 + uTime * 0.004);
     vec4 baseTex = sampleNoise3D(baseCoord);
-    float billow = mix(baseTex.r, baseTex.g, 0.56);
-    float baseShape = smoothstep(0.0, 0.18, heightFrac);
-    float topHeight = mix(0.72, 1.0, clamp(lowWeight * 0.45 + midWeight * 0.55 + billow * 0.30, 0.0, 1.0));
-    float topShape = smoothstep(topHeight, topHeight * 0.46, heightFrac);
-    float threshold = mix(0.74, 0.22, coverage);
-    float baseDensity = clamp((billow * baseShape * topShape - threshold) / max(1.0 - threshold, 0.16), 0.0, 1.0);
-    return smoothstep(0.02, 0.78, baseDensity);
+    float perlin = smoothstep(0.18, 0.82, baseTex.r);
+    float worley = smoothstep(0.12, 0.90, baseTex.g);
+    float billow = clamp(mix(perlin, worley, 0.58) + perlin * worley * 0.26, 0.0, 1.0);
+    float baseShape = smoothstep(0.0, 0.15, heightFrac);
+    float topHeight = mix(0.76, 1.0, clamp(lowWeight * 0.45 + midWeight * 0.55 + billow * 0.25, 0.0, 1.0));
+    float topShape = smoothstep(topHeight, topHeight * 0.52, heightFrac);
+    float verticalProfile = baseShape * topShape;
+    float threshold = mix(0.68, 0.18, clamp(coverage, 0.0, 1.0));
+    float baseDensity = clamp((billow - threshold) / max(1.0 - threshold, 0.22), 0.0, 1.0) * verticalProfile;
+    return smoothstep(0.02, 0.68, baseDensity);
 }
 
 void main() {
@@ -428,9 +434,9 @@ void main() {
 
             vec3 accumLight = vec3(0.0);
             float transmittance = 1.0;
-            float sigmaExt = mix(0.95, 1.55, uCloudDarkness);
-            float sigmaLight = mix(1.35, 2.20, uCloudDarkness);
-            float sunStrength = uIsNight > 0.5 ? 0.42 : mix(1.15, 0.58, uCloudDarkness);
+            float sigmaExt = mix(1.38, 2.05, uCloudDarkness);
+            float sigmaLight = mix(1.45, 2.30, uCloudDarkness);
+            float sunStrength = uIsNight > 0.5 ? 0.68 : mix(1.28, 0.70, uCloudDarkness);
 
             for (int i = 0; i < 12; i++) {
                 if (i >= steps || transmittance < 0.035) {
@@ -457,11 +463,12 @@ void main() {
                         float energy = beer * (0.42 + 0.58 * powder) * phase;
 
                         // Ambient illumination: sky-lit bright crown vs cool atmospheric shadow belly
-                        vec3 skyTopTint = mix(uCloudLit, uSkyTop * 1.15, 0.16);
+                        vec3 nightLiftedLit = mix(uCloudLit, vec3(0.62, 0.76, 0.96), uIsNight * 0.25);
+                        vec3 skyTopTint = mix(nightLiftedLit, uSkyTop * 1.15, 0.16);
                         vec3 bellyTint = uCloudShadow * mix(0.96, 0.68, uCloudDarkness);
                         vec3 ambient = mix(bellyTint, skyTopTint, smoothstep(0.06, 0.88, hFrac));
 
-                        vec3 directTint = mix(uCloudLit, uSunColor, uIsGoldenHour > 0.5 ? 0.62 : 0.34);
+                        vec3 directTint = mix(nightLiftedLit, uSunColor, uIsGoldenHour > 0.5 ? 0.62 : 0.34);
                         vec3 stepCol = ambient * mix(0.74, 0.56, uCloudDarkness) + directTint * energy * sunStrength;
 
                         // 3D point-light intra-cloud lightning flash glowing inside storm clouds
@@ -549,12 +556,28 @@ uniform vec2 uParallax;
 uniform vec3 uSunColor;
 uniform vec3 uHorizonTint;
 uniform float uHorizonTintAlpha;
+uniform float uBlurAmount;
 
 void main() {
-    vec3 col = texture(uSceneTex, vUv).rgb;
-
     vec2 res = max(uResolution, vec2(1.0, 1.0));
     float aspect = res.x / res.y;
+    vec3 col;
+    if (uBlurAmount > 0.01) {
+        vec2 texel = vec2(uBlurAmount * 0.016 / max(aspect, 0.5), uBlurAmount * 0.016);
+        col = texture(uSceneTex, vUv).rgb * 0.24;
+        col += texture(uSceneTex, clamp(vUv + vec2( texel.x,  0.0), vec2(0.002), vec2(0.998))).rgb * 0.11;
+        col += texture(uSceneTex, clamp(vUv + vec2(-texel.x,  0.0), vec2(0.002), vec2(0.998))).rgb * 0.11;
+        col += texture(uSceneTex, clamp(vUv + vec2( 0.0,  texel.y), vec2(0.002), vec2(0.998))).rgb * 0.11;
+        col += texture(uSceneTex, clamp(vUv + vec2( 0.0, -texel.y), vec2(0.002), vec2(0.998))).rgb * 0.11;
+        vec2 diag = texel * 0.72;
+        col += texture(uSceneTex, clamp(vUv + vec2( diag.x,  diag.y), vec2(0.002), vec2(0.998))).rgb * 0.08;
+        col += texture(uSceneTex, clamp(vUv + vec2(-diag.x,  diag.y), vec2(0.002), vec2(0.998))).rgb * 0.08;
+        col += texture(uSceneTex, clamp(vUv + vec2( diag.x, -diag.y), vec2(0.002), vec2(0.998))).rgb * 0.08;
+        col += texture(uSceneTex, clamp(vUv + vec2(-diag.x, -diag.y), vec2(0.002), vec2(0.998))).rgb * 0.08;
+    } else {
+        col = texture(uSceneTex, vUv).rgb;
+    }
+
     float screenY = 1.0 - vUv.y;
     vec2 pAspect = vec2((vUv.x - 0.5) * aspect, screenY);
     vec2 lightAspect = vec2((uLightPos.x - 0.5) * aspect, uLightPos.y) + uParallax * 0.015;

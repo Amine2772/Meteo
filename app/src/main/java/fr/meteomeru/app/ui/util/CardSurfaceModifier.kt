@@ -51,8 +51,8 @@ fun Modifier.liquidGlassCard(
     borderColor: Color,
     isDark: Boolean,
     cornerRadius: Dp = 22.dp,
-    borderWidth: Dp = 1.dp,
-    specularHighlightAlpha: Float = if (isDark) 0.34f else 0.82f,
+    borderWidth: Dp = 1.15.dp,
+    specularHighlightAlpha: Float = if (isDark) 0.48f else 0.90f,
     enableWeatherPhysics: Boolean = false
 ): Modifier = this.drawWithCache {
     val cr = CornerRadius(cornerRadius.toPx())
@@ -62,17 +62,40 @@ fun Modifier.liquidGlassCard(
     val borderSize = Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
     val borderStroke = Stroke(width = sw)
 
-    val sheenTop = Color.White.copy(alpha = if (isDark) 0.11f else 0.34f)
-    val sheenBottom = Color.White.copy(alpha = 0f)
+    val innerInset = sw + 1.dp.toPx()
+    val innerCr = CornerRadius((cornerRadius.toPx() - innerInset).coerceAtLeast(0f))
+    val innerTopLeft = Offset(innerInset, innerInset)
+    val innerSize = Size(
+        (size.width - innerInset * 2f).coerceAtLeast(0f),
+        (size.height - innerInset * 2f).coerceAtLeast(0f)
+    )
+    val innerStroke = Stroke(width = 0.85.dp.toPx())
+
+    val sheenTop = Color.White.copy(alpha = if (isDark) 0.14f else 0.42f)
+    val sheenBottom = Color.White.copy(alpha = if (isDark) 0.045f else 0.14f)
     val fillSheenBrush = Brush.verticalGradient(
-        colors = listOf(sheenTop, sheenBottom),
+        colorStops = arrayOf(
+            0.0f to sheenTop,
+            0.44f to Color.Transparent,
+            1.0f to sheenBottom
+        ),
         startY = 0f,
-        endY = (size.height * 0.42f).coerceAtLeast(1f)
+        endY = size.height.coerceAtLeast(1f)
+    )
+
+    val innerRimBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.0f to Color.White.copy(alpha = if (isDark) 0.10f else 0.28f),
+            0.45f to Color.Transparent,
+            1.0f to Color.White.copy(alpha = if (isDark) 0.03f else 0.10f)
+        ),
+        startY = 0f,
+        endY = size.height.coerceAtLeast(1f)
     )
 
     val specularTop = Color.White.copy(alpha = specularHighlightAlpha.coerceIn(0f, 1f))
     val specularMid = borderColor
-    val specularBottom = Color.White.copy(alpha = if (isDark) 0.06f else 0.22f)
+    val specularBottom = Color.White.copy(alpha = if (isDark) 0.11f else 0.28f)
     val borderBrush = Brush.verticalGradient(
         colorStops = arrayOf(
             0.0f to specularTop,
@@ -86,6 +109,13 @@ fun Modifier.liquidGlassCard(
     onDrawBehind {
         drawRoundRect(color = backgroundColor, cornerRadius = cr)
         drawRoundRect(brush = fillSheenBrush, cornerRadius = cr)
+        drawRoundRect(
+            brush = innerRimBrush,
+            topLeft = innerTopLeft,
+            size = innerSize,
+            cornerRadius = innerCr,
+            style = innerStroke
+        )
         drawRoundRect(
             brush = borderBrush,
             topLeft = borderTopLeft,

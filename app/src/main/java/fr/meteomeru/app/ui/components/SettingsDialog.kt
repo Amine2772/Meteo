@@ -263,7 +263,8 @@ fun SettingsDialog(
                                 SettingsUnitsCard(weatherUnits = weatherUnits)
                                 Settings3DEffectsCard(
                                     effects3DEnabled = effects3DEnabled,
-                                    onToggleEffects3D = onToggleEffects3D
+                                    onToggleEffects3D = onToggleEffects3D,
+                                    onPreviewSceneSelected = requestDismiss
                                 )
                                 SettingsDynamicIconCard(
                                     currentWeatherCode = currentWeatherCode,

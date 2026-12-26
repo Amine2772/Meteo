@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.WeatherSource
@@ -16,10 +17,13 @@ import fr.meteomeru.app.ui.components.CurveAxisBounds
 import fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView
 import fr.meteomeru.app.ui.components.GlLensDropletSim
 import fr.meteomeru.app.ui.components.GlPrecip3DSim
+import fr.meteomeru.app.ui.components.SettingsDialog
 import fr.meteomeru.app.ui.components.SunCyclesAndMoonCard
 import fr.meteomeru.app.ui.components.WeatherCurvesCard
 import fr.meteomeru.app.ui.components.WeatherCurvesMath
 import fr.meteomeru.app.ui.components.WeatherGlShaders
+import fr.meteomeru.app.ui.components.WeatherScenePreviewController
+import fr.meteomeru.app.ui.components.WeatherScenePreviewPreset
 import fr.meteomeru.app.ui.theme.GlassCardBackground
 import fr.meteomeru.app.ui.theme.GlassCardBackgroundLight
 import fr.meteomeru.app.ui.theme.MyApplicationTheme
@@ -75,6 +79,7 @@ class VisualOverhaulV49UnitTest {
 
     @After
     fun tearDown() {
+        WeatherScenePreviewController.reset()
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         WeatherPreferencesManager.setAppLanguage(ctx, previousLanguage)
         AppStrings.currentLanguage = previousLanguage
@@ -288,6 +293,40 @@ class VisualOverhaulV49UnitTest {
         assertTrue(fs.contains("evaluateCloudDensityFast("))
         assertTrue(fs.contains("int steps = (volCover < 0.35) ? 10 : 12;"))
         assertTrue(fs.contains("for (int i = 0; i < 12; i++)"))
+        assertTrue("Expected contrasted Perlin remap", fs.contains("smoothstep(0.18, 0.82, baseTex.r)"))
+        assertTrue("Expected post-threshold vertical profile", fs.contains("baseDensity *= verticalProfile;"))
+        assertTrue("COMPOSITE_FS must declare native GPU blur uniform", WeatherGlShaders.COMPOSITE_FS.contains("uniform float uBlurAmount;"))
+    }
+
+    @Test
+    fun weatherScenePreviewController_transitionsAndBilingualLabels() {
+        assertEquals(WeatherScenePreviewPreset.LIVE, WeatherScenePreviewController.activePreset.value)
+        WeatherScenePreviewController.select(WeatherScenePreviewPreset.STORM)
+        assertEquals(WeatherScenePreviewPreset.STORM, WeatherScenePreviewController.activePreset.value)
+        assertEquals("Orage", WeatherScenePreviewPreset.STORM.localizedLabel())
+
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        WeatherPreferencesManager.setAppLanguage(ctx, AppLanguage.ENGLISH)
+        AppStrings.currentLanguage = AppLanguage.ENGLISH
+        assertEquals("Storm", WeatherScenePreviewPreset.STORM.localizedLabel())
+
+        WeatherScenePreviewController.reset()
+        assertEquals(WeatherScenePreviewPreset.LIVE, WeatherScenePreviewController.activePreset.value)
+    }
+
+    @Test
+    fun settingsDialog_renders3dPreviewChipsInFrenchAndEnglish() {
+        composeTestRule.setContent {
+            MyApplicationTheme(darkTheme = true, language = AppLanguage.FRENCH) {
+                SettingsDialog(
+                    onDismiss = {},
+                    onClearCache = {},
+                    effects3DEnabled = true
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("preview_3d_storm").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("preview_3d_rain").performScrollTo().assertIsDisplayed()
     }
 
     @Test

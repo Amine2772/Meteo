@@ -37,8 +37,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.PremiumHaptics
+import fr.meteomeru.app.ui.util.dynamicSkyBackdropBlur
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.WeatherSoundscapeManager
 import kotlinx.coroutines.delay
@@ -69,6 +72,8 @@ fun FullScreenWeatherAtmosphereView(
     effects3DEnabled: Boolean = true,
     isPaused: Boolean = false,
     isReducedRate: Boolean = false,
+    backdropBlurDp: Dp = 0.dp,
+    backdropBlurEnabled: Boolean = false,
     modifier: Modifier = Modifier,
     currentTimeFormatted: String? = null,
     visibilityMeters: Double = 10000.0,
@@ -142,10 +147,15 @@ fun FullScreenWeatherAtmosphereView(
     }
 
     var glFirstFrameRendered by remember { mutableStateOf(false) }
+    val glBlurFraction = if (backdropBlurEnabled) (backdropBlurDp.value / 14f).coerceIn(0f, 1f) else 0f
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .dynamicSkyBackdropBlur(
+                blurRadiusDp = backdropBlurDp,
+                enabled = backdropBlurEnabled && !glFirstFrameRendered && backdropBlurDp > 0.1.dp
+            )
             .drawWithCache {
                 onDrawBehind {
                     val alpha = skyCrossfade.value
@@ -172,6 +182,7 @@ fun FullScreenWeatherAtmosphereView(
                 sunset = sunset,
                 isPaused = isPaused,
                 isReducedRate = isReducedRate,
+                blurFraction = glBlurFraction,
                 isLightTheme = !isDarkTheme,
                 modifier = Modifier.fillMaxSize(),
                 currentTimeFormatted = currentTimeFormatted,
@@ -227,6 +238,7 @@ fun WeatherAtmosphere3DView(
     sunset: String? = null,
     isPaused: Boolean = false,
     isReducedRate: Boolean = false,
+    blurFraction: Float = 0f,
     isLightTheme: Boolean = false,
     modifier: Modifier = Modifier,
     currentTimeFormatted: String? = null,
@@ -487,6 +499,7 @@ fun WeatherAtmosphere3DView(
             parallaxXY = parallaxXY,
             isActive = !isPaused && isLifecycleStarted && isMotionAllowed,
             isReducedRate = isReducedRate,
+            blurFraction = blurFraction,
             onGlUnavailable = {
                 glFallbackForced = true
                 onGlUnavailable()

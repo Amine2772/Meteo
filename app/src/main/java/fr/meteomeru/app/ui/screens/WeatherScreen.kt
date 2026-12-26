@@ -111,6 +111,8 @@ import fr.meteomeru.app.ui.components.CityTabBar
 import fr.meteomeru.app.ui.components.GpsPermissionCard
 import fr.meteomeru.app.ui.components.RainNextHourAnalyzer
 import fr.meteomeru.app.ui.components.SettingsDialog
+import fr.meteomeru.app.ui.components.WeatherScenePreviewController
+import fr.meteomeru.app.ui.components.WeatherScenePreviewPreset
 import fr.meteomeru.app.ui.components.WelcomeOnboardingDialog
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
@@ -124,7 +126,6 @@ import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.SpatialMorphMath
 import fr.meteomeru.app.ui.util.bounceClick
-import fr.meteomeru.app.ui.util.dynamicSkyBackdropBlur
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppNavigationBus
@@ -156,6 +157,8 @@ fun WeatherScreen(
     val selectedSource by viewModel.selectedSource.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val effects3DEnabled by viewModel.effects3DEnabled.collectAsStateWithLifecycle()
+    val activePreviewPreset by WeatherScenePreviewController.activePreset.collectAsStateWithLifecycle()
+    val isScenePreviewActive = activePreviewPreset != WeatherScenePreviewPreset.LIVE
 
     val cities by viewModel.cities.collectAsStateWithLifecycle()
     val selectedCityIndex by viewModel.selectedCityIndex.collectAsStateWithLifecycle()
@@ -694,21 +697,31 @@ fun WeatherScreen(
         val activeCloudSlot = activeTimeTravelSlot ?: settledBackgroundReport?.hourly?.firstOrNull()
         val isAtmospherePaused = hasActiveOverlay || pagerState.isScrollInProgress
         val cardAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
+        val effectiveWeatherCode = if (isScenePreviewActive) activePreviewPreset.weatherCode else effectiveBackgroundReport?.current?.weatherCode
+        val effectiveIsDay = if (isScenePreviewActive) activePreviewPreset.isDay else effectiveBackgroundReport?.current?.isDay
+        val effectiveWindSpeed = if (isScenePreviewActive) activePreviewPreset.windSpeedKmh else effectiveBackgroundReport?.current?.windSpeed
+        val effectiveWindDir = if (isScenePreviewActive) activePreviewPreset.windDirectionDegrees else effectiveBackgroundReport?.current?.windDirection
+        val effectivePrecipitation = if (isScenePreviewActive) activePreviewPreset.precipitationMm else effectiveBackgroundReport?.current?.precipitation
+        val effectiveTimeFormatted = if (isScenePreviewActive) activePreviewPreset.timeFormatted else effectiveBackgroundReport?.current?.timeFormatted
+        val effectiveVisibility = if (isScenePreviewActive) activePreviewPreset.visibilityMeters else effectiveBackgroundReport?.current?.visibilityMeters
+        val effectiveCloudLow = if (isScenePreviewActive) activePreviewPreset.cloudCoverLow else activeCloudSlot?.cloudCoverLowPercent
+        val effectiveCloudMid = if (isScenePreviewActive) activePreviewPreset.cloudCoverMid else activeCloudSlot?.cloudCoverMidPercent
+        val effectiveCloudHigh = if (isScenePreviewActive) activePreviewPreset.cloudCoverHigh else activeCloudSlot?.cloudCoverHighPercent
         val cardWeatherSurfaceState = remember(
-            effectiveBackgroundReport?.current?.weatherCode,
-            effectiveBackgroundReport?.current?.precipitation,
+            effectiveWeatherCode,
+            effectivePrecipitation,
             effectiveBackgroundReport?.current?.temperature,
-            effectiveBackgroundReport?.current?.windSpeed,
+            effectiveWindSpeed,
             ext.isDark,
             cardAnimationsAllowed
         ) {
             val current = effectiveBackgroundReport?.current
             if (current != null) {
                 CardWeatherPhysicsResolver.resolve(
-                    weatherCode = current.weatherCode,
-                    precipitationMm = current.precipitation,
+                    weatherCode = effectiveWeatherCode ?: current.weatherCode,
+                    precipitationMm = effectivePrecipitation ?: current.precipitation,
                     temperatureC = current.temperature,
-                    windSpeedKmh = current.windSpeed,
+                    windSpeedKmh = effectiveWindSpeed ?: current.windSpeed,
                     isDark = ext.isDark,
                     animationsAllowed = cardAnimationsAllowed
                 )
@@ -724,27 +737,24 @@ fun WeatherScreen(
         }
         if (effectiveBackgroundReport != null) {
             fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView(
-                weatherCode = effectiveBackgroundReport.current.weatherCode,
-                isDay = effectiveBackgroundReport.current.isDay,
-                windSpeedKmh = effectiveBackgroundReport.current.windSpeed,
-                windDirectionDegrees = effectiveBackgroundReport.current.windDirection,
-                precipitationMm = effectiveBackgroundReport.current.precipitation,
+                weatherCode = effectiveWeatherCode ?: effectiveBackgroundReport.current.weatherCode,
+                isDay = effectiveIsDay ?: effectiveBackgroundReport.current.isDay,
+                windSpeedKmh = effectiveWindSpeed ?: effectiveBackgroundReport.current.windSpeed,
+                windDirectionDegrees = effectiveWindDir ?: effectiveBackgroundReport.current.windDirection,
+                precipitationMm = effectivePrecipitation ?: effectiveBackgroundReport.current.precipitation,
                 sunrise = effectiveBackgroundReport.daily.firstOrNull()?.sunrise,
                 sunset = effectiveBackgroundReport.daily.firstOrNull()?.sunset,
                 effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
                 isPaused = isAtmospherePaused,
                 isReducedRate = !activePageHeroVisible,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .dynamicSkyBackdropBlur(
-                        blurRadiusProvider = { backdropBlurDpState.value },
-                        enabled = backdropAnimationsAllowed && (hasActiveOverlay || !activePageHeroVisible || backdropBlurDpState.value > 0.1.dp)
-                    ),
-                currentTimeFormatted = effectiveBackgroundReport.current.timeFormatted,
-                visibilityMeters = effectiveBackgroundReport.current.visibilityMeters,
-                cloudCoverLow = activeCloudSlot?.cloudCoverLowPercent,
-                cloudCoverMid = activeCloudSlot?.cloudCoverMidPercent,
-                cloudCoverHigh = activeCloudSlot?.cloudCoverHighPercent
+                backdropBlurDp = backdropBlurDpState.value,
+                backdropBlurEnabled = backdropAnimationsAllowed && (hasActiveOverlay || !activePageHeroVisible || backdropBlurDpState.value > 0.1.dp),
+                modifier = Modifier.fillMaxSize(),
+                currentTimeFormatted = effectiveTimeFormatted,
+                visibilityMeters = effectiveVisibility ?: effectiveBackgroundReport.current.visibilityMeters,
+                cloudCoverLow = effectiveCloudLow,
+                cloudCoverMid = effectiveCloudMid,
+                cloudCoverHigh = effectiveCloudHigh
             )
         } else {
             AtmosphereBackgroundLayer(
@@ -759,6 +769,63 @@ fun WeatherScreen(
             !showCityFavoritesDialog &&
             !showAirQualityDetails &&
             !showOnboarding
+        AnimatedVisibility(
+            visible = isScenePreviewActive && !hasActiveOverlay,
+            enter = fadeIn(animationSpec = tween(180)) +
+                scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
+                slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { it / 2 },
+            exit = fadeOut(animationSpec = tween(140)) +
+                scaleOut(targetScale = 0.90f, animationSpec = tween(140)) +
+                slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(
+                    bottom = when {
+                        activeTimeTravelSlot != null && showBackToTop -> 128.dp
+                        activeTimeTravelSlot != null || showBackToTop -> 74.dp
+                        else -> 18.dp
+                    },
+                    start = 16.dp,
+                    end = 16.dp
+                )
+                .zIndex(98f)
+        ) {
+            val presetLabel = activePreviewPreset.localizedLabel()
+            val previewPillLabel = tr(
+                "🎬 Aperçu 3D : $presetLabel • ↺ Météo réelle",
+                "🎬 3D Preview: $presetLabel • ↺ Live weather"
+            )
+            Surface(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable {
+                        PremiumHaptics.snap(view)
+                        WeatherScenePreviewController.reset()
+                    }
+                    .testTag("weather_preview_reset_pill"),
+                shape = RoundedCornerShape(50),
+                color = if (ext.isDark) Color(0xEC0E2942) else Color(0xF5E0F2FE),
+                border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.85f)),
+                tonalElevation = 8.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = previewPillLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        ),
+                        color = ext.accentCyan,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
         AnimatedVisibility(
             visible = activeTimeTravelSlot != null && !showSettingsDialog && !showCityFavoritesDialog && !showAirQualityDetails && !showOnboarding,
             enter = fadeIn(animationSpec = tween(180)) +

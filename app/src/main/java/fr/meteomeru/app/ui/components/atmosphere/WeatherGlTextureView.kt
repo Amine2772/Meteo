@@ -30,6 +30,7 @@ internal fun WeatherGlTextureView(
     parallaxXY: FloatArray,
     isActive: Boolean,
     isReducedRate: Boolean = false,
+    blurFraction: Float = 0f,
     onGlUnavailable: () -> Unit,
     onFirstFrameRendered: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -45,6 +46,7 @@ internal fun WeatherGlTextureView(
             density = density,
             initialActive = isActive,
             initialReducedRate = isReducedRate,
+            initialBlurFraction = blurFraction,
             onGlUnavailable = { latestOnUnavailable.value.invoke() },
             onFirstFrameRendered = { latestOnFirstFrame.value.invoke() }
         )
@@ -54,6 +56,7 @@ internal fun WeatherGlTextureView(
         controller.updateState(sceneState)
         controller.setActive(isActive)
         controller.setReducedRate(isReducedRate)
+        controller.setBlurFraction(blurFraction)
     }
 
     DisposableEffect(controller) {
@@ -78,6 +81,7 @@ internal fun WeatherGlTextureView(
             controller.updateState(sceneState)
             controller.setActive(isActive)
             controller.setReducedRate(isReducedRate)
+            controller.setBlurFraction(blurFraction)
         },
         onRelease = { view ->
             view.surfaceTextureListener = null
@@ -92,6 +96,7 @@ private class WeatherGlTextureController(
     private val density: Float,
     initialActive: Boolean,
     initialReducedRate: Boolean,
+    initialBlurFraction: Float,
     private val onGlUnavailable: () -> Unit,
     private val onFirstFrameRendered: () -> Unit
 ) : TextureView.SurfaceTextureListener {
@@ -104,6 +109,9 @@ private class WeatherGlTextureController(
 
     @Volatile
     private var latestReducedRate: Boolean = initialReducedRate
+
+    @Volatile
+    private var latestBlurFraction: Float = initialBlurFraction
 
     private var renderThread: WeatherGlRenderThread? = null
 
@@ -120,6 +128,12 @@ private class WeatherGlTextureController(
     fun setReducedRate(reduced: Boolean) {
         latestReducedRate = reduced
         renderThread?.setReducedRate(reduced)
+    }
+
+    fun setBlurFraction(fraction: Float) {
+        val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+        latestBlurFraction = clamped
+        renderThread?.setBlurFraction(clamped)
     }
 
     fun release() {
@@ -142,6 +156,7 @@ private class WeatherGlTextureController(
             onFirstFrameRendered = onFirstFrameRendered
         )
         thread.setReducedRate(latestReducedRate)
+        thread.setBlurFraction(latestBlurFraction)
         renderThread = thread
         thread.start()
     }

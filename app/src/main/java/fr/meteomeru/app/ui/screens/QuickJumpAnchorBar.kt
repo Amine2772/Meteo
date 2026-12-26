@@ -112,8 +112,8 @@ internal fun QuickJumpAnchorBar(
 
     val idleBgColor = ext.pillBackground
     val idleBorderColor = ext.cardBorder
-    val activeBgColor = if (ext.isDark) Color(0xF21A4064) else ext.accentCyan.copy(alpha = 0.18f)
-    val activeBorderColor = ext.accentCyan.copy(alpha = 0.86f)
+    val activeBgColor = if (ext.isDark) Color(0x781E568C) else ext.accentCyan.copy(alpha = 0.24f)
+    val activeBorderColor = ext.accentCyan.copy(alpha = 0.88f)
     val liquidMergePath = remember { Path() }
 
     Row(
@@ -386,6 +386,13 @@ internal fun QuickJumpAnchorBar(
                             cornerRadius = corner
                         )
                         drawRoundRect(
+                            brush = rimHighlightBrush,
+                            topLeft = Offset(activeX, 0f),
+                            size = Size(pillW, pillH),
+                            cornerRadius = corner,
+                            alpha = if (ext.isDark) 0.42f else 0.55f
+                        )
+                        drawRoundRect(
                             color = activeBorderColor.copy(alpha = 0.85f),
                             topLeft = Offset(activeX + halfStroke, halfStroke),
                             size = Size((pillW - strokeW).coerceAtLeast(0f), (pillH - strokeW).coerceAtLeast(0f)),
@@ -423,6 +430,13 @@ internal fun QuickJumpAnchorBar(
                             topLeft = Offset(activeX, activeY),
                             size = Size(activeW, activeH),
                             cornerRadius = activeCorner
+                        )
+                        drawRoundRect(
+                            brush = rimHighlightBrush,
+                            topLeft = Offset(activeX, activeY),
+                            size = Size(activeW, activeH),
+                            cornerRadius = activeCorner,
+                            alpha = if (ext.isDark) 0.40f else 0.52f
                         )
                         drawRoundRect(
                             color = activeBorderColor.copy(alpha = (0.86f + 0.14f * lift).coerceAtMost(1f)),

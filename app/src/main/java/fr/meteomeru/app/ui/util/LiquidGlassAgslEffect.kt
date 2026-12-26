@@ -56,11 +56,11 @@ object LiquidGlassOpticalMath {
         val safeVel = if (velocitySlotsPerSec.isFinite()) abs(velocitySlotsPerSec).coerceIn(0f, 10f) else 0f
         val velFactor = (safeVel / 6f).coerceIn(0f, 1f)
 
-        val baseRefraction = if (isDark) 0.42f else 0.34f
+        val baseRefraction = if (isDark) 0.48f else 0.38f
         val refractionStrength = (baseRefraction + safeLift * 0.42f + velFactor * 0.24f)
             .coerceIn(0f, 1.25f)
 
-        val baseChromatic = if (isDark) 0.82f else 0.56f
+        val baseChromatic = if (isDark) 0.95f else 0.68f
         val chromaticAberrationPx = (baseChromatic + safeLift * 1.15f + velFactor * 0.90f)
             .coerceIn(0f, 3.2f)
 
@@ -130,11 +130,11 @@ half4 main(float2 fragCoord) {
     float lensCurve = t * t * (3.0 - 2.0 * t);
 
     float safeLift = clamp(lift, 0.0, 1.0);
-    float maxDisp = (5.5 + 8.5 * safeLift) * refractionStrength;
+    float maxDisp = (7.5 + 11.0 * safeLift) * refractionStrength;
     float2 refractOffset = -normal * (lensCurve * maxDisp);
 
     // Subtle RGB chromatic dispersion concentrated on the curved edge
-    float disp = chromaticPx * lensCurve * (0.45 + 0.55 * safeLift);
+    float disp = chromaticPx * lensCurve * (0.65 + 0.55 * safeLift);
     float2 maxCoord = max(resolution - float2(0.5), float2(0.5));
     float2 uvR = clamp(fragCoord + refractOffset - normal * disp, float2(0.5), maxCoord);
     float2 uvG = clamp(fragCoord + refractOffset, float2(0.5), maxCoord);
@@ -151,7 +151,7 @@ half4 main(float2 fragCoord) {
     float fresnel = pow(max(t, 0.0001), 2.8);
     float specKey = pow(max(dot(normal, lightDir), 0.0001), 3.0) * fresnel;
     float specBounce = pow(max(dot(normal, -lightDir), 0.0001), 4.0) * fresnel * 0.45;
-    float themeGain = mix(0.28, 0.40, clamp(isDark, 0.0, 1.0));
+    float themeGain = mix(0.36, 0.54, clamp(isDark, 0.0, 1.0));
     float sheen = (specKey * themeGain + specBounce * themeGain * 0.65) * (0.65 + 0.35 * safeLift);
 
     half edgeMask = half(smoothstep(0.0, 1.25, distInside));
@@ -261,6 +261,11 @@ private class LiquidGlassOpticalLensNode(
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0) {
+                // Always read Snapshot-backed providers before any early return so Compose
+                // stays subscribed from Frame 1 onward (including when barSize is initially 0).
+                val rect = lensRect()
+                val rawLift = lift()
+                val rawVelocity = velocitySlotsPerSec()
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !animationsAllowed) {
                     renderEffect = null
                     return@placeWithLayer
@@ -269,14 +274,11 @@ private class LiquidGlassOpticalLensNode(
                     renderEffect = null
                     return@placeWithLayer
                 }
-                val rect = lensRect()
                 if (rect.width <= 1f || rect.height <= 1f) {
                     renderEffect = null
                     return@placeWithLayer
                 }
-                val rawLift = lift()
                 val safeLift = if (rawLift.isFinite()) rawLift.coerceIn(0f, 1f) else 0f
-                val rawVelocity = velocitySlotsPerSec()
                 val safeVelocity = if (rawVelocity.isFinite()) rawVelocity else 0f
                 val activeShader = getOrCreateShader()
                 if (activeShader == null) {
