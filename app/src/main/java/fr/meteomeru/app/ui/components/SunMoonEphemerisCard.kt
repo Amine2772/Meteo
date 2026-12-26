@@ -15,13 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,14 +32,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CityLocation
@@ -52,6 +53,7 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
+import fr.meteomeru.app.ui.util.liquidGlassCard
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
 import kotlin.math.PI
@@ -99,11 +101,12 @@ fun SunCyclesAndMoonCard(
     val arcPath = remember { Path() }
     val passedPath = remember { Path() }
     val crescentPath = remember { Path() }
+    val moonDiscPath = remember { Path() }
     val sunArcGradient = remember {
-        Brush.horizontalGradient(listOf(Color(0xFFFBBF24), Color(0xFFFB923C)))
+        Brush.horizontalGradient(listOf(Color(0xFFFDE047), Color(0xFFFBBF24), Color(0xFFFB923C)))
     }
     val nightArcGradient = remember {
-        Brush.horizontalGradient(listOf(Color(0xFF818CF8), Color(0xFFE2E8F0)))
+        Brush.horizontalGradient(listOf(Color(0xFF6366F1), Color(0xFFA5B4FC), Color(0xFFE2E8F0)))
     }
 
     val targetArcT = if (sunCalc.isDaytime) {
@@ -129,24 +132,12 @@ fun SunCyclesAndMoonCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val corner = CornerRadius(24.dp.toPx(), 24.dp.toPx())
-                val strokeW = 1.dp.toPx()
-                val halfStroke = strokeW / 2f
-                val borderStroke = Stroke(width = strokeW)
-                val borderTopLeft = Offset(halfStroke, halfStroke)
-                val borderSize = Size(size.width - strokeW, size.height - strokeW)
-                onDrawBehind {
-                    drawRoundRect(color = cardBg, cornerRadius = corner)
-                    drawRoundRect(
-                        color = cardBorder,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = corner,
-                        style = borderStroke
-                    )
-                }
-            }
+            .liquidGlassCard(
+                backgroundColor = cardBg,
+                borderColor = cardBorder,
+                isDark = ext.isDark,
+                cornerRadius = 22.dp
+            )
             .testTag("ephemeris_sun_moon_card")
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -164,23 +155,10 @@ fun SunCyclesAndMoonCard(
                 modifier = Modifier.weight(1f, fill = false),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val headerIconGradient = remember {
-                    Brush.linearGradient(listOf(Color(0xFFF59E0B), Color(0xFF6366F1)))
-                }
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(headerIconGradient),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WbTwilight,
-                        contentDescription = tr("Éphéméride", "Ephemeris"),
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                HeaderCelestialOrb(
+                    size = 36.dp,
+                    contentDescription = tr("Éphéméride", "Ephemeris")
+                )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
@@ -289,20 +267,10 @@ fun SunCyclesAndMoonCard(
                 ) {
                     // Lever
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFF59E0B).copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WbSunny,
-                                contentDescription = tr("Lever du soleil", "Sunrise"),
-                                tint = Color(0xFFFBBF24),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        SunriseHorizonIcon(
+                            size = 34.dp,
+                            contentDescription = tr("Lever du soleil", "Sunrise")
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
@@ -349,38 +317,29 @@ fun SunCyclesAndMoonCard(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFEA580C).copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WbTwilight,
-                                contentDescription = tr("Coucher du soleil", "Sunset"),
-                                tint = Color(0xFFFB923C),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        SunsetHorizonIcon(
+                            size = 34.dp,
+                            contentDescription = tr("Coucher du soleil", "Sunset")
+                        )
                     }
                 }
 
-                // Real-time arc trajectory (golden sun by day / silver moon by night)
+                // Real-time arc trajectory (photorealistic 2.5D sun by day / silver moon by night)
                 Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(56.dp)
                         .drawWithCache {
                             val w = size.width
                             val h = size.height
+                            val horizonY = h - 7f
 
-                            val p0X = 18f
-                            val p0Y = h - 6f
+                            val p0X = 20f
+                            val p0Y = horizonY
                             val p1X = w * 0.5f
-                            val p1Y = -6f
-                            val p2X = w - 18f
-                            val p2Y = h - 6f
+                            val p1Y = -4f
+                            val p2X = w - 20f
+                            val p2Y = horizonY
 
                             arcPath.rewind()
                             arcPath.moveTo(p0X, p0Y)
@@ -388,21 +347,100 @@ fun SunCyclesAndMoonCard(
 
                             val isDayArc = sunCalc.isDaytime
                             val baseTrackColor = if (isDayArc) {
-                                Color(0xFFF59E0B).copy(alpha = 0.28f)
+                                Color(0xFFF59E0B).copy(alpha = 0.24f)
                             } else {
-                                Color(0xFF94A3B8).copy(alpha = 0.28f)
+                                Color(0xFF94A3B8).copy(alpha = 0.24f)
                             }
-                            val trackStroke = Stroke(width = 2.5f, cap = StrokeCap.Round)
+                            val trackStroke = Stroke(width = 2.4f, cap = StrokeCap.Round)
                             val passedStroke = Stroke(width = 3.8f, cap = StrokeCap.Round)
-                            val dayGlowColor = Color(0xFFFFD166).copy(alpha = 0.34f)
-                            val nightGlowColor = Color(0xFFC7D2FE).copy(alpha = 0.36f)
+                            val passedGlowStroke = Stroke(width = 8.5f, cap = StrokeCap.Round)
+                            val passedGlowColor = if (isDayArc) {
+                                Color(0xFFFBBF24).copy(alpha = 0.20f)
+                            } else {
+                                Color(0xFFA5B4FC).copy(alpha = 0.20f)
+                            }
+
+                            // Subtle dawn / dusk endpoint glows on horizon
+                            val dawnGlowBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFFBBF24).copy(alpha = 0.42f),
+                                    Color(0xFFF59E0B).copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(p0X, horizonY),
+                                radius = 26f
+                            )
+                            val duskGlowBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFFB7185).copy(alpha = 0.36f),
+                                    Color(0xFF6366F1).copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(p2X, horizonY),
+                                radius = 26f
+                            )
+
+                            // Zero-allocation reusable radial brushes shifted with graphics translation via drawCircle?
+                            // Cache fixed-offset local brushes centered at Origin and draw inside translate!
+                            val solarCoronaOuter = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFFDE68A).copy(alpha = 0.42f),
+                                    Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                    Color.Transparent
+                                ),
+                                center = Offset.Zero,
+                                radius = 24f
+                            )
+                            val solarCoronaInner = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFFFFBEB).copy(alpha = 0.65f),
+                                    Color(0xFFFBBF24).copy(alpha = 0.30f),
+                                    Color.Transparent
+                                ),
+                                center = Offset.Zero,
+                                radius = 14.5f
+                            )
+                            val solarSphereBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFFFFFFF),
+                                    Color(0xFFFEF08A),
+                                    Color(0xFFFBBF24),
+                                    Color(0xFFD97706)
+                                ),
+                                center = Offset(-2.4f, -2.4f),
+                                radius = 11.5f
+                            )
+
+                            val lunarHaloBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFC7D2FE).copy(alpha = 0.44f),
+                                    Color(0xFF6366F1).copy(alpha = 0.16f),
+                                    Color.Transparent
+                                ),
+                                center = Offset.Zero,
+                                radius = 22f
+                            )
+                            val lunarDarkBrush = Brush.radialGradient(
+                                colors = listOf(Color(0xFF334155), Color(0xFF0F172A)),
+                                center = Offset.Zero,
+                                radius = 9.5f
+                            )
+                            val lunarLitBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFF8FAFC),
+                                    Color(0xFFE2E8F0),
+                                    Color(0xFF94A3B8)
+                                ),
+                                center = Offset(-1.5f, -1.8f),
+                                radius = 11.5f
+                            )
+                            val miniLunarRimStroke = Stroke(width = 1.0f)
 
                             onDrawBehind {
                                 val activeT = animatedArcT.value.coerceIn(0.03f, 0.97f)
                                 val oneMinusT = 1f - activeT
                                 val cursorX = oneMinusT * oneMinusT * p0X + 2f * oneMinusT * activeT * p1X + activeT * activeT * p2X
                                 val cursorY = oneMinusT * oneMinusT * p0Y + 2f * oneMinusT * activeT * p1Y + activeT * activeT * p2Y
-                                val cursorCenter = Offset(cursorX, cursorY)
 
                                 passedPath.rewind()
                                 passedPath.moveTo(p0X, p0Y)
@@ -415,12 +453,35 @@ fun SunCyclesAndMoonCard(
                                     passedPath.lineTo(sx, sy)
                                 }
 
+                                // Subtle dawn & dusk atmospheric horizon accents
+                                drawCircle(
+                                    brush = dawnGlowBrush,
+                                    radius = 26f,
+                                    center = Offset(p0X, horizonY)
+                                )
+                                drawCircle(
+                                    brush = duskGlowBrush,
+                                    radius = 26f,
+                                    center = Offset(p2X, horizonY)
+                                )
+
                                 // Horizon line
                                 drawLine(
                                     color = horizonLineColor,
-                                    start = Offset(0f, h - 6f),
-                                    end = Offset(w, h - 6f),
+                                    start = Offset(0f, horizonY),
+                                    end = Offset(w, horizonY),
                                     strokeWidth = 2f
+                                )
+                                // Horizon endpoint anchor dots
+                                drawCircle(
+                                    color = Color(0xFFFBBF24).copy(alpha = 0.85f),
+                                    radius = 3.2f,
+                                    center = Offset(p0X, horizonY)
+                                )
+                                drawCircle(
+                                    color = Color(0xFFFB7185).copy(alpha = 0.82f),
+                                    radius = 3.2f,
+                                    center = Offset(p2X, horizonY)
                                 )
 
                                 drawPath(
@@ -429,50 +490,54 @@ fun SunCyclesAndMoonCard(
                                     style = trackStroke
                                 )
 
+                                // Soft luminous bloom along the passed arc
+                                drawPath(
+                                    path = passedPath,
+                                    color = passedGlowColor,
+                                    style = passedGlowStroke
+                                )
+
                                 drawPath(
                                     path = passedPath,
                                     brush = if (isDayArc) sunArcGradient else nightArcGradient,
                                     style = passedStroke
                                 )
 
+                                drawContext.canvas.save()
+                                drawContext.canvas.translate(cursorX, cursorY)
                                 if (isDayArc) {
+                                    drawCircle(brush = solarCoronaOuter, radius = 24f, center = Offset.Zero)
+                                    drawCircle(brush = solarCoronaInner, radius = 14.5f, center = Offset.Zero)
+                                    drawCircle(brush = solarSphereBrush, radius = 9.0f, center = Offset.Zero)
                                     drawCircle(
-                                        color = dayGlowColor,
-                                        radius = 16f,
-                                        center = cursorCenter
-                                    )
-                                    drawCircle(
-                                        color = Color(0xFFFFB703),
-                                        radius = 7.5f,
-                                        center = cursorCenter
-                                    )
-                                    drawCircle(
-                                        color = Color.White,
-                                        radius = 3.5f,
-                                        center = Offset(cursorX - 1.2f, cursorY - 1.2f)
+                                        color = Color.White.copy(alpha = 0.90f),
+                                        radius = 3.2f,
+                                        center = Offset(-2.6f, -2.6f)
                                     )
                                 } else {
+                                    drawCircle(brush = lunarHaloBrush, radius = 22f, center = Offset.Zero)
+                                    drawCircle(brush = lunarDarkBrush, radius = 8.4f, center = Offset.Zero)
+                                    drawCircle(brush = lunarLitBrush, radius = 8.4f, center = Offset.Zero)
+                                    // Crisp dark crescent shadow side for sculpted phase feel
                                     drawCircle(
-                                        color = nightGlowColor,
-                                        radius = 17f,
-                                        center = cursorCenter
+                                        color = Color(0xFF1E293B).copy(alpha = 0.88f),
+                                        radius = 6.2f,
+                                        center = Offset(-3.2f, -1.2f)
+                                    )
+                                    // Subtle mare & specular highlight on illuminated limb
+                                    drawCircle(
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        radius = 2.0f,
+                                        center = Offset(3.4f, -1.6f)
                                     )
                                     drawCircle(
-                                        color = Color(0xFFE2E8F0),
-                                        radius = 7.2f,
-                                        center = cursorCenter
-                                    )
-                                    drawCircle(
-                                        color = Color(0xFF312E81),
-                                        radius = 4.2f,
-                                        center = Offset(cursorX - 2.4f, cursorY - 1.2f)
-                                    )
-                                    drawCircle(
-                                        color = Color.White,
-                                        radius = 2.2f,
-                                        center = Offset(cursorX + 2.0f, cursorY + 1.0f)
+                                        color = Color(0xFFF8FAFC).copy(alpha = 0.35f),
+                                        radius = 8.4f,
+                                        center = Offset.Zero,
+                                        style = miniLunarRimStroke
                                     )
                                 }
+                                drawContext.canvas.restore()
                             }
                         }
                 )
@@ -536,11 +601,12 @@ fun SunCyclesAndMoonCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.NightlightRound,
-                            contentDescription = tr("Phase lunaire", "Moon phase"),
-                            tint = Color(0xFF6366F1),
-                            modifier = Modifier.size(18.dp)
+                        MiniSculptedMoonBadge(
+                            size = 22.dp,
+                            phaseFraction = moonInfo.phaseFraction,
+                            illuminationPercent = moonInfo.illuminationPercent,
+                            northernHemisphere = city.latitude >= 0.0,
+                            contentDescription = tr("Phase lunaire", "Moon phase")
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -597,39 +663,77 @@ fun SunCyclesAndMoonCard(
 
                 Spacer(
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(72.dp)
                         .drawWithCache {
                             val center = Offset(size.width * 0.5f, size.height * 0.5f)
                             val radius = size.width * 0.40f
                             val fraction = moonInfo.phaseFraction
                             val illumination = moonInfo.illuminationPercent
 
+                            moonDiscPath.rewind()
+                            moonDiscPath.addOval(
+                                Rect(
+                                    left = center.x - radius,
+                                    top = center.y - radius,
+                                    right = center.x + radius,
+                                    bottom = center.y + radius
+                                )
+                            )
+
                             val auraBrush = Brush.radialGradient(
-                                colors = listOf(Color(0xFF818CF8).copy(alpha = 0.35f), Color.Transparent),
+                                colors = listOf(
+                                    Color(0xFFC7D2FE).copy(alpha = 0.34f),
+                                    Color(0xFF818CF8).copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
                                 center = center,
                                 radius = radius * 1.55f
                             )
                             val darkBrush = Brush.radialGradient(
-                                colors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)),
+                                colors = listOf(
+                                    Color(0xFF2B3B55),
+                                    Color(0xFF172133),
+                                    Color(0xFF0B1120)
+                                ),
+                                center = Offset(center.x - radius * 0.12f, center.y - radius * 0.12f),
+                                radius = radius * 1.15f
+                            )
+                            val litColors = listOf(
+                                Color(0xFFF8FAFC),
+                                Color(0xFFE2E8F0),
+                                Color(0xFFCBD5E1),
+                                Color(0xFF94A3B8)
+                            )
+                            val fullLitBrush = Brush.radialGradient(
+                                colors = litColors,
+                                center = Offset(center.x - radius * 0.22f, center.y - radius * 0.22f),
+                                radius = radius * 1.38f
+                            )
+                            val isWaxing = fraction <= 0.5f
+                            val phaseLitBrush = Brush.radialGradient(
+                                colors = litColors,
+                                center = Offset(
+                                    center.x + (if (isWaxing) radius * 0.16f else -radius * 0.16f),
+                                    center.y - radius * 0.18f
+                                ),
+                                radius = radius * 1.48f
+                            )
+                            val limbDarkeningBrush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.66f to Color.Transparent,
+                                    0.88f to Color(0xFF0F172A).copy(alpha = 0.18f),
+                                    1.0f to Color(0xFF020617).copy(alpha = 0.40f)
+                                ),
                                 center = center,
                                 radius = radius
                             )
-                            val litColors = listOf(Color(0xFFFFFBEB), Color(0xFFFEF08A), Color(0xFFF59E0B))
-                            val fullLitBrush = Brush.radialGradient(
-                                colors = litColors,
-                                center = Offset(center.x - radius * 0.15f, center.y - radius * 0.15f),
-                                radius = radius * 1.35f
-                            )
-                            val phaseLitBrush = Brush.radialGradient(
-                                colors = litColors,
-                                center = Offset(center.x, center.y - radius * 0.15f),
-                                radius = radius * 1.45f
-                            )
-                            val newMoonStroke = Stroke(width = 1.5f)
+                            val newMoonStroke = Stroke(width = 1.6f)
+                            val moonRimStroke = Stroke(width = (radius * 0.03f).coerceAtLeast(0.75f))
+                            val moonCraterStroke = Stroke(width = (radius * 0.025f).coerceAtLeast(0.6f))
 
                             if (illumination in 7..93) {
-                                val isWaxing = fraction <= 0.5f
-                                val steps = 32
+                                val steps = 36
                                 val terminatorFactor = ((illumination - 50f) / 50f).coerceIn(-1f, 1f)
                                 val hemisphereSign = if (city.latitude >= 0.0) 1f else -1f
                                 val limbSign = (if (isWaxing) 1f else -1f) * hemisphereSign
@@ -660,7 +764,11 @@ fun SunCyclesAndMoonCard(
                                     darkBrush = darkBrush,
                                     fullLitBrush = fullLitBrush,
                                     phaseLitBrush = phaseLitBrush,
-                                    newMoonStroke = newMoonStroke
+                                    newMoonStroke = newMoonStroke,
+                                    discPath = moonDiscPath,
+                                    limbDarkeningBrush = limbDarkeningBrush,
+                                    rimStroke = moonRimStroke,
+                                    craterStroke = moonCraterStroke
                                 )
                             }
                         }
@@ -668,4 +776,413 @@ fun SunCyclesAndMoonCard(
             }
         }
     }
+}
+
+/**
+ * Photorealistic 2.5D celestial header orb: deep twilight glass circle framing a glowing
+ * golden sun hemisphere, a crisp silver sculpted crescent moon, and a specular rim highlight.
+ */
+@Composable
+private fun HeaderCelestialOrb(
+    size: Dp = 36.dp,
+    contentDescription: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val crescentPath = remember { Path() }
+    val orbClipPath = remember { Path() }
+    val semanticMod = if (contentDescription != null) {
+        val desc = contentDescription
+        Modifier.semantics { this.contentDescription = desc }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .then(semanticMod)
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val center = Offset(w * 0.5f, h * 0.5f)
+                val r = minOf(w, h) * 0.49f
+
+                orbClipPath.rewind()
+                orbClipPath.addOval(
+                    Rect(center.x - r, center.y - r, center.x + r, center.y + r)
+                )
+
+                val skyBgBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF0F172A),
+                        Color(0xFF1E1B4B),
+                        Color(0xFF312E81)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(w, h)
+                )
+                val sunCenter = Offset(w * 0.36f, h * 0.64f)
+                val sunGlowBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFDE68A).copy(alpha = 0.62f),
+                        Color(0xFFF59E0B).copy(alpha = 0.25f),
+                        Color.Transparent
+                    ),
+                    center = sunCenter,
+                    radius = r * 0.92f
+                )
+                val sunSphereBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFFFFFF),
+                        Color(0xFFFEF08A),
+                        Color(0xFFFBBF24),
+                        Color(0xFFD97706)
+                    ),
+                    center = Offset(sunCenter.x - r * 0.12f, sunCenter.y - r * 0.12f),
+                    radius = r * 0.56f
+                )
+
+                val moonCenter = Offset(w * 0.65f, h * 0.34f)
+                val moonR = r * 0.31f
+                val moonGlowBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFE2E8F0).copy(alpha = 0.42f),
+                        Color(0xFF818CF8).copy(alpha = 0.12f),
+                        Color.Transparent
+                    ),
+                    center = moonCenter,
+                    radius = moonR * 2.0f
+                )
+                val moonLitBrush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFFFFF), Color(0xFFE2E8F0), Color(0xFF94A3B8)),
+                    center = Offset(moonCenter.x + moonR * 0.2f, moonCenter.y - moonR * 0.2f),
+                    radius = moonR * 1.4f
+                )
+
+                // Sculpted crescent moon path (right illuminated limb)
+                crescentPath.rewind()
+                val steps = 18
+                for (i in 0..steps) {
+                    val theta = (i.toFloat() / steps) * PI.toFloat()
+                    val x = moonCenter.x + moonR * sin(theta)
+                    val y = moonCenter.y - moonR * cos(theta)
+                    if (i == 0) crescentPath.moveTo(x, y) else crescentPath.lineTo(x, y)
+                }
+                for (i in steps downTo 0) {
+                    val theta = (i.toFloat() / steps) * PI.toFloat()
+                    val x = moonCenter.x + moonR * 0.38f * sin(theta)
+                    val y = moonCenter.y - moonR * cos(theta)
+                    crescentPath.lineTo(x, y)
+                }
+                crescentPath.close()
+
+                val glassRimBrush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.55f),
+                        Color(0xFFA5B4FC).copy(alpha = 0.25f),
+                        Color(0xFFF59E0B).copy(alpha = 0.32f)
+                    ),
+                    startY = 0f,
+                    endY = h
+                )
+                val rimStroke = Stroke(width = 1.1.dp.toPx())
+                val specularArcTopLeft = Offset(center.x - r * 0.72f, center.y - r * 0.78f)
+                val specularArcSize = Size(r * 1.44f, r * 0.76f)
+                val specularStroke = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+
+                onDrawBehind {
+                    clipPath(orbClipPath) {
+                        drawCircle(brush = skyBgBrush, radius = r, center = center)
+                        // Subtle tiny star specks
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.75f),
+                            radius = r * 0.04f,
+                            center = Offset(w * 0.26f, h * 0.27f)
+                        )
+                        drawCircle(
+                            color = Color(0xFFE2E8F0).copy(alpha = 0.55f),
+                            radius = r * 0.028f,
+                            center = Offset(w * 0.44f, h * 0.19f)
+                        )
+                        // Glowing golden 2.5D sun hemisphere
+                        drawCircle(brush = sunGlowBrush, radius = r * 0.92f, center = sunCenter)
+                        drawCircle(brush = sunSphereBrush, radius = r * 0.42f, center = sunCenter)
+                        // Crisp silver sculpted crescent moon
+                        drawCircle(brush = moonGlowBrush, radius = moonR * 2.0f, center = moonCenter)
+                        drawPath(path = crescentPath, brush = moonLitBrush)
+                        // Top glass specular reflection
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.38f),
+                            startAngle = 205f,
+                            sweepAngle = 130f,
+                            useCenter = false,
+                            topLeft = specularArcTopLeft,
+                            size = specularArcSize,
+                            style = specularStroke
+                        )
+                    }
+                    drawCircle(
+                        brush = glassRimBrush,
+                        radius = r - rimStroke.width * 0.5f,
+                        center = center,
+                        style = rimStroke
+                    )
+                }
+            }
+    )
+}
+
+/**
+ * Photorealistic 2.5D Sunrise emblem: glowing golden sun emerging over a luminous horizon
+ * with warm atmospheric sunrise bloom and subtle reflection shimmer below the horizon.
+ */
+@Composable
+private fun SunriseHorizonIcon(
+    size: Dp = 34.dp,
+    contentDescription: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val upperClipPath = remember { Path() }
+    val semanticMod = if (contentDescription != null) {
+        val desc = contentDescription
+        Modifier.semantics { this.contentDescription = desc }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .then(semanticMod)
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val horizonY = h * 0.66f
+                val sunCenter = Offset(w * 0.5f, horizonY + h * 0.04f)
+                val sunR = w * 0.25f
+
+                upperClipPath.rewind()
+                upperClipPath.addRect(Rect(0f, 0f, w, horizonY))
+
+                val bgBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFDE68A).copy(alpha = 0.42f),
+                        Color(0xFFF59E0B).copy(alpha = 0.16f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.5f, horizonY * 0.88f),
+                    radius = w * 0.52f
+                )
+                val sunCoronaBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFFFBEB).copy(alpha = 0.72f),
+                        Color(0xFFFBBF24).copy(alpha = 0.34f),
+                        Color.Transparent
+                    ),
+                    center = sunCenter,
+                    radius = sunR * 2.0f
+                )
+                val sunSphereBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFFFFFF),
+                        Color(0xFFFEF08A),
+                        Color(0xFFFBBF24),
+                        Color(0xFFEA580C)
+                    ),
+                    center = Offset(sunCenter.x - sunR * 0.18f, sunCenter.y - sunR * 0.25f),
+                    radius = sunR * 1.25f
+                )
+                val horizonBrush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFFBBF24).copy(alpha = 0.85f),
+                        Color(0xFFFFFBEB),
+                        Color(0xFFFBBF24).copy(alpha = 0.85f),
+                        Color.Transparent
+                    ),
+                    startX = w * 0.06f,
+                    endX = w * 0.94f
+                )
+                val shimmerBrush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFFDE68A).copy(alpha = 0.55f),
+                        Color.Transparent
+                    ),
+                    startX = w * 0.20f,
+                    endX = w * 0.80f
+                )
+                val shimmerSubBrush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFF59E0B).copy(alpha = 0.35f),
+                        Color.Transparent
+                    ),
+                    startX = w * 0.30f,
+                    endX = w * 0.70f
+                )
+                val horizonStroke = 1.6.dp.toPx()
+                val shimmerStroke = 1.1.dp.toPx()
+
+                onDrawBehind {
+                    drawCircle(brush = bgBrush, radius = w * 0.50f, center = Offset(w * 0.5f, h * 0.5f))
+                    clipPath(upperClipPath) {
+                        drawCircle(brush = sunCoronaBrush, radius = sunR * 2.0f, center = sunCenter)
+                        drawCircle(brush = sunSphereBrush, radius = sunR, center = sunCenter)
+                    }
+                    // Luminous horizon line
+                    drawLine(
+                        brush = horizonBrush,
+                        start = Offset(w * 0.06f, horizonY),
+                        end = Offset(w * 0.94f, horizonY),
+                        strokeWidth = horizonStroke,
+                        cap = StrokeCap.Round
+                    )
+                    // Subtle golden reflection shimmer below horizon
+                    drawLine(
+                        brush = shimmerBrush,
+                        start = Offset(w * 0.20f, horizonY + h * 0.11f),
+                        end = Offset(w * 0.80f, horizonY + h * 0.11f),
+                        strokeWidth = shimmerStroke,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        brush = shimmerSubBrush,
+                        start = Offset(w * 0.30f, horizonY + h * 0.20f),
+                        end = Offset(w * 0.70f, horizonY + h * 0.20f),
+                        strokeWidth = shimmerStroke,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+    )
+}
+
+/**
+ * Photorealistic 2.5D Sunset emblem: warm coral-amber sun setting into a rich
+ * twilight coral-to-violet horizon with subtle horizontal glow reflection.
+ */
+@Composable
+private fun SunsetHorizonIcon(
+    size: Dp = 34.dp,
+    contentDescription: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val upperClipPath = remember { Path() }
+    val semanticMod = if (contentDescription != null) {
+        val desc = contentDescription
+        Modifier.semantics { this.contentDescription = desc }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .then(semanticMod)
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val horizonY = h * 0.64f
+                val sunCenter = Offset(w * 0.5f, horizonY + h * 0.08f)
+                val sunR = w * 0.24f
+
+                upperClipPath.rewind()
+                upperClipPath.addRect(Rect(0f, 0f, w, horizonY))
+
+                val twilightBloom = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFB923C).copy(alpha = 0.42f),
+                        Color(0xFFF43F5E).copy(alpha = 0.22f),
+                        Color(0xFF6366F1).copy(alpha = 0.14f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.5f, horizonY * 0.85f),
+                    radius = w * 0.54f
+                )
+                val sunCoronaBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFDBA74).copy(alpha = 0.66f),
+                        Color(0xFFFB7185).copy(alpha = 0.28f),
+                        Color.Transparent
+                    ),
+                    center = sunCenter,
+                    radius = sunR * 1.95f
+                )
+                val sunSphereBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFFF7ED),
+                        Color(0xFFFDBA74),
+                        Color(0xFFEA580C),
+                        Color(0xFF9D174D)
+                    ),
+                    center = Offset(sunCenter.x - sunR * 0.16f, sunCenter.y - sunR * 0.24f),
+                    radius = sunR * 1.25f
+                )
+                val horizonBrush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color(0xFF6366F1).copy(alpha = 0.15f),
+                        Color(0xFFFB7185).copy(alpha = 0.82f),
+                        Color(0xFFFFEDD5),
+                        Color(0xFFFB923C).copy(alpha = 0.82f),
+                        Color(0xFF6366F1).copy(alpha = 0.15f)
+                    ),
+                    startX = w * 0.06f,
+                    endX = w * 0.94f
+                )
+                val shimmerBrush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFFB7185).copy(alpha = 0.48f),
+                        Color(0xFFFDBA74).copy(alpha = 0.54f),
+                        Color(0xFFFB7185).copy(alpha = 0.48f),
+                        Color.Transparent
+                    ),
+                    startX = w * 0.18f,
+                    endX = w * 0.82f
+                )
+                val shimmerSubBrush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFF818CF8).copy(alpha = 0.36f),
+                        Color.Transparent
+                    ),
+                    startX = w * 0.30f,
+                    endX = w * 0.70f
+                )
+                val horizonStroke = 1.6.dp.toPx()
+                val shimmerStroke = 1.1.dp.toPx()
+
+                onDrawBehind {
+                    drawCircle(brush = twilightBloom, radius = w * 0.52f, center = Offset(w * 0.5f, h * 0.5f))
+                    clipPath(upperClipPath) {
+                        drawCircle(brush = sunCoronaBrush, radius = sunR * 1.95f, center = sunCenter)
+                        drawCircle(brush = sunSphereBrush, radius = sunR, center = sunCenter)
+                    }
+                    // Rich coral-to-violet luminous horizon line
+                    drawLine(
+                        brush = horizonBrush,
+                        start = Offset(w * 0.06f, horizonY),
+                        end = Offset(w * 0.94f, horizonY),
+                        strokeWidth = horizonStroke,
+                        cap = StrokeCap.Round
+                    )
+                    // Subtle twilight horizontal glow reflections
+                    drawLine(
+                        brush = shimmerBrush,
+                        start = Offset(w * 0.18f, horizonY + h * 0.11f),
+                        end = Offset(w * 0.82f, horizonY + h * 0.11f),
+                        strokeWidth = shimmerStroke,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        brush = shimmerSubBrush,
+                        start = Offset(w * 0.30f, horizonY + h * 0.21f),
+                        end = Offset(w * 0.70f, horizonY + h * 0.21f),
+                        strokeWidth = shimmerStroke,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+    )
 }

@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stars
@@ -112,6 +111,9 @@ fun AstroNightSkyCard(
 
     val isEn = isEnglish()
     val isExpert = fr.meteomeru.app.ui.theme.isExpertTerminology()
+    val currentMoonInfo = remember(todayForecast?.dateLabel, isEn) {
+        MoonCalculator.calculateCurrentMoon()
+    }
     val nightReport = remember(
         todayForecast?.dateLabel,
         current,
@@ -401,9 +403,15 @@ fun AstroNightSkyCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             AstroVerdictTile(
-                                icon = Icons.Rounded.NightlightRound,
                                 verdict = nightReport.planetsVerdict,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                leadingIcon = {
+                                    MiniSculptedMoonBadge(
+                                        size = 15.dp,
+                                        phaseFraction = currentMoonInfo.phaseFraction,
+                                        illuminationPercent = currentMoonInfo.illuminationPercent
+                                    )
+                                }
                             )
                             AstroVerdictTile(
                                 icon = Icons.Rounded.Public,
@@ -675,10 +683,17 @@ fun AstroNightSkyCard(
                             subValue = nightReport.clouds.layersDetail
                         )
                         AstroConditionRow(
-                            icon = Icons.Rounded.NightlightRound,
                             iconTint = if (ext.isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5),
                             label = tr("Lune cette nuit", "Moon tonight"),
-                            value = nightReport.moonTonightSummary
+                            value = nightReport.moonTonightSummary,
+                            leadingIcon = {
+                                MiniSculptedMoonBadge(
+                                    size = 19.dp,
+                                    phaseFraction = currentMoonInfo.phaseFraction,
+                                    illuminationPercent = currentMoonInfo.illuminationPercent,
+                                    contentDescription = tr("Lune cette nuit", "Moon tonight")
+                                )
+                            }
                         )
                         val dewTint = if (nightReport.isDewRisk) WeatherAmber.readableOnSurface(ext.isDark) else ext.accentCyan
                         AstroConditionRow(
