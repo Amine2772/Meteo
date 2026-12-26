@@ -28,6 +28,31 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.9.0",
+                buildNumber = 56,
+                releaseDate = "26 Décembre 2026",
+                releaseDateEn = "December 26, 2026",
+                title = "OpenGL ES 3.0, Liquid Glass, Audio Hybride & Soleil/Lune 3D v4.9",
+                titleEn = "OpenGL ES 3.0, Liquid Glass, Hybrid Audio & 3D Sun/Moon v4.9",
+                isMajor = true,
+                changes = listOf(
+                    "☁️ [MOTEUR MÉTÉO OPENGL ES 3.0] Nouveau moteur 100 % maison dans une TextureView (LUT tileable 256×256 sans couture Adreno/Mali) : vrais nuages volumétriques 3D raymarchés (Beer-Lambert, Henyey-Greenstein, éclairs internes), pluie/grêle/neige en vraie perspective 3D (flocons hexagonaux cristallins), gouttes d'eau réfractives sur la vitre et fallback Canvas nettoyé des traits artificiels.",
+                    "🫧 [LIQUID GLASS RESTAURÉ] Lentille optique AGSL active en permanence au repos (cache 0 allocation par frame) et intensifiée au glissement, reflets spéculaires et liseré Fresnel/caustique renforcés sur les cartes, léger flou de fond au scroll restauré (4 dp hors Hero) sans figer le ciel 3D.",
+                    "🎧 [AUDIO HYBRIDE CC0/CC-BY + DSP 4 COUCHES] 8 enregistrements de terrain OGG Vorbis (pluie, vent, orage, oiseaux, grillons — ~1,6 Mo, crédits dans docs/AUDIO_CREDITS.md) décodés hors Main Thread (WeatherAudioSampleBank) avec crossfade boucle 60 ms, fallback DSP automatique, orage immédiat et spectre audible sur smartphone.",
+                    "🌡️ [COURBES THERMIQUES 7 PALIERS & HUMIDITÉ VIOLETTE] Graduation météo -5 °C (bleu foncé) → 0 °C (bleu) → 7 °C (bleu clair) → 14 °C (vert) → 20 °C (jaune) → 27 °C (orange) → 34 °C (rouge), pastille de légende dégradée et Humidité en Violet / Lavande (pointillé léger en Combinée, plein en Humidité) pour zéro confusion.",
+                    "🌙 [SOLEIL & LUNE 2.5D/3D PHOTORÉALISTES] Carte éphéméride en verre Liquid Glass, orbe céleste d'en-tête, Lever/Coucher sur horizon lumineux, orbes d'arc 2.5D et Lune 3D argentée réaliste (mers lunaires, cratères, lumière cendrée et terminateur astronomique précis).",
+                    "🧪 [AUDIT GPU & TESTS] Correction des pow() négatifs NaN en GLSL/AGSL, contraste mode Clair renforcé pour #FACC15 et #C084FC, cycle de vie EGL/GL sans fuite et nouvelle suite VisualOverhaulV49UnitTest (256/256 tests verts, 0 warning Kotlin, 0 erreur Lint)."
+                ),
+                changesEn = listOf(
+                    "☁️ [OPENGL ES 3.0 WEATHER ENGINE] Brand-new original TextureView engine (seamless 256×256 LUT, zero Adreno/Mali seams): true 3D raymarched volumetric clouds (Beer-Lambert, Henyey-Greenstein scattering, internal storm flashes), 3D perspective rain/hail/snow (crystalline hexagonal flakes), live refractive glass water droplets, and cleaned-up Canvas fallback.",
+                    "🫧 [LIQUID GLASS RESTORED] AGSL optical lens stays active at rest (zero-alloc cache) and intensifies on drag, enriched specular Fresnel/caustic card rims, subtle 4 dp scroll backdrop blur restored below the Hero card without freezing the 3D sky.",
+                    "🎧 [HYBRID CC0/CC-BY AUDIO + 4-LAYER DSP] 8 real field recordings in OGG Vorbis (rain, wind, thunder, birds, crickets — ~1.6 MB, credits in docs/AUDIO_CREDITS.md) decoded off-main-thread (WeatherAudioSampleBank) with 60 ms loop crossfades, automatic DSP fallback, immediate thunder, and smartphone-audible spectrum.",
+                    "🌡️ [7-STOP THERMAL CURVES & VIOLET HUMIDITY] Vivid scale from -5 °C (deep blue) → 0 °C (blue) → 7 °C (light blue) → 14 °C (green) → 20 °C (yellow) → 27 °C (orange) → 34 °C (red), gradient legend pill, and distinct dashed Violet/Lavender humidity in Combined mode (solid in Humidity mode).",
+                    "🌙 [PHOTOREALISTIC 2.5D/3D SUN & MOON] Liquid Glass ephemeris card, header celestial orb, luminous sunrise/sunset horizon icons, 2.5D arc orbs, and silver-pearl 3D Moon with lunar maria, rim-lit craters, earthshine, and accurate terminator.",
+                    "🧪 [GPU AUDIT & TESTS] Fixed Adreno/Mali pow(neg, 2.0) NaN hazards in GLSL/AGSL, Light-mode WCAG contrast mappings for #FACC15 and #C084FC, leak-free EGL/GL teardown, and new VisualOverhaulV49UnitTest suite (256/256 tests passing, 0 Kotlin warnings, 0 Lint errors)."
+                )
+            ),
+            VersionRelease(
                 version = "4.8.0",
                 buildNumber = 55,
                 releaseDate = "25 Décembre 2026",

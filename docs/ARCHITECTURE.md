@@ -1,6 +1,6 @@
 # Architecture — Météo Méru
 
-Carte synthétique du dépôt (**v4.8.0 / Build 55**, 121 fichiers Kotlin en `main`) pour orienter rapidement chaque session de développement sans ré-explorer tout l'arbre source.
+Carte synthétique du dépôt (**v4.9.0 / Build 56**, 125 fichiers Kotlin en `main`) pour orienter rapidement chaque session de développement sans ré-explorer tout l'arbre source.
 
 ## Structure des packages (`app/src/main/java/fr/meteomeru/app/`)
 
@@ -14,14 +14,14 @@ Carte synthétique du dépôt (**v4.8.0 / Build 55**, 121 fichiers Kotlin en `ma
 | `ui/screens/` | 9 | Orchestration UI, pager multi-villes, barre haute, overlays, layout adaptatif 2 colonnes (`≥ 600 dp`) |
 | `ui/components/` | 35 | Cartes météo, prévisions, courbes (`WeatherCurvesCard`, `WeatherCurvesMath`), radar (`RainRadarCard`, `RainRadarArrivalBadge`), pollens (`PollenAllergyCard`, `PollenHealthAnalyzer`), qualité de l'air, planning activités, archives ERA5 (`ClimateArchiveCard`), favoris (`CityFavoritesDialog`), onboarding, réglages, accueil/forêt (`HomeAndForestCalculators`, `ThermalInversionCard`, `HomeComfortCard`, `ForestTrailsCard`) |
 | `ui/components/astro/` | 7 | Carte du ciel nocturne, éphémérides, profil Bortle/VIIRS, calculs physiques astronomiques, scoring des fenêtres nocturnes (`NightSkyWindowScorer.kt`), ciel profond & météo spatiale (`DeepSkyAndSpaceWeatherPanel.kt`) |
-| `ui/components/atmosphere/` | 3 | Shaders AGSL 3D, particules météo, renderers de scènes ciel |
+| `ui/components/atmosphere/` | 6 | Moteur OpenGL ES 3.0 (`WeatherGlShaders`, `WeatherGlRenderer`, `WeatherGlTextureView`), shaders AGSL 3D, particules météo, renderers de scènes ciel |
 | `ui/components/radar/` | 3 | Plein écran radar hybride (`RainRadarFullscreenDialog.kt`), contrôleur partagé de tuiles/cache (`RainRadarTileController.kt`) & utilitaires de projection/tuiles (`RainRadarHelpers.kt`) |
 | `ui/components/settings/` | 3 | Sections de `SettingsDialog` (apparence, icône/audio, alertes/à propos) |
 | `ui/components/weathericon/` | 3 | Icônes météo animées modulaires |
 | `ui/theme/` | 3 | Palette Liquid Glass, thèmes clair/sombre, typographie variable (`Outfit`, `Plus Jakarta Sans`) |
 | `ui/util/` | 9 | Shaders Liquid Glass AGSL (`Modifier.Node`), flou backdrop, physique météo des cartes (`Modifier.Node`), haptique, animations `IosMotion`, formateurs |
 | `util/` | 15 | Localisation FR/EN + terminologie Simple/Expert, préférences, favoris, partage PNG, mise à jour GitHub, capteurs, réseau |
-| `util/audio/` | 3 | Moteur Audio DSP Pro 32 kHz, modèles de scènes sonores, `WeatherSoundscapeService` (`ForegroundService`) |
+| `util/audio/` | 4 | Moteur Audio hybride CC0/CC-BY (`WeatherAudioSampleBank`, 8 OGG Vorbis) + DSP Pro 4 couches 32 kHz, modèles de scènes sonores, `WeatherSoundscapeService` (`ForegroundService`) |
 | `widget/` | 4 | Widget Jetpack Glance v2, receiver, Quick Settings Tile, updater |
 | `worker/` | 4 | Alertes locales WorkManager, notifications, préférences & planification |
 
