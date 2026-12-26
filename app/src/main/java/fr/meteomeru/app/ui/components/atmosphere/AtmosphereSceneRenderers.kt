@@ -43,11 +43,6 @@ private val STAR_TINT_FILTERS = arrayOf(
     ColorFilter.tint(STAR_COLOR_K)
 )
 
-// Pre-allocated beam angle offsets for crisp diagonal sunbeam shafts (zero per-frame allocs)
-private val SUNBEAM_OFFSETS_RAD = floatArrayOf(-0.28f, -0.11f, 0.06f, 0.23f, 0.40f)
-private val SUNBEAM_HALF_WIDTHS = floatArrayOf(0.050f, 0.036f, 0.062f, 0.042f, 0.048f)
-private val PARTLY_CLOUDY_BEAM_RAD = floatArrayOf(-0.22f, -0.04f, 0.14f, 0.30f)
-
 /**
  * Mutable cache for scene-dependent cloud ColorFilters, owned per `WeatherAtmosphere3DView`.
  */
@@ -379,9 +374,9 @@ internal fun DrawScope.drawFallbackAtmosphericSky(
 }
 
 // =========================================================================
-// 1 & 2. SUNNY DAY & GOLDEN HOUR OVERLAY
-// Crisp solar disc core + tight optical ring + 5 diagonal sunbeam shafts
-// + subtle lens-flare glints along sun-to-center axis + crisp sunlit motes
+// 1 & 2. SUNNY DAY & GOLDEN HOUR OVERLAY (Fallback Canvas)
+// Clean radiant solar photosphere disc + soft atmospheric halo + delicate sunlit motes
+// (ZERO geometric sunbeam triangles or artificial lens rings)
 // =========================================================================
 
 internal fun DrawScope.drawCinematicSunOverlay(
@@ -389,8 +384,6 @@ internal fun DrawScope.drawCinematicSunOverlay(
     height: Float,
     elapsed: Float,
     lightPos: Offset,
-    strokes: AtmosphereStrokeCache,
-    overlayPath: Path,
     bokehSprite: ImageBitmap,
     bokehPool: AtmosphericBokehPool,
     isGoldenHour: Boolean,
@@ -400,125 +393,53 @@ internal fun DrawScope.drawCinematicSunOverlay(
     parallaxY: Float = 0f
 ) {
     val d = density.coerceIn(0.75f, 5.0f)
-    val minDim = minOf(width, height).coerceAtLeast(1f)
     val pxOff = -parallaxX * 12f * d
     val pyOff = -parallaxY * 8f * d
     val sunCenter = Offset(lightPos.x + pxOff * 0.35f, lightPos.y + pyOff * 0.35f)
 
-    val beamTint = if (isGoldenHour) Color(0xFFFFD08E) else Color(0xFFFFF8DC)
     val discCoreColor = if (isGoldenHour) Color(0xFFFFF3D6) else Color(0xFFFFFFFF)
-    val ringColor = if (isGoldenHour) Color(0xFFFFC978) else Color(0xFFFFF5CC)
+    val haloColor = if (isGoldenHour) Color(0xFFFFC978) else Color(0xFFFFF5CC)
 
-    // 1. 5 clean diagonal translucent sunbeam shafts gently breathing & shifting with parallax
-    val centerX = width * 0.44f
-    val centerY = height * 0.72f
-    val baseDx = centerX - sunCenter.x
-    val baseDy = (centerY - sunCenter.y).coerceAtLeast(minDim * 0.25f)
-    val baseAngle = kotlin.math.atan2(baseDy, baseDx)
-    val beamLen = maxOf(width, height) * 0.96f
-    val beamBaseAlpha = if (isLightTheme) 0.085f else 0.115f
-
-    for (i in 0 until SUNBEAM_OFFSETS_RAD.size) {
-        val sway = sin(elapsed * (0.28f + i * 0.07f) + i * 1.4f) * 0.022f + parallaxX * 0.035f
-        val angle = baseAngle + SUNBEAM_OFFSETS_RAD[i] + sway
-        val breath = 0.68f + 0.32f * sin(elapsed * (0.42f + i * 0.11f) + i * 1.9f)
-        val halfSpread = SUNBEAM_HALF_WIDTHS[i]
-        val startOffset = 10f * d
-        val tipHalfW = 4.5f * d
-        val dirX = cos(angle)
-        val dirY = sin(angle)
-        val perpX = -dirY
-        val perpY = dirX
-
-        val sx = sunCenter.x + dirX * startOffset
-        val sy = sunCenter.y + dirY * startOffset
-        val endL = angle - halfSpread
-        val endR = angle + halfSpread
-
-        overlayPath.rewind()
-        overlayPath.moveTo(sx + perpX * tipHalfW, sy + perpY * tipHalfW)
-        overlayPath.lineTo(sunCenter.x + cos(endR) * beamLen, sunCenter.y + sin(endR) * beamLen)
-        overlayPath.lineTo(sunCenter.x + cos(endL) * beamLen, sunCenter.y + sin(endL) * beamLen)
-        overlayPath.lineTo(sx - perpX * tipHalfW, sy - perpY * tipHalfW)
-        overlayPath.close()
-
-        val shaftAlpha = (beamBaseAlpha * breath).coerceIn(0.02f, 0.18f)
-        drawPath(path = overlayPath, color = beamTint.copy(alpha = shaftAlpha))
-
-        // Crisp inner core ribbon inside each shaft for clean optical definition
-        val innerHalf = halfSpread * 0.42f
-        val innerEndL = angle - innerHalf
-        val innerEndR = angle + innerHalf
-        overlayPath.rewind()
-        overlayPath.moveTo(sx + perpX * (tipHalfW * 0.45f), sy + perpY * (tipHalfW * 0.45f))
-        overlayPath.lineTo(sunCenter.x + cos(innerEndR) * (beamLen * 0.78f), sunCenter.y + sin(innerEndR) * (beamLen * 0.78f))
-        overlayPath.lineTo(sunCenter.x + cos(innerEndL) * (beamLen * 0.78f), sunCenter.y + sin(innerEndL) * (beamLen * 0.78f))
-        overlayPath.lineTo(sx - perpX * (tipHalfW * 0.45f), sy - perpY * (tipHalfW * 0.45f))
-        overlayPath.close()
-        drawPath(path = overlayPath, color = Color.White.copy(alpha = shaftAlpha * 0.55f))
-    }
-
-    // 2. Crisp radiant solar disc core + tight optical ring
-    val discBreath = 1f + sin(elapsed * 0.65f) * 0.03f
+    // 1. Clean radiant solar disc + soft atmospheric photosphere bloom
+    val discBreath = 1f + sin(elapsed * 0.58f) * 0.025f
     drawCircle(
-        color = ringColor.copy(alpha = if (isLightTheme) 0.34f else 0.46f),
-        radius = 15.5f * d * discBreath,
+        color = haloColor.copy(alpha = if (isLightTheme) 0.22f else 0.30f),
+        radius = 18.0f * d * discBreath,
         center = sunCenter
     )
     drawCircle(
-        color = discCoreColor.copy(alpha = if (isLightTheme) 0.88f else 0.96f),
-        radius = 8.4f * d,
+        color = haloColor.copy(alpha = if (isLightTheme) 0.44f else 0.56f),
+        radius = 11.5f * d * discBreath,
+        center = sunCenter
+    )
+    drawCircle(
+        color = discCoreColor.copy(alpha = if (isLightTheme) 0.90f else 0.97f),
+        radius = 7.6f * d,
         center = sunCenter
     )
     drawCircle(
         color = Color.White.copy(alpha = 0.98f),
-        radius = 5.2f * d,
+        radius = 4.8f * d,
         center = sunCenter
     )
-    drawCircle(
-        color = ringColor.copy(alpha = if (isLightTheme) 0.42f else 0.54f),
-        radius = 21.0f * d * discBreath,
-        center = sunCenter,
-        style = strokes.sunOpticalRing
-    )
 
-    // 3. Subtle optical lens-flare glints along sun-to-center axis
-    val axisDx = width * 0.50f - sunCenter.x
-    val axisDy = height * 0.46f - sunCenter.y
-    val flareAlpha = if (isLightTheme) 0.16f else 0.24f
-    val glint1 = Offset(sunCenter.x + axisDx * 0.42f, sunCenter.y + axisDy * 0.42f)
-    val glint2 = Offset(sunCenter.x + axisDx * 0.78f, sunCenter.y + axisDy * 0.78f)
-    val glint3 = Offset(sunCenter.x + axisDx * 1.18f, sunCenter.y + axisDy * 1.18f)
-
-    drawCircle(color = ringColor.copy(alpha = flareAlpha * 0.65f), radius = 6.5f * d, center = glint1)
-    drawCircle(color = ringColor.copy(alpha = flareAlpha), radius = 11.5f * d, center = glint2, style = strokes.flareRing)
-    drawCircle(color = Color(0xFFB8E2FF).copy(alpha = flareAlpha * 0.55f), radius = 4.2f * d, center = glint2)
-    drawCircle(color = beamTint.copy(alpha = flareAlpha * 0.72f), radius = 16.0f * d, center = glint3, style = strokes.flareRing)
-
-    // 4. Crisp sunlit dust motes
+    // 2. Delicate sunlit atmospheric dust motes
     val moteTint = if (isGoldenHour) SUN_MOTE_GOLDEN_FILTER else SUN_MOTE_DAY_FILTER
-    val alphaScale = if (isLightTheme) 0.52f else 0.85f
-    for (i in 0 until 12.coerceAtMost(bokehPool.count)) {
+    val alphaScale = if (isLightTheme) 0.48f else 0.78f
+    for (i in 0 until 10.coerceAtMost(bokehPool.count)) {
         val depth = 0.5f + (i % 3) * 0.25f
-        val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.55f + pxOff * depth) % width + width) % width
+        val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.52f + pxOff * depth) % width + width) % width
         val my = bokehPool.y[i] * height * 0.78f + sin(elapsed * 0.54f + bokehPool.phase[i]) * 5f * d + pyOff * depth
-        val sz = ((3.2f + (i % 3) * 1.6f) * d).roundToInt().coerceAtLeast(4)
+        val sz = ((3.0f + (i % 3) * 1.5f) * d).roundToInt().coerceAtLeast(4)
         val pulse = 0.45f + 0.55f * sin(elapsed * bokehPool.pulseFreq[i] + bokehPool.phase[i])
-        val ma = (0.06f + 0.14f * pulse) * alphaScale
+        val ma = (0.05f + 0.12f * pulse) * alphaScale
         drawImage(
             image = bokehSprite,
             dstOffset = IntOffset((mx - sz * 0.5f).roundToInt(), (my - sz * 0.5f).roundToInt()),
             dstSize = IntSize(sz, sz),
-            alpha = ma.coerceIn(0.02f, 0.28f),
+            alpha = ma.coerceIn(0.02f, 0.24f),
             colorFilter = moteTint
         )
-        if (i < 5) {
-            drawCircle(
-                color = Color.White.copy(alpha = (ma * 1.25f).coerceAtMost(0.42f)),
-                radius = 0.85f * d,
-                center = Offset(mx, my)
-            )
-        }
     }
 
     if (isGoldenHour && horizonGlowBrush != null) {
@@ -527,16 +448,14 @@ internal fun DrawScope.drawCinematicSunOverlay(
 }
 
 // =========================================================================
-// 3. PARTLY CLOUDY DAY OVERLAY
-// Crisp diagonal crepuscular sunbeams breaking past the cloud deck + sunlit motes
+// 3. PARTLY CLOUDY DAY OVERLAY (Fallback Canvas)
+// Soft sunlit atmospheric motes only — ZERO geometric sunbeam triangles
 // =========================================================================
 
 internal fun DrawScope.drawPartlyCloudyOverlay(
     width: Float,
     height: Float,
     elapsed: Float,
-    lightPos: Offset,
-    overlayPath: Path,
     bokehSprite: ImageBitmap,
     bokehPool: AtmosphericBokehPool,
     isLightTheme: Boolean,
@@ -544,75 +463,36 @@ internal fun DrawScope.drawPartlyCloudyOverlay(
     parallaxY: Float = 0f
 ) {
     val d = density.coerceIn(0.75f, 5.0f)
-    val minDim = minOf(width, height).coerceAtLeast(1f)
     val pxOff = -parallaxX * 10f * d
     val pyOff = -parallaxY * 7f * d
-    val sunAnchor = Offset(lightPos.x + pxOff * 0.3f, lightPos.y + pyOff * 0.3f)
 
-    val baseDx = width * 0.42f - sunAnchor.x
-    val baseDy = (height * 0.76f - sunAnchor.y).coerceAtLeast(minDim * 0.28f)
-    val baseAngle = kotlin.math.atan2(baseDy, baseDx)
-    val beamLen = maxOf(width, height) * 0.88f
-    val beamColor = if (isLightTheme) Color(0xFFFFF8DC) else Color(0xFFFFF4D2)
-    val baseAlpha = if (isLightTheme) 0.075f else 0.095f
-
-    // Crisp crepuscular shafts emerging from cloud gaps (~18% down from sun anchor)
-    for (i in 0 until PARTLY_CLOUDY_BEAM_RAD.size) {
-        val drift = sin(elapsed * (0.24f + i * 0.06f) + i * 2.1f) * 0.025f + parallaxX * 0.03f
-        val angle = baseAngle + PARTLY_CLOUDY_BEAM_RAD[i] + drift
-        // Cloud-gap modulation so individual beams brighten & dim organically
-        val gapMod = 0.45f + 0.55f * sin(elapsed * (0.36f + i * 0.09f) + i * 1.7f)
-        val halfSpread = 0.038f + (i % 2) * 0.014f
-        val dirX = cos(angle)
-        val dirY = sin(angle)
-        val perpX = -dirY
-        val perpY = dirX
-        val startDist = minDim * (0.09f + (i % 2) * 0.04f)
-        val startHalfW = 7f * d
-
-        val sx = sunAnchor.x + dirX * startDist
-        val sy = sunAnchor.y + dirY * startDist
-
-        overlayPath.rewind()
-        overlayPath.moveTo(sx + perpX * startHalfW, sy + perpY * startHalfW)
-        overlayPath.lineTo(sunAnchor.x + cos(angle + halfSpread) * beamLen, sunAnchor.y + sin(angle + halfSpread) * beamLen)
-        overlayPath.lineTo(sunAnchor.x + cos(angle - halfSpread) * beamLen, sunAnchor.y + sin(angle - halfSpread) * beamLen)
-        overlayPath.lineTo(sx - perpX * startHalfW, sy - perpY * startHalfW)
-        overlayPath.close()
-
-        drawPath(
-            path = overlayPath,
-            color = beamColor.copy(alpha = (baseAlpha * gapMod).coerceIn(0.015f, 0.14f))
-        )
-    }
-
-    // Delicate sunlit dust motes
-    val alphaScale = if (isLightTheme) 0.48f else 0.78f
+    val alphaScale = if (isLightTheme) 0.44f else 0.72f
     for (i in 0 until 8.coerceAtMost(bokehPool.count)) {
         val mx = ((bokehPool.x[i] * width + elapsed * bokehPool.driftSpeed[i] * width * 0.48f + pxOff) % width + width) % width
         val my = bokehPool.y[i] * height * 0.74f + sin(elapsed * 0.50f + bokehPool.phase[i]) * 4.5f * d + pyOff
         val sz = ((2.8f + (i % 3) * 1.4f) * d).roundToInt().coerceAtLeast(3)
         val pulse = 0.40f + 0.60f * sin(elapsed * bokehPool.pulseFreq[i] + bokehPool.phase[i])
-        val ma = (0.05f + 0.11f * pulse) * alphaScale
+        val ma = (0.04f + 0.10f * pulse) * alphaScale
         drawImage(
             image = bokehSprite,
             dstOffset = IntOffset((mx - sz * 0.5f).roundToInt(), (my - sz * 0.5f).roundToInt()),
             dstSize = IntSize(sz, sz),
-            alpha = ma.coerceIn(0.02f, 0.22f),
+            alpha = ma.coerceIn(0.02f, 0.20f),
             colorFilter = SUN_MOTE_DAY_FILTER
         )
     }
 }
 
 // =========================================================================
-// 4. OVERCAST DAY OVERLAY
-// Crisp wind-driven high-altitude vapor wisps / streaks moving with real wind
+// 4. OVERCAST DAY OVERLAY (Fallback Canvas)
+// Clean soft atmospheric drift — ZERO streaky horizontal wind lines
 // =========================================================================
 
 internal fun DrawScope.drawOvercastOverlay(
     width: Float,
     height: Float,
     elapsed: Float,
+    bokehSprite: ImageBitmap,
     bokehPool: AtmosphericBokehPool,
     windSpeedKmh: Double,
     windDirectionDegrees: Int,
@@ -624,39 +504,24 @@ internal fun DrawScope.drawOvercastOverlay(
     val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 12f
     val eastWest = -sin(windDirectionDegrees * (ATMOSPHERE_PI / 180f))
     val dirSign = if (abs(eastWest) < 0.20f) 1f else if (eastWest >= 0f) 1f else -1f
-    val windRate = (0.018f + (safeWind / 42f).coerceIn(0f, 1.4f) * 0.048f) * dirSign
-    val wispColor = if (isLightTheme) Color(0xFFFFFFFF) else Color(0xFFC5D6E8)
-    val baseAlpha = if (isLightTheme) 0.18f else 0.13f
+    val windRate = (0.012f + (safeWind / 42f).coerceIn(0f, 1.4f) * 0.032f) * dirSign
+    val baseAlpha = if (isLightTheme) 0.10f else 0.07f
+    val count = 6.coerceAtMost(bokehPool.count)
+    val wrapSpan = width * 1.35f
 
-    val count = 12.coerceAtMost(bokehPool.count)
-    val wrapSpan = width * 1.45f
     for (i in 0 until count) {
-        val layer = i % 2
-        val speedMul = if (layer == 0) 0.72f else 1.28f
-        val pxShift = -parallaxX * (8f + layer * 7f) * d
-        val pyShift = -parallaxY * (5f + layer * 4f) * d
-        val len = width * (0.20f + (i % 4) * 0.07f)
-        val rawX = ((bokehPool.x[i] * wrapSpan + elapsed * windRate * width * speedMul + pxShift) % wrapSpan + wrapSpan) % wrapSpan
-        val x0 = rawX - width * 0.22f
-        val y0 = (0.14f + bokehPool.y[i] * 0.56f) * height + sin(elapsed * 0.35f + bokehPool.phase[i]) * 4f * d + pyShift
-        val dy = dirSign * len * 0.045f
-        val pulse = 0.65f + 0.35f * sin(elapsed * 0.45f + bokehPool.phase[i])
-        val a = (baseAlpha * pulse * (if (layer == 0) 0.8f else 1.0f)).coerceIn(0.03f, 0.24f)
-
-        // Outer soft vapor ribbon + crisp inner wind filament
-        drawLine(
-            color = wispColor.copy(alpha = a * 0.48f),
-            start = Offset(x0, y0),
-            end = Offset(x0 + len, y0 + dy),
-            strokeWidth = (3.6f + layer * 2.0f) * d,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = wispColor.copy(alpha = a),
-            start = Offset(x0 + len * 0.16f, y0 + dy * 0.16f),
-            end = Offset(x0 + len * 0.84f, y0 + dy * 0.84f),
-            strokeWidth = (1.1f + layer * 0.45f) * d,
-            cap = StrokeCap.Round
+        val pxShift = -parallaxX * (8f + (i % 2) * 6f) * d
+        val pyShift = -parallaxY * (5f + (i % 2) * 3f) * d
+        val rawX = ((bokehPool.x[i] * wrapSpan + elapsed * windRate * width + pxShift) % wrapSpan + wrapSpan) % wrapSpan
+        val mx = rawX - width * 0.18f
+        val my = (0.18f + bokehPool.y[i] * 0.52f) * height + sin(elapsed * 0.30f + bokehPool.phase[i]) * 4f * d + pyShift
+        val sz = ((22f + (i % 3) * 14f) * d).roundToInt().coerceAtLeast(16)
+        val pulse = 0.65f + 0.35f * sin(elapsed * 0.40f + bokehPool.phase[i])
+        drawImage(
+            image = bokehSprite,
+            dstOffset = IntOffset((mx - sz * 0.5f).roundToInt(), (my - sz * 0.5f).roundToInt()),
+            dstSize = IntSize(sz, sz),
+            alpha = (baseAlpha * pulse).coerceIn(0.02f, 0.14f)
         )
     }
 }

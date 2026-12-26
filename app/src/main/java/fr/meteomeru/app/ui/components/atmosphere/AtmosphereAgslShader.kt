@@ -136,27 +136,17 @@ half4 main(float2 fragCoord) {
         sky += float3(0.08, 0.17, 0.30) * airglow * (1.0 - uIsLightTheme) * 0.48;
     }
 
-    // 3. Crisp solar disc, tight Mie corona & sharper crepuscular god-ray shafts
+    // 3. Crisp solar disc & smooth Mie corona (ZERO geometric sunbeam stripes!)
     float2 toLight = pAspect - lightAspect;
     float distLight = length(toLight);
     if (uSunIntensity > 0.01) {
-        float solarDisc = smoothstep(0.044, 0.022, distLight);
-        float tightCorona = exp(-distLight * 11.5);
-        float innerMie = exp(-distLight * 4.8);
+        float solarDisc = smoothstep(0.040, 0.020, distLight);
+        float tightCorona = exp(-distLight * 13.0);
+        float innerMie = exp(-distLight * 5.0);
         float outerMie = exp(-distLight * 1.9);
 
-        float2 safeToLight = (dot(toLight, toLight) < 1e-8) ? float2(1e-4, 0.0) : toLight;
-        float rayAngle = atan(safeToLight.y, safeToLight.x);
-        float shaftHarmonic = 0.5 + 0.5 * sin(rayAngle * 9.0 + uTime * 0.06) * cos(rayAngle * 5.0 - uTime * 0.04);
-        float rayNoise = fbm2(float2(rayAngle * 6.5 + uTime * 0.022, distLight * 1.6 - uTime * 0.014));
-        float rayMask = smoothstep(0.04, 0.24, distLight) * smoothstep(1.28, 0.18, distLight);
-        float downMask = smoothstep(-0.28, 0.26, toLight.y);
-        float rayBeam = pow(max(shaftHarmonic * 0.58 + rayNoise * 0.42, 0.0), 2.5);
-        float crepuscular = rayBeam * rayMask * downMask * (1.0 - uCloudCover * 0.42);
-
-        float glowScale = uSunIntensity * (uIsLightTheme > 0.5 ? 0.56 : 0.88);
-        sky += uSunColor.rgb * (tightCorona * 0.48 + innerMie * 0.28 + outerMie * 0.15) * glowScale;
-        sky += uSunColor.rgb * crepuscular * 0.26 * glowScale;
+        float glowScale = uSunIntensity * (uIsLightTheme > 0.5 ? 0.54 : 0.84);
+        sky += uSunColor.rgb * (tightCorona * 0.46 + innerMie * 0.26 + outerMie * 0.14) * glowScale;
         float discStrength = clamp(solarDisc * uSunIntensity * (uIsLightTheme > 0.5 ? 0.86 : 0.96), 0.0, 0.98);
         sky = mix(sky, float3(1.0, 0.995, 0.97), discStrength);
 
@@ -559,9 +549,9 @@ half4 main(float2 fragCoord) {
         // Vivid, high-contrast, unmistakable dark-mode palettes for all 11 weather scenes
         return when (scene) {
             WeatherAtmosphereScene.SUNNY_DAY -> SceneShaderParams(
-                skyTop = Color(0xFF0E4B8F),
-                skyMid = Color(0xFF1E74BF),
-                skyBot = Color(0xFF4FA3DC),
+                skyTop = Color(0xFF0D478A),
+                skyMid = Color(0xFF1D72BD),
+                skyBot = Color(0xFF52A4DE),
                 cloudLit = Color(0xFFF5FAFF),
                 cloudShadow = Color(0xFF315A87),
                 sunColor = Color(0xFFFFF4C8),

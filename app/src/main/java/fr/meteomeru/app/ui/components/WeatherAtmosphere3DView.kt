@@ -17,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,12 +49,13 @@ import kotlin.math.sin
 
 /**
  * Full-screen cinema-grade dynamic weather atmosphere engine.
- * - Android 13+ (API 33+): hardware-accelerated AGSL/SkSL volumetric sky, rotated fBm clouds
- *   with Beer-Lambert directional self-shadowing, Mie solar scattering, volumetric fog,
- *   organic Milky Way dust band, and intra-cloud storm illumination (1 GPU draw call).
- * - API 24–32 / software / Robolectric fallback: soft Gaussian sprites & feathered radial blooms
- *   (zero hard Bézier clipart or PowerPoint rings).
- * - Zero per-frame heap allocations, LTPO-friendly frame pacing.
+ * - Primary hardware path: dedicated OpenGL ES 3.0 volumetric sky, 3D raymarched cumulus clouds,
+ *   3D perspective rain/hail/snowfall, fractal 3D lightning, and camera-glass refractive water
+ *   droplets rendered inside a [android.view.TextureView] so Liquid Glass Compose cards and modal
+ *   blur compose seamlessly on top.
+ * - Automatic fallback path (disabled 3D effects, reduced motion, Robolectric, or unavailable
+ *   EGL 3.0): clean sky gradient + AGSL / Canvas fallback with zero geometric sunbeam stripes.
+ * - Zero per-frame heap allocations, strict lifecycle pause, LTPO-friendly frame pacing.
  */
 @Composable
 fun FullScreenWeatherAtmosphereView(
@@ -138,16 +140,12 @@ fun FullScreenWeatherAtmosphereView(
         }
     }
 
-    val skipFallbackOverdraw = effects3DEnabled &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawWithCache {
                 onDrawBehind {
                     val alpha = skyCrossfade.value
-                    if (skipFallbackOverdraw && alpha >= 0.999f) return@onDrawBehind
                     if (alpha < 0.999f) {
                         drawRect(brush = previousBrushState.value)
                         drawRect(brush = activeBrushState.value, alpha = alpha)
@@ -176,7 +174,8 @@ fun FullScreenWeatherAtmosphereView(
                 isMotionAllowed = isMotionAllowed,
                 cloudCoverLow = cloudCoverLow,
                 cloudCoverMid = cloudCoverMid,
-                cloudCoverHigh = cloudCoverHigh
+                cloudCoverHigh = cloudCoverHigh,
+                effects3DEnabled = effects3DEnabled
             )
         }
     }
@@ -227,7 +226,8 @@ fun WeatherAtmosphere3DView(
     isMotionAllowed: Boolean = rememberAreAnimationsAllowed(),
     cloudCoverLow: Int? = null,
     cloudCoverMid: Int? = null,
-    cloudCoverHigh: Int? = null
+    cloudCoverHigh: Int? = null,
+    effects3DEnabled: Boolean = true
 ) {
     val scene = preResolvedScene ?: remember(
         weatherCode, isDay, precipitationMm, currentTimeFormatted, sunrise, sunset, visibilityMeters
@@ -256,29 +256,11 @@ fun WeatherAtmosphere3DView(
 
     val moonPhaseFraction = remember(sunrise) { MoonCalculator.calculateCurrentMoon().phaseFraction }
 
-    // Pre-allocated flat primitive pools & soft Gaussian sprites (0 GC heap allocations per frame)
-    val particlePool = remember { AtmosphereParticlePool(capacity = 96) }
-    val glassDroplets = remember { GlassRefractionDrops(count = 10) }
-    val bokehPool = remember { AtmosphericBokehPool(count = 18) }
-    val cloudPool = remember { VolumetricCloudClusterPool(count = 11) }
-    val starfield = remember { CosmosStarfield(count = 85) }
-    val lightningPool = remember { FractalLightningPool(variantCount = 8) }
-    val lightningPath = remember { Path() }
-    val overlayPath = remember { Path() }
-    val stormFlashState = remember { StormFlashState() }
-    val colorFilterCache = remember { AtmosphereColorFilterCache() }
-
-    val agslSurface = remember { AtmosphereAgslShader.tryCreateSurface() }
-    val bokehSprite = remember { createSoftBokehSprite(32) }
-    val snowflakeSprite = remember { createCrispSnowflakeSprite(48) }
-    val cloudPuffSprite = remember(agslSurface == null) {
-        if (agslSurface == null) createCrispCloudSprite(96) else null
-    }
-
     val isRobolectric = remember {
         Build.FINGERPRINT.equals("robolectric", ignoreCase = true) ||
             Build.HARDWARE.equals("robolectric", ignoreCase = true)
     }
+    var glFallbackForced by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var isLifecycleStarted by remember(lifecycleOwner) {
@@ -300,7 +282,7 @@ fun WeatherAtmosphere3DView(
     }
 
     // Ultra-smooth optional gyroscope micro-parallax (disabled on Robolectric, Power Save, or missing sensor).
-    // Stored in a plain non-Snapshot FloatArray(2) so sensor callbacks never wake Compose/HWUI on calm 30 fps LTPO scenes.
+    // Stored in a plain non-Snapshot FloatArray(2) so sensor callbacks never wake Compose/HWUI.
     val context = LocalContext.current
     val parallaxXY = remember { FloatArray(2) }
     val requiresHighFps = scene.requiresHighFps
@@ -377,7 +359,6 @@ fun WeatherAtmosphere3DView(
             )
         }
     }
-    val celestialNormPosState = rememberUpdatedState(celestialNormPos)
 
     val isFreezingFog = weatherCode == 48
     val isDenseFog = weatherCode == 45 || weatherCode == 48 ||
@@ -411,7 +392,6 @@ fun WeatherAtmosphere3DView(
             cloudCoverHigh = cloudCoverHigh
         )
     }
-    val shaderParamsState = rememberUpdatedState(resolvedShaderParams)
 
     val previousSceneState = remember { mutableStateOf(scene) }
     val sceneFadeAlpha = remember { Animatable(1f) }
@@ -433,12 +413,8 @@ fun WeatherAtmosphere3DView(
         }
     }
 
-    val clockSecondsState = remember { mutableFloatStateOf(14.2f) }
-    // Primitive holders for zero-alloc audio-synced lightning boost
-    val audioThunderTriggerSec = remember { FloatArray(1) { -10f } }
-    val audioThunderOriginFrac = remember { FloatArray(1) { 0.5f } }
-    val audioThunderVariant = remember { IntArray(1) }
-
+    // Audio-synced thunder signal forwarded cleanly to both OpenGL and Canvas fallback
+    var audioThunderSignal by remember { mutableLongStateOf(0L) }
     LaunchedEffect(scene, isPaused, isLifecycleStarted, isMotionAllowed) {
         if (scene != WeatherAtmosphereScene.THUNDERSTORM_3D || isPaused || !isLifecycleStarted || !isMotionAllowed) {
             return@LaunchedEffect
@@ -447,13 +423,148 @@ fun WeatherAtmosphere3DView(
         WeatherSoundscapeManager.thunderFlashSignalFlow.collect { signal ->
             if (signal != seen && signal > 0L) {
                 seen = signal
-                audioThunderTriggerSec[0] = clockSecondsState.floatValue
-                audioThunderVariant[0] = (signal and 7L).toInt()
-                audioThunderOriginFrac[0] = 0.22f + (((signal * 37L) % 56L) / 100f)
+                audioThunderSignal = signal
                 if (WeatherSoundscapeManager.isSoundEnabledFlow.value && !isPaused) {
                     PremiumHaptics.thunderRumble(context)
                 }
             }
+        }
+    }
+
+    val useGlEngine = effects3DEnabled && !isRobolectric && isMotionAllowed && !glFallbackForced
+    if (useGlEngine) {
+        val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 10f
+        val glState = remember(
+            scene,
+            isDay,
+            isLightTheme,
+            safeWind,
+            windDirectionDegrees,
+            rainIntensityTier,
+            isHeavySnow,
+            isStormHail,
+            isDenseFog,
+            isFreezingFog,
+            isDenseOvercastNight,
+            celestialNormPos,
+            moonPhaseFraction,
+            resolvedShaderParams,
+            audioThunderSignal
+        ) {
+            WeatherGlSceneState(
+                scene = scene,
+                isDay = isDay,
+                isLightTheme = isLightTheme,
+                windSpeedKmh = safeWind,
+                windDirectionDegrees = windDirectionDegrees,
+                rainIntensityTier = rainIntensityTier,
+                isHeavySnow = isHeavySnow,
+                isStormHail = isStormHail,
+                isDenseFog = isDenseFog,
+                isFreezingFog = isFreezingFog,
+                isDenseOvercastNight = isDenseOvercastNight,
+                lightNormX = celestialNormPos.x,
+                lightNormY = celestialNormPos.y,
+                moonPhaseFraction = moonPhaseFraction,
+                shaderParams = resolvedShaderParams,
+                audioThunderSignal = audioThunderSignal
+            )
+        }
+        WeatherGlTextureView(
+            sceneState = glState,
+            parallaxXY = parallaxXY,
+            isActive = !isPaused && isLifecycleStarted && isMotionAllowed,
+            onGlUnavailable = { glFallbackForced = true },
+            modifier = modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = sceneFadeAlpha.value }
+        )
+    } else if (effects3DEnabled) {
+        WeatherAtmosphereCanvasFallback(
+            scene = scene,
+            isDay = isDay,
+            isLightTheme = isLightTheme,
+            windSpeedKmh = windSpeedKmh,
+            windDirectionDegrees = windDirectionDegrees,
+            rainIntensityTier = rainIntensityTier,
+            isHeavySnow = isHeavySnow,
+            isStormHail = isStormHail,
+            isDenseFog = isDenseFog,
+            isFreezingFog = isFreezingFog,
+            isDenseOvercastNight = isDenseOvercastNight,
+            celestialNormPos = celestialNormPos,
+            resolvedShaderParams = resolvedShaderParams,
+            moonPhaseFraction = moonPhaseFraction,
+            skyTopColor = skyTopColor,
+            parallaxXY = parallaxXY,
+            audioThunderSignal = audioThunderSignal,
+            isPaused = isPaused,
+            isLifecycleStarted = isLifecycleStarted,
+            isMotionAllowed = isMotionAllowed,
+            isRobolectric = isRobolectric,
+            sceneFadeAlpha = sceneFadeAlpha.value,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun WeatherAtmosphereCanvasFallback(
+    scene: WeatherAtmosphereScene,
+    isDay: Boolean,
+    isLightTheme: Boolean,
+    windSpeedKmh: Double,
+    windDirectionDegrees: Int,
+    rainIntensityTier: Int,
+    isHeavySnow: Boolean,
+    isStormHail: Boolean,
+    isDenseFog: Boolean,
+    isFreezingFog: Boolean,
+    isDenseOvercastNight: Boolean,
+    celestialNormPos: Offset,
+    resolvedShaderParams: AtmosphereAgslShader.SceneShaderParams,
+    moonPhaseFraction: Float,
+    skyTopColor: Color,
+    parallaxXY: FloatArray,
+    audioThunderSignal: Long,
+    isPaused: Boolean,
+    isLifecycleStarted: Boolean,
+    isMotionAllowed: Boolean,
+    isRobolectric: Boolean,
+    sceneFadeAlpha: Float,
+    modifier: Modifier = Modifier
+) {
+    // Pre-allocated flat primitive pools & soft Gaussian sprites (0 GC heap allocations per frame)
+    val particlePool = remember { AtmosphereParticlePool(capacity = 96) }
+    val glassDroplets = remember { GlassRefractionDrops(count = 10) }
+    val bokehPool = remember { AtmosphericBokehPool(count = 18) }
+    val cloudPool = remember { VolumetricCloudClusterPool(count = 11) }
+    val starfield = remember { CosmosStarfield(count = 85) }
+    val lightningPool = remember { FractalLightningPool(variantCount = 8) }
+    val lightningPath = remember { Path() }
+    val stormFlashState = remember { StormFlashState() }
+    val colorFilterCache = remember { AtmosphereColorFilterCache() }
+
+    val agslSurface = remember { AtmosphereAgslShader.tryCreateSurface() }
+    val bokehSprite = remember { createSoftBokehSprite(32) }
+    val snowflakeSprite = remember { createCrispSnowflakeSprite(48) }
+    val cloudPuffSprite = remember(agslSurface == null) {
+        if (agslSurface == null) createCrispCloudSprite(96) else null
+    }
+
+    val celestialNormPosState = rememberUpdatedState(celestialNormPos)
+    val shaderParamsState = rememberUpdatedState(resolvedShaderParams)
+
+    val clockSecondsState = remember { mutableFloatStateOf(14.2f) }
+    val audioThunderTriggerSec = remember { FloatArray(1) { -10f } }
+    val audioThunderOriginFrac = remember { FloatArray(1) { 0.5f } }
+    val audioThunderVariant = remember { IntArray(1) }
+
+    LaunchedEffect(audioThunderSignal) {
+        if (audioThunderSignal > 0L) {
+            audioThunderTriggerSec[0] = clockSecondsState.floatValue
+            audioThunderVariant[0] = (audioThunderSignal and 7L).toInt()
+            audioThunderOriginFrac[0] = 0.22f + (((audioThunderSignal * 37L) % 56L) / 100f)
         }
     }
 
@@ -465,7 +576,7 @@ fun WeatherAtmosphere3DView(
             if (isRobolectric) {
                 delay(16L)
             } else if (!scene.requiresHighFps) {
-                // Allow LTPO displays to drop refresh rate on calm scenes instead of waking Choreographer at 120 Hz
+                // Allow LTPO displays to drop refresh rate on calm scenes
                 delay(32L)
             }
             withFrameNanos { frameNanos ->
@@ -486,7 +597,7 @@ fun WeatherAtmosphere3DView(
     Spacer(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = sceneFadeAlpha.value }
+            .graphicsLayer { alpha = sceneFadeAlpha }
             .drawWithCache {
                 val width = size.width
                 val height = size.height
@@ -500,7 +611,6 @@ fun WeatherAtmosphere3DView(
                 val moonCenter = if (!isDay) lightPos else Offset(width * 0.80f, height * 0.23f)
                 val moonRadiusPx = 14.5f * d
 
-                // Pre-cached feathered vertical brushes (zero hard horizontal bars!)
                 val horizonMistBrush = Brush.verticalGradient(
                     0.76f to Color.Transparent,
                     1.0f to (if (isLightTheme) Color(0xFFE2EAF2) else Color(0xFF1F3247))
@@ -616,7 +726,6 @@ fun WeatherAtmosphere3DView(
                         Offset(width * flashState.originXFrac, height * 0.22f)
                     } else Offset.Zero
 
-                    // 1. Background sky, volumetric clouds, Mie glow, fog & intra-cloud flash
                     val nativeCanvas = drawContext.canvas.nativeCanvas
                     val useAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         agslSurface != null &&
@@ -658,15 +767,12 @@ fun WeatherAtmosphere3DView(
                         )
                     }
 
-                    // 2. Foreground crisp particles, celestial bodies, atmospheric overlays & fractal lightning
                     when (scene) {
                         WeatherAtmosphereScene.SUNNY_DAY -> drawCinematicSunOverlay(
                             width = width,
                             height = height,
                             elapsed = elapsed,
                             lightPos = lightPos,
-                            strokes = strokes,
-                            overlayPath = overlayPath,
                             bokehSprite = bokehSprite,
                             bokehPool = bokehPool,
                             isGoldenHour = false,
@@ -680,8 +786,6 @@ fun WeatherAtmosphere3DView(
                             height = height,
                             elapsed = elapsed,
                             lightPos = lightPos,
-                            strokes = strokes,
-                            overlayPath = overlayPath,
                             bokehSprite = bokehSprite,
                             bokehPool = bokehPool,
                             isGoldenHour = true,
@@ -694,8 +798,6 @@ fun WeatherAtmosphere3DView(
                             width = width,
                             height = height,
                             elapsed = elapsed,
-                            lightPos = lightPos,
-                            overlayPath = overlayPath,
                             bokehSprite = bokehSprite,
                             bokehPool = bokehPool,
                             isLightTheme = isLightTheme,
@@ -706,6 +808,7 @@ fun WeatherAtmosphere3DView(
                             width = width,
                             height = height,
                             elapsed = elapsed,
+                            bokehSprite = bokehSprite,
                             bokehPool = bokehPool,
                             windSpeedKmh = windSpeedKmh,
                             windDirectionDegrees = windDirectionDegrees,

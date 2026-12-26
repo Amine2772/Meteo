@@ -1,0 +1,2026 @@
+package fr.meteomeru.app.ui.components
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLExt
+import android.opengl.EGLSurface
+import android.opengl.GLES30
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.ui.graphics.Color
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Immutable thread-safe snapshot handed lock-free from Compose UI thread to the dedicated
+ * OpenGL ES 3.0 render thread via a `@Volatile` reference.
+ */
+internal data class WeatherGlSceneState(
+    val scene: WeatherAtmosphereScene,
+    val isDay: Boolean,
+    val isLightTheme: Boolean,
+    val windSpeedKmh: Float,
+    val windDirectionDegrees: Int,
+    val rainIntensityTier: Int,
+    val isHeavySnow: Boolean,
+    val isStormHail: Boolean,
+    val isDenseFog: Boolean,
+    val isFreezingFog: Boolean,
+    val isDenseOvercastNight: Boolean,
+    val lightNormX: Float,
+    val lightNormY: Float,
+    val moonPhaseFraction: Float,
+    val shaderParams: AtmosphereAgslShader.SceneShaderParams,
+    val audioThunderSignal: Long
+)
+
+/**
+ * Zero-allocation 3D perspective precipitation simulator (rain, hail/freezing rain, storm, snow).
+ * All particle state lives in pre-allocated flat FloatArrays and writes directly into a reusable
+ * direct FloatBuffer — zero GC heap allocations per frame.
+ */
+internal class GlPrecip3DSim(val capacity: Int = 320) {
+    val x = FloatArray(capacity)
+    val y = FloatArray(capacity)
+    val z = FloatArray(capacity)
+    val speed = FloatArray(capacity)
+    val size = FloatArray(capacity)
+    val alpha = FloatArray(capacity)
+    val phase = FloatArray(capacity)
+    val freq2 = FloatArray(capacity)
+    val phase2 = FloatArray(capacity)
+    val spin = FloatArray(capacity)
+    val angle = FloatArray(capacity)
+
+    private var rngState: Int = 0x5A17C391
+
+    init {
+        resetDistribution()
+    }
+
+    private fun nextFloat01(): Float {
+        var s = rngState
+        s = s xor (s shl 13)
+        s = s xor (s ushr 17)
+        s = s xor (s shl 5)
+        rngState = s
+        return ((s and 0x7FFFFFFF).toFloat() / 2147483647.0f)
+    }
+
+    private fun resetDistribution() {
+        for (i in 0 until capacity) {
+            // Bias z across [1.4 .. 14.0] with rich mid-depth density
+            val u = nextFloat01()
+            val zi = 1.4f + (u * u * 0.45f + u * 0.55f) * 12.6f
+            z[i] = zi
+            val halfY = zi / FOCAL_LENGTH
+            val halfX = halfY * 0.9f
+            x[i] = (nextFloat01() * 2f - 1f) * halfX * 1.4f
+            y[i] = (nextFloat01() * 2f - 1f) * halfY * 1.2f
+            speed[i] = 0.72f + nextFloat01() * 0.78f
+            size[i] = 0.75f + nextFloat01() * 0.70f
+            alpha[i] = 0.45f + nextFloat01() * 0.50f
+            phase[i] = nextFloat01() * ATMOSPHERE_TWO_PI
+            freq2[i] = 1.3f + nextFloat01() * 1.6f
+            phase2[i] = nextFloat01() * ATMOSPHERE_TWO_PI
+            val dir = if (i and 1 == 0) 1f else -1f
+            spin[i] = dir * (0.9f + nextFloat01() * 2.4f)
+            angle[i] = nextFloat01() * ATMOSPHERE_TWO_PI
+        }
+    }
+
+    /**
+     * Advances 3D perspective rain / hail / storm particles and emits stretched camera-facing
+     * quads into [outVerts]. Returns the number of quads written.
+     */
+    fun stepAndEmitRain(
+        dt: Float,
+        elapsed: Float,
+        widthPx: Float,
+        heightPx: Float,
+        density: Float,
+        windSpeedKmh: Float,
+        windDirDeg: Int,
+        intensityTier: Int,
+        includeHail: Boolean,
+        lightningBoost: Float,
+        outVerts: FloatBuffer
+    ): Int {
+        outVerts.clear()
+        val safeW = widthPx.coerceAtLeast(1f)
+        val safeH = heightPx.coerceAtLeast(1f)
+        val aspect = safeW / safeH
+        val invW2 = 2f / safeW
+        val invH2 = 2f / safeH
+
+        val rainCount = when (intensityTier) {
+            2 -> 296
+            1 -> 220
+            else -> 144
+        }.coerceAtMost(capacity - MIST_BOUNCE_COUNT)
+
+        val speedScale = when (intensityTier) {
+            2 -> 1.45f
+            1 -> 1.15f
+            else -> 0.88f
+        }
+        val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.coerceIn(0f, 110f) else 14f
+        val gust = 1.0f + sin(elapsed * 0.52f) * 0.14f + sin(elapsed * 1.24f) * 0.06f
+        val dirRad = windDirDeg * (ATMOSPHERE_PI / 180f)
+        val eastWest = -sin(dirRad)
+        val slantDir = if (abs(eastWest) < 0.22f) 0.34f else eastWest
+        val windVx = slantDir * (1.2f + (safeWind / 24f).coerceIn(0f, 3.2f) * 2.1f) * gust
+        val windVz = cos(dirRad) * (safeWind / 60f).coerceIn(0f, 0.9f) * 0.8f
+
+        var quadCount = 0
+        for (i in 0 until rainCount) {
+            val isHailPellet = includeHail && (i and 3 == 0)
+            val fallVy = -speed[i] * (if (isHailPellet) 12.5f else 13.8f) * speedScale
+
+            var px = x[i] + windVx * dt
+            var py = y[i] + fallVy * dt
+            var pz = z[i] + windVz * dt
+
+            if (pz < Z_MIN) pz = Z_MAX - 0.2f
+            else if (pz > Z_MAX) pz = Z_MIN + 0.2f
+
+            val halfY = pz / FOCAL_LENGTH
+            val halfX = halfY * aspect
+
+            if (py < -halfY * 1.18f) {
+                py = halfY * (1.06f + nextFloat01() * 0.24f)
+                px = (nextFloat01() * 2f - 1f) * halfX * 1.35f
+            }
+            val wrapX = halfX * 1.45f
+            if (px > wrapX) px -= wrapX * 2f
+            else if (px < -wrapX) px += wrapX * 2f
+
+            x[i] = px
+            y[i] = py
+            z[i] = pz
+
+            // Project head (leading bottom tip) into NDC
+            val invZ = 1f / pz
+            val headNdcX = (px * FOCAL_LENGTH * invZ) / aspect
+            val headNdcY = py * FOCAL_LENGTH * invZ
+            if (headNdcX < -1.15f || headNdcX > 1.15f || headNdcY < -1.25f || headNdcY > 1.25f) {
+                continue
+            }
+
+            // Depth normalized [0 = near, 1 = far] for soft atmospheric DOF fade
+            val depthNorm = ((pz - Z_MIN) / (Z_MAX - Z_MIN)).coerceIn(0f, 1f)
+            val dofFade = (1f - depthNorm * 0.68f).coerceIn(0.24f, 1f)
+            val dropAlpha = (alpha[i] * dofFade + lightningBoost * 0.18f).coerceIn(0.16f, 0.94f)
+
+            if (isHailPellet) {
+                val rPx = (2.1f + (1f - depthNorm) * 3.8f) * size[i] * density
+                val rx = rPx * invW2
+                val ry = rPx * invH2
+                val rot = angle[i] + elapsed * spin[i] * 3.6f
+                emitAxisAlignedQuad(
+                    outVerts = outVerts,
+                    cx = headNdcX,
+                    cy = headNdcY,
+                    halfW = rx,
+                    halfH = ry,
+                    alpha = (dropAlpha * 1.12f).coerceAtMost(0.98f),
+                    depth = depthNorm,
+                    kind = 1f,
+                    rot = rot
+                )
+                quadCount++
+            } else {
+                // Project trailing tail along true 3D velocity vector
+                val streakDt = (0.022f + size[i] * 0.015f) * (if (intensityTier >= 2) 1.18f else 1.0f)
+                val tx = px - windVx * streakDt
+                val ty = py - fallVy * streakDt
+                val tz = (pz - windVz * streakDt).coerceAtLeast(0.9f)
+                val tailNdcX = (tx * FOCAL_LENGTH / tz) / aspect
+                val tailNdcY = ty * FOCAL_LENGTH / tz
+
+                val dPxX = (headNdcX - tailNdcX) * safeW * 0.5f
+                val dPxY = (headNdcY - tailNdcY) * safeH * 0.5f
+                val segLenPx = sqrt(dPxX * dPxX + dPxY * dPxY).coerceAtLeast(1f)
+                val perpPxX = -dPxY / segLenPx
+                val perpPxY = dPxX / segLenPx
+
+                // Perspective-scaled drop thickness (crisp & natural, never bulky)
+                val halfThickPx = ((0.65f + (1f - depthNorm) * 1.35f) * density).coerceIn(0.65f, 3.6f * density)
+                val offX = perpPxX * halfThickPx * invW2
+                val offY = perpPxY * halfThickPx * invH2
+
+                // Quad vertices: v0=tail-L, v1=tail-R, v2=head-R, v3=head-L
+                // vUv.y = 0 at tail, 1 at bright leading drop head
+                putPrecipVertex(outVerts, tailNdcX - offX, tailNdcY - offY, 0f, 0f, dropAlpha, depthNorm, 0f, 0f)
+                putPrecipVertex(outVerts, tailNdcX + offX, tailNdcY + offY, 1f, 0f, dropAlpha, depthNorm, 0f, 0f)
+                putPrecipVertex(outVerts, headNdcX + offX, headNdcY + offY, 1f, 1f, dropAlpha, depthNorm, 0f, 0f)
+                putPrecipVertex(outVerts, headNdcX - offX, headNdcY - offY, 0f, 1f, dropAlpha, depthNorm, 0f, 0f)
+                quadCount++
+            }
+        }
+
+        // Subtle bottom mist bounce puffs near the lower viewport edge
+        val mistStart = capacity - MIST_BOUNCE_COUNT
+        val mistBoost = when (intensityTier) {
+            2 -> 0.24f
+            1 -> 0.16f
+            else -> 0.10f
+        }
+        for (m in 0 until MIST_BOUNCE_COUNT) {
+            val idx = mistStart + m
+            val cycle = (elapsed * (0.55f + (m % 5) * 0.12f) + phase[idx]) % ATMOSPHERE_TWO_PI
+            val pulse = (sin(cycle) * 0.5f + 0.5f)
+            val mx = (((m.toFloat() / MIST_BOUNCE_COUNT) * 2.1f - 1.05f) + sin(elapsed * 0.22f + phase[idx]) * 0.08f)
+            val my = -0.96f + pulse * 0.09f
+            val rPx = (16f + (m % 4) * 9f) * density
+            emitAxisAlignedQuad(
+                outVerts = outVerts,
+                cx = mx,
+                cy = my,
+                halfW = rPx * invW2,
+                halfH = rPx * 0.58f * invH2,
+                alpha = (mistBoost * (0.45f + 0.55f * pulse) + lightningBoost * 0.08f).coerceAtMost(0.36f),
+                depth = 0.5f,
+                kind = 5f,
+                rot = 0f
+            )
+            quadCount++
+        }
+
+        outVerts.flip()
+        return quadCount
+    }
+
+    /**
+     * Advances 220 3D swirling snowflakes with dual-harmonic turbulence and emits perspective quads:
+     * far pinpoint specks, mid rotating hexagonal crystals, and near soft bokeh discs.
+     */
+    fun stepAndEmitSnow(
+        dt: Float,
+        elapsed: Float,
+        widthPx: Float,
+        heightPx: Float,
+        density: Float,
+        windSpeedKmh: Float,
+        windDirDeg: Int,
+        heavySnow: Boolean,
+        outVerts: FloatBuffer
+    ): Int {
+        outVerts.clear()
+        val safeW = widthPx.coerceAtLeast(1f)
+        val safeH = heightPx.coerceAtLeast(1f)
+        val aspect = safeW / safeH
+        val invW2 = 2f / safeW
+        val invH2 = 2f / safeH
+
+        val snowCount = (if (heavySnow) 220 else 175).coerceAtMost(capacity)
+        val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.coerceIn(0f, 80f) else 8f
+        val dirRad = windDirDeg * (ATMOSPHERE_PI / 180f)
+        val windX = -sin(dirRad) * (safeWind / 22f).coerceIn(0f, 2.2f) * 0.72f
+        val speedMul = if (heavySnow) 1.24f else 1.0f
+
+        var quadCount = 0
+        for (i in 0 until snowCount) {
+            val pzCur = z[i]
+            val fallVy = -(0.62f + speed[i] * 0.85f) * speedMul
+            val turbX = sin(elapsed * (0.85f + speed[i] * 0.40f) + phase[i]) * 0.52f +
+                cos(elapsed * freq2[i] + phase2[i]) * 0.26f + windX
+            val turbZ = cos(elapsed * 0.55f + phase2[i]) * 0.20f
+
+            var px = x[i] + turbX * dt
+            var py = y[i] + fallVy * dt
+            var pz = pzCur + turbZ * dt
+
+            if (pz < 1.5f) pz = 13.5f
+            else if (pz > 13.5f) pz = 1.5f
+
+            val halfY = pz / FOCAL_LENGTH
+            val halfX = halfY * aspect
+
+            if (py < -halfY * 1.16f) {
+                py = halfY * (1.06f + nextFloat01() * 0.20f)
+                px = (nextFloat01() * 2f - 1f) * halfX * 1.25f
+            }
+            val wrapX = halfX * 1.32f
+            if (px > wrapX) px -= wrapX * 2f
+            else if (px < -wrapX) px += wrapX * 2f
+
+            x[i] = px
+            y[i] = py
+            z[i] = pz
+
+            val invZ = 1f / pz
+            val ndcX = (px * FOCAL_LENGTH * invZ) / aspect
+            val ndcY = py * FOCAL_LENGTH * invZ
+            if (ndcX < -1.15f || ndcX > 1.15f || ndcY < -1.15f || ndcY > 1.15f) {
+                continue
+            }
+
+            val depthNorm = ((pz - 1.5f) / 12.0f).coerceIn(0f, 1f)
+            val kind: Float
+            val radiusPx: Float
+            val flakeAlpha: Float
+            val rot: Float
+
+            if (pz > 8.6f) {
+                // Far plane: crisp pinpoint specks
+                kind = 2f
+                radiusPx = (1.1f + (1f - depthNorm) * 1.5f) * size[i] * density
+                flakeAlpha = (alpha[i] * (0.40f + (1f - depthNorm) * 0.50f)).coerceIn(0.22f, 0.78f)
+                rot = 0f
+            } else if (pz < 2.55f) {
+                // Near foreground: soft out-of-focus bokeh flakes
+                kind = 4f
+                radiusPx = (5.2f + (2.55f - pz) * 4.2f) * size[i] * density
+                flakeAlpha = (alpha[i] * 0.42f).coerceIn(0.16f, 0.48f)
+                rot = 0f
+            } else {
+                // Mid plane: rotating crisp hexagonal dendritic crystal
+                kind = 3f
+                val midScale = (1f / pz) * 20.5f
+                radiusPx = (midScale * size[i] * density).coerceIn(2.6f * density, 7.6f * density)
+                flakeAlpha = (alpha[i] * (0.62f + (1f - depthNorm) * 0.36f)).coerceIn(0.42f, 0.96f)
+                rot = angle[i] + elapsed * spin[i] * 0.65f
+            }
+
+            emitAxisAlignedQuad(
+                outVerts = outVerts,
+                cx = ndcX,
+                cy = ndcY,
+                halfW = radiusPx * invW2,
+                halfH = radiusPx * invH2,
+                alpha = flakeAlpha,
+                depth = depthNorm,
+                kind = kind,
+                rot = rot
+            )
+            quadCount++
+        }
+
+        outVerts.flip()
+        return quadCount
+    }
+
+    private fun emitAxisAlignedQuad(
+        outVerts: FloatBuffer,
+        cx: Float,
+        cy: Float,
+        halfW: Float,
+        halfH: Float,
+        alpha: Float,
+        depth: Float,
+        kind: Float,
+        rot: Float
+    ) {
+        putPrecipVertex(outVerts, cx - halfW, cy - halfH, 0f, 0f, alpha, depth, kind, rot)
+        putPrecipVertex(outVerts, cx + halfW, cy - halfH, 1f, 0f, alpha, depth, kind, rot)
+        putPrecipVertex(outVerts, cx + halfW, cy + halfH, 1f, 1f, alpha, depth, kind, rot)
+        putPrecipVertex(outVerts, cx - halfW, cy + halfH, 0f, 1f, alpha, depth, kind, rot)
+    }
+
+    private fun putPrecipVertex(
+        buf: FloatBuffer,
+        x: Float,
+        y: Float,
+        u: Float,
+        v: Float,
+        alpha: Float,
+        depth: Float,
+        kind: Float,
+        rot: Float
+    ) {
+        buf.put(x)
+        buf.put(y)
+        buf.put(u)
+        buf.put(v)
+        buf.put(alpha)
+        buf.put(depth)
+        buf.put(kind)
+        buf.put(rot)
+    }
+
+    companion object {
+        const val FLOATS_PER_VERTEX = 8
+        private const val FOCAL_LENGTH = 1.65f
+        private const val Z_MIN = 1.4f
+        private const val Z_MAX = 14.0f
+        private const val MIST_BOUNCE_COUNT = 24
+    }
+}
+
+/**
+ * Zero-allocation camera-glass water droplet simulator for Pass 3:
+ * - 85 fine static condensation micro-beads
+ * - 22 gravity-driven sliding drops with stick-slip stall, gentle lateral wander & trail shedding
+ * - 40 ephemeral shed trail micro-beads (ring buffer)
+ * - 10 delicate expanding impact splash rings
+ */
+internal class GlLensDropletSim {
+    companion object {
+        const val STATIC_COUNT = 85
+        const val SLIDE_COUNT = 22
+        const val TRAIL_COUNT = 40
+        const val SPLASH_COUNT = 10
+        const val MAX_QUADS = STATIC_COUNT + SLIDE_COUNT + TRAIL_COUNT + SPLASH_COUNT
+        const val FLOATS_PER_VERTEX = 7
+    }
+
+    // Static fine micro-beads
+    private val statX = FloatArray(STATIC_COUNT)
+    private val statY = FloatArray(STATIC_COUNT)
+    private val statRadiusDp = FloatArray(STATIC_COUNT)
+    private val statAlpha = FloatArray(STATIC_COUNT)
+    private val statPhase = FloatArray(STATIC_COUNT)
+
+    // Gravity-driven sliding drops (stick-slip physics)
+    private val slideX = FloatArray(SLIDE_COUNT)
+    private val slideY = FloatArray(SLIDE_COUNT) // 0 = top, 1 = bottom
+    private val slideRadiusDp = FloatArray(SLIDE_COUNT)
+    private val slideVelY = FloatArray(SLIDE_COUNT)
+    private val slideStallTimer = FloatArray(SLIDE_COUNT)
+    private val slideWanderPhase = FloatArray(SLIDE_COUNT)
+    private val slideTrailAccum = FloatArray(SLIDE_COUNT)
+    private val slideAlpha = FloatArray(SLIDE_COUNT)
+
+    // Ring buffer of shed trail micro-beads left behind sliding drops
+    private val trailX = FloatArray(TRAIL_COUNT)
+    private val trailY = FloatArray(TRAIL_COUNT)
+    private val trailRadiusDp = FloatArray(TRAIL_COUNT)
+    private val trailLife = FloatArray(TRAIL_COUNT) // 0 = inactive, (0..1] = evaporating
+    private var trailCursor = 0
+
+    // Delicate expanding splash impact rings
+    private val splashX = FloatArray(SPLASH_COUNT)
+    private val splashY = FloatArray(SPLASH_COUNT)
+    private val splashAge = FloatArray(SPLASH_COUNT)
+    private val splashDur = FloatArray(SPLASH_COUNT)
+    private val splashMaxRadiusDp = FloatArray(SPLASH_COUNT)
+
+    private var rngState: Int = 0x3C6EF372
+
+    init {
+        for (i in 0 until STATIC_COUNT) {
+            statX[i] = 0.03f + nextFloat01() * 0.94f
+            statY[i] = 0.10f + nextFloat01() * 0.86f
+            // Fine natural droplets: mostly 1.3..2.8 dp, occasional 3.6 dp bead
+            val u = nextFloat01()
+            statRadiusDp[i] = 1.25f + u * u * 2.45f
+            statAlpha[i] = 0.40f + nextFloat01() * 0.34f
+            statPhase[i] = nextFloat01() * ATMOSPHERE_TWO_PI
+        }
+        for (i in 0 until SLIDE_COUNT) {
+            respawnSlideDrop(i, initialRandomY = true)
+        }
+        for (i in 0 until SPLASH_COUNT) {
+            respawnSplash(i, stagger = true)
+        }
+    }
+
+    private fun nextFloat01(): Float {
+        var s = rngState
+        s = s xor (s shl 13)
+        s = s xor (s ushr 17)
+        s = s xor (s shl 5)
+        rngState = s
+        return ((s and 0x7FFFFFFF).toFloat() / 2147483647.0f)
+    }
+
+    private fun respawnSlideDrop(i: Int, initialRandomY: Boolean) {
+        slideX[i] = 0.05f + nextFloat01() * 0.90f
+        slideY[i] = if (initialRandomY) 0.08f + nextFloat01() * 0.86f else 0.04f + nextFloat01() * 0.22f
+        slideRadiusDp[i] = 2.6f + nextFloat01() * 2.6f
+        slideVelY[i] = 0f
+        slideStallTimer[i] = 0.35f + nextFloat01() * 2.1f
+        slideWanderPhase[i] = nextFloat01() * ATMOSPHERE_TWO_PI
+        slideTrailAccum[i] = 0f
+        slideAlpha[i] = 0.62f + nextFloat01() * 0.26f
+    }
+
+    private fun respawnSplash(i: Int, stagger: Boolean) {
+        splashX[i] = 0.06f + nextFloat01() * 0.88f
+        splashY[i] = 0.14f + nextFloat01() * 0.78f
+        splashDur[i] = 0.30f + nextFloat01() * 0.20f
+        // Negative age acts as quiet interval before next droplet impact
+        splashAge[i] = if (stagger) -nextFloat01() * 2.4f else -(0.45f + nextFloat01() * 1.9f)
+        splashMaxRadiusDp[i] = 5.5f + nextFloat01() * 6.0f
+    }
+
+    /**
+     * Steps stick-slip sliding physics, trail evaporation, and splash rings, then emits quads
+     * into [outVerts]. Returns the number of quads written.
+     */
+    fun stepAndEmit(
+        dt: Float,
+        elapsed: Float,
+        widthPx: Float,
+        heightPx: Float,
+        density: Float,
+        intensityTier: Int,
+        outVerts: FloatBuffer
+    ): Int {
+        outVerts.clear()
+        val safeW = widthPx.coerceAtLeast(1f)
+        val safeH = heightPx.coerceAtLeast(1f)
+        val invW2 = 2f / safeW
+        val invH2 = 2f / safeH
+
+        val activeStatic = when (intensityTier) {
+            2 -> STATIC_COUNT
+            1 -> 64
+            else -> 44
+        }
+        val activeSlides = when (intensityTier) {
+            2 -> SLIDE_COUNT
+            1 -> 15
+            else -> 9
+        }
+        val activeSplashes = when (intensityTier) {
+            2 -> SPLASH_COUNT
+            1 -> 7
+            else -> 4
+        }
+        val intensitySpeed = when (intensityTier) {
+            2 -> 1.25f
+            1 -> 0.95f
+            else -> 0.68f
+        }
+
+        var quadCount = 0
+
+        // 1. Static micro-beads (subtle glass condensation)
+        for (i in 0 until activeStatic) {
+            val sx = statX[i]
+            val sy = statY[i]
+            val ndcX = sx * 2f - 1f
+            val ndcY = 1f - sy * 2f
+            val shimmer = 0.86f + 0.14f * sin(elapsed * 0.65f + statPhase[i])
+            val rPx = statRadiusDp[i] * density * 1.25f // 1.25 padding for shadow rim
+            emitDropQuad(
+                outVerts = outVerts,
+                cx = ndcX,
+                cy = ndcY,
+                halfW = rPx * invW2,
+                halfH = rPx * invH2,
+                alpha = (statAlpha[i] * shimmer).coerceIn(0.18f, 0.78f),
+                type = 0f,
+                stretch = 0f
+            )
+            quadCount++
+        }
+
+        // 2. Evaporating shed trail micro-beads
+        for (i in 0 until TRAIL_COUNT) {
+            val life = trailLife[i]
+            if (life <= 0f) continue
+            val nextLife = life - dt * 0.24f
+            trailLife[i] = nextLife
+            if (nextLife <= 0.01f) continue
+
+            val ndcX = trailX[i] * 2f - 1f
+            val ndcY = 1f - trailY[i] * 2f
+            val rPx = trailRadiusDp[i] * density * (0.68f + 0.32f * nextLife) * 1.25f
+            emitDropQuad(
+                outVerts = outVerts,
+                cx = ndcX,
+                cy = ndcY,
+                halfW = rPx * invW2,
+                halfH = rPx * invH2,
+                alpha = (nextLife * 0.64f).coerceIn(0.05f, 0.64f),
+                type = 0f,
+                stretch = 0f
+            )
+            quadCount++
+        }
+
+        // 3. Gravity-driven sliding drops (stick-slip stall + gentle lateral wander + trail shedding)
+        for (i in 0 until activeSlides) {
+            val stall = slideStallTimer[i]
+            if (stall > 0f) {
+                slideStallTimer[i] = stall - dt * intensitySpeed
+                slideVelY[i] *= (1f - dt * 6f).coerceIn(0f, 1f)
+            } else {
+                // Gravity release modulated by droplet mass (larger drops overcome surface tension faster)
+                val massFactor = (slideRadiusDp[i] / 3.8f).coerceIn(0.65f, 1.55f)
+                val accel = (0.14f * massFactor) * intensitySpeed
+                val targetMaxV = (0.12f + 0.14f * massFactor) * intensitySpeed
+                val newVel = (slideVelY[i] + accel * dt).coerceAtMost(targetMaxV)
+                slideVelY[i] = newVel
+
+                val dy = newVel * dt
+                slideY[i] += dy
+                // Organic gentle lateral wander as drop follows invisible glass micro-tension
+                val wanderDx = sin(slideY[i] * 26f + slideWanderPhase[i]) * dy * 0.16f
+                slideX[i] = (slideX[i] + wanderDx).coerceIn(0.03f, 0.97f)
+
+                // Shed tiny trail micro-bead periodically while gliding
+                slideTrailAccum[i] += dy
+                if (slideTrailAccum[i] >= 0.026f) {
+                    slideTrailAccum[i] = 0f
+                    val slot = trailCursor
+                    trailCursor = (trailCursor + 1) % TRAIL_COUNT
+                    trailX[slot] = slideX[i] + (nextFloat01() - 0.5f) * 0.004f
+                    trailY[slot] = (slideY[i] - 0.008f).coerceIn(0.02f, 0.98f)
+                    trailRadiusDp[slot] = (slideRadiusDp[i] * (0.28f + nextFloat01() * 0.14f)).coerceIn(0.95f, 1.85f)
+                    trailLife[slot] = 0.85f + nextFloat01() * 0.15f
+                }
+
+                // Random stick-slip re-pinning when surface tension briefly catches the bead
+                if (nextFloat01() < dt * 0.65f) {
+                    slideStallTimer[i] = 0.30f + nextFloat01() * 1.45f
+                }
+            }
+
+            if (slideY[i] > 1.03f) {
+                respawnSlideDrop(i, initialRandomY = false)
+            }
+
+            val sx = slideX[i]
+            val sy = slideY[i]
+            val edgeFade = ((sy - 0.04f) / 0.08f).coerceIn(0f, 1f) * ((1.02f - sy) / 0.08f).coerceIn(0f, 1f)
+            val a = (slideAlpha[i] * edgeFade).coerceIn(0f, 0.90f)
+            if (a <= 0.02f) continue
+
+            val stretch = (slideVelY[i] * 5.2f).coerceIn(0.15f, 1.0f)
+            val rPx = slideRadiusDp[i] * density * 1.25f
+            val ndcX = sx * 2f - 1f
+            val ndcY = 1f - sy * 2f
+            emitDropQuad(
+                outVerts = outVerts,
+                cx = ndcX,
+                cy = ndcY,
+                halfW = rPx * invW2,
+                halfH = rPx * (1.0f + 0.28f * stretch) * invH2,
+                alpha = a,
+                type = 1f,
+                stretch = stretch
+            )
+            quadCount++
+        }
+
+        // 4. Subtle expanding impact splash rings
+        for (i in 0 until activeSplashes) {
+            val age = splashAge[i] + dt * intensitySpeed
+            val dur = splashDur[i]
+            if (age > dur) {
+                respawnSplash(i, stagger = false)
+                continue
+            }
+            splashAge[i] = age
+            if (age <= 0f) continue
+
+            val progress = (age / dur).coerceIn(0f, 1f)
+            val easeOut = 1f - (1f - progress) * (1f - progress)
+            val rPx = splashMaxRadiusDp[i] * (0.28f + 0.72f * easeOut) * density
+            val fade = sin(progress * ATMOSPHERE_PI).coerceIn(0f, 1f) * (1f - progress * 0.45f)
+            val ndcX = splashX[i] * 2f - 1f
+            val ndcY = 1f - splashY[i] * 2f
+            emitDropQuad(
+                outVerts = outVerts,
+                cx = ndcX,
+                cy = ndcY,
+                halfW = rPx * invW2,
+                halfH = rPx * invH2,
+                alpha = (fade * 0.56f).coerceIn(0f, 0.60f),
+                type = 2f,
+                stretch = 0f
+            )
+            quadCount++
+        }
+
+        outVerts.flip()
+        return quadCount
+    }
+
+    private fun emitDropQuad(
+        outVerts: FloatBuffer,
+        cx: Float,
+        cy: Float,
+        halfW: Float,
+        halfH: Float,
+        alpha: Float,
+        type: Float,
+        stretch: Float
+    ) {
+        putDropVertex(outVerts, cx - halfW, cy - halfH, 0f, 0f, alpha, type, stretch)
+        putDropVertex(outVerts, cx + halfW, cy - halfH, 1f, 0f, alpha, type, stretch)
+        putDropVertex(outVerts, cx + halfW, cy + halfH, 1f, 1f, alpha, type, stretch)
+        putDropVertex(outVerts, cx - halfW, cy + halfH, 0f, 1f, alpha, type, stretch)
+    }
+
+    private fun putDropVertex(
+        buf: FloatBuffer,
+        x: Float,
+        y: Float,
+        u: Float,
+        v: Float,
+        alpha: Float,
+        type: Float,
+        stretch: Float
+    ) {
+        buf.put(x)
+        buf.put(y)
+        buf.put(u)
+        buf.put(v)
+        buf.put(alpha)
+        buf.put(type)
+        buf.put(stretch)
+    }
+}
+
+/**
+ * Dedicated EGL 3.0 render thread bound to a `TextureView`'s `SurfaceTexture`.
+ * Implements strict lifecycle pause/resume (0% CPU/GPU while paused), LTPO frame pacing
+ * (~60 fps for rain/snow/storm, ~30 fps for calm scenes), half-res volumetric cloud FBO,
+ * full-res composite + 3D precipitation + fractal lightning + camera-glass droplet refraction,
+ * and guaranteed GL/EGL resource teardown on surface destruction.
+ */
+internal class WeatherGlRenderThread(
+    private val surfaceTexture: SurfaceTexture,
+    initialWidth: Int,
+    initialHeight: Int,
+    private val density: Float,
+    initialState: WeatherGlSceneState,
+    private val parallaxXY: FloatArray,
+    initialActive: Boolean,
+    private val onGlUnavailable: () -> Unit
+) : Thread("WeatherGlEngine") {
+
+    private val pauseLock = ReentrantLock()
+    private val pauseCondition = pauseLock.newCondition()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var sceneState: WeatherGlSceneState = initialState
+
+    @Volatile
+    private var isActive: Boolean = initialActive
+
+    @Volatile
+    private var isRunning: Boolean = true
+
+    @Volatile
+    private var pendingWidth: Int = initialWidth.coerceAtLeast(1)
+
+    @Volatile
+    private var pendingHeight: Int = initialHeight.coerceAtLeast(1)
+
+    @Volatile
+    private var sizeDirty: Boolean = true
+
+    // EGL handles
+    private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+
+    // GL Programs
+    private var skyProg = 0
+    private var compositeProg = 0
+    private var starsProg = 0
+    private var precipProg = 0
+    private var lightningProg = 0
+    private var glassProg = 0
+
+    // GL Textures & FBO
+    private var noiseTexId = 0
+    private var fboId = 0
+    private var fboTexId = 0
+    private var fboWidth = 0
+    private var fboHeight = 0
+
+    // GL Buffers & VAOs
+    private var quadVao = 0
+    private var quadVbo = 0
+    private var sharedQuadIbo = 0
+
+    private var starsVao = 0
+    private var starsVbo = 0
+    private var precipVao = 0
+    private var precipVbo = 0
+    private var lightningVao = 0
+    private var lightningVbo = 0
+    private var glassVao = 0
+    private var glassVbo = 0
+
+    // Cached uniform locations (0 glGetUniformLocation calls per frame)
+    private var uSkyNoiseTex = -1
+    private var uSkyRes = -1
+    private var uSkyTime = -1
+    private var uSkyWindSpeed = -1
+    private var uSkyWindDir = -1
+    private var uSkyCloudCover = -1
+    private var uSkyCloudLow = -1
+    private var uSkyCloudMid = -1
+    private var uSkyCloudHigh = -1
+    private var uSkyCloudDark = -1
+    private var uSkyFogDensity = -1
+    private var uSkySunInt = -1
+    private var uSkyGolden = -1
+    private var uSkyNight = -1
+    private var uSkyLightTheme = -1
+    private var uSkyMilkyWay = -1
+    private var uSkyLightPos = -1
+    private var uSkyFlashPos = -1
+    private var uSkyFlashInt = -1
+    private var uSkyParallax = -1
+    private var uSkyTop = -1
+    private var uSkyMid = -1
+    private var uSkyBot = -1
+    private var uSkyCloudLit = -1
+    private var uSkyCloudShadow = -1
+    private var uSkySunColor = -1
+
+    private var uCompSceneTex = -1
+    private var uCompNoiseTex = -1
+    private var uCompRes = -1
+    private var uCompTime = -1
+    private var uCompSunInt = -1
+    private var uCompGolden = -1
+    private var uCompNight = -1
+    private var uCompLightTheme = -1
+    private var uCompMoonVis = -1
+    private var uCompMoonPhase = -1
+    private var uCompLightPos = -1
+    private var uCompParallax = -1
+    private var uCompSunColor = -1
+    private var uCompHorizonTint = -1
+    private var uCompHorizonAlpha = -1
+
+    private var uPrecipLightTheme = -1
+    private var uPrecipLightningBoost = -1
+
+    private var uGlassSceneTex = -1
+    private var uGlassLightTheme = -1
+    private var uGlassLightningBoost = -1
+
+    // Pre-allocated simulation pools & direct NIO buffers (zero per-frame heap allocations)
+    private val precipSim = GlPrecip3DSim(capacity = 320)
+    private val dropletSim = GlLensDropletSim()
+    private val starfield = CosmosStarfield(count = 85)
+    private val lightningPool = FractalLightningPool(variantCount = 8)
+    private val stormFlashState = StormFlashState()
+
+    private val starsBuf: FloatBuffer = allocateDirectFloatBuffer(MAX_STAR_QUADS * 4 * STAR_FLOATS_PER_VERTEX)
+    private val precipBuf: FloatBuffer = allocateDirectFloatBuffer(320 * 4 * GlPrecip3DSim.FLOATS_PER_VERTEX)
+    private val lightningBuf: FloatBuffer = allocateDirectFloatBuffer(MAX_LIGHTNING_QUADS * 4 * LIGHTNING_FLOATS_PER_VERTEX)
+    private val glassBuf: FloatBuffer = allocateDirectFloatBuffer(GlLensDropletSim.MAX_QUADS * 4 * GlLensDropletSim.FLOATS_PER_VERTEX)
+
+    private val tmpIds = IntArray(1)
+
+    // Audio-synced lightning tracking
+    private var lastAudioThunderSignal = initialState.audioThunderSignal
+    private var audioThunderTriggerSec = -10f
+    private var audioThunderVariant = 0
+    private var audioThunderOriginFrac = 0.5f
+
+    fun updateSceneState(newState: WeatherGlSceneState) {
+        sceneState = newState
+    }
+
+    fun setActive(active: Boolean) {
+        if (isActive == active) return
+        pauseLock.withLock {
+            isActive = active
+            pauseCondition.signalAll()
+        }
+    }
+
+    fun updateViewportSize(width: Int, height: Int) {
+        pendingWidth = width.coerceAtLeast(1)
+        pendingHeight = height.coerceAtLeast(1)
+        sizeDirty = true
+        pauseLock.withLock {
+            pauseCondition.signalAll()
+        }
+    }
+
+    fun requestStopAndJoin(timeoutMs: Long = 450L) {
+        pauseLock.withLock {
+            isRunning = false
+            isActive = false
+            pauseCondition.signalAll()
+        }
+        if (currentThread() !== this) {
+            try {
+                join(timeoutMs)
+            } catch (_: InterruptedException) {
+                currentThread().interrupt()
+            }
+        }
+    }
+
+    private fun notifyGlUnavailable() {
+        mainHandler.post { onGlUnavailable() }
+    }
+
+    override fun run() {
+        try {
+            if (!initEgl30() || !initGlResources()) {
+                notifyGlUnavailable()
+                return
+            }
+
+            var surfaceW = pendingWidth
+            var surfaceH = pendingHeight
+            if (!recreateHalfResFbo(surfaceW, surfaceH)) {
+                notifyGlUnavailable()
+                return
+            }
+            sizeDirty = false
+
+            var elapsedSec = 14.2f
+            var lastTickMs = SystemClock.uptimeMillis()
+
+            while (isRunning) {
+                pauseLock.withLock {
+                    while (isRunning && !isActive) {
+                        try {
+                            pauseCondition.await()
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                    if (!isRunning) return
+                }
+
+                val frameStartMs = SystemClock.uptimeMillis()
+                val rawDtSec = (frameStartMs - lastTickMs) / 1000f
+                lastTickMs = frameStartMs
+                // Clamp dt cleanly so returning from pause never leaps particles
+                val dtSec = rawDtSec.coerceIn(0.004f, 0.055f)
+                elapsedSec = (elapsedSec + dtSec) % 36000f
+
+                if (sizeDirty) {
+                    surfaceW = pendingWidth
+                    surfaceH = pendingHeight
+                    if (!recreateHalfResFbo(surfaceW, surfaceH)) {
+                        notifyGlUnavailable()
+                        return
+                    }
+                    sizeDirty = false
+                }
+
+                val state = sceneState
+                renderFrame(state, surfaceW, surfaceH, elapsedSec, dtSec)
+
+                if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+                    val err = EGL14.eglGetError()
+                    if (err == EGL14.EGL_CONTEXT_LOST || err == EGL14.EGL_BAD_SURFACE) {
+                        notifyGlUnavailable()
+                        return
+                    }
+                }
+
+                // LTPO frame pacing: ~60 fps for rain/hail/storm/snow, ~30 fps for calm sky scenes
+                val targetFrameMs = if (state.scene.requiresHighFps) 16L else 33L
+                val frameElapsedMs = SystemClock.uptimeMillis() - frameStartMs
+                val sleepMs = targetFrameMs - frameElapsedMs
+                if (sleepMs > 1L) {
+                    pauseLock.withLock {
+                        if (isRunning && isActive) {
+                            try {
+                                pauseCondition.await(sleepMs, TimeUnit.MILLISECONDS)
+                            } catch (_: InterruptedException) {
+                                // Exit or continue cleanly
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            if (isRunning) {
+                notifyGlUnavailable()
+            }
+        } finally {
+            releaseGlResources()
+            releaseEgl()
+        }
+    }
+
+    // =========================================================================
+    // RENDER PIPELINE (Passes 1, 2, 3)
+    // =========================================================================
+
+    private fun renderFrame(
+        state: WeatherGlSceneState,
+        width: Int,
+        height: Int,
+        elapsed: Float,
+        dt: Float
+    ) {
+        val wF = width.toFloat()
+        val hF = height.toFloat()
+        val px = parallaxXY[0]
+        val py = parallaxXY[1]
+        val params = state.shaderParams
+
+        // Evaluate synchronized thunderstorm flash state (shared by Pass 1 3D cloud flash & Pass 2D bolt)
+        val flash: StormFlashState? = if (state.scene == WeatherAtmosphereScene.THUNDERSTORM_3D) {
+            if (state.audioThunderSignal != lastAudioThunderSignal && state.audioThunderSignal > 0L) {
+                lastAudioThunderSignal = state.audioThunderSignal
+                audioThunderTriggerSec = elapsed
+                audioThunderVariant = (state.audioThunderSignal and 7L).toInt()
+                audioThunderOriginFrac = 0.22f + (((state.audioThunderSignal * 37L) % 56L) / 100f)
+            }
+            val evaluated = evaluateStormFlashInto(elapsed, stormFlashState)
+            val dtAudio = elapsed - audioThunderTriggerSec
+            if (dtAudio in 0f..0.75f) {
+                val boost = exp(-dtAudio * 5.2f)
+                evaluated.set(
+                    intensity = maxOf(evaluated.intensity, boost * 0.95f),
+                    sheetGlow = maxOf(evaluated.sheetGlow, boost * 0.85f),
+                    showBolt = evaluated.showBolt || dtAudio < 0.22f,
+                    boltVariant = if (evaluated.showBolt) evaluated.boltVariant else audioThunderVariant,
+                    originXFrac = if (evaluated.showBolt) evaluated.originXFrac else audioThunderOriginFrac
+                )
+            }
+            evaluated
+        } else {
+            null
+        }
+        val flashIntensity = flash?.sheetGlow ?: 0f
+        val flashOriginX = flash?.originXFrac ?: 0.5f
+
+        // ---------------------------------------------------------------------
+        // PASS 1: Half-res Volumetric Sky, 3D Raymarched Clouds, Mist & Milky Way
+        // ---------------------------------------------------------------------
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboId)
+        GLES30.glViewport(0, 0, fboWidth, fboHeight)
+        GLES30.glDisable(GLES30.GL_BLEND)
+
+        GLES30.glUseProgram(skyProg)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, noiseTexId)
+        GLES30.glUniform1i(uSkyNoiseTex, 0)
+        GLES30.glUniform2f(uSkyRes, fboWidth.toFloat(), fboHeight.toFloat())
+        GLES30.glUniform1f(uSkyTime, elapsed % 3600f)
+        GLES30.glUniform1f(uSkyWindSpeed, state.windSpeedKmh)
+        GLES30.glUniform1f(uSkyWindDir, state.windDirectionDegrees.toFloat())
+        GLES30.glUniform1f(uSkyCloudCover, params.cloudCover)
+        GLES30.glUniform1f(uSkyCloudLow, params.cloudLow)
+        GLES30.glUniform1f(uSkyCloudMid, params.cloudMid)
+        GLES30.glUniform1f(uSkyCloudHigh, params.cloudHigh)
+        GLES30.glUniform1f(uSkyCloudDark, params.cloudDarkness)
+        GLES30.glUniform1f(uSkyFogDensity, params.fogDensity)
+        GLES30.glUniform1f(uSkySunInt, params.sunIntensity)
+        GLES30.glUniform1f(uSkyGolden, params.isGoldenHour)
+        GLES30.glUniform1f(uSkyNight, params.isNight)
+        GLES30.glUniform1f(uSkyLightTheme, params.isLightTheme)
+        GLES30.glUniform1f(uSkyMilkyWay, params.milkyWay)
+        GLES30.glUniform2f(uSkyLightPos, state.lightNormX, state.lightNormY)
+        GLES30.glUniform2f(uSkyFlashPos, flashOriginX, 0.22f)
+        GLES30.glUniform1f(uSkyFlashInt, flashIntensity)
+        GLES30.glUniform2f(uSkyParallax, px, py)
+        setVec3(uSkyTop, params.skyTop)
+        setVec3(uSkyMid, params.skyMid)
+        setVec3(uSkyBot, params.skyBot)
+        setVec3(uSkyCloudLit, params.cloudLit)
+        setVec3(uSkyCloudShadow, params.cloudShadow)
+        setVec3(uSkySunColor, params.sunColor)
+
+        GLES30.glBindVertexArray(quadVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+
+        // ---------------------------------------------------------------------
+        // PASS 2A: Full-Res Composite + Crisp Sun Photosphere & Realistic Moon
+        // ---------------------------------------------------------------------
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, width, height)
+
+        GLES30.glUseProgram(compositeProg)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTexId)
+        GLES30.glUniform1i(uCompSceneTex, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, noiseTexId)
+        GLES30.glUniform1i(uCompNoiseTex, 1)
+
+        GLES30.glUniform2f(uCompRes, wF, hF)
+        GLES30.glUniform1f(uCompTime, elapsed % 3600f)
+        GLES30.glUniform1f(uCompSunInt, params.sunIntensity)
+        GLES30.glUniform1f(uCompGolden, params.isGoldenHour)
+        GLES30.glUniform1f(uCompNight, params.isNight)
+        GLES30.glUniform1f(uCompLightTheme, params.isLightTheme)
+
+        val moonVis = when (state.scene) {
+            WeatherAtmosphereScene.CLEAR_NIGHT -> 1.0f
+            WeatherAtmosphereScene.CLOUDY_NIGHT -> if (state.isDenseOvercastNight) 0.12f else 0.78f
+            else -> 0.0f
+        }
+        GLES30.glUniform1f(uCompMoonVis, moonVis)
+        GLES30.glUniform1f(uCompMoonPhase, state.moonPhaseFraction)
+        GLES30.glUniform2f(uCompLightPos, state.lightNormX, state.lightNormY)
+        GLES30.glUniform2f(uCompParallax, px, py)
+        setVec3(uCompSunColor, params.sunColor)
+
+        // Subtle horizon atmospheric veil tint
+        when (state.scene) {
+            WeatherAtmosphereScene.RAIN_3D,
+            WeatherAtmosphereScene.FREEZING_RAIN_HAIL,
+            WeatherAtmosphereScene.THUNDERSTORM_3D -> {
+                if (state.isLightTheme) GLES30.glUniform3f(uCompHorizonTint, 0.88f, 0.92f, 0.95f)
+                else GLES30.glUniform3f(uCompHorizonTint, 0.12f, 0.20f, 0.28f)
+                GLES30.glUniform1f(uCompHorizonAlpha, if (state.rainIntensityTier >= 2) 0.26f else 0.15f)
+            }
+            WeatherAtmosphereScene.SNOW_3D -> {
+                if (state.isLightTheme) GLES30.glUniform3f(uCompHorizonTint, 0.94f, 0.96f, 0.98f)
+                else GLES30.glUniform3f(uCompHorizonTint, 0.62f, 0.75f, 0.87f)
+                GLES30.glUniform1f(uCompHorizonAlpha, if (state.isLightTheme) 0.22f else 0.13f)
+            }
+            WeatherAtmosphereScene.GOLDEN_HOUR -> {
+                GLES30.glUniform3f(uCompHorizonTint, 0.98f, 0.57f, 0.24f)
+                GLES30.glUniform1f(uCompHorizonAlpha, if (state.isLightTheme) 0.10f else 0.14f)
+            }
+            else -> {
+                GLES30.glUniform3f(uCompHorizonTint, 0f, 0f, 0f)
+                GLES30.glUniform1f(uCompHorizonAlpha, 0f)
+            }
+        }
+
+        GLES30.glBindVertexArray(quadVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+
+        // Enable standard alpha blending for foreground particles, stars, lightning & glass droplets
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // ---------------------------------------------------------------------
+        // PASS 2B: Pinpoint Twinkling Stars & Rare Shooting Stars (Night Scenes)
+        // ---------------------------------------------------------------------
+        if (state.scene == WeatherAtmosphereScene.CLEAR_NIGHT || state.scene == WeatherAtmosphereScene.CLOUDY_NIGHT) {
+            val starQuads = emitNightStars(
+                elapsed = elapsed,
+                widthPx = wF,
+                heightPx = hF,
+                isCloudyNight = state.scene == WeatherAtmosphereScene.CLOUDY_NIGHT,
+                isDenseOvercastNight = state.isDenseOvercastNight,
+                isLightTheme = state.isLightTheme,
+                parallaxX = px,
+                parallaxY = py
+            )
+            if (starQuads > 0) {
+                GLES30.glUseProgram(starsProg)
+                GLES30.glBindVertexArray(starsVao)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, starsVbo)
+                GLES30.glBufferSubData(
+                    GLES30.GL_ARRAY_BUFFER,
+                    0,
+                    starQuads * 4 * STAR_FLOATS_PER_VERTEX * 4,
+                    starsBuf
+                )
+                GLES30.glDrawElements(GLES30.GL_TRIANGLES, starQuads * 6, GLES30.GL_UNSIGNED_SHORT, 0)
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // PASS 2C: True 3D Perspective Rain / Hail / Storm / Swirling Snow
+        // ---------------------------------------------------------------------
+        val precipQuads = when (state.scene) {
+            WeatherAtmosphereScene.RAIN_3D -> precipSim.stepAndEmitRain(
+                dt = dt,
+                elapsed = elapsed,
+                widthPx = wF,
+                heightPx = hF,
+                density = density,
+                windSpeedKmh = state.windSpeedKmh,
+                windDirDeg = state.windDirectionDegrees,
+                intensityTier = state.rainIntensityTier,
+                includeHail = false,
+                lightningBoost = 0f,
+                outVerts = precipBuf
+            )
+            WeatherAtmosphereScene.FREEZING_RAIN_HAIL -> precipSim.stepAndEmitRain(
+                dt = dt,
+                elapsed = elapsed,
+                widthPx = wF,
+                heightPx = hF,
+                density = density,
+                windSpeedKmh = state.windSpeedKmh,
+                windDirDeg = state.windDirectionDegrees,
+                intensityTier = state.rainIntensityTier.coerceAtLeast(1),
+                includeHail = true,
+                lightningBoost = 0f,
+                outVerts = precipBuf
+            )
+            WeatherAtmosphereScene.THUNDERSTORM_3D -> precipSim.stepAndEmitRain(
+                dt = dt,
+                elapsed = elapsed,
+                widthPx = wF,
+                heightPx = hF,
+                density = density,
+                windSpeedKmh = (state.windSpeedKmh * 1.38f).coerceAtLeast(28f),
+                windDirDeg = state.windDirectionDegrees,
+                intensityTier = 2,
+                includeHail = state.isStormHail,
+                lightningBoost = flash?.intensity ?: 0f,
+                outVerts = precipBuf
+            )
+            WeatherAtmosphereScene.SNOW_3D -> precipSim.stepAndEmitSnow(
+                dt = dt,
+                elapsed = elapsed,
+                widthPx = wF,
+                heightPx = hF,
+                density = density,
+                windSpeedKmh = state.windSpeedKmh,
+                windDirDeg = state.windDirectionDegrees,
+                heavySnow = state.isHeavySnow,
+                outVerts = precipBuf
+            )
+            else -> 0
+        }
+
+        if (precipQuads > 0) {
+            GLES30.glUseProgram(precipProg)
+            GLES30.glUniform1f(uPrecipLightTheme, if (state.isLightTheme) 1f else 0f)
+            GLES30.glUniform1f(uPrecipLightningBoost, flash?.intensity ?: 0f)
+            GLES30.glBindVertexArray(precipVao)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, precipVbo)
+            GLES30.glBufferSubData(
+                GLES30.GL_ARRAY_BUFFER,
+                0,
+                precipQuads * 4 * GlPrecip3DSim.FLOATS_PER_VERTEX * 4,
+                precipBuf
+            )
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, precipQuads * 6, GLES30.GL_UNSIGNED_SHORT, 0)
+        }
+
+        // ---------------------------------------------------------------------
+        // PASS 2D: Fractal 3D Lightning Ribbons (THUNDERSTORM_3D)
+        // ---------------------------------------------------------------------
+        if (flash != null && flash.showBolt && flash.intensity > 0.02f) {
+            val boltQuads = emitLightningBolt(flash, wF, hF)
+            if (boltQuads > 0) {
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                GLES30.glUseProgram(lightningProg)
+                GLES30.glBindVertexArray(lightningVao)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, lightningVbo)
+                GLES30.glBufferSubData(
+                    GLES30.GL_ARRAY_BUFFER,
+                    0,
+                    boltQuads * 4 * LIGHTNING_FLOATS_PER_VERTEX * 4,
+                    lightningBuf
+                )
+                GLES30.glDrawElements(GLES30.GL_TRIANGLES, boltQuads * 6, GLES30.GL_UNSIGNED_SHORT, 0)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // PASS 3: Camera-Glass Refractive Water Droplets & Splashes
+        // Active ONLY for RAIN_3D, FREEZING_RAIN_HAIL, THUNDERSTORM_3D
+        // ---------------------------------------------------------------------
+        val isLiquidPrecip = state.scene == WeatherAtmosphereScene.RAIN_3D ||
+            state.scene == WeatherAtmosphereScene.FREEZING_RAIN_HAIL ||
+            state.scene == WeatherAtmosphereScene.THUNDERSTORM_3D
+        if (isLiquidPrecip) {
+            val effectiveTier = if (state.scene == WeatherAtmosphereScene.THUNDERSTORM_3D) {
+                2
+            } else {
+                state.rainIntensityTier
+            }
+            val dropQuads = dropletSim.stepAndEmit(
+                dt = dt,
+                elapsed = elapsed,
+                widthPx = wF,
+                heightPx = hF,
+                density = density,
+                intensityTier = effectiveTier,
+                outVerts = glassBuf
+            )
+            if (dropQuads > 0) {
+                GLES30.glUseProgram(glassProg)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTexId)
+                GLES30.glUniform1i(uGlassSceneTex, 0)
+                GLES30.glUniform1f(uGlassLightTheme, if (state.isLightTheme) 1f else 0f)
+                GLES30.glUniform1f(uGlassLightningBoost, flash?.intensity ?: 0f)
+
+                GLES30.glBindVertexArray(glassVao)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, glassVbo)
+                GLES30.glBufferSubData(
+                    GLES30.GL_ARRAY_BUFFER,
+                    0,
+                    dropQuads * 4 * GlLensDropletSim.FLOATS_PER_VERTEX * 4,
+                    glassBuf
+                )
+                GLES30.glDrawElements(GLES30.GL_TRIANGLES, dropQuads * 6, GLES30.GL_UNSIGNED_SHORT, 0)
+            }
+        }
+
+        GLES30.glBindVertexArray(0)
+    }
+
+    // =========================================================================
+    // ZERO-ALLOC VERTEX EMITTERS (STARS & FRACTAL LIGHTNING)
+    // =========================================================================
+
+    private fun emitNightStars(
+        elapsed: Float,
+        widthPx: Float,
+        heightPx: Float,
+        isCloudyNight: Boolean,
+        isDenseOvercastNight: Boolean,
+        isLightTheme: Boolean,
+        parallaxX: Float,
+        parallaxY: Float
+    ): Int {
+        starsBuf.clear()
+        val invW2 = 2f / widthPx.coerceAtLeast(1f)
+        val invH2 = 2f / heightPx.coerceAtLeast(1f)
+        val starLimit = when {
+            isDenseOvercastNight -> 8
+            isCloudyNight -> 30
+            else -> starfield.count
+        }.coerceAtMost(starfield.count)
+
+        val starDim = (if (isCloudyNight) 0.56f else 1.0f) * (if (isLightTheme) 0.48f else 1.0f)
+        val shiftX = -parallaxX * 4.5f * density
+        val shiftY = -parallaxY * 3.0f * density
+        var quadCount = 0
+
+        for (i in 0 until starLimit) {
+            val px = starfield.x[i] * widthPx + shiftX
+            val py = starfield.y[i] * heightPx + shiftY
+            val twinkle = 0.62f + sin(elapsed * starfield.twinkleFreq[i] + starfield.phase[i]) * 0.26f +
+                sin(elapsed * starfield.twinkleFreq[i] * 2.17f + starfield.phase[i] * 1.3f) * 0.12f
+            val a = (starfield.baseAlpha[i] * twinkle * starDim).coerceIn(0.06f, 0.98f)
+            val isHero = i < 8 && !isCloudyNight
+            val basePx = starfield.sizeDp[i] * density
+            val halfPx = if (isHero) basePx * 4.6f else basePx * 1.75f
+
+            val c = if (isLightTheme) Color(0xFF334155) else starfield.resolveColor(i)
+            val cx = px * invW2 - 1f
+            val cy = 1f - py * invH2
+            val hw = halfPx * invW2
+            val hh = halfPx * invH2
+            val kind = if (isHero) 1f else 0f
+
+            putStarVertex(starsBuf, cx - hw, cy - hh, 0f, 0f, c.red, c.green, c.blue, a, kind)
+            putStarVertex(starsBuf, cx + hw, cy - hh, 1f, 0f, c.red, c.green, c.blue, a, kind)
+            putStarVertex(starsBuf, cx + hw, cy + hh, 1f, 1f, c.red, c.green, c.blue, a, kind)
+            putStarVertex(starsBuf, cx - hw, cy + hh, 0f, 1f, c.red, c.green, c.blue, a, kind)
+            quadCount++
+        }
+
+        // Rare crisp shooting star on clear nights
+        if (!isCloudyNight) {
+            val meteorCycle = 11.4f
+            val meteorPhase = elapsed % meteorCycle
+            if (meteorPhase in 1.2f..1.85f) {
+                val t = (meteorPhase - 1.2f) / 0.65f
+                val idx = (elapsed / meteorCycle).toInt() and 3
+                val startX = widthPx * when (idx) { 0 -> 0.16f; 1 -> 0.58f; 2 -> 0.28f; else -> 0.72f }
+                val startY = heightPx * when (idx) { 0 -> 0.20f; 1 -> 0.19f; 2 -> 0.28f; else -> 0.23f }
+                val travelX = widthPx * when (idx) { 0 -> 0.36f; 1 -> -0.32f; 2 -> 0.40f; else -> -0.28f }
+                val travelY = heightPx * when (idx) { 0 -> 0.11f; 1 -> 0.14f; 2 -> 0.09f; else -> 0.12f }
+                val headX = startX + travelX * t
+                val headY = startY + travelY * t
+                val tailFrac = (t - 0.32f).coerceAtLeast(0f)
+                val tailX = startX + travelX * tailFrac
+                val tailY = startY + travelY * tailFrac
+
+                val dx = headX - tailX
+                val dy = headY - tailY
+                val len = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+                val perpX = -dy / len
+                val perpY = dx / len
+                val halfThickPx = 2.6f * density
+
+                val txNdc = tailX * invW2 - 1f
+                val tyNdc = 1f - tailY * invH2
+                val hxNdc = headX * invW2 - 1f
+                val hyNdc = 1f - headY * invH2
+                val offX = perpX * halfThickPx * invW2
+                val offY = -perpY * halfThickPx * invH2
+
+                val envAlpha = sin(t * ATMOSPHERE_PI).coerceIn(0f, 1f) * (if (isLightTheme) 0.55f else 0.92f)
+                val rCol = if (isLightTheme) 0.28f else 0.84f
+                val gCol = if (isLightTheme) 0.34f else 0.92f
+                val bCol = if (isLightTheme) 0.42f else 1.0f
+
+                putStarVertex(starsBuf, txNdc - offX, tyNdc - offY, 0f, 0f, rCol, gCol, bCol, envAlpha, 2f)
+                putStarVertex(starsBuf, hxNdc - offX, hyNdc - offY, 1f, 0f, rCol, gCol, bCol, envAlpha, 2f)
+                putStarVertex(starsBuf, hxNdc + offX, hyNdc + offY, 1f, 1f, rCol, gCol, bCol, envAlpha, 2f)
+                putStarVertex(starsBuf, txNdc + offX, tyNdc + offY, 0f, 1f, rCol, gCol, bCol, envAlpha, 2f)
+                quadCount++
+            }
+        }
+
+        starsBuf.flip()
+        return quadCount
+    }
+
+    private fun putStarVertex(
+        buf: FloatBuffer,
+        x: Float,
+        y: Float,
+        u: Float,
+        v: Float,
+        r: Float,
+        g: Float,
+        b: Float,
+        a: Float,
+        kind: Float
+    ) {
+        buf.put(x)
+        buf.put(y)
+        buf.put(u)
+        buf.put(v)
+        buf.put(r)
+        buf.put(g)
+        buf.put(b)
+        buf.put(a)
+        buf.put(kind)
+    }
+
+    private fun emitLightningBolt(
+        flash: StormFlashState,
+        widthPx: Float,
+        heightPx: Float
+    ): Int {
+        lightningBuf.clear()
+        val invW2 = 2f / widthPx.coerceAtLeast(1f)
+        val invH2 = 2f / heightPx.coerceAtLeast(1f)
+        val minDim = minOf(widthPx, heightPx)
+        val originX = widthPx * flash.originXFrac
+        val spreadX = minDim * 0.27f
+        val v = flash.boltVariant % lightningPool.variantCount
+        val mainPts = lightningPool.mainSegCount + 1
+        val mBase = v * mainPts
+        val alphaNorm = flash.intensity.coerceIn(0f, 1f)
+
+        var quadCount = 0
+
+        // Main jagged fractal leader
+        val mainHalfW = 7.8f * density
+        for (i in 0 until lightningPool.mainSegCount) {
+            val x0 = originX + lightningPool.mainDx[mBase + i] * spreadX
+            val y0 = heightPx * lightningPool.mainY[mBase + i]
+            val x1 = originX + lightningPool.mainDx[mBase + i + 1] * spreadX
+            val y1 = heightPx * lightningPool.mainY[mBase + i + 1]
+            val taper = 1f - (i.toFloat() / lightningPool.mainSegCount) * 0.26f
+            emitLightningSegment(x0, y0, x1, y1, mainHalfW * taper, alphaNorm, invW2, invH2)
+            quadCount++
+        }
+
+        // 3 forked sub-branches + secondary micro-twigs
+        val brPts = lightningPool.branchSegCount + 1
+        val branchHalfW = 4.4f * density
+        val twigHalfW = 2.6f * density
+        for (b in 0 until lightningPool.branchCount) {
+            val bBase = (v * lightningPool.branchCount + b) * brPts
+            for (s in 0 until lightningPool.branchSegCount) {
+                val x0 = originX + lightningPool.branchDx[bBase + s] * spreadX
+                val y0 = heightPx * lightningPool.branchY[bBase + s]
+                val x1 = originX + lightningPool.branchDx[bBase + s + 1] * spreadX
+                val y1 = heightPx * lightningPool.branchY[bBase + s + 1]
+                val taper = 1f - (s.toFloat() / lightningPool.branchSegCount) * 0.35f
+                emitLightningSegment(x0, y0, x1, y1, branchHalfW * taper, alphaNorm * 0.82f, invW2, invH2)
+                quadCount++
+            }
+            val midIdx = bBase + 2
+            val bx0 = originX + lightningPool.branchDx[midIdx] * spreadX
+            val by0 = heightPx * lightningPool.branchY[midIdx]
+            val forkSign = if ((b + v) and 1 == 0) -1f else 1f
+            val bx1 = bx0 + forkSign * spreadX * 0.14f
+            val by1 = by0 + heightPx * 0.036f
+            val bx2 = bx1 + forkSign * spreadX * 0.10f
+            val by2 = by1 + heightPx * 0.030f
+            emitLightningSegment(bx0, by0, bx1, by1, twigHalfW, alphaNorm * 0.65f, invW2, invH2)
+            emitLightningSegment(bx1, by1, bx2, by2, twigHalfW * 0.72f, alphaNorm * 0.55f, invW2, invH2)
+            quadCount += 2
+        }
+
+        lightningBuf.flip()
+        return quadCount
+    }
+
+    private fun emitLightningSegment(
+        x0Px: Float,
+        y0Px: Float,
+        x1Px: Float,
+        y1Px: Float,
+        halfWidthPx: Float,
+        intensity: Float,
+        invW2: Float,
+        invH2: Float
+    ) {
+        val dx = x1Px - x0Px
+        val dy = y1Px - y0Px
+        val len = sqrt(dx * dx + dy * dy).coerceAtLeast(0.5f)
+        val perpX = -dy / len
+        val perpY = dx / len
+        val offX = perpX * halfWidthPx * invW2
+        val offY = -perpY * halfWidthPx * invH2
+
+        val ax = x0Px * invW2 - 1f
+        val ay = 1f - y0Px * invH2
+        val bx = x1Px * invW2 - 1f
+        val by = 1f - y1Px * invH2
+
+        putLightningVertex(ax - offX, ay - offY, -1f, intensity)
+        putLightningVertex(ax + offX, ay + offY, 1f, intensity)
+        putLightningVertex(bx + offX, by + offY, 1f, intensity)
+        putLightningVertex(bx - offX, by - offY, -1f, intensity)
+    }
+
+    private fun putLightningVertex(x: Float, y: Float, edge: Float, intensity: Float) {
+        lightningBuf.put(x)
+        lightningBuf.put(y)
+        lightningBuf.put(edge)
+        lightningBuf.put(intensity)
+    }
+
+    private fun setVec3(location: Int, c: Color) {
+        if (location >= 0) {
+            GLES30.glUniform3f(location, c.red, c.green, c.blue)
+        }
+    }
+
+    // =========================================================================
+    // EGL 3.0 & GLES 3.0 INITIALIZATION / CLEANUP
+    // =========================================================================
+
+    private fun initEgl30(): Boolean {
+        eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY) return false
+
+        val version = IntArray(2)
+        if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) return false
+
+        val configAttribs = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_DEPTH_SIZE, 0,
+            EGL14.EGL_STENCIL_SIZE, 0,
+            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+            EGL14.EGL_NONE
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val numConfigs = IntArray(1)
+        if (!EGL14.eglChooseConfig(eglDisplay, configAttribs, 0, configs, 0, 1, numConfigs, 0) ||
+            numConfigs[0] <= 0
+        ) {
+            return false
+        }
+        val config = configs[0] ?: return false
+
+        val contextAttribs = intArrayOf(
+            EGL14.EGL_CONTEXT_CLIENT_VERSION, 3,
+            EGL14.EGL_NONE
+        )
+        eglContext = EGL14.eglCreateContext(eglDisplay, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+        if (eglContext == EGL14.EGL_NO_CONTEXT) return false
+
+        val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
+        eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, config, surfaceTexture, surfaceAttribs, 0)
+        if (eglSurface == EGL14.EGL_NO_SURFACE) return false
+
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) return false
+        return true
+    }
+
+    private fun initGlResources(): Boolean {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDisable(GLES30.GL_STENCIL_TEST)
+
+        skyProg = linkProgram(WeatherGlShaders.SKY_CLOUD_VS, WeatherGlShaders.SKY_CLOUD_FS)
+        compositeProg = linkProgram(WeatherGlShaders.COMPOSITE_VS, WeatherGlShaders.COMPOSITE_FS)
+        starsProg = linkProgram(WeatherGlShaders.STARS_VS, WeatherGlShaders.STARS_FS)
+        precipProg = linkProgram(WeatherGlShaders.PRECIP_3D_VS, WeatherGlShaders.PRECIP_3D_FS)
+        lightningProg = linkProgram(WeatherGlShaders.LIGHTNING_VS, WeatherGlShaders.LIGHTNING_FS)
+        glassProg = linkProgram(WeatherGlShaders.GLASS_DROPS_VS, WeatherGlShaders.GLASS_DROPS_FS)
+
+        if (skyProg == 0 || compositeProg == 0 || starsProg == 0 || precipProg == 0 || lightningProg == 0 || glassProg == 0) {
+            return false
+        }
+
+        cacheUniformLocations()
+        if (!createNoiseLutTexture()) return false
+        createGeometryBuffers()
+        return true
+    }
+
+    private fun cacheUniformLocations() {
+        uSkyNoiseTex = GLES30.glGetUniformLocation(skyProg, "uNoiseTex")
+        uSkyRes = GLES30.glGetUniformLocation(skyProg, "uResolution")
+        uSkyTime = GLES30.glGetUniformLocation(skyProg, "uTime")
+        uSkyWindSpeed = GLES30.glGetUniformLocation(skyProg, "uWindSpeed")
+        uSkyWindDir = GLES30.glGetUniformLocation(skyProg, "uWindDir")
+        uSkyCloudCover = GLES30.glGetUniformLocation(skyProg, "uCloudCover")
+        uSkyCloudLow = GLES30.glGetUniformLocation(skyProg, "uCloudLow")
+        uSkyCloudMid = GLES30.glGetUniformLocation(skyProg, "uCloudMid")
+        uSkyCloudHigh = GLES30.glGetUniformLocation(skyProg, "uCloudHigh")
+        uSkyCloudDark = GLES30.glGetUniformLocation(skyProg, "uCloudDarkness")
+        uSkyFogDensity = GLES30.glGetUniformLocation(skyProg, "uFogDensity")
+        uSkySunInt = GLES30.glGetUniformLocation(skyProg, "uSunIntensity")
+        uSkyGolden = GLES30.glGetUniformLocation(skyProg, "uIsGoldenHour")
+        uSkyNight = GLES30.glGetUniformLocation(skyProg, "uIsNight")
+        uSkyLightTheme = GLES30.glGetUniformLocation(skyProg, "uIsLightTheme")
+        uSkyMilkyWay = GLES30.glGetUniformLocation(skyProg, "uMilkyWay")
+        uSkyLightPos = GLES30.glGetUniformLocation(skyProg, "uLightPos")
+        uSkyFlashPos = GLES30.glGetUniformLocation(skyProg, "uFlashPos")
+        uSkyFlashInt = GLES30.glGetUniformLocation(skyProg, "uFlashIntensity")
+        uSkyParallax = GLES30.glGetUniformLocation(skyProg, "uParallax")
+        uSkyTop = GLES30.glGetUniformLocation(skyProg, "uSkyTop")
+        uSkyMid = GLES30.glGetUniformLocation(skyProg, "uSkyMid")
+        uSkyBot = GLES30.glGetUniformLocation(skyProg, "uSkyBot")
+        uSkyCloudLit = GLES30.glGetUniformLocation(skyProg, "uCloudLit")
+        uSkyCloudShadow = GLES30.glGetUniformLocation(skyProg, "uCloudShadow")
+        uSkySunColor = GLES30.glGetUniformLocation(skyProg, "uSunColor")
+
+        uCompSceneTex = GLES30.glGetUniformLocation(compositeProg, "uSceneTex")
+        uCompNoiseTex = GLES30.glGetUniformLocation(compositeProg, "uNoiseTex")
+        uCompRes = GLES30.glGetUniformLocation(compositeProg, "uResolution")
+        uCompTime = GLES30.glGetUniformLocation(compositeProg, "uTime")
+        uCompSunInt = GLES30.glGetUniformLocation(compositeProg, "uSunIntensity")
+        uCompGolden = GLES30.glGetUniformLocation(compositeProg, "uIsGoldenHour")
+        uCompNight = GLES30.glGetUniformLocation(compositeProg, "uIsNight")
+        uCompLightTheme = GLES30.glGetUniformLocation(compositeProg, "uIsLightTheme")
+        uCompMoonVis = GLES30.glGetUniformLocation(compositeProg, "uMoonVisibility")
+        uCompMoonPhase = GLES30.glGetUniformLocation(compositeProg, "uMoonPhase")
+        uCompLightPos = GLES30.glGetUniformLocation(compositeProg, "uLightPos")
+        uCompParallax = GLES30.glGetUniformLocation(compositeProg, "uParallax")
+        uCompSunColor = GLES30.glGetUniformLocation(compositeProg, "uSunColor")
+        uCompHorizonTint = GLES30.glGetUniformLocation(compositeProg, "uHorizonTint")
+        uCompHorizonAlpha = GLES30.glGetUniformLocation(compositeProg, "uHorizonTintAlpha")
+
+        uPrecipLightTheme = GLES30.glGetUniformLocation(precipProg, "uIsLightTheme")
+        uPrecipLightningBoost = GLES30.glGetUniformLocation(precipProg, "uLightningBoost")
+
+        uGlassSceneTex = GLES30.glGetUniformLocation(glassProg, "uSceneTex")
+        uGlassLightTheme = GLES30.glGetUniformLocation(glassProg, "uIsLightTheme")
+        uGlassLightningBoost = GLES30.glGetUniformLocation(glassProg, "uLightningBoost")
+    }
+
+    private fun createNoiseLutTexture(): Boolean {
+        val lutSize = 256
+        val bytes = WeatherGlShaders.generateSeamlessNoiseLut(lutSize)
+        val buf = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buf.put(bytes).position(0)
+
+        GLES30.glGenTextures(1, tmpIds, 0)
+        noiseTexId = tmpIds[0]
+        if (noiseTexId == 0) return false
+
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, noiseTexId)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D,
+            0,
+            GLES30.GL_RGBA8,
+            lutSize,
+            lutSize,
+            0,
+            GLES30.GL_RGBA,
+            GLES30.GL_UNSIGNED_BYTE,
+            buf
+        )
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        return true
+    }
+
+    private fun createGeometryBuffers() {
+        // 1. Static fullscreen quad (triangle strip)
+        val quadVerts = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+        val quadFb = allocateDirectFloatBuffer(quadVerts.size).apply { put(quadVerts).position(0) }
+
+        quadVao = genVertexArray()
+        quadVbo = genBuffer()
+        GLES30.glBindVertexArray(quadVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, quadVerts.size * 4, quadFb, GLES30.GL_STATIC_DRAW)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 8, 0)
+
+        // 2. Shared quad index buffer (supports up to 320 quads = 1,920 indices)
+        val maxQuads = 320
+        val idxBuf = ByteBuffer.allocateDirect(maxQuads * 6 * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+        for (q in 0 until maxQuads) {
+            val base = (q * 4).toShort()
+            idxBuf.put(base)
+            idxBuf.put((base + 1).toShort())
+            idxBuf.put((base + 2).toShort())
+            idxBuf.put(base)
+            idxBuf.put((base + 2).toShort())
+            idxBuf.put((base + 3).toShort())
+        }
+        idxBuf.position(0)
+        sharedQuadIbo = genBuffer()
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, sharedQuadIbo)
+        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, maxQuads * 6 * 2, idxBuf, GLES30.GL_STATIC_DRAW)
+
+        // 3. Stars dynamic VAO/VBO (aPos:2, aUv:2, aColor:4, aKind:1 => 9 floats = 36 bytes)
+        starsVao = genVertexArray()
+        starsVbo = genBuffer()
+        GLES30.glBindVertexArray(starsVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, starsVbo)
+        GLES30.glBufferData(
+            GLES30.GL_ARRAY_BUFFER,
+            MAX_STAR_QUADS * 4 * STAR_FLOATS_PER_VERTEX * 4,
+            null,
+            GLES30.GL_STREAM_DRAW
+        )
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, sharedQuadIbo)
+        val starStride = STAR_FLOATS_PER_VERTEX * 4
+        enableAttrib(0, 2, starStride, 0)
+        enableAttrib(1, 2, starStride, 8)
+        enableAttrib(2, 4, starStride, 16)
+        enableAttrib(3, 1, starStride, 32)
+
+        // 4. Precipitation 3D dynamic VAO/VBO (aPos:2, aUv:2, aAlpha:1, aDepth:1, aKind:1, aRot:1 => 8 floats = 32 bytes)
+        precipVao = genVertexArray()
+        precipVbo = genBuffer()
+        GLES30.glBindVertexArray(precipVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, precipVbo)
+        GLES30.glBufferData(
+            GLES30.GL_ARRAY_BUFFER,
+            320 * 4 * GlPrecip3DSim.FLOATS_PER_VERTEX * 4,
+            null,
+            GLES30.GL_STREAM_DRAW
+        )
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, sharedQuadIbo)
+        val precipStride = GlPrecip3DSim.FLOATS_PER_VERTEX * 4
+        enableAttrib(0, 2, precipStride, 0)
+        enableAttrib(1, 2, precipStride, 8)
+        enableAttrib(2, 1, precipStride, 16)
+        enableAttrib(3, 1, precipStride, 20)
+        enableAttrib(4, 1, precipStride, 24)
+        enableAttrib(5, 1, precipStride, 28)
+
+        // 5. Lightning dynamic VAO/VBO (aPos:2, aEdge:1, aIntensity:1 => 4 floats = 16 bytes)
+        lightningVao = genVertexArray()
+        lightningVbo = genBuffer()
+        GLES30.glBindVertexArray(lightningVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, lightningVbo)
+        GLES30.glBufferData(
+            GLES30.GL_ARRAY_BUFFER,
+            MAX_LIGHTNING_QUADS * 4 * LIGHTNING_FLOATS_PER_VERTEX * 4,
+            null,
+            GLES30.GL_STREAM_DRAW
+        )
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, sharedQuadIbo)
+        val lightStride = LIGHTNING_FLOATS_PER_VERTEX * 4
+        enableAttrib(0, 2, lightStride, 0)
+        enableAttrib(1, 1, lightStride, 8)
+        enableAttrib(2, 1, lightStride, 12)
+
+        // 6. Camera-glass droplets dynamic VAO/VBO (aPos:2, aUv:2, aAlpha:1, aType:1, aStretch:1 => 7 floats = 28 bytes)
+        glassVao = genVertexArray()
+        glassVbo = genBuffer()
+        GLES30.glBindVertexArray(glassVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, glassVbo)
+        GLES30.glBufferData(
+            GLES30.GL_ARRAY_BUFFER,
+            GlLensDropletSim.MAX_QUADS * 4 * GlLensDropletSim.FLOATS_PER_VERTEX * 4,
+            null,
+            GLES30.GL_STREAM_DRAW
+        )
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, sharedQuadIbo)
+        val glassStride = GlLensDropletSim.FLOATS_PER_VERTEX * 4
+        enableAttrib(0, 2, glassStride, 0)
+        enableAttrib(1, 2, glassStride, 8)
+        enableAttrib(2, 1, glassStride, 16)
+        enableAttrib(3, 1, glassStride, 20)
+        enableAttrib(4, 1, glassStride, 24)
+
+        GLES30.glBindVertexArray(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+    }
+
+    private fun enableAttrib(index: Int, size: Int, stride: Int, offsetBytes: Int) {
+        GLES30.glEnableVertexAttribArray(index)
+        GLES30.glVertexAttribPointer(index, size, GLES30.GL_FLOAT, false, stride, offsetBytes)
+    }
+
+    private fun recreateHalfResFbo(surfaceWidth: Int, surfaceHeight: Int): Boolean {
+        val targetW = (surfaceWidth / 2).coerceIn(64, 1280)
+        val targetH = (surfaceHeight / 2).coerceIn(64, 1600)
+        if (fboId != 0 && fboTexId != 0 && targetW == fboWidth && targetH == fboHeight) {
+            return true
+        }
+        deleteHalfResFbo()
+
+        GLES30.glGenTextures(1, tmpIds, 0)
+        fboTexId = tmpIds[0]
+        if (fboTexId == 0) return false
+
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTexId)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D,
+            0,
+            GLES30.GL_RGBA8,
+            targetW,
+            targetH,
+            0,
+            GLES30.GL_RGBA,
+            GLES30.GL_UNSIGNED_BYTE,
+            null
+        )
+
+        GLES30.glGenFramebuffers(1, tmpIds, 0)
+        fboId = tmpIds[0]
+        if (fboId == 0) {
+            deleteHalfResFbo()
+            return false
+        }
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboId)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER,
+            GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D,
+            fboTexId,
+            0
+        )
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            deleteHalfResFbo()
+            return false
+        }
+        fboWidth = targetW
+        fboHeight = targetH
+        return true
+    }
+
+    private fun deleteHalfResFbo() {
+        if (fboId != 0) {
+            tmpIds[0] = fboId
+            GLES30.glDeleteFramebuffers(1, tmpIds, 0)
+            fboId = 0
+        }
+        if (fboTexId != 0) {
+            tmpIds[0] = fboTexId
+            GLES30.glDeleteTextures(1, tmpIds, 0)
+            fboTexId = 0
+        }
+        fboWidth = 0
+        fboHeight = 0
+    }
+
+    private fun linkProgram(vsSource: String, fsSource: String): Int {
+        val vs = compileShader(GLES30.GL_VERTEX_SHADER, vsSource)
+        if (vs == 0) return 0
+        val fs = compileShader(GLES30.GL_FRAGMENT_SHADER, fsSource)
+        if (fs == 0) {
+            GLES30.glDeleteShader(vs)
+            return 0
+        }
+        val prog = GLES30.glCreateProgram()
+        if (prog == 0) {
+            GLES30.glDeleteShader(vs)
+            GLES30.glDeleteShader(fs)
+            return 0
+        }
+        GLES30.glAttachShader(prog, vs)
+        GLES30.glAttachShader(prog, fs)
+        GLES30.glLinkProgram(prog)
+        GLES30.glDetachShader(prog, vs)
+        GLES30.glDetachShader(prog, fs)
+        GLES30.glDeleteShader(vs)
+        GLES30.glDeleteShader(fs)
+
+        val status = IntArray(1)
+        GLES30.glGetProgramiv(prog, GLES30.GL_LINK_STATUS, status, 0)
+        if (status[0] == 0) {
+            GLES30.glDeleteProgram(prog)
+            return 0
+        }
+        return prog
+    }
+
+    private fun compileShader(type: Int, source: String): Int {
+        val shader = GLES30.glCreateShader(type)
+        if (shader == 0) return 0
+        GLES30.glShaderSource(shader, source)
+        GLES30.glCompileShader(shader)
+        val status = IntArray(1)
+        GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            GLES30.glDeleteShader(shader)
+            return 0
+        }
+        return shader
+    }
+
+    private fun genVertexArray(): Int {
+        GLES30.glGenVertexArrays(1, tmpIds, 0)
+        return tmpIds[0]
+    }
+
+    private fun genBuffer(): Int {
+        GLES30.glGenBuffers(1, tmpIds, 0)
+        return tmpIds[0]
+    }
+
+    private fun deleteVao(id: Int): Int {
+        if (id != 0) {
+            tmpIds[0] = id
+            GLES30.glDeleteVertexArrays(1, tmpIds, 0)
+        }
+        return 0
+    }
+
+    private fun deleteBuffer(id: Int): Int {
+        if (id != 0) {
+            tmpIds[0] = id
+            GLES30.glDeleteBuffers(1, tmpIds, 0)
+        }
+        return 0
+    }
+
+    private fun deleteProgram(id: Int): Int {
+        if (id != 0) {
+            GLES30.glDeleteProgram(id)
+        }
+        return 0
+    }
+
+    private fun releaseGlResources() {
+        if (eglContext == EGL14.EGL_NO_CONTEXT) return
+        deleteHalfResFbo()
+        if (noiseTexId != 0) {
+            tmpIds[0] = noiseTexId
+            GLES30.glDeleteTextures(1, tmpIds, 0)
+            noiseTexId = 0
+        }
+        quadVao = deleteVao(quadVao)
+        starsVao = deleteVao(starsVao)
+        precipVao = deleteVao(precipVao)
+        lightningVao = deleteVao(lightningVao)
+        glassVao = deleteVao(glassVao)
+
+        quadVbo = deleteBuffer(quadVbo)
+        sharedQuadIbo = deleteBuffer(sharedQuadIbo)
+        starsVbo = deleteBuffer(starsVbo)
+        precipVbo = deleteBuffer(precipVbo)
+        lightningVbo = deleteBuffer(lightningVbo)
+        glassVbo = deleteBuffer(glassVbo)
+
+        skyProg = deleteProgram(skyProg)
+        compositeProg = deleteProgram(compositeProg)
+        starsProg = deleteProgram(starsProg)
+        precipProg = deleteProgram(precipProg)
+        lightningProg = deleteProgram(lightningProg)
+        glassProg = deleteProgram(glassProg)
+    }
+
+    private fun releaseEgl() {
+        if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+            EGL14.eglMakeCurrent(
+                eglDisplay,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_CONTEXT
+            )
+            if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglDestroySurface(eglDisplay, eglSurface)
+                eglSurface = EGL14.EGL_NO_SURFACE
+            }
+            if (eglContext != EGL14.EGL_NO_CONTEXT) {
+                EGL14.eglDestroyContext(eglDisplay, eglContext)
+                eglContext = EGL14.EGL_NO_CONTEXT
+            }
+            EGL14.eglTerminate(eglDisplay)
+            eglDisplay = EGL14.EGL_NO_DISPLAY
+        }
+    }
+
+    companion object {
+        private const val MAX_STAR_QUADS = 86
+        private const val STAR_FLOATS_PER_VERTEX = 9
+        private const val MAX_LIGHTNING_QUADS = 40
+        private const val LIGHTNING_FLOATS_PER_VERTEX = 4
+
+        private fun allocateDirectFloatBuffer(floatCount: Int): FloatBuffer =
+            ByteBuffer.allocateDirect(floatCount * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    }
+}
