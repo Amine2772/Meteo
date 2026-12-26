@@ -55,8 +55,16 @@ object MotionPolicyMonitor {
     private val _animationsAllowedFlow = MutableStateFlow(true)
     val animationsAllowedFlow: StateFlow<Boolean> = _animationsAllowedFlow.asStateFlow()
 
+    private val _powerSaveModeFlow = MutableStateFlow(false)
+    val powerSaveModeFlow: StateFlow<Boolean> = _powerSaveModeFlow.asStateFlow()
+
     private fun recomputeAllowedLocked() {
-        val next = isResumed && !isPowerSaveMode && isAnimatorEnabled
+        if (_powerSaveModeFlow.value != isPowerSaveMode) {
+            _powerSaveModeFlow.value = isPowerSaveMode
+        }
+        // Never kill UI animations, Liquid Glass, or OpenGL 3D when Android Battery Saver is on.
+        // Callers can observe powerSaveModeFlow to gently lower GL frame rates instead.
+        val next = isResumed && isAnimatorEnabled
         if (_animationsAllowedFlow.value != next) {
             _animationsAllowedFlow.value = next
         }
@@ -153,6 +161,16 @@ fun rememberAreAnimationsAllowed(): Boolean {
     }
     val allowed by MotionPolicyMonitor.animationsAllowedFlow.collectAsStateWithLifecycle()
     return allowed
+}
+
+@Composable
+fun rememberIsPowerSaveMode(): Boolean {
+    val context = LocalContext.current
+    LaunchedEffect(context) {
+        MotionPolicyMonitor.ensureInitialized(context)
+    }
+    val powerSave by MotionPolicyMonitor.powerSaveModeFlow.collectAsStateWithLifecycle()
+    return powerSave
 }
 
 internal fun queryPowerSaveMode(context: Context): Boolean {

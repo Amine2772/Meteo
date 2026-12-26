@@ -284,14 +284,15 @@ internal fun QuickJumpAnchorBar(
                 val strokeW = 1.dp.toPx()
                 val halfStroke = strokeW / 2f
                 val borderStroke = Stroke(width = strokeW)
-                val rimHighlightBrush = Brush.verticalGradient(
+                val rimHighlightBrush = Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = if (ext.isDark) 0.32f else 0.60f),
-                        0.35f to Color.Transparent,
-                        1.0f to Color.Transparent
+                        0.00f to Color.White.copy(alpha = if (ext.isDark) 0.65f else 0.90f),
+                        0.28f to Color(0xFF93E5FF).copy(alpha = if (ext.isDark) 0.34f else 0.44f),
+                        0.56f to Color.Transparent,
+                        1.00f to Color.White.copy(alpha = if (ext.isDark) 0.34f else 0.55f)
                     ),
-                    startY = 0f,
-                    endY = pillH
+                    start = Offset.Zero,
+                    end = Offset(size.width.coerceAtLeast(1f), pillH)
                 )
 
                 onDrawBehind {

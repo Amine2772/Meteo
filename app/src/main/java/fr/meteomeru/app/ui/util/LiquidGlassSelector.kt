@@ -430,14 +430,15 @@ fun <T> LiquidGlassSegmentedBar(
                 val count = items.size.coerceAtLeast(1)
                 val slotW = ((size.width - 2f * padPx - (count - 1) * gapPx) / count).coerceAtLeast(1f)
                 val slotH = (size.height - 2f * padPx).coerceAtLeast(1f)
-                val rimHighlightBrush = Brush.verticalGradient(
+                val rimHighlightBrush = Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = if (isDark) 0.34f else 0.65f),
-                        0.35f to Color.Transparent,
-                        1.0f to Color.Transparent
+                        0.00f to Color.White.copy(alpha = if (isDark) 0.65f else 0.90f),
+                        0.28f to Color(0xFF93E5FF).copy(alpha = if (isDark) 0.34f else 0.44f),
+                        0.56f to Color.Transparent,
+                        1.00f to Color.White.copy(alpha = if (isDark) 0.34f else 0.55f)
                     ),
-                    startY = padPx,
-                    endY = padPx + slotH
+                    start = Offset(padPx, padPx),
+                    end = Offset(size.width.coerceAtLeast(padPx + 1f), padPx + slotH)
                 )
                 val sheenBrush = Brush.verticalGradient(
                     colors = listOf(

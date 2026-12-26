@@ -449,6 +449,8 @@ internal fun Settings3DEffectsCard(
 ) {
     val ext = LocalExtendedColors.current
     val activePreview by WeatherScenePreviewController.activePreset.collectAsStateWithLifecycle()
+    val isGlActive by WeatherGlEngineStatus.isOpenGlActive.collectAsStateWithLifecycle()
+    val glError by WeatherGlEngineStatus.lastFailureReason.collectAsStateWithLifecycle()
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -489,13 +491,17 @@ internal fun Settings3DEffectsCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (effects3DEnabled) {
-                                tr(
-                                    "Nuages volumétriques 3D, pluie 3D, gouttes sur vitre & éclairs OpenGL",
-                                    "3D volumetric clouds, 3D rain, glass droplets & OpenGL lightning"
+                            text = when {
+                                !effects3DEnabled -> tr("Effets désactivés (mode statique)", "Effects disabled (static mode)")
+                                isGlActive -> tr(
+                                    "OpenGL ES 3.0 actif • Nuages 3D, pluie 3D, gouttes & éclairs",
+                                    "OpenGL ES 3.0 active • 3D clouds, 3D rain, droplets & lightning"
                                 )
-                            } else {
-                                tr("Effets désactivés (mode statique)", "Effects disabled (static mode)")
+                                glError != null -> tr("Fallback 2D ($glError)", "2D Fallback ($glError)")
+                                else -> tr(
+                                    "Nuages volumétriques 3D, pluie 3D, gouttes sur vitre & éclairs",
+                                    "3D volumetric clouds, 3D rain, glass droplets & lightning"
+                                )
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = if (effects3DEnabled) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant

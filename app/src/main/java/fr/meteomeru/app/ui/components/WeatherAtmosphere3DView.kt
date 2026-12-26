@@ -43,6 +43,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.dynamicSkyBackdropBlur
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
+import fr.meteomeru.app.ui.util.rememberIsPowerSaveMode
 import fr.meteomeru.app.util.WeatherSoundscapeManager
 import kotlinx.coroutines.delay
 import kotlin.math.atan2
@@ -455,7 +456,9 @@ fun WeatherAtmosphere3DView(
         }
     }
 
-    val useGlEngine = effects3DEnabled && !isRobolectric && isMotionAllowed && !glFallbackForced
+    val isPowerSaveMode = rememberIsPowerSaveMode()
+    // OpenGL ES 3.0 is governed by the user's explicit 3D toggle — never silently killed by Battery Saver.
+    val useGlEngine = effects3DEnabled && !isRobolectric && !glFallbackForced
     if (useGlEngine) {
         val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 10f
         val glState = remember(
@@ -497,14 +500,18 @@ fun WeatherAtmosphere3DView(
         WeatherGlTextureView(
             sceneState = glState,
             parallaxXY = parallaxXY,
-            isActive = !isPaused && isLifecycleStarted && isMotionAllowed,
-            isReducedRate = isReducedRate,
+            isActive = !isPaused && isLifecycleStarted,
+            isReducedRate = isReducedRate || isPowerSaveMode,
             blurFraction = blurFraction,
             onGlUnavailable = {
                 glFallbackForced = true
+                WeatherGlEngineStatus.reportFallback("EGL/GLES 3.0 init failed")
                 onGlUnavailable()
             },
-            onFirstFrameRendered = onGlFirstFrameRendered,
+            onFirstFrameRendered = {
+                WeatherGlEngineStatus.reportActive()
+                onGlFirstFrameRendered()
+            },
             modifier = modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = sceneFadeAlpha.value }

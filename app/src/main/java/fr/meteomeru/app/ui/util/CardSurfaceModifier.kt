@@ -52,7 +52,7 @@ fun Modifier.liquidGlassCard(
     isDark: Boolean,
     cornerRadius: Dp = 22.dp,
     borderWidth: Dp = 1.15.dp,
-    specularHighlightAlpha: Float = if (isDark) 0.48f else 0.90f,
+    specularHighlightAlpha: Float = if (isDark) 0.62f else 0.95f,
     enableWeatherPhysics: Boolean = false
 ): Modifier = this.drawWithCache {
     val cr = CornerRadius(cornerRadius.toPx())
@@ -71,39 +71,43 @@ fun Modifier.liquidGlassCard(
     )
     val innerStroke = Stroke(width = 0.85.dp.toPx())
 
-    val sheenTop = Color.White.copy(alpha = if (isDark) 0.14f else 0.42f)
-    val sheenBottom = Color.White.copy(alpha = if (isDark) 0.045f else 0.14f)
-    val fillSheenBrush = Brush.verticalGradient(
+    val safeW = size.width.coerceAtLeast(1f)
+    val safeH = size.height.coerceAtLeast(1f)
+
+    // Diagonal curved glass gloss reflection (bright top-left specular -> clear mid -> soft bottom-right caustic)
+    val fillSheenBrush = Brush.linearGradient(
         colorStops = arrayOf(
-            0.0f to sheenTop,
-            0.44f to Color.Transparent,
-            1.0f to sheenBottom
+            0.0f to Color.White.copy(alpha = if (isDark) 0.16f else 0.48f),
+            0.38f to Color.Transparent,
+            0.82f to Color.Transparent,
+            1.0f to Color.White.copy(alpha = if (isDark) 0.07f else 0.20f)
         ),
-        startY = 0f,
-        endY = size.height.coerceAtLeast(1f)
+        start = Offset.Zero,
+        end = Offset(safeW * 0.85f, safeH)
     )
 
     val innerRimBrush = Brush.verticalGradient(
         colorStops = arrayOf(
-            0.0f to Color.White.copy(alpha = if (isDark) 0.10f else 0.28f),
+            0.0f to Color.White.copy(alpha = if (isDark) 0.12f else 0.30f),
             0.45f to Color.Transparent,
-            1.0f to Color.White.copy(alpha = if (isDark) 0.03f else 0.10f)
+            1.0f to Color.White.copy(alpha = if (isDark) 0.04f else 0.12f)
         ),
         startY = 0f,
-        endY = size.height.coerceAtLeast(1f)
+        endY = safeH
     )
 
-    val specularTop = Color.White.copy(alpha = specularHighlightAlpha.coerceIn(0f, 1f))
-    val specularMid = borderColor
-    val specularBottom = Color.White.copy(alpha = if (isDark) 0.11f else 0.28f)
-    val borderBrush = Brush.verticalGradient(
+    // Diagonal chrome-prismatic Liquid Glass bezel (specular white -> icy cyan -> crystal mid -> silver-lavender -> white catchlight)
+    val specularTopAlpha = specularHighlightAlpha.coerceIn(0f, 1f)
+    val borderBrush = Brush.linearGradient(
         colorStops = arrayOf(
-            0.0f to specularTop,
-            0.35f to specularMid,
-            1.0f to specularBottom
+            0.00f to Color.White.copy(alpha = specularTopAlpha),
+            0.20f to Color(0xFF93E5FF).copy(alpha = if (isDark) 0.36f else 0.44f),
+            0.50f to borderColor.copy(alpha = if (isDark) 0.20f else 0.24f),
+            0.80f to Color(0xFFC4B5FD).copy(alpha = if (isDark) 0.24f else 0.26f),
+            1.00f to Color.White.copy(alpha = if (isDark) 0.44f else 0.76f)
         ),
-        startY = 0f,
-        endY = size.height.coerceAtLeast(1f)
+        start = Offset.Zero,
+        end = Offset(safeW, safeH)
     )
 
     onDrawBehind {

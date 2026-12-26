@@ -21,9 +21,11 @@ import fr.meteomeru.app.ui.components.SettingsDialog
 import fr.meteomeru.app.ui.components.SunCyclesAndMoonCard
 import fr.meteomeru.app.ui.components.WeatherCurvesCard
 import fr.meteomeru.app.ui.components.WeatherCurvesMath
+import fr.meteomeru.app.ui.components.WeatherGlEngineStatus
 import fr.meteomeru.app.ui.components.WeatherGlShaders
 import fr.meteomeru.app.ui.components.WeatherScenePreviewController
 import fr.meteomeru.app.ui.components.WeatherScenePreviewPreset
+import fr.meteomeru.app.ui.util.MotionPolicyMonitor
 import fr.meteomeru.app.ui.theme.GlassCardBackground
 import fr.meteomeru.app.ui.theme.GlassCardBackgroundLight
 import fr.meteomeru.app.ui.theme.MyApplicationTheme
@@ -80,6 +82,7 @@ class VisualOverhaulV49UnitTest {
     @After
     fun tearDown() {
         WeatherScenePreviewController.reset()
+        WeatherGlEngineStatus.reset()
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         WeatherPreferencesManager.setAppLanguage(ctx, previousLanguage)
         AppStrings.currentLanguage = previousLanguage
@@ -327,6 +330,23 @@ class VisualOverhaulV49UnitTest {
         }
         composeTestRule.onNodeWithTag("preview_3d_storm").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("preview_3d_rain").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun motionPolicyAndGlEngineStatus_neverKillAnimationsAndTrackState() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        MotionPolicyMonitor.onAppResumed(ctx)
+        assertTrue("animationsAllowedFlow must remain true when resumed", MotionPolicyMonitor.animationsAllowedFlow.value)
+        // Verify powerSaveModeFlow is exposed without throwing
+        assertFalse("Default Robolectric powerSaveModeFlow should be false", MotionPolicyMonitor.powerSaveModeFlow.value)
+
+        WeatherGlEngineStatus.reportActive()
+        assertTrue(WeatherGlEngineStatus.isOpenGlActive.value)
+        assertEquals(null, WeatherGlEngineStatus.lastFailureReason.value)
+
+        WeatherGlEngineStatus.reportFallback("EGL failed")
+        assertFalse(WeatherGlEngineStatus.isOpenGlActive.value)
+        assertEquals("EGL failed", WeatherGlEngineStatus.lastFailureReason.value)
     }
 
     @Test

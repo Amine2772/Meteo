@@ -143,3 +143,30 @@ object WeatherScenePreviewController {
         _activePreset.value = WeatherScenePreviewPreset.LIVE
     }
 }
+
+/**
+ * Lightweight runtime diagnostics exposing whether the primary OpenGL ES 3.0
+ * engine rendered successfully or fell back to the 2D Canvas path.
+ */
+object WeatherGlEngineStatus {
+    private val _isOpenGlActive = MutableStateFlow(false)
+    val isOpenGlActive: StateFlow<Boolean> = _isOpenGlActive.asStateFlow()
+
+    private val _lastFailureReason = MutableStateFlow<String?>(null)
+    val lastFailureReason: StateFlow<String?> = _lastFailureReason.asStateFlow()
+
+    fun reportActive() {
+        _isOpenGlActive.value = true
+        _lastFailureReason.value = null
+    }
+
+    fun reportFallback(reason: String) {
+        _isOpenGlActive.value = false
+        _lastFailureReason.value = reason
+    }
+
+    fun reset() {
+        _isOpenGlActive.value = false
+        _lastFailureReason.value = null
+    }
+}

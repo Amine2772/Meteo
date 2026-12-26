@@ -411,7 +411,7 @@ internal fun WeatherTopAppBar(
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = ext.headerBackground,
+                containerColor = Color.Transparent,
                 titleContentColor = ext.textPrimary
             ),
             windowInsets = WindowInsets.statusBars
@@ -434,19 +434,12 @@ internal fun WeatherTopAppBar(
                 .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
         )
 
-        // Subtle non-intrusive 2.dp background refresh indicator overlaid on a soft header hairline
+        // Subtle non-intrusive 2.dp background refresh indicator (no hard divider seam under header)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(ext.divider)
-            )
             if (isRefreshing && displayReport != null) {
                 LinearProgressIndicator(
                     color = ext.accentCyan,
@@ -472,21 +465,12 @@ internal fun TopHeaderAtmosphericScrim(
     val ext = LocalExtendedColors.current
     val scrimBrush = remember(ext.headerBackground, ext.isDark) {
         val base = ext.headerBackground
-        if (ext.isDark) {
-            Brush.verticalGradient(
-                0.0f to base.copy(alpha = 0.88f),
-                0.35f to base.copy(alpha = 0.48f),
-                0.70f to base.copy(alpha = 0.16f),
-                1.0f to Color.Transparent
-            )
-        } else {
-            Brush.verticalGradient(
-                0.0f to base.copy(alpha = 0.72f),
-                0.38f to base.copy(alpha = 0.34f),
-                0.74f to base.copy(alpha = 0.10f),
-                1.0f to Color.Transparent
-            )
-        }
+        Brush.verticalGradient(
+            0.0f to base,
+            0.36f to base.copy(alpha = base.alpha * 0.54f),
+            0.72f to base.copy(alpha = base.alpha * 0.16f),
+            1.0f to Color.Transparent
+        )
     }
     Box(
         modifier = modifier

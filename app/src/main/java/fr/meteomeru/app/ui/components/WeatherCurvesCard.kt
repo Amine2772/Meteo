@@ -191,10 +191,10 @@ fun WeatherCurvesCard(
         if (!hasRenderedInitialCurve) {
             hasRenderedInitialCurve = true
         } else if (animationsAllowed) {
-            curveRevealProgress.snapTo(0.12f)
+            curveRevealProgress.snapTo(0.0f)
             curveRevealProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
             )
         } else {
             curveRevealProgress.snapTo(1f)

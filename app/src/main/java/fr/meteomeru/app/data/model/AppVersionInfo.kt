@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.9.3",
+                buildNumber = 59,
+                releaseDate = "26 Décembre 2026",
+                releaseDateEn = "December 26, 2026",
+                title = "Déblocage Animations & OpenGL ES 3.0, Top Bar Fluide & Liquid Glass Chromé v4.9.3",
+                titleEn = "Unlocked Animations & OpenGL ES 3.0, Seamless Top Bar & Chrome Liquid Glass v4.9.3",
+                isMajor = false,
+                changes = listOf(
+                    "⚡ [ANIMATIONS & OPENGL ES 3.0 DÉBLOQUÉS] L'économiseur de batterie Android (isPowerSaveMode) ne coupe plus les animations Compose (Créneaux & Activités, Courbes 24h, Liquid Glass) ni le moteur 3D OpenGL ES 3.0 : il réduit simplement en douceur la cadence GL via powerSaveModeFlow. Ajout du statut temps réel du moteur GL dans Paramètres (WeatherGlEngineStatus).",
+                    "🌈 [TOP BAR SANS CASSURE DE CONTRASTE] Suppression du double mélange sur TopAppBar (containerColor transparent) et de la ligne dure de 1 dp sous QuickJumpAnchorBar. TopHeaderAtmosphericScrim part désormais exactement de ext.headerBackground pour un fondu continu dans le ciel 3D.",
+                    "✨ [LIQUID GLASS CHROMÉ & COURBES FLUIDES] Biseau diagonal chromé/prismatique (blanc spéculaire → cyan glacé → cristal fumé → lavande argenté) et reflet diagonal sur liquidGlassCard, LiquidGlassSegmentedBar et QuickJumpAnchorBar. Animation de tracé des courbes 24h étendue de 0 à 100 % en 380 ms."
+                ),
+                changesEn = listOf(
+                    "⚡ [ANIMATIONS & OPENGL ES 3.0 UNLOCKED] Android Battery Saver (isPowerSaveMode) no longer kills Compose animations (Activity Planner, 24h Curves, Liquid Glass) or the OpenGL ES 3.0 sky engine; it gently lowers GL frame rate via powerSaveModeFlow instead. Added live GL engine status diagnostics in Settings (WeatherGlEngineStatus).",
+                    "🌈 [SEAMLESS TOP BAR GRADIENT] Removed double-blended header background on TopAppBar (transparent containerColor) and removed the hard 1 dp line beneath QuickJumpAnchorBar. TopHeaderAtmosphericScrim now starts cleanly from ext.headerBackground for a smooth dissolve into the 3D sky.",
+                    "✨ [CHROME LIQUID GLASS & SMOOTH CURVES] Upgraded liquidGlassCard, LiquidGlassSegmentedBar, and QuickJumpAnchorBar with diagonal chrome-prismatic bezels (specular white → icy cyan → smoked crystal → silver-lavender) and curved diagonal glass gloss. Extended 24h curve mode-switch sweep reveal to 0%→100% over 380 ms."
+                )
+            ),
+            VersionRelease(
                 version = "4.9.2",
                 buildNumber = 58,
                 releaseDate = "26 Décembre 2026",
