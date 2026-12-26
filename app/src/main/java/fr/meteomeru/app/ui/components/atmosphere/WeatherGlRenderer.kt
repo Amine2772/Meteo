@@ -908,6 +908,14 @@ internal class WeatherGlRenderThread(
 
     private val tmpIds = IntArray(1)
 
+    // Pass 1 caching state so heavy volumetric clouds update at ~30 fps while rain/droplets/lightning run at 60 fps
+    private var pass1FrameCounter = 0
+    private var lastPass1Scene: WeatherAtmosphereScene? = null
+    private var lastPass1LightTheme = false
+    private var lastPass1LightX = Float.NaN
+    private var lastPass1LightY = Float.NaN
+    private var pass1Dirty = true
+
     // Audio-synced lightning tracking
     private var lastAudioThunderSignal = initialState.audioThunderSignal
     private var audioThunderTriggerSec = -10f
@@ -1137,44 +1145,62 @@ internal class WeatherGlRenderThread(
         val flashOriginX = flash?.originXFrac ?: 0.5f
 
         // ---------------------------------------------------------------------
-        // PASS 1: Half-res Volumetric Sky, 3D Raymarched Clouds, Mist & Milky Way
+        // PASS 1: Volumetric Sky, 3D Raymarched Clouds, Mist & Milky Way
+        // Cached at ~30 fps during high-fps precipitation scenes so rain/drops/lightning stay locked at 60 fps.
         // ---------------------------------------------------------------------
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboId)
-        GLES30.glViewport(0, 0, fboWidth, fboHeight)
-        GLES30.glDisable(GLES30.GL_BLEND)
+        val sceneChangedForPass1 = pass1Dirty ||
+            state.scene != lastPass1Scene ||
+            state.isLightTheme != lastPass1LightTheme ||
+            abs(state.lightNormX - lastPass1LightX) > 0.002f ||
+            abs(state.lightNormY - lastPass1LightY) > 0.002f ||
+            flashIntensity > 0.005f
+        val shouldRenderPass1 = sceneChangedForPass1 || !state.scene.requiresHighFps || (pass1FrameCounter and 1 == 0)
+        pass1FrameCounter = (pass1FrameCounter + 1) and 0x7FFFFFFF
 
-        GLES30.glUseProgram(skyProg)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, noiseTexId)
-        GLES30.glUniform1i(uSkyNoiseTex, 0)
-        GLES30.glUniform2f(uSkyRes, fboWidth.toFloat(), fboHeight.toFloat())
-        GLES30.glUniform1f(uSkyTime, elapsed % 3600f)
-        GLES30.glUniform1f(uSkyWindSpeed, state.windSpeedKmh)
-        GLES30.glUniform1f(uSkyWindDir, state.windDirectionDegrees.toFloat())
-        GLES30.glUniform1f(uSkyCloudCover, params.cloudCover)
-        GLES30.glUniform1f(uSkyCloudLow, params.cloudLow)
-        GLES30.glUniform1f(uSkyCloudMid, params.cloudMid)
-        GLES30.glUniform1f(uSkyCloudHigh, params.cloudHigh)
-        GLES30.glUniform1f(uSkyCloudDark, params.cloudDarkness)
-        GLES30.glUniform1f(uSkyFogDensity, params.fogDensity)
-        GLES30.glUniform1f(uSkySunInt, params.sunIntensity)
-        GLES30.glUniform1f(uSkyGolden, params.isGoldenHour)
-        GLES30.glUniform1f(uSkyNight, params.isNight)
-        GLES30.glUniform1f(uSkyLightTheme, params.isLightTheme)
-        GLES30.glUniform1f(uSkyMilkyWay, params.milkyWay)
-        GLES30.glUniform2f(uSkyLightPos, state.lightNormX, state.lightNormY)
-        GLES30.glUniform2f(uSkyFlashPos, flashOriginX, 0.22f)
-        GLES30.glUniform1f(uSkyFlashInt, flashIntensity)
-        GLES30.glUniform2f(uSkyParallax, px, py)
-        setVec3(uSkyTop, params.skyTop)
-        setVec3(uSkyMid, params.skyMid)
-        setVec3(uSkyBot, params.skyBot)
-        setVec3(uSkyCloudLit, params.cloudLit)
-        setVec3(uSkyCloudShadow, params.cloudShadow)
-        setVec3(uSkySunColor, params.sunColor)
+        if (shouldRenderPass1) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboId)
+            GLES30.glViewport(0, 0, fboWidth, fboHeight)
+            GLES30.glDisable(GLES30.GL_BLEND)
 
-        GLES30.glBindVertexArray(quadVao)
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+            GLES30.glUseProgram(skyProg)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, noiseTexId)
+            GLES30.glUniform1i(uSkyNoiseTex, 0)
+            GLES30.glUniform2f(uSkyRes, fboWidth.toFloat(), fboHeight.toFloat())
+            GLES30.glUniform1f(uSkyTime, elapsed % 3600f)
+            GLES30.glUniform1f(uSkyWindSpeed, state.windSpeedKmh)
+            GLES30.glUniform1f(uSkyWindDir, state.windDirectionDegrees.toFloat())
+            GLES30.glUniform1f(uSkyCloudCover, params.cloudCover)
+            GLES30.glUniform1f(uSkyCloudLow, params.cloudLow)
+            GLES30.glUniform1f(uSkyCloudMid, params.cloudMid)
+            GLES30.glUniform1f(uSkyCloudHigh, params.cloudHigh)
+            GLES30.glUniform1f(uSkyCloudDark, params.cloudDarkness)
+            GLES30.glUniform1f(uSkyFogDensity, params.fogDensity)
+            GLES30.glUniform1f(uSkySunInt, params.sunIntensity)
+            GLES30.glUniform1f(uSkyGolden, params.isGoldenHour)
+            GLES30.glUniform1f(uSkyNight, params.isNight)
+            GLES30.glUniform1f(uSkyLightTheme, params.isLightTheme)
+            GLES30.glUniform1f(uSkyMilkyWay, params.milkyWay)
+            GLES30.glUniform2f(uSkyLightPos, state.lightNormX, state.lightNormY)
+            GLES30.glUniform2f(uSkyFlashPos, flashOriginX, 0.22f)
+            GLES30.glUniform1f(uSkyFlashInt, flashIntensity)
+            GLES30.glUniform2f(uSkyParallax, px, py)
+            setVec3(uSkyTop, params.skyTop)
+            setVec3(uSkyMid, params.skyMid)
+            setVec3(uSkyBot, params.skyBot)
+            setVec3(uSkyCloudLit, params.cloudLit)
+            setVec3(uSkyCloudShadow, params.cloudShadow)
+            setVec3(uSkySunColor, params.sunColor)
+
+            GLES30.glBindVertexArray(quadVao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+
+            pass1Dirty = false
+            lastPass1Scene = state.scene
+            lastPass1LightTheme = state.isLightTheme
+            lastPass1LightX = state.lightNormX
+            lastPass1LightY = state.lightNormY
+        }
 
         // ---------------------------------------------------------------------
         // PASS 2A: Full-Res Composite + Crisp Sun Photosphere & Realistic Moon
@@ -1944,14 +1970,15 @@ internal class WeatherGlRenderThread(
     private fun recreateHalfResFbo(surfaceWidth: Int, surfaceHeight: Int): Boolean {
         val safeW = surfaceWidth.coerceAtLeast(1)
         val safeH = surfaceHeight.coerceAtLeast(1)
-        // ~1/3 resolution volumetric FBO (~2.25x less fillrate than half-res with identical soft clouds)
-        val scale = (360f / safeW.toFloat()).coerceIn(0.25f, 0.5f)
-        val targetW = (safeW * scale).toInt().coerceIn(128, 420)
-        val targetH = (safeH * scale).toInt().coerceIn(128, 900)
+        // Crisp ~480px volumetric FBO (sharp clouds without heavy full-res raymarch cost)
+        val scale = (480f / safeW.toFloat()).coerceIn(0.35f, 0.55f)
+        val targetW = (safeW * scale).toInt().coerceIn(192, 540)
+        val targetH = (safeH * scale).toInt().coerceIn(192, 1100)
         if (fboId != 0 && fboTexId != 0 && targetW == fboWidth && targetH == fboHeight) {
             return true
         }
         deleteHalfResFbo()
+        pass1Dirty = true
 
         GLES30.glGenTextures(1, tmpIds, 0)
         fboTexId = tmpIds[0]

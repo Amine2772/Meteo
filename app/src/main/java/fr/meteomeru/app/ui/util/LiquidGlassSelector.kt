@@ -260,7 +260,12 @@ fun <T> LiquidGlassSegmentedBar(
                 },
                 cornerRadius = innerCornerRadius,
                 lift = { lensLift.value },
-                velocitySlotsPerSec = { dragVelocity },
+                velocitySlotsPerSec = {
+                    val pos = if (isScrubbing) liveDragFrac else lensPos.value
+                    val target = if (isScrubbing) hoveredIndex.toFloat() else safeSelectedIndex.toFloat()
+                    val slideSpeed = abs(pos - target) * 6f
+                    maxOf(abs(dragVelocity), slideSpeed)
+                },
                 isDark = isDark,
                 animationsAllowed = animationsAllowed
             )
@@ -430,15 +435,15 @@ fun <T> LiquidGlassSegmentedBar(
                 val count = items.size.coerceAtLeast(1)
                 val slotW = ((size.width - 2f * padPx - (count - 1) * gapPx) / count).coerceAtLeast(1f)
                 val slotH = (size.height - 2f * padPx).coerceAtLeast(1f)
-                val rimHighlightBrush = Brush.linearGradient(
+                val rimHighlightBrush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.00f to Color.White.copy(alpha = if (isDark) 0.65f else 0.90f),
-                        0.28f to Color(0xFF93E5FF).copy(alpha = if (isDark) 0.34f else 0.44f),
+                        0.00f to Color.White.copy(alpha = if (isDark) 0.42f else 0.72f),
+                        0.28f to Color(0xFF93E5FF).copy(alpha = if (isDark) 0.18f else 0.24f),
                         0.56f to Color.Transparent,
-                        1.00f to Color.White.copy(alpha = if (isDark) 0.34f else 0.55f)
+                        1.00f to Color.White.copy(alpha = if (isDark) 0.20f else 0.36f)
                     ),
-                    start = Offset(padPx, padPx),
-                    end = Offset(size.width.coerceAtLeast(padPx + 1f), padPx + slotH)
+                    startY = padPx,
+                    endY = padPx + slotH
                 )
                 val sheenBrush = Brush.verticalGradient(
                     colors = listOf(

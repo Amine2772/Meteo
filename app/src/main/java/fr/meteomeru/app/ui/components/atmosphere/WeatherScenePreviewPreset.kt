@@ -48,9 +48,9 @@ enum class WeatherScenePreviewPreset(
         windDirectionDegrees = 210,
         precipitationMm = 0.0,
         timeFormatted = "2026-06-21T14:00",
-        cloudCoverLow = 18,
-        cloudCoverMid = 22,
-        cloudCoverHigh = 15,
+        cloudCoverLow = 0,
+        cloudCoverMid = 0,
+        cloudCoverHigh = 0,
         visibilityMeters = 20000.0
     ),
     CLOUDY(

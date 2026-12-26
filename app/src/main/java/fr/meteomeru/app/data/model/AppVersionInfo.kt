@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.9.4",
+                buildNumber = 60,
+                releaseDate = "26 Décembre 2026",
+                releaseDateEn = "December 26, 2026",
+                title = "Bordures Douces, Soleil Pur sans Nuages, Pluie Nette & Framerate 60–120 Hz v4.9.4",
+                titleEn = "Softer Borders, Clear Cloudless Sun, Sharp Rain & Smooth 60–120 Hz v4.9.4",
+                isMajor = false,
+                changes = listOf(
+                    "🎨 [BORDURES DOUCES & TRANSITIONS PROPRES] Contraste des bordures Liquid Glass adouci sur les cartes (GlassCardBorder, specularHighlightAlpha réduit). Remplacement du dégradé horizontal par un reflet vertical uniforme sur LiquidGlassSegmentedBar & QuickJumpAnchorBar (plus d'éclair blanc rapide à gauche/droite au switch) et teinte d'icône animée en douceur sur Créneaux & Activités.",
+                    "☀️ [SOLEIL PUR & FOND 100 % NET] Suppression des nuages parasites sur le ciel dégagé (SUNNY_DAY cloudCover = 0 % en sombre et clair + aperçu Soleil 0/0/0). Flou de défilement réservé uniquement aux scènes Neige / Brouillard : les scènes Soleil, Nuages, Pluie, Orage et Nuit restent 100 % nettes au scroll, avec FBO volumétrique rehaussé à 480 px.",
+                    "⚡ [FRAMERATE 60–120 HZ FLUIDE] Réactivation du court-circuit idle sur LiquidGlassOpticalLensNode (zéro passe FBO hors interaction), découplage OpenGL ES 3.0 entre Pass 1 (nuages en cache 30 fps) et Pass 2+3 (pluie, gouttes & éclairs à 60 fps), et raymarch adaptatif 8–10 étapes."
+                ),
+                changesEn = listOf(
+                    "🎨 [SOFTER BORDERS & CLEAN TRANSITIONS] Softened Liquid Glass card border contrast (GlassCardBorder & reduced specularHighlightAlpha). Replaced horizontal rim gradient with a horizontally uniform vertical chrome rim on LiquidGlassSegmentedBar & QuickJumpAnchorBar (eliminates left/right bright flashes on switch), plus smooth animated icon tint on the Activity Planner.",
+                    "☀️ [CLEAR SUN & SHARP SKY] Removed stray clouds from clear sunny skies (SUNNY_DAY cloudCover = 0% in dark & light themes + 0/0/0 Sunny preview). Restricted scroll frost-blur strictly to Snow/Fog scenes so Sunny, Cloudy, Rain, Storm, and Night stay razor-sharp while scrolling, with volumetric FBO sharpened to 480 px.",
+                    "⚡ [SMOOTH 60–120 HZ FRAMERATE] Restored idle short-circuit on LiquidGlassOpticalLensNode (zero idle offscreen FBO passes), decoupled OpenGL ES 3.0 Pass 1 (30 fps cached clouds) from Pass 2+3 (60 fps rain, droplets & lightning), and tightened adaptive raymarch to 8–10 steps."
+                )
+            ),
+            VersionRelease(
                 version = "4.9.3",
                 buildNumber = 59,
                 releaseDate = "26 Décembre 2026",

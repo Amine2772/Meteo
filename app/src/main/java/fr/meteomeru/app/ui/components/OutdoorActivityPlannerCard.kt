@@ -741,6 +741,11 @@ fun OutdoorActivityPlannerCard(
                 itemTestTag = { _, rec -> "activity_chip_${rec.type.id}" }
             ) { _, rec, isHighlighted ->
                 val chipScoreColor = activityScoreColor(rec.score, ext.isDark)
+                val iconTint by animateColorAsState(
+                    targetValue = if (isHighlighted) chipScoreColor else ext.textSecondary,
+                    animationSpec = if (animationsAllowed) IosMotion.ColorSpring else snap(),
+                    label = "activity_chip_icon_tint"
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -751,7 +756,7 @@ fun OutdoorActivityPlannerCard(
                     Icon(
                         imageVector = activityIcon(rec.type),
                         contentDescription = rec.type.localizedFullTitle(),
-                        tint = if (isHighlighted) chipScoreColor else ext.textSecondary,
+                        tint = iconTint,
                         modifier = Modifier.size(16.dp)
                     )
                     AutoResizedText(

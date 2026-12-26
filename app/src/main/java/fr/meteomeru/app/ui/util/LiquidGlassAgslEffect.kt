@@ -280,6 +280,10 @@ private class LiquidGlassOpticalLensNode(
                 }
                 val safeLift = if (rawLift.isFinite()) rawLift.coerceIn(0f, 1f) else 0f
                 val safeVelocity = if (rawVelocity.isFinite()) rawVelocity else 0f
+                if (LiquidGlassOpticalMath.isLensIdle(safeLift, safeVelocity)) {
+                    renderEffect = null
+                    return@placeWithLayer
+                }
                 val activeShader = getOrCreateShader()
                 if (activeShader == null) {
                     renderEffect = null

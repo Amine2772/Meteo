@@ -131,7 +131,7 @@ class VisualOverhaulV49UnitTest {
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("henyeyGreenstein"))
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("evaluateCloudDensity"))
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("sampleNoise3D"))
-        assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("int steps = (volCover < 0.35) ? 10 : 12;"))
+        assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("int steps = (volCover < 0.45) ? 8 : 10;"))
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("uniform sampler2D uNoiseTex"))
 
         // Pass 2C 3D perspective rain, hail & hexagonal dendritic snow
@@ -294,8 +294,8 @@ class VisualOverhaulV49UnitTest {
     fun weatherGlShaders_skyCloudFsUsesFastShadowDensityAndAdaptiveSteps() {
         val fs = WeatherGlShaders.SKY_CLOUD_FS
         assertTrue(fs.contains("evaluateCloudDensityFast("))
-        assertTrue(fs.contains("int steps = (volCover < 0.35) ? 10 : 12;"))
-        assertTrue(fs.contains("for (int i = 0; i < 12; i++)"))
+        assertTrue(fs.contains("int steps = (volCover < 0.45) ? 8 : 10;"))
+        assertTrue(fs.contains("for (int i = 0; i < 10; i++)"))
         assertTrue("Expected contrasted Perlin remap", fs.contains("smoothstep(0.18, 0.82, baseTex.r)"))
         assertTrue("Expected post-threshold vertical profile", fs.contains("baseDensity *= verticalProfile;"))
         assertTrue("COMPOSITE_FS must declare native GPU blur uniform", WeatherGlShaders.COMPOSITE_FS.contains("uniform float uBlurAmount;"))
@@ -315,6 +315,24 @@ class VisualOverhaulV49UnitTest {
 
         WeatherScenePreviewController.reset()
         assertEquals(WeatherScenePreviewPreset.LIVE, WeatherScenePreviewController.activePreset.value)
+        assertEquals(0, WeatherScenePreviewPreset.SUNNY.cloudCoverLow)
+        assertEquals(0, WeatherScenePreviewPreset.SUNNY.cloudCoverMid)
+        assertEquals(0, WeatherScenePreviewPreset.SUNNY.cloudCoverHigh)
+        val sunnyDark = fr.meteomeru.app.ui.components.AtmosphereAgslShader.computeSceneShaderParams(
+            scene = fr.meteomeru.app.ui.components.WeatherAtmosphereScene.SUNNY_DAY,
+            isDay = true,
+            isLightTheme = false,
+            cloudCoverLow = 40,
+            cloudCoverMid = 40,
+            cloudCoverHigh = 40
+        )
+        val sunnyLight = fr.meteomeru.app.ui.components.AtmosphereAgslShader.computeSceneShaderParams(
+            scene = fr.meteomeru.app.ui.components.WeatherAtmosphereScene.SUNNY_DAY,
+            isDay = true,
+            isLightTheme = true
+        )
+        assertEquals(0f, sunnyDark.cloudCover, 0.0001f)
+        assertEquals(0f, sunnyLight.cloudCover, 0.0001f)
     }
 
     @Test

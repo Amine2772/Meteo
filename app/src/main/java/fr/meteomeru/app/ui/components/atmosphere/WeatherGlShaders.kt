@@ -416,7 +416,7 @@ void main() {
             const float CLOUD_BASE = 1.40;
             const float CLOUD_TOP = 3.20;
             const float CLOUD_THICKNESS = CLOUD_TOP - CLOUD_BASE;
-            int steps = (volCover < 0.35) ? 10 : 12;
+            int steps = (volCover < 0.45) ? 8 : 10;
 
             float tNear = CLOUD_BASE / rd.y;
             float tFar = min(CLOUD_TOP / rd.y, tNear + 10.5);
@@ -438,7 +438,7 @@ void main() {
             float sigmaLight = mix(1.45, 2.30, uCloudDarkness);
             float sunStrength = uIsNight > 0.5 ? 0.68 : mix(1.28, 0.70, uCloudDarkness);
 
-            for (int i = 0; i < 12; i++) {
+            for (int i = 0; i < 10; i++) {
                 if (i >= steps || transmittance < 0.035) {
                     break;
                 }
@@ -450,11 +450,13 @@ void main() {
                 if (hFrac > 0.0 && hFrac < 1.0) {
                     float dens = evaluateCloudDensity(pos, hFrac, windDrift, volCover, uCloudLow, uCloudMid);
                     if (dens > 0.004) {
-                        // Directional sun/moon self-shadowing sample along sunDir
+                        // Directional sun/moon self-shadowing sample along sunDir (skip fetch on tiny fringes)
                         vec3 lightPos3D = pos + sunDir * 0.52;
                         float lightCurvedY = lightPos3D.y - dot(lightPos3D.xz, lightPos3D.xz) * 0.0085;
                         float lightHFrac = clamp((lightCurvedY - CLOUD_BASE) / CLOUD_THICKNESS, 0.0, 1.0);
-                        float lightDens = evaluateCloudDensityFast(lightPos3D, lightHFrac, windDrift, volCover, uCloudLow, uCloudMid);
+                        float lightDens = (dens > 0.035)
+                            ? evaluateCloudDensityFast(lightPos3D, lightHFrac, windDrift, volCover, uCloudLow, uCloudMid)
+                            : dens;
 
                         // Beer-Lambert attenuation + silver-lining powder effect
                         float odLight = lightDens * 0.85 + dens * 0.25 * (1.0 - hFrac);

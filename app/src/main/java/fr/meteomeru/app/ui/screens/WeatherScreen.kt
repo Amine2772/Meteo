@@ -650,16 +650,6 @@ fun WeatherScreen(
 
     var rootContainerSizePx by remember { mutableStateOf(IntSize.Zero) }
     val backdropAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
-    val targetBackdropBlurDp = when {
-        hasActiveOverlay -> 14.dp
-        !activePageHeroVisible -> 4.dp
-        else -> 0.dp
-    }
-    val backdropBlurDpState = animateDpAsState(
-        targetValue = if (backdropAnimationsAllowed) targetBackdropBlurDp else 0.dp,
-        animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 180, easing = FastOutSlowInEasing),
-        label = "skyBackdropBlur"
-    )
     val aqiMorphOrigin = remember(rootContainerSizePx) {
         val w = rootContainerSizePx.width.toFloat()
         val h = rootContainerSizePx.height.toFloat()
@@ -707,6 +697,19 @@ fun WeatherScreen(
         val effectiveCloudLow = if (isScenePreviewActive) activePreviewPreset.cloudCoverLow else activeCloudSlot?.cloudCoverLowPercent
         val effectiveCloudMid = if (isScenePreviewActive) activePreviewPreset.cloudCoverMid else activeCloudSlot?.cloudCoverMidPercent
         val effectiveCloudHigh = if (isScenePreviewActive) activePreviewPreset.cloudCoverHigh else activeCloudSlot?.cloudCoverHighPercent
+        val isFrostOrFogScene = effectiveWeatherCode == 45 || effectiveWeatherCode == 48 ||
+            effectiveWeatherCode == 71 || effectiveWeatherCode == 73 || effectiveWeatherCode == 75 ||
+            effectiveWeatherCode == 77 || effectiveWeatherCode == 85 || effectiveWeatherCode == 86
+        val targetBackdropBlurDp = when {
+            hasActiveOverlay -> 12.dp
+            !activePageHeroVisible && isFrostOrFogScene -> 3.dp
+            else -> 0.dp
+        }
+        val backdropBlurDpState = animateDpAsState(
+            targetValue = if (backdropAnimationsAllowed) targetBackdropBlurDp else 0.dp,
+            animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 180, easing = FastOutSlowInEasing),
+            label = "skyBackdropBlur"
+        )
         val cardWeatherSurfaceState = remember(
             effectiveWeatherCode,
             effectivePrecipitation,

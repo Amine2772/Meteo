@@ -144,7 +144,14 @@ internal fun QuickJumpAnchorBar(
                 },
                 cornerRadius = 24.dp,
                 lift = { scrubLift.value },
-                velocitySlotsPerSec = { dragVelocity },
+                velocitySlotsPerSec = {
+                    val count = sections.size.coerceAtLeast(1)
+                    val livePos = if (isScrubbing) liveDragFrac else continuousSectionPosProvider()
+                    val pos = (livePos ?: animatedSectionPos.value).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+                    val target = if (isScrubbing) scrubHoveredIdx.toFloat() else activeSection.toFloat()
+                    val slideSpeed = kotlin.math.abs(pos - target) * 6f
+                    maxOf(kotlin.math.abs(dragVelocity), slideSpeed)
+                },
                 isDark = ext.isDark,
                 animationsAllowed = animationsAllowed
             )
@@ -284,15 +291,15 @@ internal fun QuickJumpAnchorBar(
                 val strokeW = 1.dp.toPx()
                 val halfStroke = strokeW / 2f
                 val borderStroke = Stroke(width = strokeW)
-                val rimHighlightBrush = Brush.linearGradient(
+                val rimHighlightBrush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.00f to Color.White.copy(alpha = if (ext.isDark) 0.65f else 0.90f),
-                        0.28f to Color(0xFF93E5FF).copy(alpha = if (ext.isDark) 0.34f else 0.44f),
+                        0.00f to Color.White.copy(alpha = if (ext.isDark) 0.42f else 0.72f),
+                        0.28f to Color(0xFF93E5FF).copy(alpha = if (ext.isDark) 0.18f else 0.24f),
                         0.56f to Color.Transparent,
-                        1.00f to Color.White.copy(alpha = if (ext.isDark) 0.34f else 0.55f)
+                        1.00f to Color.White.copy(alpha = if (ext.isDark) 0.20f else 0.36f)
                     ),
-                    start = Offset.Zero,
-                    end = Offset(size.width.coerceAtLeast(1f), pillH)
+                    startY = 0f,
+                    endY = pillH
                 )
 
                 onDrawBehind {

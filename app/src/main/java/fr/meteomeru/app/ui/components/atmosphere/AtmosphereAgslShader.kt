@@ -339,6 +339,9 @@ half4 main(float2 fragCoord) {
             isDenseOvercastNight = isDenseOvercastNight,
             rainIntensityTier = rainIntensityTier
         )
+        if (scene == WeatherAtmosphereScene.SUNNY_DAY) {
+            return base
+        }
         if (cloudCoverLow == null && cloudCoverMid == null && cloudCoverHigh == null) {
             return base
         }
@@ -377,7 +380,7 @@ half4 main(float2 fragCoord) {
                     cloudLit = Color(0xFFFFFFFF),
                     cloudShadow = Color(0xFF8DB2D6),
                     sunColor = Color(0xFFFFF4C4),
-                    cloudCover = 0.16f,
+                    cloudCover = 0.0f,
                     cloudDarkness = 0.0f,
                     fogDensity = 0.0f,
                     sunIntensity = 1.0f,
@@ -558,7 +561,7 @@ half4 main(float2 fragCoord) {
                 cloudLit = Color(0xFFF5FAFF),
                 cloudShadow = Color(0xFF315A87),
                 sunColor = Color(0xFFFFF4C8),
-                cloudCover = 0.16f,
+                cloudCover = 0.0f,
                 cloudDarkness = 0.03f,
                 fogDensity = 0.0f,
                 sunIntensity = 1.0f,
