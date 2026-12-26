@@ -59,6 +59,10 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
     @Volatile
     var sampleBank: WeatherAudioSampleBank = WeatherAudioSampleBank.EMPTY
 
+    /** True while OGG field recordings are still decoding off-main-thread (suppresses 8-bit synth fallback). */
+    @Volatile
+    var isSampleBankLoading: Boolean = false
+
     // Smoothly interpolated parameters
     private var curBedGain = 0f
     private var curCricketGain = 0f
@@ -99,12 +103,21 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
     private var foliageLpR = 0f; private var foliageBpR = 0f
     private var gustPhaseA = nextFloat01() * TWO_PI
     private var gustPhaseB = nextFloat01() * TWO_PI
+    private var gustTargetL = 0.55f
+    private var gustTargetR = 0.55f
+    private var gustSmoothL = 0.55f
+    private var gustSmoothR = 0.55f
+    private var gustWalkCountdownSec = 0f
+    private var snowLpL = 0f
+    private var snowLpR = 0f
 
     // Hybrid real-sample loop playheads (primitive indices, zero allocation)
     private var rainSoftIdx = 0
     private var rainSteadyIdx = 0
+    private var hailIdx = 0
     private var windLoopIdx = 0
     private var cricketsLoopIdx = 0
+    private var thunderClipLpR = 0f
     private var activeThunderClip: ShortArray? = null
     private var activeThunderSampleIdx = 0
     private var lastThunderClipIndex = -1
@@ -141,6 +154,7 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
     private val dropPanL = FloatArray(DROP_POOL_SIZE)
     private val dropPanR = FloatArray(DROP_POOL_SIZE)
     private val dropGain = FloatArray(DROP_POOL_SIZE)
+    private val dropFilterState = FloatArray(DROP_POOL_SIZE)
     private var nextDropSlot = 0
     private var sparseDropCountdownSec = 1.5f + nextFloat01() * 2.5f
 
@@ -235,9 +249,12 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
         val bank = sampleBank
         val rainSoftBuf = bank.rainSoftLoop
         val rainSteadyBuf = bank.rainSteadyLoop
+        val hailBuf = bank.hailLoop
         val windBuf = bank.windLoop
+        val windBufR = bank.windLoopRight
         val birdsBuf = bank.birdsLoop
         val cricketsBuf = bank.cricketsLoop
+        val suppressSynthFallback = isSampleBankLoading
         val localFadeOutActive = fadeOutActive
         var localFadeOutGain = fadeOutGain
 
@@ -292,9 +309,9 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
             AudioAcousticsMode.SHELTERED -> erTapsShl
         }
         val erWetBase = when (acousticsMode) {
-            AudioAcousticsMode.EXTERIOR -> 0.06f
-            AudioAcousticsMode.WINDOW -> 0.16f
-            AudioAcousticsMode.SHELTERED -> 0.24f
+            AudioAcousticsMode.EXTERIOR -> 0.0f
+            AudioAcousticsMode.WINDOW -> 0.045f
+            AudioAcousticsMode.SHELTERED -> 0.085f
         }
         val invFrames = 1.0f / frameCount.toFloat()
         val stepSec32 = 32f * invSampleRate
@@ -318,9 +335,14 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
         var birdSyllableEnv = 0f
         var birdInstFreq = birdBaseFreq
 
+        val hasRealPrecipSample = (rainSoftBuf != null && rainSoftBuf.isNotEmpty()) ||
+            (rainSteadyBuf != null && rainSteadyBuf.isNotEmpty()) ||
+            (hailBuf != null && hailBuf.isNotEmpty())
         val dropPoolProbabilityBase = if (needPrecip && !isSnow) {
             val densityScale = (0.00018f + (startPrecipDensity + endPrecipDensity) * 0.5f * 0.0014f) * srScaleF
-            if (isSleetHail) densityScale * 1.45f else if (isDrizzle) densityScale * 0.65f else densityScale
+            val sampleReduction = if (hasRealPrecipSample) 0.28f else 1.0f
+            val base = if (isSleetHail) densityScale * 1.35f else if (isDrizzle) densityScale * 0.55f else densityScale
+            base * sampleReduction
         } else {
             0f
         }
@@ -387,7 +409,7 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                     val cR = cricketsBuf[idxR] * INV_SHORT
                     mixL += cL * cricketG * 0.65f
                     mixR += cR * cricketG * 0.65f
-                } else {
+                } else if (!suppressSynthFallback) {
                     if (isControlTick) {
                         cricketPulsePhaseL = wrapTwoPi(cricketPulsePhaseL + TWO_PI * 23.2f * stepSec32)
                         cricketGroupPhaseL = wrapTwoPi(cricketGroupPhaseL + TWO_PI * 0.44f * stepSec32)
@@ -410,24 +432,30 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                 }
             }
 
-            // --- LAYER 2: Continuous Wind, Organic Gusts & Foliage Rustle ---
+            // --- LAYER 2: Continuous Wind with Organic Random-Walk Gusts ---
             if (needWind) {
                 if (isControlTick) {
                     val windHz = startWindCutoff + (endWindCutoff - startWindCutoff) * t
                     val gustInt = startGustIntensity + (endGustIntensity - startGustIntensity) * t
                     val gustRate = startGustRate + (endGustRate - startGustRate) * t
-                    gustPhaseA = wrapTwoPi(gustPhaseA + TWO_PI * gustRate * stepSec32)
-                    gustPhaseB = wrapTwoPi(gustPhaseB + TWO_PI * (gustRate * 0.61f) * stepSec32)
-                    val gustWaveL = 0.5f + 0.32f * fastSin(gustPhaseA) + 0.18f * fastSin(gustPhaseB)
-                    val gustWaveR = 0.5f + 0.32f * fastSin(gustPhaseA + 0.85f) + 0.18f * fastSin(gustPhaseB - 0.65f)
-                    gustEnvL = (1f - gustInt * 0.55f) + gustWaveL * gustInt
-                    gustEnvR = (1f - gustInt * 0.55f) + gustWaveR * gustInt
-                    windFL = (2f * fastSin(PI_FLOAT * (windHz * (0.75f + 0.55f * gustWaveL)).coerceIn(80f, 1800f) * invSampleRate))
-                        .coerceIn(0.005f, 0.45f)
-                    windFR = (2f * fastSin(PI_FLOAT * (windHz * (0.75f + 0.55f * gustWaveR)).coerceIn(80f, 1800f) * invSampleRate))
-                        .coerceIn(0.005f, 0.45f)
+                    gustWalkCountdownSec -= stepSec32
+                    if (gustWalkCountdownSec <= 0f) {
+                        gustTargetL = 0.25f + nextFloat01() * 0.75f
+                        gustTargetR = (gustTargetL + (nextFloat01() - 0.5f) * 0.35f).coerceIn(0.20f, 1.0f)
+                        gustWalkCountdownSec = (0.65f + nextFloat01() * 1.4f) / (0.5f + gustRate * 4f)
+                    }
+                    val walkAlpha = (stepSec32 / 1.15f).coerceIn(0.001f, 0.08f)
+                    gustSmoothL += (gustTargetL - gustSmoothL) * walkAlpha
+                    gustSmoothR += (gustTargetR - gustSmoothR) * walkAlpha
+                    gustEnvL = (1f - gustInt * 0.52f) + gustSmoothL * gustInt
+                    gustEnvR = (1f - gustInt * 0.52f) + gustSmoothR * gustInt
+                    windFL = (2f * fastSin(PI_FLOAT * (windHz * (0.78f + 0.45f * gustSmoothL)).coerceIn(80f, 1600f) * invSampleRate))
+                        .coerceIn(0.005f, 0.42f)
+                    windFR = (2f * fastSin(PI_FLOAT * (windHz * (0.78f + 0.45f * gustSmoothR)).coerceIn(80f, 1600f) * invSampleRate))
+                        .coerceIn(0.005f, 0.42f)
                 }
-                val q = 0.55f
+                // High damping (q = 1.15) eliminates whistling/pipe resonance
+                val q = 1.15f
                 val hpL = pinkL - windLpL - q * windBpL
                 windBpL += windFL * hpL
                 windLpL += windFL * windBpL
@@ -436,31 +464,27 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                 windBpR += windFR * hpR
                 windLpR += windFR * windBpR
 
-                var wL = (windBpL * 0.72f + windLpL * 0.24f) * windG * gustEnvL * 0.72f
-                var wR = (windBpR * 0.72f + windLpR * 0.24f) * windG * gustEnvR * 0.72f
+                var wL = (windBpL * 0.58f + windLpL * 0.32f) * windG * gustEnvL * 0.65f
+                var wR = (windBpR * 0.58f + windLpR * 0.32f) * windG * gustEnvR * 0.65f
 
-                // Real field-recorded wind blend modulated by live gusts
+                // Real stereo CC0 wind recording (92% blend) modulated smoothly by organic gusts
                 if (windBuf != null && windBuf.isNotEmpty()) {
                     val len = windBuf.size
                     val idxL = windLoopIdx % len
-                    val idxR = (idxL + len / 3) % len
+                    val idxR = if (windBufR != null && windBufR.size == len) idxL else (idxL + len / 3) % len
                     windLoopIdx = (idxL + 1) % len
-                    wL = wL * 0.35f + (windBuf[idxL] * INV_SHORT) * windG * gustEnvL * 0.68f
-                    wR = wR * 0.35f + (windBuf[idxR] * INV_SHORT) * windG * gustEnvR * 0.68f
+                    val sampleL = windBuf[idxL] * INV_SHORT
+                    val sampleR = (windBufR ?: windBuf)[idxR] * INV_SHORT
+                    wL = wL * 0.08f + sampleL * windG * gustEnvL * 0.92f
+                    wR = wR * 0.08f + sampleR * windG * gustEnvR * 0.92f
                 }
 
-                // High-band foliage rustle / winter breeze shimmer for high wind or snow
-                if (windG > 0.22f || isSnow) {
-                    val folQ = 0.72f
-                    val fHpL = whiteL - foliageLpL - folQ * foliageBpL
-                    foliageBpL += foliageBpF * fHpL
-                    foliageLpL += foliageBpF * foliageBpL
-                    val fHpR = whiteR - foliageLpR - folQ * foliageBpR
-                    foliageBpR += foliageBpF * fHpR
-                    foliageLpR += foliageBpF * foliageBpR
-                    val folAmt = if (isSnow) 0.14f else ((windG - 0.20f) * 0.32f).coerceIn(0f, 0.24f)
-                    wL += foliageBpL * folAmt * gustEnvL
-                    wR += foliageBpR * folAmt * gustEnvR
+                // Soft snow-muffled winter bed (no whistling 2100 Hz bandpass!)
+                if (isSnow) {
+                    snowLpL += 0.14f * (wL - snowLpL)
+                    snowLpR += 0.14f * (wR - snowLpR)
+                    wL = snowLpL
+                    wR = snowLpR
                 }
                 mixL += wL
                 mixR += wR
@@ -507,15 +531,17 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                         rainR = pinkR * 0.36f + brownR * 0.28f
                     }
                     PrecipitationAudioType.SLEET_HAIL -> {
-                        rainL = pinkL * 0.28f + rainHpOutL * (0.26f + dropEnvL * 0.90f)
-                        rainR = pinkR * 0.28f + rainHpOutR * (0.26f + dropEnvR * 0.90f)
-                        if (rainSteadyBuf != null && rainSteadyBuf.isNotEmpty()) {
-                            val len = rainSteadyBuf.size
-                            val idxL = rainSteadyIdx % len
+                        val hailSrc = if (hailBuf != null && hailBuf.isNotEmpty()) hailBuf else rainSteadyBuf
+                        if (hailSrc != null && hailSrc.isNotEmpty()) {
+                            val len = hailSrc.size
+                            val idxL = hailIdx % len
                             val idxR = (idxL + len / 3) % len
-                            rainSteadyIdx = (idxL + 1) % len
-                            rainL = rainL * 0.52f + (rainSteadyBuf[idxL] * INV_SHORT) * 0.65f
-                            rainR = rainR * 0.52f + (rainSteadyBuf[idxR] * INV_SHORT) * 0.65f
+                            hailIdx = (idxL + 1) % len
+                            rainL = (hailSrc[idxL] * INV_SHORT) * 0.78f + rainHpOutL * dropEnvL * 0.22f
+                            rainR = (hailSrc[idxR] * INV_SHORT) * 0.78f + rainHpOutR * dropEnvR * 0.22f
+                        } else {
+                            rainL = pinkL * 0.28f + rainHpOutL * (0.24f + dropEnvL * 0.65f)
+                            rainR = pinkR * 0.28f + rainHpOutR * (0.24f + dropEnvR * 0.65f)
                         }
                     }
                     PrecipitationAudioType.DRIZZLE -> {
@@ -572,9 +598,9 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                 }
 
                 if (shelterRes > 0.01f) {
-                    val resQ = if (windowImpact > 0.2f) 0.58f else 0.68f
-                    val dropAddL = if (isSnow) 0f else dropEnvL * (0.35f + windowImpact * 0.25f)
-                    val dropAddR = if (isSnow) 0f else dropEnvR * (0.35f + windowImpact * 0.25f)
+                    val resQ = 1.15f
+                    val dropAddL = if (isSnow) 0f else dropEnvL * (0.20f + windowImpact * 0.16f)
+                    val dropAddR = if (isSnow) 0f else dropEnvR * (0.20f + windowImpact * 0.16f)
                     val rHpL = (rainL + dropAddL) - shelterResLpL - resQ * shelterResBpL
                     shelterResBpL += shelterResF * rHpL
                     shelterResLpL += shelterResF * shelterResBpL
@@ -583,43 +609,37 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                     shelterResBpR += shelterResF * rHpR
                     shelterResLpR += shelterResF * shelterResBpR
 
-                    rainL = rainL * (1f - shelterRes * 0.30f) + shelterResBpL * shelterRes * 0.55f
-                    rainR = rainR * (1f - shelterRes * 0.30f) + shelterResBpR * shelterRes * 0.55f
+                    rainL = rainL * (1f - shelterRes * 0.18f) + shelterResBpL * shelterRes * 0.22f
+                    rainR = rainR * (1f - shelterRes * 0.18f) + shelterResBpR * shelterRes * 0.22f
                 }
 
                 mixL += rainL * precipG * 0.62f
                 mixR += rainR * precipG * 0.62f
             }
 
-            // --- 8-slot Water Droplet / Window-Glass / Hail Resonator Pool ---
+            // --- 8-slot Organic Filtered-Noise Droplet / Glass / Hail Pool (zero metallic sine bips!) ---
             for (slot in 0 until DROP_POOL_SIZE) {
                 val env = dropEnv[slot]
                 if (env > 0.0005f) {
-                    val freq = dropFreq[slot]
-                    val phase = wrapTwoPi(dropPhase[slot] + TWO_PI * freq * invSampleRate)
-                    dropPhase[slot] = phase
-                    dropFreq[slot] = (freq * dropFreqMul[slot]).coerceIn(320f, 6800f)
-
+                    val noise = nextWhite()
                     val sig = when (dropMode[slot]) {
                         1 -> {
-                            // Glass tap resonator: fundamental + independent 1.92x overtone phase (no wrap click)
-                            val p2 = wrapTwoPi(dropPhase2[slot] + TWO_PI * freq * 1.92f * invSampleRate)
-                            dropPhase2[slot] = p2
-                            val h2 = fastSin(p2) * 0.38f
-                            (fastSin(phase) * 0.72f + h2) * env * dropGain[slot]
+                            // Soft muted window-glass patter transient
+                            val lp = dropFilterState[slot] + 0.28f * (noise - dropFilterState[slot])
+                            dropFilterState[slot] = lp
+                            lp * env * dropGain[slot]
                         }
                         2 -> {
-                            // Crisp filtered noise-burst ice/hail pellet click (no metallic sine ping!)
-                            val noise = nextWhite()
-                            val hpNoise = noise - hailBurstNoisePrev
-                            hailBurstNoisePrev = noise * 0.72f
-                            val p2 = wrapTwoPi(dropPhase2[slot] + TWO_PI * freq * 0.65f * invSampleRate)
-                            dropPhase2[slot] = p2
-                            (hpNoise * 0.75f + fastSin(p2) * 0.25f) * env * dropGain[slot]
+                            // Crisp dry ice / hail pellet tick transient
+                            val hp = noise - dropFilterState[slot]
+                            dropFilterState[slot] = noise * 0.72f
+                            hp * env * dropGain[slot] * 0.85f
                         }
                         else -> {
-                            // Minnaert upward-chirping water bubble
-                            fastSin(phase) * env * dropGain[slot]
+                            // Gentle warm filtered water droplet puff
+                            val lp = dropFilterState[slot] + 0.16f * (noise - dropFilterState[slot])
+                            dropFilterState[slot] = lp
+                            lp * env * dropGain[slot]
                         }
                     }
                     mixL += sig * dropPanL[slot]
@@ -634,8 +654,9 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                 val clipIdx = activeThunderSampleIdx
                 if (clipIdx < thunderClip.size) {
                     val sample = thunderClip[clipIdx] * INV_SHORT
-                    val delIdx = (clipIdx - (safeSampleRate / 90)).coerceAtLeast(0)
-                    val sampleR = thunderClip[delIdx] * INV_SHORT
+                    // Phase-clean single-pole warmth spread (zero fixed 11 ms comb filtering!)
+                    thunderClipLpR += 0.42f * (sample - thunderClipLpR)
+                    val sampleR = thunderClipLpR
                     val clipEnv = if (clipIdx > thunderClip.size - safeSampleRate) {
                         ((thunderClip.size - clipIdx).toFloat() / safeSampleRate.toFloat()).coerceIn(0f, 1f)
                     } else 1f
@@ -769,20 +790,22 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                 }
             }
 
-            // --- 4-tap Early Reflections Spatial Matrix (pre-allocated circular delay lines) ---
-            erBufL[erWriteIdx] = mixL
-            erBufR[erWriteIdx] = mixR
-            var t0 = erWriteIdx - erTaps[0]; if (t0 < 0) t0 += erBufSize
-            var t1 = erWriteIdx - erTaps[1]; if (t1 < 0) t1 += erBufSize
-            var t2 = erWriteIdx - erTaps[2]; if (t2 < 0) t2 += erBufSize
-            var t3 = erWriteIdx - erTaps[3]; if (t3 < 0) t3 += erBufSize
-            erWriteIdx++
-            if (erWriteIdx >= erBufSize) erWriteIdx = 0
+        // --- 4-tap Early Reflections Spatial Matrix (zero comb filter in open air) ---
+            if (erWetBase > 0.001f) {
+                erBufL[erWriteIdx] = mixL
+                erBufR[erWriteIdx] = mixR
+                var t0 = erWriteIdx - erTaps[0]; if (t0 < 0) t0 += erBufSize
+                var t1 = erWriteIdx - erTaps[1]; if (t1 < 0) t1 += erBufSize
+                var t2 = erWriteIdx - erTaps[2]; if (t2 < 0) t2 += erBufSize
+                var t3 = erWriteIdx - erTaps[3]; if (t3 < 0) t3 += erBufSize
+                erWriteIdx++
+                if (erWriteIdx >= erBufSize) erWriteIdx = 0
 
-            val refL = (erBufL[t0] * 0.38f + erBufR[t1] * 0.28f + erBufL[t2] * 0.20f + erBufR[t3] * 0.14f) * erWetBase
-            val refR = (erBufR[t0] * 0.38f + erBufL[t1] * 0.28f + erBufR[t2] * 0.20f + erBufL[t3] * 0.14f) * erWetBase
-            mixL += refL
-            mixR += refR
+                val refL = (erBufL[t0] * 0.38f + erBufR[t1] * 0.28f + erBufL[t2] * 0.20f + erBufR[t3] * 0.14f) * erWetBase
+                val refR = (erBufR[t0] * 0.38f + erBufL[t1] * 0.28f + erBufR[t2] * 0.20f + erBufL[t3] * 0.14f) * erWetBase
+                mixL += refL
+                mixR += refR
+            }
 
             // --- Master Acoustics Low-Pass Filter ---
             masterLpL += lpCoeff * (mixL - masterLpL)
@@ -840,29 +863,30 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
         dropPanR[slot] = pan
         dropPhase[slot] = 0f
         dropPhase2[slot] = 0f
+        dropFilterState[slot] = 0f
         dropEnv[slot] = 1f
         dropMode[slot] = mode
         when (mode) {
             1 -> {
-                // Crisp window-glass tap resonator
-                dropFreq[slot] = 1650f + nextFloat01() * 1750f
+                // Soft muted window-glass patter transient (4-8 ms)
+                dropFreq[slot] = 1650f + nextFloat01() * 1400f
                 dropFreqMul[slot] = dropGlassFreqMul
                 dropDecay[slot] = lerp(dropGlassDecayBase, dropGlassDecayMin, nextFloat01())
-                dropGain[slot] = amplitude * (0.14f + windowImpact * 0.14f)
+                dropGain[slot] = amplitude * (0.09f + windowImpact * 0.08f)
             }
             2 -> {
-                // Crisp short ice / hail pellet click transient (2–7 ms)
+                // Crisp dry ice / hail pellet tick transient (2-5 ms)
                 dropFreq[slot] = 2400f + nextFloat01() * 2200f
                 dropFreqMul[slot] = dropHailFreqMul
                 dropDecay[slot] = lerp(dropHailDecayBase, dropHailDecayMin, nextFloat01())
-                dropGain[slot] = amplitude * 0.34f
+                dropGain[slot] = amplitude * 0.24f
             }
             else -> {
-                // Minnaert upward-chirping water bubble
+                // Gentle warm filtered water droplet puff
                 dropFreq[slot] = 850f + nextFloat01() * 1050f
                 dropFreqMul[slot] = lerp(dropBubbleFreqMulBase, dropBubbleFreqMulMax, nextFloat01())
                 dropDecay[slot] = lerp(dropBubbleDecayBase, dropBubbleDecayMin, nextFloat01())
-                dropGain[slot] = amplitude * 0.24f
+                dropGain[slot] = amplitude * 0.10f
             }
         }
     }
@@ -916,7 +940,7 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
             thunderCountdownSec = 1.0f + nextFloat01() * 1.4f
         }
 
-        // 2. Windowed Real Birdsong Phrases OR Harmonic DSP Bird Motifs
+        // 2. Windowed Real Birdsong Phrases OR Harmonic DSP Bird Motifs (suppressed while OGGs load)
         if (target.birdsEnabled && eventsGain > 0.01f) {
             if (activeBirdPhraseLen == 0 && birdAgeSec < 0f) {
                 birdCountdownSec -= dtSec
@@ -931,7 +955,7 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
                         activeBirdPhraseStartIdx = ((nextRngInt() and 0x7FFFFFFF) % birdsBuf.size)
                         activeBirdPhraseOffset = 0
                         birdCountdownSec = 3.0f + nextFloat01() * 4.0f
-                    } else {
+                    } else if (!isSampleBankLoading) {
                         birdAgeSec = 0f
                         birdMotif = nextRngInt() and 3
                         birdDurationSec = when (birdMotif) {
@@ -969,7 +993,10 @@ internal class FourLayerWeatherDsp(private val sampleRate: Int = 32_000) {
         masterLpL = 0f; masterLpR = 0f
         windLpL = 0f; windBpL = 0f; windLpR = 0f; windBpR = 0f
         foliageLpL = 0f; foliageBpL = 0f; foliageLpR = 0f; foliageBpR = 0f
+        snowLpL = 0f; snowLpR = 0f
+        thunderClipLpR = 0f
         hailBurstNoisePrev = 0f
+        dropFilterState.fill(0f)
         shelterLpL = 0f; shelterLpR = 0f
         shelterResLpL = 0f; shelterResBpL = 0f
         shelterResLpR = 0f; shelterResBpR = 0f

@@ -1184,16 +1184,21 @@ object AudioWeatherManager {
         fadeOutPending = false
         activeDsp = dsp
         if (cachedSampleBank == null && sampleBankLoadStarted.compareAndSet(false, true)) {
+            dsp.isSampleBankLoading = true
             sampleLoaderScope.launch {
-                val loaded = WeatherAudioSampleLoader.loadFromResources(
-                    context = context.applicationContext ?: context,
-                    targetSampleRate = SAMPLE_RATE
-                )
-                if (loaded.isLoaded) {
-                    cachedSampleBank = loaded
-                    activeDsp?.sampleBank = loaded
-                } else {
-                    sampleBankLoadStarted.set(false)
+                try {
+                    val loaded = WeatherAudioSampleLoader.loadFromResources(
+                        context = context.applicationContext ?: context,
+                        targetSampleRate = SAMPLE_RATE
+                    )
+                    if (loaded.isLoaded) {
+                        cachedSampleBank = loaded
+                        activeDsp?.sampleBank = loaded
+                    } else {
+                        sampleBankLoadStarted.set(false)
+                    }
+                } finally {
+                    activeDsp?.isSampleBankLoading = false
                 }
             }
         }

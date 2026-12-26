@@ -28,6 +28,25 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.9.5",
+                buildNumber = 61,
+                releaseDate = "26 Décembre 2026",
+                releaseDateEn = "December 26, 2026",
+                title = "Refonte Audio Naturelle CC0 (Zéro Son Robotique) v4.9.5",
+                titleEn = "Natural CC0 Audio Overhaul (Zero Robotic Artifacts) v4.9.5",
+                isMajor = false,
+                changes = listOf(
+                    "🎧 [VRAIS ENREGISTREMENTS CC0 STÉRÉO] Remplacement du vent synthétisé par le vrai enregistrement terrain stéréo sfx_wind_bed.ogg (felix.blume / Blanket, CC0 1.0) et ajout de sfx_hail.ogg (Ylmir, CC0 1.0) pour la grêle/grésil. Crossfade de boucle étendu de 60 ms à 450 ms et décodage stéréo natif (windLoopRight).",
+                    "🌿 [ZÉRO BIP OU EFFET MÉTALLIQUE] Suppression des oscillateurs sinusoïdaux sur les gouttes, la vitre et la grêle (remplacés par des transitoires de bruit filtré organiques). Suppression du retard fixe 11 ms (comb-filtering) sur le tonnerre, désactivation de la réverb boîte en fer en mode Extérieur, amortissement relevé sur la résonance abri et retrait du filtre sifflant 2100 Hz sur la neige.",
+                    "🍃 [VENT ORGANIQUE & DÉMARRAGE PROPRE] Remplacement des 2 sinus périodiques du vent par une modulation random-walk aléatoire lissée (92 % vrai sample terrain). Suppression du fallback synthétique 8-bit oiseaux/grillons pendant le décodage initial des OGG."
+                ),
+                changesEn = listOf(
+                    "🎧 [REAL STEREO CC0 FIELD RECORDINGS] Replaced synthesized wind with the real stereo field recording sfx_wind_bed.ogg (felix.blume / Blanket, CC0 1.0) and added sfx_hail.ogg (Ylmir, CC0 1.0) for sleet/hail. Extended seamless loop crossfade from 60 ms to 450 ms with native stereo decoding (windLoopRight).",
+                    "🌿 [ZERO BEEPS OR METALLIC RINGING] Replaced sinusoidal droplet, glass-tap, and hail oscillators with soft organic filtered noise transients. Removed the fixed 11 ms thunder comb-filter delay, disabled exterior room reflections, increased shelter damping, and replaced the 2100 Hz whistling filter on snow with a warm low-pass hush.",
+                    "🍃 [ORGANIC WIND & CLEAN STARTUP] Replaced periodic dual-sine wind LFOs with smooth stochastic random-walk gusts (92% real wind recording). Suppressed 8-bit synth bird/cricket fallback while OGG samples finish decoding off the main thread."
+                )
+            ),
+            VersionRelease(
                 version = "4.9.4",
                 buildNumber = 60,
                 releaseDate = "26 Décembre 2026",

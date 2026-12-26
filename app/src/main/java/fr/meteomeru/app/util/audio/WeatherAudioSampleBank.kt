@@ -20,13 +20,16 @@ internal class WeatherAudioSampleBank(
     val rainSteadyLoop: ShortArray? = null,
     val windLoop: ShortArray? = null,
     val birdsLoop: ShortArray? = null,
-    val cricketsLoop: ShortArray? = null
+    val cricketsLoop: ShortArray? = null,
+    val windLoopRight: ShortArray? = null,
+    val hailLoop: ShortArray? = null
 ) {
     val isLoaded: Boolean =
         thunderClips.isNotEmpty() ||
             (rainSoftLoop != null && rainSoftLoop.isNotEmpty()) ||
             (rainSteadyLoop != null && rainSteadyLoop.isNotEmpty()) ||
             (windLoop != null && windLoop.isNotEmpty()) ||
+            (hailLoop != null && hailLoop.isNotEmpty()) ||
             (birdsLoop != null && birdsLoop.isNotEmpty()) ||
             (cricketsLoop != null && cricketsLoop.isNotEmpty())
 
@@ -44,7 +47,7 @@ internal class WeatherAudioSampleBank(
 internal object WeatherAudioSampleLoader {
     private const val MAX_THUNDER_SEC = 14
     private const val MAX_LOOP_SEC = 12
-    private const val LOOP_CROSSFADE_MS = 60
+    private const val LOOP_CROSSFADE_MS = 450
     private const val MAX_EMPTY_POLLS = 500
 
     fun loadFromResources(
@@ -66,7 +69,12 @@ internal object WeatherAudioSampleLoader {
                 ?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
             val rainSteady = decodeRawOggToMonoPcm16(context, R.raw.sfx_rain_steady, safeRate, loopMax)
                 ?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
-            val wind = decodeRawOggToMonoPcm16(context, R.raw.sfx_wind_bed, safeRate, loopMax)
+            val windStereo = decodeRawOggToStereoPcm16(context, R.raw.sfx_wind_bed, safeRate, loopMax)
+                ?.let { (left, right) ->
+                    applySeamlessLoopCrossfade(left, crossfadeSamples) to
+                        applySeamlessLoopCrossfade(right, crossfadeSamples)
+                }
+            val hail = decodeRawOggToMonoPcm16(context, R.raw.sfx_hail, safeRate, loopMax)
                 ?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
             val birds = decodeRawOggToMonoPcm16(context, R.raw.sfx_birds, safeRate, loopMax)
                 ?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
@@ -77,9 +85,11 @@ internal object WeatherAudioSampleLoader {
                 thunderClips = thunder,
                 rainSoftLoop = rainSoft,
                 rainSteadyLoop = rainSteady,
-                windLoop = wind,
+                windLoop = windStereo?.first,
                 birdsLoop = birds,
-                cricketsLoop = crickets
+                cricketsLoop = crickets,
+                windLoopRight = windStereo?.second,
+                hailLoop = hail
             )
         }
     }
@@ -161,6 +171,154 @@ internal object WeatherAudioSampleLoader {
             out[i] = blended.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
         return out
+    }
+
+    private fun decodeRawOggToStereoPcm16(
+        context: Context,
+        rawResId: Int,
+        targetSampleRate: Int,
+        maxOutputSamples: Int
+    ): Pair<ShortArray, ShortArray>? {
+        var afd: android.content.res.AssetFileDescriptor? = null
+        var extractor: MediaExtractor? = null
+        var codec: MediaCodec? = null
+        return try {
+            afd = context.resources.openRawResourceFd(rawResId) ?: return null
+            extractor = MediaExtractor()
+            extractor.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+
+            var audioTrackIndex = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val trackFormat = extractor.getTrackFormat(i)
+                val mime = trackFormat.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    audioTrackIndex = i
+                    format = trackFormat
+                    break
+                }
+            }
+            if (audioTrackIndex < 0 || format == null) return null
+
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
+            var sourceSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            var maxSourceSamples = ((maxOutputSamples.toLong() * sourceSampleRate.toLong()) / targetSampleRate.toLong())
+                .toInt()
+                .coerceAtLeast(targetSampleRate)
+
+            extractor.selectTrack(audioTrackIndex)
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+
+            val bufferInfo = MediaCodec.BufferInfo()
+            var maxInterleaved = maxSourceSamples * channels
+            var collected = ShortArray((sourceSampleRate * channels * 2).coerceAtMost(maxInterleaved))
+            var collectedCount = 0
+            var inputDone = false
+            var outputDone = false
+            var emptyPolls = 0
+            val timeoutUs = 10_000L
+
+            while (!outputDone && collectedCount < maxInterleaved && emptyPolls < MAX_EMPTY_POLLS) {
+                var madeProgress = false
+                if (!inputDone) {
+                    val inIndex = codec.dequeueInputBuffer(timeoutUs)
+                    if (inIndex >= 0) {
+                        val inBuf = codec.getInputBuffer(inIndex)
+                        if (inBuf != null) {
+                            val sampleSize = extractor.readSampleData(inBuf, 0)
+                            if (sampleSize < 0) {
+                                codec.queueInputBuffer(inIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                codec.queueInputBuffer(inIndex, 0, sampleSize, extractor.sampleTime, 0)
+                                extractor.advance()
+                            }
+                            madeProgress = true
+                        }
+                    }
+                }
+
+                val outIndex = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
+                when {
+                    outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val outFmt = codec.outputFormat
+                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            sourceSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
+                        }
+                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        }
+                        maxSourceSamples = ((maxOutputSamples.toLong() * sourceSampleRate.toLong()) / targetSampleRate.toLong())
+                            .toInt()
+                            .coerceAtLeast(targetSampleRate)
+                        maxInterleaved = maxSourceSamples * channels
+                        madeProgress = true
+                    }
+                    outIndex >= 0 -> {
+                        val outBuf = codec.getOutputBuffer(outIndex)
+                        if (outBuf != null && bufferInfo.size > 0) {
+                            outBuf.position(bufferInfo.offset)
+                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                            val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                            val chunkSize = shortBuf.remaining().coerceAtMost(maxInterleaved - collectedCount)
+                            if (chunkSize > 0) {
+                                val needed = collectedCount + chunkSize
+                                if (needed > collected.size) {
+                                    val newSize = maxOf(needed, (collected.size * 2).coerceAtMost(maxInterleaved))
+                                    collected = collected.copyOf(newSize)
+                                }
+                                shortBuf.get(collected, collectedCount, chunkSize)
+                                collectedCount += chunkSize
+                                madeProgress = true
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIndex, false)
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            outputDone = true
+                            madeProgress = true
+                        }
+                    }
+                }
+                if (madeProgress) emptyPolls = 0 else emptyPolls++
+            }
+
+            if (collectedCount <= 0) return null
+            val frameCount = collectedCount / channels
+            if (channels < 2) {
+                val mono = resampleAndDownmixToMonoPcm16(
+                    interleaved = collected,
+                    frameCount = frameCount,
+                    channels = channels,
+                    sourceSampleRate = sourceSampleRate,
+                    targetSampleRate = targetSampleRate,
+                    maxOutputSamples = maxOutputSamples
+                )
+                val safe = normalizePeakSafety(mono) ?: return null
+                return safe to safe
+            }
+            val leftSrc = ShortArray(frameCount)
+            val rightSrc = ShortArray(frameCount)
+            for (i in 0 until frameCount) {
+                val base = i * channels
+                leftSrc[i] = collected[base]
+                rightSrc[i] = collected[base + 1]
+            }
+            val leftRes = resampleAndDownmixToMonoPcm16(leftSrc, frameCount, 1, sourceSampleRate, targetSampleRate, maxOutputSamples)
+            val rightRes = resampleAndDownmixToMonoPcm16(rightSrc, frameCount, 1, sourceSampleRate, targetSampleRate, maxOutputSamples)
+            val leftSafe = normalizePeakSafety(leftRes) ?: return null
+            val rightSafe = normalizePeakSafety(rightRes) ?: return null
+            leftSafe to rightSafe
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runQuietlyOrDefault(Unit) { codec?.stop() }
+            runQuietlyOrDefault(Unit) { codec?.release() }
+            runQuietlyOrDefault(Unit) { extractor?.release() }
+            runQuietlyOrDefault(Unit) { afd?.close() }
+        }
     }
 
     private fun decodeRawOggToMonoPcm16(

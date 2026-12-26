@@ -9,7 +9,8 @@ Les enregistrements audio embarqués dans `app/src/main/res/raw/` sont utilisés
 | `sfx_thunder_3.ogg` | `thunder_var3.ogg` | Gregor Quendel | **CC BY 4.0** | [OpenGameArt — Thunder / Lightning Ambience](https://opengameart.org/content/thunder-lightning-ambience-field-recording) |
 | `sfx_rain_soft.ogg` | `rain_soft.ogg` | barkenov | **CC0 1.0** | [Freesound — Soft rain.WAV](https://freesound.org/people/barkenov/sounds/640655/) |
 | `sfx_rain_steady.ogg` | `rain_var1.ogg` | Ylmir | **CC0 1.0** | [OpenGameArt — Rain (loopable)](https://opengameart.org/content/rain-loopable) |
-| `sfx_wind_bed.ogg` | `wind_var1.ogg` | Luke.RUSTLTD | **CC0 1.0** | [OpenGameArt — wind1](https://opengameart.org/content/wind1) *(synthèse PureData inspirée d'Andy Farnell)* |
+| `sfx_wind_bed.ogg` | `wind.ogg` | felix.blume *(éd. Porrumentzio)* | **CC0 1.0** | [Freesound #217506 — via Blanket](https://freesound.org/people/felix.blume/sounds/217506/) |
+| `sfx_hail.ogg` | `rain_var3.ogg` | Ylmir | **CC0 1.0** | [OpenGameArt — Rain (loopable)](https://opengameart.org/content/rain-loopable) |
 | `sfx_birds.ogg` | `nature/birds.ogg` | isaiah658 | **CC0 1.0** | [OpenGameArt — Ambient Bird Sounds](https://opengameart.org/content/ambient-bird-sounds) |
 | `sfx_crickets.ogg` | `nature/insects.ogg` | Wolfgang_ | **CC0 1.0** | [OpenGameArt — Crickets Ambient Noise](https://opengameart.org/content/crickets-ambient-noise-loopable) |
 

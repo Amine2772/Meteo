@@ -363,4 +363,54 @@ class AudioSoundscapeUnitTest {
     assertEquals(10000, faded[0].toInt())
     assertTrue("Mid-crossfade should blend smoothly", faded[50].toInt() in 4500..5500)
   }
+
+  @Test
+  fun naturalAudioV495_supportsStereoWindHailLoopAndSuppressesSynthWhileLoading() {
+    val sampleRate = 32_000
+    val frames = 1024
+    val pcm = ShortArray(frames * 2)
+    val fakeLoopL = ShortArray(sampleRate * 2) { i -> (kotlin.math.sin(i * 0.015) * 7000).toInt().toShort() }
+    val fakeLoopR = ShortArray(sampleRate * 2) { i -> (kotlin.math.cos(i * 0.015) * 7000).toInt().toShort() }
+    val fakeHail = ShortArray(sampleRate * 2) { i -> (kotlin.math.sin(i * 0.04) * 9000).toInt().toShort() }
+
+    val bank = fr.meteomeru.app.util.WeatherAudioSampleBank(
+      windLoop = fakeLoopL,
+      windLoopRight = fakeLoopR,
+      hailLoop = fakeHail
+    )
+    assertTrue(bank.isLoaded)
+
+    val dsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+    dsp.sampleBank = bank
+    for (preset in listOf(
+      fr.meteomeru.app.util.WeatherAmbianceType.HAIL_SLEET_ICE,
+      fr.meteomeru.app.util.WeatherAmbianceType.WINTER_SNOW,
+      fr.meteomeru.app.util.WeatherAmbianceType.WIND_TREES,
+      fr.meteomeru.app.util.WeatherAmbianceType.DISTANT_THUNDER
+    )) {
+      val profile = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+        preset,
+        fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+      )
+      repeat(10) {
+        dsp.renderBlock(pcm, frames, profile, targetMasterGain = 0.55f)
+        for (s in pcm) {
+          assertTrue(s.toInt() in Short.MIN_VALUE..Short.MAX_VALUE)
+        }
+      }
+    }
+
+    // While OGG sample bank is loading, synthetic cricket fallback must output silence
+    val loadingDsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+    loadingDsp.isSampleBankLoading = true
+    val cricketOnly = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.QUIET_NIGHT_ASTRO,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    ).copy(bedGain = 0f, windGain = 0f, precipGain = 0f, cricketGain = 1f, birdsEnabled = false)
+    repeat(6) {
+      loadingDsp.renderBlock(pcm, frames, cricketOnly, targetMasterGain = 0.8f)
+    }
+    val maxLoadingAmp = pcm.maxOf { kotlin.math.abs(it.toInt()) }
+    assertEquals("Synthetic crickets must be suppressed while OGGs load", 0, maxLoadingAmp)
+  }
 }
