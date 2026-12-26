@@ -212,14 +212,21 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
                 val tx = px - windVx * streakDt
                 val ty = py - fallVy * streakDt
                 val tz = (pz - windVz * streakDt).coerceAtLeast(0.9f)
-                val tailNdcX = (tx * FOCAL_LENGTH / tz) / aspect
-                val tailNdcY = ty * FOCAL_LENGTH / tz
+                var tailNdcX = (tx * FOCAL_LENGTH / tz) / aspect
+                var tailNdcY = ty * FOCAL_LENGTH / tz
 
                 val dPxX = (headNdcX - tailNdcX) * safeW * 0.5f
                 val dPxY = (headNdcY - tailNdcY) * safeH * 0.5f
-                val segLenPx = sqrt(dPxX * dPxX + dPxY * dPxY).coerceAtLeast(1f)
-                val perpPxX = -dPxY / segLenPx
-                val perpPxY = dPxX / segLenPx
+                val rawLenPx = sqrt(dPxX * dPxX + dPxY * dPxY).coerceAtLeast(1f)
+                val maxStreakPx = (34f + (1f - depthNorm) * 28f) * safeDensity
+                val ux = dPxX / rawLenPx
+                val uy = dPxY / rawLenPx
+                if (rawLenPx > maxStreakPx) {
+                    tailNdcX = headNdcX - ux * maxStreakPx * invW2
+                    tailNdcY = headNdcY - uy * maxStreakPx * invH2
+                }
+                val perpPxX = -uy
+                val perpPxY = ux
 
                 // Perspective-scaled drop thickness (crisp & natural, never bulky)
                 val halfThickPx = ((0.65f + (1f - depthNorm) * 1.35f) * safeDensity).coerceIn(0.65f, 3.6f * safeDensity)
@@ -765,7 +772,8 @@ internal class WeatherGlRenderThread(
     initialState: WeatherGlSceneState,
     private val parallaxXY: FloatArray,
     initialActive: Boolean,
-    private val onGlUnavailable: () -> Unit
+    private val onGlUnavailable: () -> Unit,
+    private val onFirstFrameRendered: (() -> Unit)? = null
 ) : Thread("WeatherGlEngine") {
 
     private val pauseLock = ReentrantLock()
@@ -779,7 +787,13 @@ internal class WeatherGlRenderThread(
     private var isActive: Boolean = initialActive
 
     @Volatile
+    private var isReducedRate: Boolean = false
+
+    @Volatile
     private var isRunning: Boolean = true
+
+    @Volatile
+    private var releaseSurfaceOnExit: Boolean = false
 
     @Volatile
     private var pendingWidth: Int = initialWidth.coerceAtLeast(1)
@@ -896,13 +910,32 @@ internal class WeatherGlRenderThread(
     private var audioThunderOriginFrac = 0.5f
 
     fun updateSceneState(newState: WeatherGlSceneState) {
+        val prev = sceneState
         sceneState = newState
+        if (isActive && (
+                newState.scene != prev.scene ||
+                    newState.lightNormX != prev.lightNormX ||
+                    newState.audioThunderSignal != prev.audioThunderSignal
+                )
+        ) {
+            pauseLock.withLock {
+                pauseCondition.signalAll()
+            }
+        }
     }
 
     fun setActive(active: Boolean) {
         if (isActive == active) return
         pauseLock.withLock {
             isActive = active
+            pauseCondition.signalAll()
+        }
+    }
+
+    fun setReducedRate(reduced: Boolean) {
+        if (isReducedRate == reduced) return
+        isReducedRate = reduced
+        pauseLock.withLock {
             pauseCondition.signalAll()
         }
     }
@@ -916,12 +949,19 @@ internal class WeatherGlRenderThread(
         }
     }
 
-    fun requestStopAndJoin(timeoutMs: Long = 450L) {
+    fun requestStopAsync(releaseSurfaceOnExit: Boolean = false) {
         pauseLock.withLock {
+            if (releaseSurfaceOnExit) {
+                this.releaseSurfaceOnExit = true
+            }
             isRunning = false
             isActive = false
             pauseCondition.signalAll()
         }
+    }
+
+    fun requestStopAndJoin(timeoutMs: Long = 450L) {
+        requestStopAsync(releaseSurfaceOnExit = false)
         if (currentThread() !== this) {
             try {
                 join(timeoutMs)
@@ -952,6 +992,13 @@ internal class WeatherGlRenderThread(
 
             var elapsedSec = 14.2f
             var lastTickMs = SystemClock.uptimeMillis()
+
+            // Render Frame 0 immediately (even if paused at launch) so TextureView never sits black
+            if (isRunning) {
+                renderFrame(sceneState, surfaceW, surfaceH, elapsedSec, 0.016f)
+                EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+                onFirstFrameRendered?.let { cb -> mainHandler.post { cb() } }
+            }
 
             while (isRunning) {
                 pauseLock.withLock {
@@ -993,8 +1040,12 @@ internal class WeatherGlRenderThread(
                     }
                 }
 
-                // LTPO frame pacing: ~60 fps for rain/hail/storm/snow, ~30 fps for calm sky scenes
-                val targetFrameMs = if (state.scene.requiresHighFps) 16L else 33L
+                // LTPO frame pacing: ~20 fps scrolled behind blurred cards, ~60 fps precip, ~30 fps calm
+                val targetFrameMs = when {
+                    isReducedRate -> 50L
+                    state.scene.requiresHighFps -> 16L
+                    else -> 33L
+                }
                 val frameElapsedMs = SystemClock.uptimeMillis() - frameStartMs
                 val sleepMs = targetFrameMs - frameElapsedMs
                 if (sleepMs > 1L) {
@@ -1016,6 +1067,13 @@ internal class WeatherGlRenderThread(
         } finally {
             releaseGlResources()
             releaseEgl()
+            if (releaseSurfaceOnExit) {
+                try {
+                    surfaceTexture.release()
+                } catch (_: Throwable) {
+                    // SurfaceTexture already released by framework
+                }
+            }
         }
     }
 
@@ -1476,6 +1534,7 @@ internal class WeatherGlRenderThread(
         // Main jagged fractal leader
         val mainHalfW = 7.8f * density
         for (i in 0 until lightningPool.mainSegCount) {
+            if (quadCount >= MAX_LIGHTNING_QUADS) break
             val x0 = originX + lightningPool.mainDx[mBase + i] * spreadX
             val y0 = heightPx * lightningPool.mainY[mBase + i]
             val x1 = originX + lightningPool.mainDx[mBase + i + 1] * spreadX
@@ -1490,8 +1549,10 @@ internal class WeatherGlRenderThread(
         val branchHalfW = 4.4f * density
         val twigHalfW = 2.6f * density
         for (b in 0 until lightningPool.branchCount) {
+            if (quadCount >= MAX_LIGHTNING_QUADS) break
             val bBase = (v * lightningPool.branchCount + b) * brPts
             for (s in 0 until lightningPool.branchSegCount) {
+                if (quadCount >= MAX_LIGHTNING_QUADS) break
                 val x0 = originX + lightningPool.branchDx[bBase + s] * spreadX
                 val y0 = heightPx * lightningPool.branchY[bBase + s]
                 val x1 = originX + lightningPool.branchDx[bBase + s + 1] * spreadX
@@ -1500,6 +1561,7 @@ internal class WeatherGlRenderThread(
                 emitLightningSegment(x0, y0, x1, y1, branchHalfW * taper, alphaNorm * 0.82f, invW2, invH2)
                 quadCount++
             }
+            if (quadCount >= MAX_LIGHTNING_QUADS) break
             val midIdx = bBase + 2
             val bx0 = originX + lightningPool.branchDx[midIdx] * spreadX
             val by0 = heightPx * lightningPool.branchY[midIdx]
@@ -1509,8 +1571,10 @@ internal class WeatherGlRenderThread(
             val bx2 = bx1 + forkSign * spreadX * 0.10f
             val by2 = by1 + heightPx * 0.030f
             emitLightningSegment(bx0, by0, bx1, by1, twigHalfW, alphaNorm * 0.65f, invW2, invH2)
+            quadCount++
+            if (quadCount >= MAX_LIGHTNING_QUADS) break
             emitLightningSegment(bx1, by1, bx2, by2, twigHalfW * 0.72f, alphaNorm * 0.55f, invW2, invH2)
-            quadCount += 2
+            quadCount++
         }
 
         lightningBuf.flip()
@@ -1681,7 +1745,7 @@ internal class WeatherGlRenderThread(
 
     private fun createNoiseLutTexture(): Boolean {
         val lutSize = 256
-        val bytes = WeatherGlShaders.generateSeamlessNoiseLut(lutSize)
+        val bytes = WeatherGlShaders.sharedNoiseLutBytes
         val buf = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
         buf.put(bytes).position(0)
 
@@ -1825,8 +1889,12 @@ internal class WeatherGlRenderThread(
     }
 
     private fun recreateHalfResFbo(surfaceWidth: Int, surfaceHeight: Int): Boolean {
-        val targetW = (surfaceWidth / 2).coerceIn(64, 1280)
-        val targetH = (surfaceHeight / 2).coerceIn(64, 1600)
+        val safeW = surfaceWidth.coerceAtLeast(1)
+        val safeH = surfaceHeight.coerceAtLeast(1)
+        // ~1/3 resolution volumetric FBO (~2.25x less fillrate than half-res with identical soft clouds)
+        val scale = (360f / safeW.toFloat()).coerceIn(0.25f, 0.5f)
+        val targetW = (safeW * scale).toInt().coerceIn(128, 420)
+        val targetH = (safeH * scale).toInt().coerceIn(128, 900)
         if (fboId != 0 && fboTexId != 0 && targetW == fboWidth && targetH == fboHeight) {
             return true
         }

@@ -733,6 +733,7 @@ fun WeatherScreen(
                 sunset = effectiveBackgroundReport.daily.firstOrNull()?.sunset,
                 effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
                 isPaused = isAtmospherePaused,
+                isReducedRate = !activePageHeroVisible,
                 modifier = Modifier
                     .fillMaxSize()
                     .dynamicSkyBackdropBlur(

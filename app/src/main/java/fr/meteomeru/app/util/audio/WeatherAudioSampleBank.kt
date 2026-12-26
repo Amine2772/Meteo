@@ -45,6 +45,7 @@ internal object WeatherAudioSampleLoader {
     private const val MAX_THUNDER_SEC = 14
     private const val MAX_LOOP_SEC = 12
     private const val LOOP_CROSSFADE_MS = 60
+    private const val MAX_EMPTY_POLLS = 500
 
     fun loadFromResources(
         context: Context,
@@ -192,7 +193,7 @@ internal object WeatherAudioSampleLoader {
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
             var sourceSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
             var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
-            val maxSourceSamples = ((maxOutputSamples.toLong() * sourceSampleRate.toLong()) / targetSampleRate.toLong())
+            var maxSourceSamples = ((maxOutputSamples.toLong() * sourceSampleRate.toLong()) / targetSampleRate.toLong())
                 .toInt()
                 .coerceAtLeast(targetSampleRate)
 
@@ -202,14 +203,16 @@ internal object WeatherAudioSampleLoader {
             codec.start()
 
             val bufferInfo = MediaCodec.BufferInfo()
-            val maxInterleaved = maxSourceSamples * channels
+            var maxInterleaved = maxSourceSamples * channels
             var collected = ShortArray((sourceSampleRate * channels * 2).coerceAtMost(maxInterleaved))
             var collectedCount = 0
             var inputDone = false
             var outputDone = false
+            var emptyPolls = 0
             val timeoutUs = 10_000L
 
-            while (!outputDone && collectedCount < maxInterleaved) {
+            while (!outputDone && collectedCount < maxInterleaved && emptyPolls < MAX_EMPTY_POLLS) {
+                var madeProgress = false
                 if (!inputDone) {
                     val inIndex = codec.dequeueInputBuffer(timeoutUs)
                     if (inIndex >= 0) {
@@ -223,6 +226,7 @@ internal object WeatherAudioSampleLoader {
                                 codec.queueInputBuffer(inIndex, 0, sampleSize, extractor.sampleTime, 0)
                                 extractor.advance()
                             }
+                            madeProgress = true
                         }
                     }
                 }
@@ -237,6 +241,11 @@ internal object WeatherAudioSampleLoader {
                         if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                             channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                         }
+                        maxSourceSamples = ((maxOutputSamples.toLong() * sourceSampleRate.toLong()) / targetSampleRate.toLong())
+                            .toInt()
+                            .coerceAtLeast(targetSampleRate)
+                        maxInterleaved = maxSourceSamples * channels
+                        madeProgress = true
                     }
                     outIndex >= 0 -> {
                         val outBuf = codec.getOutputBuffer(outIndex)
@@ -253,13 +262,20 @@ internal object WeatherAudioSampleLoader {
                                 }
                                 shortBuf.get(collected, collectedCount, chunkSize)
                                 collectedCount += chunkSize
+                                madeProgress = true
                             }
                         }
                         codec.releaseOutputBuffer(outIndex, false)
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                             outputDone = true
+                            madeProgress = true
                         }
                     }
+                }
+                if (madeProgress) {
+                    emptyPolls = 0
+                } else {
+                    emptyPolls++
                 }
             }
 

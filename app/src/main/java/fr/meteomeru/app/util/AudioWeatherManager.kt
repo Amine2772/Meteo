@@ -58,6 +58,8 @@ object AudioWeatherManager {
     // Serialized single-lane lifecycle dispatcher prevents start/stop/focus races from reordering
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    // Dedicated parallel IO scope for heavy OGG sample decoding so Mute/Volume/Stop stays instant
+    private val sampleLoaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Single-threaded DSP dispatcher guarantees two AudioTrack render loops can NEVER overlap on rapid toggles
     private val dspDispatcher = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MeteoMeru-DSP").apply { isDaemon = true }
@@ -156,8 +158,7 @@ object AudioWeatherManager {
     private var activeDsp: FourLayerWeatherDsp? = null
     @Volatile
     private var cachedSampleBank: WeatherAudioSampleBank? = null
-    @Volatile
-    private var sampleBankLoadStarted = false
+    private val sampleBankLoadStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile
     private var fadeOutPending: Boolean = false
     private val audioTrackLock = Any()
@@ -1182,15 +1183,18 @@ object AudioWeatherManager {
         dsp.resetFadeOut()
         fadeOutPending = false
         activeDsp = dsp
-        if (cachedSampleBank == null && !sampleBankLoadStarted) {
-            sampleBankLoadStarted = true
-            ioScope.launch {
+        if (cachedSampleBank == null && sampleBankLoadStarted.compareAndSet(false, true)) {
+            sampleLoaderScope.launch {
                 val loaded = WeatherAudioSampleLoader.loadFromResources(
                     context = context.applicationContext ?: context,
                     targetSampleRate = SAMPLE_RATE
                 )
-                cachedSampleBank = loaded
-                activeDsp?.sampleBank = loaded
+                if (loaded.isLoaded) {
+                    cachedSampleBank = loaded
+                    activeDsp?.sampleBank = loaded
+                } else {
+                    sampleBankLoadStarted.set(false)
+                }
             }
         }
         var lastThunderCount = dsp.thunderTriggerCount

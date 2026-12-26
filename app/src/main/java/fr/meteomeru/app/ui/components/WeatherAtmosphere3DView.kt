@@ -68,6 +68,7 @@ fun FullScreenWeatherAtmosphereView(
     sunset: String? = null,
     effects3DEnabled: Boolean = true,
     isPaused: Boolean = false,
+    isReducedRate: Boolean = false,
     modifier: Modifier = Modifier,
     currentTimeFormatted: String? = null,
     visibilityMeters: Double = 10000.0,
@@ -140,12 +141,17 @@ fun FullScreenWeatherAtmosphereView(
         }
     }
 
+    var glFirstFrameRendered by remember { mutableStateOf(false) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawWithCache {
                 onDrawBehind {
                     val alpha = skyCrossfade.value
+                    if (effects3DEnabled && glFirstFrameRendered && alpha >= 0.999f) {
+                        return@onDrawBehind
+                    }
                     if (alpha < 0.999f) {
                         drawRect(brush = previousBrushState.value)
                         drawRect(brush = activeBrushState.value, alpha = alpha)
@@ -165,6 +171,7 @@ fun FullScreenWeatherAtmosphereView(
                 sunrise = sunrise,
                 sunset = sunset,
                 isPaused = isPaused,
+                isReducedRate = isReducedRate,
                 isLightTheme = !isDarkTheme,
                 modifier = Modifier.fillMaxSize(),
                 currentTimeFormatted = currentTimeFormatted,
@@ -175,7 +182,9 @@ fun FullScreenWeatherAtmosphereView(
                 cloudCoverLow = cloudCoverLow,
                 cloudCoverMid = cloudCoverMid,
                 cloudCoverHigh = cloudCoverHigh,
-                effects3DEnabled = effects3DEnabled
+                effects3DEnabled = effects3DEnabled,
+                onGlFirstFrameRendered = { glFirstFrameRendered = true },
+                onGlUnavailable = { glFirstFrameRendered = false }
             )
         }
     }
@@ -217,6 +226,7 @@ fun WeatherAtmosphere3DView(
     sunrise: String? = null,
     sunset: String? = null,
     isPaused: Boolean = false,
+    isReducedRate: Boolean = false,
     isLightTheme: Boolean = false,
     modifier: Modifier = Modifier,
     currentTimeFormatted: String? = null,
@@ -227,7 +237,9 @@ fun WeatherAtmosphere3DView(
     cloudCoverLow: Int? = null,
     cloudCoverMid: Int? = null,
     cloudCoverHigh: Int? = null,
-    effects3DEnabled: Boolean = true
+    effects3DEnabled: Boolean = true,
+    onGlFirstFrameRendered: () -> Unit = {},
+    onGlUnavailable: () -> Unit = {}
 ) {
     val scene = preResolvedScene ?: remember(
         weatherCode, isDay, precipitationMm, currentTimeFormatted, sunrise, sunset, visibilityMeters
@@ -474,7 +486,12 @@ fun WeatherAtmosphere3DView(
             sceneState = glState,
             parallaxXY = parallaxXY,
             isActive = !isPaused && isLifecycleStarted && isMotionAllowed,
-            onGlUnavailable = { glFallbackForced = true },
+            isReducedRate = isReducedRate,
+            onGlUnavailable = {
+                glFallbackForced = true
+                onGlUnavailable()
+            },
+            onFirstFrameRendered = onGlFirstFrameRendered,
             modifier = modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = sceneFadeAlpha.value }

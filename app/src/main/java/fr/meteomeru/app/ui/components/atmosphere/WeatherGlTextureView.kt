@@ -29,11 +29,14 @@ internal fun WeatherGlTextureView(
     sceneState: WeatherGlSceneState,
     parallaxXY: FloatArray,
     isActive: Boolean,
+    isReducedRate: Boolean = false,
     onGlUnavailable: () -> Unit,
+    onFirstFrameRendered: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current.density.coerceIn(0.75f, 5.0f)
     val latestOnUnavailable = rememberUpdatedState(onGlUnavailable)
+    val latestOnFirstFrame = rememberUpdatedState(onFirstFrameRendered)
 
     val controller = remember(parallaxXY, density) {
         WeatherGlTextureController(
@@ -41,13 +44,16 @@ internal fun WeatherGlTextureView(
             parallaxXY = parallaxXY,
             density = density,
             initialActive = isActive,
-            onGlUnavailable = { latestOnUnavailable.value.invoke() }
+            initialReducedRate = isReducedRate,
+            onGlUnavailable = { latestOnUnavailable.value.invoke() },
+            onFirstFrameRendered = { latestOnFirstFrame.value.invoke() }
         )
     }
 
     SideEffect {
         controller.updateState(sceneState)
         controller.setActive(isActive)
+        controller.setReducedRate(isReducedRate)
     }
 
     DisposableEffect(controller) {
@@ -71,6 +77,7 @@ internal fun WeatherGlTextureView(
             }
             controller.updateState(sceneState)
             controller.setActive(isActive)
+            controller.setReducedRate(isReducedRate)
         },
         onRelease = { view ->
             view.surfaceTextureListener = null
@@ -84,7 +91,9 @@ private class WeatherGlTextureController(
     private val parallaxXY: FloatArray,
     private val density: Float,
     initialActive: Boolean,
-    private val onGlUnavailable: () -> Unit
+    initialReducedRate: Boolean,
+    private val onGlUnavailable: () -> Unit,
+    private val onFirstFrameRendered: () -> Unit
 ) : TextureView.SurfaceTextureListener {
 
     @Volatile
@@ -92,6 +101,9 @@ private class WeatherGlTextureController(
 
     @Volatile
     private var latestActive: Boolean = initialActive
+
+    @Volatile
+    private var latestReducedRate: Boolean = initialReducedRate
 
     private var renderThread: WeatherGlRenderThread? = null
 
@@ -105,10 +117,15 @@ private class WeatherGlTextureController(
         renderThread?.setActive(active)
     }
 
+    fun setReducedRate(reduced: Boolean) {
+        latestReducedRate = reduced
+        renderThread?.setReducedRate(reduced)
+    }
+
     fun release() {
         val thread = renderThread
         renderThread = null
-        thread?.requestStopAndJoin()
+        thread?.requestStopAsync(releaseSurfaceOnExit = false)
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
@@ -121,8 +138,10 @@ private class WeatherGlTextureController(
             initialState = latestState,
             parallaxXY = parallaxXY,
             initialActive = latestActive,
-            onGlUnavailable = onGlUnavailable
+            onGlUnavailable = onGlUnavailable,
+            onFirstFrameRendered = onFirstFrameRendered
         )
+        thread.setReducedRate(latestReducedRate)
         renderThread = thread
         thread.start()
     }
@@ -132,7 +151,12 @@ private class WeatherGlTextureController(
     }
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-        release()
+        val thread = renderThread
+        renderThread = null
+        if (thread != null) {
+            thread.requestStopAsync(releaseSurfaceOnExit = true)
+            return false
+        }
         return true
     }
 

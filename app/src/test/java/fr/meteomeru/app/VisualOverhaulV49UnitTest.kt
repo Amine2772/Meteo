@@ -123,7 +123,7 @@ class VisualOverhaulV49UnitTest {
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("henyeyGreenstein"))
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("evaluateCloudDensity"))
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("sampleNoise3D"))
-        assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("const int STEPS = 14"))
+        assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("int steps = (volCover < 0.35) ? 10 : 12;"))
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("uniform sampler2D uNoiseTex"))
 
         // Pass 2C 3D perspective rain, hail & hexagonal dendritic snow
@@ -269,6 +269,74 @@ class VisualOverhaulV49UnitTest {
         assertTrue("Expected snow quads in 1..220, got $snowQuads", snowQuads in 1..220)
         while (buf.hasRemaining()) {
             assertTrue("Snow vertex values must be finite", buf.get().isFinite())
+        }
+    }
+
+    @Test
+    fun weatherGlShaders_sharedNoiseLutIsCachedAndDeterministic() {
+        val lutA = WeatherGlShaders.sharedNoiseLutBytes
+        val lutB = WeatherGlShaders.sharedNoiseLutBytes
+        assertTrue("sharedNoiseLutBytes must be cached as the same reference", lutA === lutB)
+        assertEquals(256 * 256 * 4, lutA.size)
+        val fresh = WeatherGlShaders.generateSeamlessNoiseLut(256)
+        assertArrayEquals(fresh, lutA)
+    }
+
+    @Test
+    fun weatherGlShaders_skyCloudFsUsesFastShadowDensityAndAdaptiveSteps() {
+        val fs = WeatherGlShaders.SKY_CLOUD_FS
+        assertTrue(fs.contains("evaluateCloudDensityFast("))
+        assertTrue(fs.contains("int steps = (volCover < 0.35) ? 10 : 12;"))
+        assertTrue(fs.contains("for (int i = 0; i < 12; i++)"))
+    }
+
+    @Test
+    fun glPrecip3DSim_clampsNearCameraRainStreakLengths() {
+        val sim = GlPrecip3DSim(capacity = 320)
+        // Force particle 0 right in front of the camera at extreme wind
+        sim.x[0] = 0f
+        sim.y[0] = 0f
+        sim.z[0] = 1.4f
+        sim.size[0] = 2.0f
+        sim.speed[0] = 2.0f
+        val widthPx = 1080f
+        val heightPx = 2400f
+        val density = 3.0f
+        val buf = ByteBuffer
+            .allocateDirect(320 * 4 * GlPrecip3DSim.FLOATS_PER_VERTEX * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+
+        val quads = sim.stepAndEmitRain(
+            dt = 0.016f,
+            elapsed = 1.0f,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            density = density,
+            windSpeedKmh = 110f,
+            windDirDeg = 90,
+            intensityTier = 2,
+            includeHail = false,
+            lightningBoost = 0f,
+            outVerts = buf
+        )
+        assertTrue(quads > 0)
+        // Verify every rain quad (kind == 0f) has tail-to-head pixel length <= maxStreakPx + epsilon
+        val maxAllowedPx = (34f + 28f) * density + 2f
+        val vStride = GlPrecip3DSim.FLOATS_PER_VERTEX
+        for (q in 0 until quads) {
+            val base = q * 4 * vStride
+            val kind = buf.get(base + 6)
+            if (kind == 0f) {
+                val tailX = (buf.get(base + 0) + buf.get(base + vStride + 0)) * 0.5f
+                val tailY = (buf.get(base + 1) + buf.get(base + vStride + 1)) * 0.5f
+                val headX = (buf.get(base + 2 * vStride + 0) + buf.get(base + 3 * vStride + 0)) * 0.5f
+                val headY = (buf.get(base + 2 * vStride + 1) + buf.get(base + 3 * vStride + 1)) * 0.5f
+                val dxPx = (headX - tailX) * widthPx * 0.5f
+                val dyPx = (headY - tailY) * heightPx * 0.5f
+                val lenPx = kotlin.math.sqrt(dxPx * dxPx + dyPx * dyPx)
+                assertTrue("Rain streak length $lenPx px exceeded clamp $maxAllowedPx px", lenPx <= maxAllowedPx)
+            }
         }
     }
 

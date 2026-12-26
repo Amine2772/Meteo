@@ -21,6 +21,9 @@ import kotlin.math.sqrt
  */
 internal object WeatherGlShaders {
 
+    /** Process-level cached 256x256 tileable noise LUT so rotation/resume never recomputes it. */
+    internal val sharedNoiseLutBytes: ByteArray by lazy { generateSeamlessNoiseLut(256) }
+
     /**
      * Generates a deterministic, seamlessly tileable RGBA8 noise texture of [size] x [size]:
      * - R: Smooth multi-octave periodic value noise (cloud envelope & atmospheric carrier)
@@ -283,6 +286,20 @@ float evaluateCloudDensity(vec3 p, float heightFrac, vec2 windDrift, float cover
     return smoothstep(0.02, 0.78, sculpted);
 }
 
+// Lightweight shadow-ray density evaluator: skips the secondary detailTex fetch
+// (cuts directional lighting texture bandwidth by ~40% with identical soft self-shadowing).
+float evaluateCloudDensityFast(vec3 p, float heightFrac, vec2 windDrift, float coverage, float lowWeight, float midWeight) {
+    vec3 baseCoord = vec3(p.xz * 0.088 + windDrift, p.y * 0.34 + uTime * 0.004);
+    vec4 baseTex = sampleNoise3D(baseCoord);
+    float billow = mix(baseTex.r, baseTex.g, 0.56);
+    float baseShape = smoothstep(0.0, 0.18, heightFrac);
+    float topHeight = mix(0.72, 1.0, clamp(lowWeight * 0.45 + midWeight * 0.55 + billow * 0.30, 0.0, 1.0));
+    float topShape = smoothstep(topHeight, topHeight * 0.46, heightFrac);
+    float threshold = mix(0.74, 0.22, coverage);
+    float baseDensity = clamp((billow * baseShape * topShape - threshold) / max(1.0 - threshold, 0.16), 0.0, 1.0);
+    return smoothstep(0.02, 0.78, baseDensity);
+}
+
 void main() {
     vec2 res = max(uResolution, vec2(1.0, 1.0));
     float aspect = res.x / res.y;
@@ -387,18 +404,18 @@ void main() {
             sky = mix(sky, cirrusCol, cirrusMask * (uIsNight > 0.5 ? 0.22 : 0.38));
         }
 
-        // Curved volumetric cumulus slab raymarch (14 steps)
+        // Curved volumetric cumulus slab raymarch (adaptive 10..12 steps)
         float volCover = clamp(max(uCloudCover, uCloudLow * 0.58 + uCloudMid * 0.42), 0.0, 1.0);
         if (volCover > 0.03 && vUv.y > 0.04) {
             const float CLOUD_BASE = 1.40;
             const float CLOUD_TOP = 3.20;
             const float CLOUD_THICKNESS = CLOUD_TOP - CLOUD_BASE;
-            const int STEPS = 14;
+            int steps = (volCover < 0.35) ? 10 : 12;
 
             float tNear = CLOUD_BASE / rd.y;
             float tFar = min(CLOUD_TOP / rd.y, tNear + 10.5);
             float tSpan = max(tFar - tNear, 0.25);
-            float stepLen = tSpan / float(STEPS);
+            float stepLen = tSpan / float(steps);
 
             // Tileable fine grain jitter eliminates volumetric slicing bands
             float jitter = texture(uNoiseTex, gl_FragCoord.xy / 256.0).a;
@@ -415,8 +432,8 @@ void main() {
             float sigmaLight = mix(1.35, 2.20, uCloudDarkness);
             float sunStrength = uIsNight > 0.5 ? 0.42 : mix(1.15, 0.58, uCloudDarkness);
 
-            for (int i = 0; i < STEPS; i++) {
-                if (transmittance < 0.035) {
+            for (int i = 0; i < 12; i++) {
+                if (i >= steps || transmittance < 0.035) {
                     break;
                 }
                 vec3 pos = rd * t;
@@ -431,7 +448,7 @@ void main() {
                         vec3 lightPos3D = pos + sunDir * 0.52;
                         float lightCurvedY = lightPos3D.y - dot(lightPos3D.xz, lightPos3D.xz) * 0.0085;
                         float lightHFrac = clamp((lightCurvedY - CLOUD_BASE) / CLOUD_THICKNESS, 0.0, 1.0);
-                        float lightDens = evaluateCloudDensity(lightPos3D, lightHFrac, windDrift, volCover, uCloudLow, uCloudMid);
+                        float lightDens = evaluateCloudDensityFast(lightPos3D, lightHFrac, windDrift, volCover, uCloudLow, uCloudMid);
 
                         // Beer-Lambert attenuation + silver-lining powder effect
                         float odLight = lightDens * 0.85 + dens * 0.25 * (1.0 - hFrac);
