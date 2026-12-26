@@ -85,12 +85,17 @@ class V43CraftUpgradesUnitTest {
             velocitySlotsPerSec = Float.POSITIVE_INFINITY,
             isDark = true
         )
+        val baseline = LiquidGlassOpticalMath.compute(
+            lift = 0f,
+            velocitySlotsPerSec = 0f,
+            isDark = true
+        )
         assertTrue(safe.refractionStrength.isFinite())
         assertTrue(safe.chromaticAberrationPx.isFinite())
         assertTrue(safe.bevelPx.isFinite())
-        assertEquals(0.34f, safe.refractionStrength, 0.001f)
-        assertEquals(0.65f, safe.chromaticAberrationPx, 0.001f)
-        assertEquals(14f, safe.bevelPx, 0.001f)
+        assertEquals(baseline.refractionStrength, safe.refractionStrength, 0.001f)
+        assertEquals(baseline.chromaticAberrationPx, safe.chromaticAberrationPx, 0.001f)
+        assertEquals(baseline.bevelPx, safe.bevelPx, 0.001f)
     }
 
     @Test

@@ -120,8 +120,12 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
         outVerts: FloatBuffer
     ): Int {
         outVerts.clear()
-        val safeW = widthPx.coerceAtLeast(1f)
-        val safeH = heightPx.coerceAtLeast(1f)
+        val safeDt = if (dt.isFinite()) dt.coerceIn(0f, 0.25f) else 0f
+        val safeElapsed = if (elapsed.isFinite()) elapsed else 0f
+        val safeDensity = if (density.isFinite()) density.coerceIn(0.5f, 6f) else 1f
+        val safeBoost = if (lightningBoost.isFinite()) lightningBoost.coerceIn(0f, 1f) else 0f
+        val safeW = if (widthPx.isFinite()) widthPx.coerceAtLeast(1f) else 1f
+        val safeH = if (heightPx.isFinite()) heightPx.coerceAtLeast(1f) else 1f
         val aspect = safeW / safeH
         val invW2 = 2f / safeW
         val invH2 = 2f / safeH
@@ -138,7 +142,7 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
             else -> 0.88f
         }
         val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.coerceIn(0f, 110f) else 14f
-        val gust = 1.0f + sin(elapsed * 0.52f) * 0.14f + sin(elapsed * 1.24f) * 0.06f
+        val gust = 1.0f + sin(safeElapsed * 0.52f) * 0.14f + sin(safeElapsed * 1.24f) * 0.06f
         val dirRad = windDirDeg * (ATMOSPHERE_PI / 180f)
         val eastWest = -sin(dirRad)
         val slantDir = if (abs(eastWest) < 0.22f) 0.34f else eastWest
@@ -150,9 +154,9 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
             val isHailPellet = includeHail && (i and 3 == 0)
             val fallVy = -speed[i] * (if (isHailPellet) 12.5f else 13.8f) * speedScale
 
-            var px = x[i] + windVx * dt
-            var py = y[i] + fallVy * dt
-            var pz = z[i] + windVz * dt
+            var px = x[i] + windVx * safeDt
+            var py = y[i] + fallVy * safeDt
+            var pz = z[i] + windVz * safeDt
 
             if (pz < Z_MIN) pz = Z_MAX - 0.2f
             else if (pz > Z_MAX) pz = Z_MIN + 0.2f
@@ -183,13 +187,13 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
             // Depth normalized [0 = near, 1 = far] for soft atmospheric DOF fade
             val depthNorm = ((pz - Z_MIN) / (Z_MAX - Z_MIN)).coerceIn(0f, 1f)
             val dofFade = (1f - depthNorm * 0.68f).coerceIn(0.24f, 1f)
-            val dropAlpha = (alpha[i] * dofFade + lightningBoost * 0.18f).coerceIn(0.16f, 0.94f)
+            val dropAlpha = (alpha[i] * dofFade + safeBoost * 0.18f).coerceIn(0.16f, 0.94f)
 
             if (isHailPellet) {
-                val rPx = (2.1f + (1f - depthNorm) * 3.8f) * size[i] * density
+                val rPx = (2.1f + (1f - depthNorm) * 3.8f) * size[i] * safeDensity
                 val rx = rPx * invW2
                 val ry = rPx * invH2
-                val rot = angle[i] + elapsed * spin[i] * 3.6f
+                val rot = angle[i] + safeElapsed * spin[i] * 3.6f
                 emitAxisAlignedQuad(
                     outVerts = outVerts,
                     cx = headNdcX,
@@ -218,7 +222,7 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
                 val perpPxY = dPxX / segLenPx
 
                 // Perspective-scaled drop thickness (crisp & natural, never bulky)
-                val halfThickPx = ((0.65f + (1f - depthNorm) * 1.35f) * density).coerceIn(0.65f, 3.6f * density)
+                val halfThickPx = ((0.65f + (1f - depthNorm) * 1.35f) * safeDensity).coerceIn(0.65f, 3.6f * safeDensity)
                 val offX = perpPxX * halfThickPx * invW2
                 val offY = perpPxY * halfThickPx * invH2
 
@@ -241,18 +245,18 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
         }
         for (m in 0 until MIST_BOUNCE_COUNT) {
             val idx = mistStart + m
-            val cycle = (elapsed * (0.55f + (m % 5) * 0.12f) + phase[idx]) % ATMOSPHERE_TWO_PI
+            val cycle = (safeElapsed * (0.55f + (m % 5) * 0.12f) + phase[idx]) % ATMOSPHERE_TWO_PI
             val pulse = (sin(cycle) * 0.5f + 0.5f)
-            val mx = (((m.toFloat() / MIST_BOUNCE_COUNT) * 2.1f - 1.05f) + sin(elapsed * 0.22f + phase[idx]) * 0.08f)
+            val mx = (((m.toFloat() / MIST_BOUNCE_COUNT) * 2.1f - 1.05f) + sin(safeElapsed * 0.22f + phase[idx]) * 0.08f)
             val my = -0.96f + pulse * 0.09f
-            val rPx = (16f + (m % 4) * 9f) * density
+            val rPx = (16f + (m % 4) * 9f) * safeDensity
             emitAxisAlignedQuad(
                 outVerts = outVerts,
                 cx = mx,
                 cy = my,
                 halfW = rPx * invW2,
                 halfH = rPx * 0.58f * invH2,
-                alpha = (mistBoost * (0.45f + 0.55f * pulse) + lightningBoost * 0.08f).coerceAtMost(0.36f),
+                alpha = (mistBoost * (0.45f + 0.55f * pulse) + safeBoost * 0.08f).coerceAtMost(0.36f),
                 depth = 0.5f,
                 kind = 5f,
                 rot = 0f
@@ -280,8 +284,11 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
         outVerts: FloatBuffer
     ): Int {
         outVerts.clear()
-        val safeW = widthPx.coerceAtLeast(1f)
-        val safeH = heightPx.coerceAtLeast(1f)
+        val safeDt = if (dt.isFinite()) dt.coerceIn(0f, 0.25f) else 0f
+        val safeElapsed = if (elapsed.isFinite()) elapsed else 0f
+        val safeDensity = if (density.isFinite()) density.coerceIn(0.5f, 6f) else 1f
+        val safeW = if (widthPx.isFinite()) widthPx.coerceAtLeast(1f) else 1f
+        val safeH = if (heightPx.isFinite()) heightPx.coerceAtLeast(1f) else 1f
         val aspect = safeW / safeH
         val invW2 = 2f / safeW
         val invH2 = 2f / safeH
@@ -296,13 +303,13 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
         for (i in 0 until snowCount) {
             val pzCur = z[i]
             val fallVy = -(0.62f + speed[i] * 0.85f) * speedMul
-            val turbX = sin(elapsed * (0.85f + speed[i] * 0.40f) + phase[i]) * 0.52f +
-                cos(elapsed * freq2[i] + phase2[i]) * 0.26f + windX
-            val turbZ = cos(elapsed * 0.55f + phase2[i]) * 0.20f
+            val turbX = sin(safeElapsed * (0.85f + speed[i] * 0.40f) + phase[i]) * 0.52f +
+                cos(safeElapsed * freq2[i] + phase2[i]) * 0.26f + windX
+            val turbZ = cos(safeElapsed * 0.55f + phase2[i]) * 0.20f
 
-            var px = x[i] + turbX * dt
-            var py = y[i] + fallVy * dt
-            var pz = pzCur + turbZ * dt
+            var px = x[i] + turbX * safeDt
+            var py = y[i] + fallVy * safeDt
+            var pz = pzCur + turbZ * safeDt
 
             if (pz < 1.5f) pz = 13.5f
             else if (pz > 13.5f) pz = 1.5f
@@ -338,22 +345,22 @@ internal class GlPrecip3DSim(val capacity: Int = 320) {
             if (pz > 8.6f) {
                 // Far plane: crisp pinpoint specks
                 kind = 2f
-                radiusPx = (1.1f + (1f - depthNorm) * 1.5f) * size[i] * density
+                radiusPx = (1.1f + (1f - depthNorm) * 1.5f) * size[i] * safeDensity
                 flakeAlpha = (alpha[i] * (0.40f + (1f - depthNorm) * 0.50f)).coerceIn(0.22f, 0.78f)
                 rot = 0f
             } else if (pz < 2.55f) {
                 // Near foreground: soft out-of-focus bokeh flakes
                 kind = 4f
-                radiusPx = (5.2f + (2.55f - pz) * 4.2f) * size[i] * density
+                radiusPx = (5.2f + (2.55f - pz) * 4.2f) * size[i] * safeDensity
                 flakeAlpha = (alpha[i] * 0.42f).coerceIn(0.16f, 0.48f)
                 rot = 0f
             } else {
                 // Mid plane: rotating crisp hexagonal dendritic crystal
                 kind = 3f
                 val midScale = (1f / pz) * 20.5f
-                radiusPx = (midScale * size[i] * density).coerceIn(2.6f * density, 7.6f * density)
+                radiusPx = (midScale * size[i] * safeDensity).coerceIn(2.6f * safeDensity, 7.6f * safeDensity)
                 flakeAlpha = (alpha[i] * (0.62f + (1f - depthNorm) * 0.36f)).coerceIn(0.42f, 0.96f)
-                rot = angle[i] + elapsed * spin[i] * 0.65f
+                rot = angle[i] + safeElapsed * spin[i] * 0.65f
             }
 
             emitAxisAlignedQuad(
@@ -532,8 +539,11 @@ internal class GlLensDropletSim {
         outVerts: FloatBuffer
     ): Int {
         outVerts.clear()
-        val safeW = widthPx.coerceAtLeast(1f)
-        val safeH = heightPx.coerceAtLeast(1f)
+        val safeDt = if (dt.isFinite()) dt.coerceIn(0f, 0.25f) else 0f
+        val safeElapsed = if (elapsed.isFinite()) elapsed else 0f
+        val safeDensity = if (density.isFinite()) density.coerceIn(0.5f, 6f) else 1f
+        val safeW = if (widthPx.isFinite()) widthPx.coerceAtLeast(1f) else 1f
+        val safeH = if (heightPx.isFinite()) heightPx.coerceAtLeast(1f) else 1f
         val invW2 = 2f / safeW
         val invH2 = 2f / safeH
 
@@ -566,8 +576,8 @@ internal class GlLensDropletSim {
             val sy = statY[i]
             val ndcX = sx * 2f - 1f
             val ndcY = 1f - sy * 2f
-            val shimmer = 0.86f + 0.14f * sin(elapsed * 0.65f + statPhase[i])
-            val rPx = statRadiusDp[i] * density * 1.25f // 1.25 padding for shadow rim
+            val shimmer = 0.86f + 0.14f * sin(safeElapsed * 0.65f + statPhase[i])
+            val rPx = statRadiusDp[i] * safeDensity * 1.25f // 1.25 padding for shadow rim
             emitDropQuad(
                 outVerts = outVerts,
                 cx = ndcX,
@@ -585,13 +595,13 @@ internal class GlLensDropletSim {
         for (i in 0 until TRAIL_COUNT) {
             val life = trailLife[i]
             if (life <= 0f) continue
-            val nextLife = life - dt * 0.24f
+            val nextLife = life - safeDt * 0.24f
             trailLife[i] = nextLife
             if (nextLife <= 0.01f) continue
 
             val ndcX = trailX[i] * 2f - 1f
             val ndcY = 1f - trailY[i] * 2f
-            val rPx = trailRadiusDp[i] * density * (0.68f + 0.32f * nextLife) * 1.25f
+            val rPx = trailRadiusDp[i] * safeDensity * (0.68f + 0.32f * nextLife) * 1.25f
             emitDropQuad(
                 outVerts = outVerts,
                 cx = ndcX,
@@ -609,17 +619,17 @@ internal class GlLensDropletSim {
         for (i in 0 until activeSlides) {
             val stall = slideStallTimer[i]
             if (stall > 0f) {
-                slideStallTimer[i] = stall - dt * intensitySpeed
-                slideVelY[i] *= (1f - dt * 6f).coerceIn(0f, 1f)
+                slideStallTimer[i] = stall - safeDt * intensitySpeed
+                slideVelY[i] *= (1f - safeDt * 6f).coerceIn(0f, 1f)
             } else {
                 // Gravity release modulated by droplet mass (larger drops overcome surface tension faster)
                 val massFactor = (slideRadiusDp[i] / 3.8f).coerceIn(0.65f, 1.55f)
                 val accel = (0.14f * massFactor) * intensitySpeed
                 val targetMaxV = (0.12f + 0.14f * massFactor) * intensitySpeed
-                val newVel = (slideVelY[i] + accel * dt).coerceAtMost(targetMaxV)
+                val newVel = (slideVelY[i] + accel * safeDt).coerceAtMost(targetMaxV)
                 slideVelY[i] = newVel
 
-                val dy = newVel * dt
+                val dy = newVel * safeDt
                 slideY[i] += dy
                 // Organic gentle lateral wander as drop follows invisible glass micro-tension
                 val wanderDx = sin(slideY[i] * 26f + slideWanderPhase[i]) * dy * 0.16f
@@ -638,7 +648,7 @@ internal class GlLensDropletSim {
                 }
 
                 // Random stick-slip re-pinning when surface tension briefly catches the bead
-                if (nextFloat01() < dt * 0.65f) {
+                if (nextFloat01() < safeDt * 0.65f) {
                     slideStallTimer[i] = 0.30f + nextFloat01() * 1.45f
                 }
             }
@@ -654,7 +664,7 @@ internal class GlLensDropletSim {
             if (a <= 0.02f) continue
 
             val stretch = (slideVelY[i] * 5.2f).coerceIn(0.15f, 1.0f)
-            val rPx = slideRadiusDp[i] * density * 1.25f
+            val rPx = slideRadiusDp[i] * safeDensity * 1.25f
             val ndcX = sx * 2f - 1f
             val ndcY = 1f - sy * 2f
             emitDropQuad(
@@ -672,7 +682,7 @@ internal class GlLensDropletSim {
 
         // 4. Subtle expanding impact splash rings
         for (i in 0 until activeSplashes) {
-            val age = splashAge[i] + dt * intensitySpeed
+            val age = splashAge[i] + safeDt * intensitySpeed
             val dur = splashDur[i]
             if (age > dur) {
                 respawnSplash(i, stagger = false)
@@ -683,7 +693,7 @@ internal class GlLensDropletSim {
 
             val progress = (age / dur).coerceIn(0f, 1f)
             val easeOut = 1f - (1f - progress) * (1f - progress)
-            val rPx = splashMaxRadiusDp[i] * (0.28f + 0.72f * easeOut) * density
+            val rPx = splashMaxRadiusDp[i] * (0.28f + 0.72f * easeOut) * safeDensity
             val fade = sin(progress * ATMOSPHERE_PI).coerceIn(0f, 1f) * (1f - progress * 0.45f)
             val ndcX = splashX[i] * 2f - 1f
             val ndcY = 1f - splashY[i] * 2f

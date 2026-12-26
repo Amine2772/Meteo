@@ -298,7 +298,8 @@ void main() {
     sky = mix(sky, uSkyBot, tBot);
 
     // Subtle Rayleigh/Mie horizon aerial scattering glow
-    float horizonBand = exp(-pow(screenY - 0.90, 2.0) * 22.0);
+    float dHorizon = screenY - 0.90;
+    float horizonBand = exp(-(dHorizon * dHorizon) * 22.0);
     vec3 horizonScatter = uIsGoldenHour > 0.5
         ? vec3(1.0, 0.60, 0.28)
         : (uIsNight > 0.5 ? vec3(0.10, 0.21, 0.38) : mix(uSkyBot, vec3(0.88, 0.96, 1.0), 0.42));
@@ -328,7 +329,8 @@ void main() {
         float mwStrength = band * (0.24 + 0.76 * cloudSig) * (1.0 - darkLane * 0.74) * uMilkyWay;
         sky += mwCol * mwStrength * (uIsLightTheme > 0.5 ? 0.10 : 0.28);
 
-        float airglow = exp(-pow(screenY - 0.88, 2.0) * 18.0);
+        float dAirglow = screenY - 0.88;
+        float airglow = exp(-(dAirglow * dAirglow) * 18.0);
         sky += vec3(0.07, 0.16, 0.29) * airglow * (1.0 - uIsLightTheme) * 0.44;
     }
 
@@ -341,7 +343,8 @@ void main() {
         float glowScale = uSunIntensity * (uIsNight > 0.5 ? 0.32 : (uIsLightTheme > 0.5 ? 0.46 : 0.68));
         sky += uSunColor * (innerGlow * 0.36 + wideMie * 0.16) * glowScale;
         if (uIsGoldenHour > 0.01) {
-            float warmHorizon = exp(-pow(screenY - 0.78, 2.0) * 6.5);
+            float dWarm = screenY - 0.78;
+            float warmHorizon = exp(-(dWarm * dWarm) * 6.5);
             sky += vec3(1.0, 0.50, 0.20) * warmHorizon * uIsGoldenHour * (uIsLightTheme > 0.5 ? 0.20 : 0.32);
         }
     }
@@ -548,7 +551,7 @@ void main() {
         float discMask = 1.0 - smoothstep(0.86, 1.04, limb);
         // Physical solar limb darkening (bright white core -> warm golden photosphere edge)
         float mu = sqrt(max(1.0 - min(limb * limb, 1.0), 0.0));
-        vec3 photosphere = mix(uSunColor, vec3(1.0, 0.996, 0.975), pow(mu, 0.45));
+        vec3 photosphere = mix(uSunColor, vec3(1.0, 0.996, 0.975), pow(max(mu, 0.0001), 0.45));
 
         // Smooth radial atmospheric corona (soft multi-scale Gaussian/exponential falloff)
         float tightCorona = exp(-dist * 24.0) * 0.58;
@@ -597,7 +600,7 @@ void main() {
 
             // Subtle cool earthshine on the dark lunar hemisphere so the Moon feels solid & 3D
             vec3 darkSide = mix(col, vec3(0.14, 0.20, 0.30), 0.28);
-            float limbGlow = pow(1.0 - z, 2.2) * litFactor * 0.18;
+            float limbGlow = pow(max(1.0 - z, 0.0001), 2.2) * litFactor * 0.18;
             vec3 moonSurface = mix(darkSide, albedo * (0.94 + 0.12 * z) + vec3(limbGlow), litFactor);
 
             col = mix(col, moonSurface, discEdge * uMoonVisibility);
@@ -658,7 +661,7 @@ void main() {
         float across = abs(p.y);
         float width = mix(0.22, 0.72, along);
         float core = exp(-across * across / max(width * width * 0.18, 0.002));
-        float tail = pow(along, 1.8) * (1.0 - smoothstep(0.92, 1.0, along));
+        float tail = pow(max(along, 0.0001), 1.8) * (1.0 - smoothstep(0.92, 1.0, along));
         float head = exp(-dot(vec2((along - 0.94) * 9.0, p.y * 2.4), vec2((along - 0.94) * 9.0, p.y * 2.4)));
         float alpha = clamp((core * tail * 0.85 + head * 0.95) * vColor.a, 0.0, 1.0);
         if (alpha < 0.005) discard;
@@ -774,10 +777,11 @@ void main() {
         float across = abs(vUv.x * 2.0 - 1.0);
         float along = clamp(vUv.y, 0.0, 1.0);
         // Tapered water streak: soft narrow tail, crisp fuller leading head
-        float widthProfile = mix(0.42, 0.96, pow(along, 0.7));
+        float widthProfile = mix(0.42, 0.96, pow(max(along, 0.0001), 0.7));
         float radial = 1.0 - smoothstep(widthProfile * 0.35, widthProfile, across);
         float tailFade = smoothstep(0.0, 0.52, along) * (1.0 - smoothstep(0.92, 1.0, along));
-        float headCore = exp(-pow((along - 0.88) * 7.5, 2.0)) * exp(-across * across * 3.8);
+        float headDy = (along - 0.88) * 7.5;
+        float headCore = exp(-(headDy * headDy)) * exp(-across * across * 3.8);
 
         float alpha = clamp((radial * tailFade * 0.78 + headCore * 0.65) * vAlpha, 0.0, 0.96);
         if (alpha < 0.006) discard;
@@ -889,7 +893,7 @@ void main() {
     // Three-tier electrical discharge profile: razor white core + cyan sheath + violet aura
     float core = exp(-d * d * 28.0);
     float sheath = exp(-d * d * 6.5);
-    float aura = pow(max(1.0 - d, 0.0), 2.2) * 0.52;
+    float aura = pow(max(1.0 - d, 0.0001), 2.2) * 0.52;
 
     vec3 col = vec3(0.46, 0.56, 1.0) * aura
         + vec3(0.72, 0.89, 1.0) * sheath * 0.72
@@ -950,12 +954,13 @@ void main() {
     // Type 2: Delicate expanding water splash ring
     if (vType > 1.5) {
         float r = length(p);
-        float ring = exp(-pow((r - 0.82) * 12.0, 2.0));
+        float dRing = (r - 0.82) * 12.0;
+        float ring = exp(-(dRing * dRing));
         if (ring < 0.015) discard;
         vec2 nDir = r > 0.001 ? (p / r) : vec2(0.0, 1.0);
         vec2 refrUv = clamp(vScreenUv - nDir * 0.012 * ring, vec2(0.002), vec2(0.998));
         vec3 refr = texture(uSceneTex, refrUv).rgb;
-        float spec = pow(max(dot(nDir, normalize(vec2(-0.55, 0.83))), 0.0), 4.0) * 0.55;
+        float spec = pow(max(dot(nDir, normalize(vec2(-0.55, 0.83))), 0.0001), 4.0) * 0.55;
         vec3 col = mix(refr * 1.12, vec3(0.92, 0.97, 1.0), 0.34 + spec);
         float alpha = clamp(ring * vAlpha, 0.0, 0.72);
         fragColor = vec4(col, alpha);
@@ -996,20 +1001,20 @@ void main() {
     vec3 normal = normalize(vec3(shapeP.x, shapeP.y, z * 0.85 + 0.15));
 
     // Refract live Pass 1 scene texture through the convex water lens
-    float thickness = pow(z, 0.65);
+    float thickness = pow(max(z, 0.0001), 0.65);
     float refractStrength = vType > 0.5 ? 0.044 : 0.032;
     vec2 refrUv = clamp(vScreenUv - normal.xy * refractStrength * (0.55 + thickness * 0.65), vec2(0.002), vec2(0.998));
     vec3 refracted = texture(uSceneTex, refrUv).rgb;
 
     // Subtle optical magnification & internal lower caustic bounce
-    float caustic = pow(max(dot(normal, normalize(vec3(0.24, -0.78, 0.58))), 0.0), 3.0) * (1.0 - z * 0.4);
-    float rimFresnel = pow(1.0 - z, 2.4);
+    float caustic = pow(max(dot(normal, normalize(vec3(0.24, -0.78, 0.58))), 0.0001), 3.0) * (1.0 - z * 0.4);
+    float rimFresnel = pow(max(1.0 - z, 0.0001), 2.4);
 
     // Crisp top-left specular crescent highlight (OpenGL +Y is UP)
     vec3 lightDir = normalize(vec3(-0.48, 0.72, 0.50));
     vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
-    float specCrescent = pow(max(dot(normal, halfVec), 0.0), 42.0);
-    float secondaryPin = pow(max(dot(normal, normalize(vec3(-0.36, 0.58, 0.73))), 0.0), 96.0);
+    float specCrescent = pow(max(dot(normal, halfVec), 0.0001), 42.0);
+    float secondaryPin = pow(max(dot(normal, normalize(vec3(-0.36, 0.58, 0.73))), 0.0001), 96.0);
 
     // Subtle lower internal rim darkening for crisp 3D meniscus definition
     float bottomRimDark = smoothstep(0.25, 0.92, -shapeP.y) * rimFresnel * 0.36;

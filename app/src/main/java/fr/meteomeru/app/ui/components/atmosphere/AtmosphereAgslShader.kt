@@ -104,7 +104,8 @@ half4 main(float2 fragCoord) {
     float3 sky = mix(uSkyTop.rgb, uSkyMid.rgb, hTop);
     sky = mix(sky, uSkyBot.rgb, hBot);
 
-    float horizonBand = exp(-pow(uv.y - 0.90, 2.0) * 26.0);
+    float dHorizon = uv.y - 0.90;
+    float horizonBand = exp(-(dHorizon * dHorizon) * 26.0);
     float3 horizonScatter = uIsGoldenHour > 0.5
         ? float3(1.0, 0.62, 0.30)
         : (uIsNight > 0.5 ? float3(0.14, 0.26, 0.44) : mix(uSkyBot.rgb, float3(0.90, 0.96, 1.0), 0.45));
@@ -132,7 +133,8 @@ half4 main(float2 fragCoord) {
         float mwStrength = band * (0.24 + 0.76 * cloudSignal) * (1.0 - darkLane * 0.72) * uMilkyWay;
         sky += mwColor * mwStrength * (uIsLightTheme > 0.5 ? 0.11 : 0.26);
 
-        float airglow = exp(-pow(uv.y - 0.88, 2.0) * 20.0);
+        float dAirglow = uv.y - 0.88;
+        float airglow = exp(-(dAirglow * dAirglow) * 20.0);
         sky += float3(0.08, 0.17, 0.30) * airglow * (1.0 - uIsLightTheme) * 0.48;
     }
 
@@ -151,7 +153,8 @@ half4 main(float2 fragCoord) {
         sky = mix(sky, float3(1.0, 0.995, 0.97), discStrength);
 
         if (uIsGoldenHour > 0.01) {
-            float horizonWarm = exp(-pow(uv.y - 0.80, 2.0) * 7.2);
+            float dWarm = uv.y - 0.80;
+            float horizonWarm = exp(-(dWarm * dWarm) * 7.2);
             sky += float3(1.0, 0.52, 0.22) * horizonWarm * uIsGoldenHour * (uIsLightTheme > 0.5 ? 0.22 : 0.34);
         }
     }
@@ -212,7 +215,7 @@ half4 main(float2 fragCoord) {
                 if (uFlashIntensity > 0.002) {
                     float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
                     float fDist = length(pAspect - flashAspect);
-                    float ridgeGlow = pow(max(midRidge, 0.0), 1.7) * rimEdge + midDensity * 0.45;
+                    float ridgeGlow = pow(max(midRidge, 0.0001), 1.7) * rimEdge + midDensity * 0.45;
                     float cloudGlow = exp(-fDist * fDist * 4.2) * uFlashIntensity * (0.40 + ridgeGlow * 1.45);
                     midCol += float3(0.76, 0.86, 1.0) * cloudGlow * 1.35;
                     sky += float3(0.66, 0.78, 1.0) * exp(-fDist * 2.0) * uFlashIntensity * 0.26;
@@ -249,7 +252,7 @@ half4 main(float2 fragCoord) {
                 if (uFlashIntensity > 0.002) {
                     float2 flashAspect = float2((uFlashPos.x - 0.5) * aspect, uFlashPos.y);
                     float fDist = length(pAspect - flashAspect);
-                    float lowRim = smoothstep(0.05, 0.40, lowDensity) * pow(max(lowRidge, 0.0), 1.6);
+                    float lowRim = smoothstep(0.05, 0.40, lowDensity) * pow(max(lowRidge, 0.0001), 1.6);
                     lowCol += float3(0.78, 0.86, 1.0) * exp(-fDist * fDist * 3.6) * uFlashIntensity * (lowDensity * 0.70 + lowRim * 1.35);
                 }
 

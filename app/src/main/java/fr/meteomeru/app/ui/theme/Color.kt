@@ -43,6 +43,7 @@ fun Color.readableOnSurface(isDark: Boolean): Color {
     return when (this.value) {
         Color(0xFFF59E0B).value,
         Color(0xFFFBBF24).value,
+        Color(0xFFFACC15).value,
         Color(0xFFEAB308).value -> WeatherAmberLightMode
         Color(0xFF10B981).value,
         Color(0xFF22C55E).value -> Color(0xFF047857)
@@ -55,6 +56,7 @@ fun Color.readableOnSurface(isDark: Boolean): Color {
         Color(0xFF0284C7).value -> WeatherCyanLightMode
         Color(0xFF2DD4BF).value -> Color(0xFF0F766E)
         Color(0xFF60A5FA).value -> Color(0xFF1D4ED8)
+        Color(0xFFC084FC).value -> Color(0xFF7E22CE)
         Color(0xFFA78BFA).value,
         Color(0xFF8B5CF6).value -> Color(0xFF6D28D9)
         Color(0xFFEC4899).value -> Color(0xFFBE185D)
