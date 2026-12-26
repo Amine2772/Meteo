@@ -98,7 +98,8 @@ enum class CurveMode(val label: String) {
 }
 
 private val GRID_FRACTIONS = floatArrayOf(0.0f, 0.5f, 1.0f)
-private val HUMIDITY_COLOR = Color(0xFF2DD4BF)
+private val HUMIDITY_COLOR = Color(0xFFC084FC)
+private val HUMIDITY_COLOR_LIGHT = Color(0xFF7E22CE)
 private val RAIN_BAR_COLOR = Color(0xFF60A5FA)
 private val HUMIDITY_FILL_COLORS = listOf(
     HUMIDITY_COLOR.copy(alpha = 0.25f),
@@ -181,6 +182,7 @@ fun WeatherCurvesCard(
     val humidityPath = remember { Path() }
     val humidityFillPath = remember { Path() }
     val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
+    val humidityDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f) }
 
     // Zero-Path-rebuild left-to-right sweep reveal when switching curve modes
     val curveRevealProgress = remember { Animatable(1f) }
@@ -280,10 +282,13 @@ fun WeatherCurvesCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             // REPERES VISUELS / LEGENDE INTERACTIVE (Toucher un repère isole ou rétablit la vue combinée)
-            val humidityLabelColor = if (ext.isDark) HUMIDITY_COLOR else Color(0xFF0F766E)
+            val humidityLabelColor = if (ext.isDark) HUMIDITY_COLOR else HUMIDITY_COLOR_LIGHT
             val rainLabelColor = if (ext.isDark) RAIN_BAR_COLOR else Color(0xFF1D4ED8)
+            val thermalLegendBrush = remember {
+                Brush.horizontalGradient(WeatherCurvesMath.THERMAL_LEGEND_COLORS)
+            }
             val legendChips: @Composable () -> Unit = {
-                // Repère Température
+                // Repère Température (Dégradé thermique 7 nuances)
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
@@ -296,10 +301,10 @@ fun WeatherCurvesCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(12.dp)
+                            .width(14.dp)
                             .height(3.5.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(ext.accentAmber)
+                            .background(thermalLegendBrush)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     AutoResizedText(
@@ -315,7 +320,7 @@ fun WeatherCurvesCard(
                     )
                 }
 
-                // Repère Humidité (Turquoise distinct)
+                // Repère Humidité (Violet / Lavande pointillé en vue combinée)
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
@@ -326,13 +331,25 @@ fun WeatherCurvesCard(
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(12.dp)
-                            .height(3.5.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(humidityLabelColor)
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(5.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .background(humidityLabelColor)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(5.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .background(humidityLabelColor)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(5.dp))
                     AutoResizedText(
                         text = tr("Humidité (%)", "Humidity (%)"),
@@ -424,7 +441,7 @@ fun WeatherCurvesCard(
                 activeColorForIndex = { idx ->
                     when (modes.getOrNull(idx)) {
                         CurveMode.TEMPERATURE -> WeatherAmber
-                        CurveMode.HUMIDITY -> HUMIDITY_COLOR
+                        CurveMode.HUMIDITY -> humidityLabelColor
                         CurveMode.PRECIPITATION -> RAIN_BAR_COLOR
                         else -> Color(0xFF818CF8)
                     }
@@ -435,7 +452,7 @@ fun WeatherCurvesCard(
             ) { _, mode, isHighlighted ->
                 val activeAccent = when (mode) {
                     CurveMode.TEMPERATURE -> WeatherAmber
-                    CurveMode.HUMIDITY -> HUMIDITY_COLOR
+                    CurveMode.HUMIDITY -> humidityLabelColor
                     CurveMode.PRECIPITATION -> RAIN_BAR_COLOR
                     CurveMode.COMBINED -> Color(0xFF818CF8)
                 }
@@ -556,6 +573,7 @@ fun WeatherCurvesCard(
                     }
 
                     // Detailed metrics strip: Temp • Humidity • Rain (% + mm) • Wind
+                    val activeTempColor = WeatherCurvesMath.thermalColorForTempC(item.temperature).readableOnSurface(ext.isDark)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -565,7 +583,7 @@ fun WeatherCurvesCard(
                             Icon(
                                 imageVector = Icons.Rounded.DeviceThermostat,
                                 contentDescription = null,
-                                tint = ext.accentAmber,
+                                tint = activeTempColor,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(2.dp))
@@ -574,17 +592,16 @@ fun WeatherCurvesCard(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp,
-                                    color = ext.accentAmber
+                                    color = activeTempColor
                                 )
                             )
                         }
 
-                        val humidityColor = HUMIDITY_COLOR.readableOnSurface(ext.isDark)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.Opacity,
                                 contentDescription = null,
-                                tint = humidityColor,
+                                tint = humidityLabelColor,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(2.dp))
@@ -593,7 +610,7 @@ fun WeatherCurvesCard(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
-                                    color = humidityColor
+                                    color = humidityLabelColor
                                 )
                             )
                         }
@@ -652,7 +669,6 @@ fun WeatherCurvesCard(
             // Main Interactive Bezier Curves Box:
             // Layer 1 (Static cached curves & histogram) is completely decoupled from Layer 2 (Tactile scrubbing cursor overlay)
             // so dragging the finger across the 24h chart never invalidates or redraws the Bezier curves!
-            val tempCurveColor = ext.accentAmber
             val minTempFmt = WeatherFormatters.formatTemperature(minTemp, units.temperature)
             val maxTempFmt = WeatherFormatters.formatTemperature(maxTemp, units.temperature)
             val chartSummaryDesc = tr(
@@ -779,36 +795,37 @@ fun WeatherCurvesCard(
                                 startY = padTop,
                                 endY = baselineY
                             )
-                            val midTempColor = WeatherCurvesMath.thermalColorForTempC(axisCenterTemp)
-                            val maxTempColor = WeatherCurvesMath.thermalColorForTempC(axisMaxTemp)
-                            val minTempColor = WeatherCurvesMath.thermalColorForTempC(axisMinTemp)
+                            val tempStrokeStops = WeatherCurvesMath.buildThermalGradientStops(axis, steps = 8)
+                            val tempFillStops = Array(tempStrokeStops.size) { i ->
+                                val (frac, color) = tempStrokeStops[i]
+                                frac to color.copy(alpha = 0.42f * (1f - frac) + 0.02f * frac)
+                            }
+                            val tempSubtleFillStops = Array(tempStrokeStops.size) { i ->
+                                val (frac, color) = tempStrokeStops[i]
+                                frac to color.copy(alpha = 0.22f * (1f - frac) + 0.01f * frac)
+                            }
                             val tempBrush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to maxTempColor.copy(alpha = 0.42f),
-                                    0.38f to midTempColor.copy(alpha = 0.28f),
-                                    0.72f to minTempColor.copy(alpha = 0.14f),
-                                    1.0f to minTempColor.copy(alpha = 0.02f)
-                                ),
+                                colorStops = tempFillStops,
                                 startY = padTop,
                                 endY = baselineY
                             )
                             val tempBrushSubtle = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to maxTempColor.copy(alpha = 0.22f),
-                                    0.5f to midTempColor.copy(alpha = 0.10f),
-                                    1.0f to minTempColor.copy(alpha = 0.01f)
-                                ),
+                                colorStops = tempSubtleFillStops,
                                 startY = padTop,
                                 endY = baselineY
                             )
                             val tempStrokeBrush = Brush.verticalGradient(
-                                colors = listOf(maxTempColor, midTempColor, minTempColor),
+                                colorStops = tempStrokeStops,
                                 startY = padTop,
                                 endY = baselineY
                             )
 
                             val humidityStrokePrimary = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
-                            val humidityStrokeCombined = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round)
+                            val humidityStrokeCombined = Stroke(
+                                width = 2.0.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                pathEffect = humidityDashEffect
+                            )
                             val precipStroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                             val tempStrokePrimary = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
                             val tempStrokeCombined = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
@@ -869,14 +886,14 @@ fun WeatherCurvesCard(
                                         }
                                     }
 
-                                    // 3. Humidité Curve (Turquoise distinct)
+                                    // 3. Humidité Curve (Violet/Lavande pointillé en vue combinée, plein en vue dédiée)
                                     if (mode == CurveMode.HUMIDITY || mode == CurveMode.COMBINED) {
                                         if (mode == CurveMode.HUMIDITY) {
                                             drawPath(path = humidityFillPath, brush = humidityBrush)
                                         }
                                         drawPath(
                                             path = humidityPath,
-                                            color = HUMIDITY_COLOR,
+                                            color = humidityLabelColor,
                                             style = if (mode == CurveMode.HUMIDITY) humidityStrokePrimary else humidityStrokeCombined
                                         )
                                     }
@@ -887,7 +904,7 @@ fun WeatherCurvesCard(
                                         drawPath(path = precipPath, color = RAIN_BAR_COLOR, style = precipStroke)
                                     }
 
-                                    // 5. Temperature Curve with True Thermal Gradient (Blue -> Cyan -> Amber -> Red)
+                                    // 5. Temperature Curve with 7-stop Thermal Gradient (Deep Blue -> Sky -> Green -> Gold -> Orange -> Red)
                                     if (mode == CurveMode.TEMPERATURE || mode == CurveMode.COMBINED) {
                                         drawPath(
                                             path = tempFillPath,
@@ -946,8 +963,7 @@ fun WeatherCurvesCard(
                             val haloDotR = 8.5.dp.toPx()
                             val outerDotR = 5.dp.toPx()
                             val innerDotR = 3.5.dp.toPx()
-                            val tempHaloColor = tempCurveColor.copy(alpha = 0.25f)
-                            val humidityHaloColor = HUMIDITY_COLOR.copy(alpha = 0.25f)
+                            val humidityHaloColor = humidityLabelColor.copy(alpha = 0.25f)
                             val rainHaloColor = RAIN_BAR_COLOR.copy(alpha = 0.25f)
 
                             onDrawBehind {
@@ -966,15 +982,17 @@ fun WeatherCurvesCard(
 
                                     if (selectedMode == CurveMode.TEMPERATURE || selectedMode == CurveMode.COMBINED) {
                                         val ptY = WeatherCurvesMath.interpolateTempY(data24h, smoothIdx, axis, padTop, innerH)
-                                        drawCircle(color = tempHaloColor, radius = haloDotR, center = Offset(exactX, ptY))
+                                        val dotTempColor = WeatherCurvesMath.thermalColorForTempC(data24h[activeIdx].temperature)
+                                            .readableOnSurface(ext.isDark)
+                                        drawCircle(color = dotTempColor.copy(alpha = 0.25f), radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))
-                                        drawCircle(color = tempCurveColor, radius = innerDotR, center = Offset(exactX, ptY))
+                                        drawCircle(color = dotTempColor, radius = innerDotR, center = Offset(exactX, ptY))
                                     }
                                     if (selectedMode == CurveMode.HUMIDITY || selectedMode == CurveMode.COMBINED) {
                                         val ptY = WeatherCurvesMath.interpolateHumidityY(data24h, smoothIdx, padTop, innerH)
                                         drawCircle(color = humidityHaloColor, radius = haloDotR, center = Offset(exactX, ptY))
                                         drawCircle(color = dotHaloBg, radius = outerDotR, center = Offset(exactX, ptY))
-                                        drawCircle(color = HUMIDITY_COLOR, radius = innerDotR, center = Offset(exactX, ptY))
+                                        drawCircle(color = humidityLabelColor, radius = innerDotR, center = Offset(exactX, ptY))
                                     }
                                     if (selectedMode == CurveMode.PRECIPITATION) {
                                         val ptY = WeatherCurvesMath.interpolatePrecipY(data24h, smoothIdx, padTop, innerH)
@@ -1027,7 +1045,7 @@ fun WeatherCurvesCard(
                         Text(
                             text = tempMagnetStr,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
-                            color = ext.accentAmber,
+                            color = WeatherCurvesMath.thermalColorForTempC(magnetItem.temperature).readableOnSurface(ext.isDark),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -1158,7 +1176,7 @@ fun WeatherCurvesCard(
                 MetricHighlight(
                     label = tr("Humidité", "Humidity"),
                     value = "$minHumidity% - $maxHumidity%",
-                    accent = HUMIDITY_COLOR.readableOnSurface(ext.isDark)
+                    accent = humidityLabelColor
                 )
                 Box(modifier = Modifier.width(1.dp).height(24.dp).background(ext.divider))
                 MetricHighlight(
