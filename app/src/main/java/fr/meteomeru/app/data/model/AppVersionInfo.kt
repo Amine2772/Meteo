@@ -28,6 +28,29 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "5.0.0",
+                buildNumber = 65,
+                releaseDate = "28 Décembre 2026",
+                releaseDateEn = "December 28, 2026",
+                title = "Ciel 3D Fluide, Multi-Modèles, Radar Vent & Studio Liquid Glass v5.0.0",
+                titleEn = "Silky 3D Sky, Multi-Model Curves, Wind Radar & Liquid Glass Studio v5.0.0",
+                isMajor = true,
+                changes = listOf(
+                    "🌌 [CIEL 3D FLUIDE, SEAMLESS & AURORES] Nuages volumétriques soyeux sans grain (suppression bruit blanc, jitter IGN, filtre bilinéaire 4-taps FBO), FBO 340×760 (-50 % pixels), raymarch adaptatif 7–8 pas, VSync lock-free anti-stutter, animation 100 % seamless sans coupure de reset, essuyage interactif des gouttes sur la vitre et aurore boréale 3D automatique selon l'indice Kp NOAA (+ aperçu dédié).",
+                    "📊 [MULTI-MODÈLES & ENVELOPPE] Score de confiance temps réel, enveloppe min–max 24 h et courbes spaghetti (AROME, Multi-Sources, ECMWF) intégrés directement dans la carte Courbes et le sélecteur de modèles avec comparaison automatique légère en arrière-plan.",
+                    "📅 [FICHE DÉTAILLÉE JOUR J] Modale Liquid Glass au tap sur une prévision 7 jours : courbe horaire interactive (ou 3 créneaux Matin/Après-midi/Soir), tuiles Pluie/Vent/UV, cycle solaire avec durée du jour, écart aux normales de saison 1991–2020 et bouton Time-Travel 3D direct.",
+                    "🌬️ [RADAR VENT & ZOOM FLUIDE] Lignes de flux de vent animées sans surcoût API (toggle Vent ≥ 44 dp), double-tap zoom / recentrage fluide et synchronisation visuelle entre le bandeau d'arrivée de pluie et le curseur temporel.",
+                    "🖼️ [STUDIO DE PARTAGE LIQUID GLASS] 3 formats d'export PNG (Story 9:16, Carte compacte, Nuit & Astro) avec aperçu en direct, rendu verre dépoli fidèle à la météo du moment et parité complète FR/EN & Simple/Expert."
+                ),
+                changesEn = listOf(
+                    "🌌 [SILKY 3D SKY, SEAMLESS & AURORA] Smooth grain-free volumetric clouds (white-noise removal, IGN jitter, 4-tap FBO bilinear filter), 340×760 FBO (-50% pixels), adaptive 7–8 step raymarch, lock-free VSync pacing to eliminate stutter, 100% seamless continuous drift with zero reset cuts, interactive glass droplet wiping, and automatic 3D Aurora Borealis driven by NOAA Kp (+ live preview preset).",
+                    "📊 [MULTI-MODEL & ENVELOPE] Real-time confidence headline, 24h min–max envelope, and spaghetti curves (AROME, Best Match, ECMWF) inside the Curves card and Model Selector with lightweight automatic background comparison.",
+                    "📅 [DAY DETAIL MODAL] Liquid Glass modal from 7-day forecast rows featuring an interactive hourly curve (or Morning/Afternoon/Evening fallback), Rain/Wind/UV cards, sunrise/sunset arc with daylight duration, 1991–2020 seasonal deviation, and direct 3D Time-Travel preview.",
+                    "🌬️ [WIND RADAR & SMOOTH ZOOM] Animated zero-API wind flow streamlines (≥ 44 dp Wind toggle), smooth double-tap zoom and spring recentering, plus live visual sync between the rain arrival badge and timeline slider.",
+                    "🖼️ [LIQUID GLASS SHARE STUDIO] 3 PNG export templates (9:16 Story, Compact Card, Night & Astro) with live preview, weather-matched frosted glass styling, and full FR/EN & Simple/Expert parity."
+                )
+            ),
+            VersionRelease(
                 version = "4.9.8",
                 buildNumber = 64,
                 releaseDate = "27 Décembre 2026",
