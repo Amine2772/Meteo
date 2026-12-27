@@ -9,13 +9,14 @@ import kotlin.math.sqrt
  * Architecture:
  * - Pre-baked tileable 256x256 RGBA8 noise LUT (`generateSeamlessNoiseLut`) eliminates all
  *   per-pixel ALU hashes and Adreno/Mali precision seam artifacts.
- * - Pass 1 (Half-res FBO): Physical sky dome, organic Milky Way dust band, curved-slab 14-step
- *   3D volumetric raymarched clouds (Worley-Perlin cumulus, Beer-Lambert transmittance,
- *   Henyey-Greenstein forward silver-lining, powder effect, 3D intra-cloud lightning), and
- *   volumetric valley mist.
- * - Pass 2 (Full-res): Smooth composite with anti-banding dither, crisp full-res Sun photosphere
- *   & Moon with maria + exact spherical phase terminator, pinpoint twinkling stars & shooting stars,
- *   3D perspective rain/hail/snowfall particles, and fractal 3D lightning ribbons.
+ * - Pass 1 (340/760 aspect-exact FBO): Physical sky dome, organic Milky Way dust band,
+ *   3D undulating Aurora Borealis curtains, curved-slab 7..8-step silky volumetric raymarched
+ *   clouds (Perlin-Worley R/G/B only, IGN jitter, Beer-Lambert transmittance, Henyey-Greenstein
+ *   forward silver-lining, powder effect, 3D intra-cloud lightning), and volumetric valley mist.
+ * - Pass 2 (Full-res): Smooth 4-tap tent-filtered composite (or 13-tap modal blur) with
+ *   anti-banding dither, crisp full-res Sun photosphere & Moon with maria + exact spherical phase
+ *   terminator, pinpoint twinkling stars & shooting stars, 3D perspective rain/hail/snowfall
+ *   particles, and fractal 3D lightning ribbons.
  * - Pass 3 (Full-res, precipitation scenes only): Camera-glass refractive convex water droplets,
  *   sliding trails, and delicate splash rings refracting the live Pass 1 scene FBO.
  */
@@ -209,9 +210,10 @@ out vec4 fragColor;
 
 uniform sampler2D uNoiseTex;
 uniform vec2 uResolution;
-uniform float uTime;
-uniform float uWindSpeed;
-uniform float uWindDir;
+uniform vec2 uCloudDrift;
+uniform vec2 uCirrusDrift;
+uniform vec2 uFogDrift;
+uniform float uCloudMorphZ;
 uniform float uCloudCover;
 uniform float uCloudLow;
 uniform float uCloudMid;
@@ -223,6 +225,8 @@ uniform float uIsGoldenHour;
 uniform float uIsNight;
 uniform float uIsLightTheme;
 uniform float uMilkyWay;
+uniform float uAuroraIntensity;
+uniform float uAuroraPhase;
 uniform vec2 uLightPos;
 uniform vec2 uFlashPos;
 uniform float uFlashIntensity;
@@ -235,13 +239,13 @@ uniform vec3 uCloudShadow;
 uniform vec3 uSunColor;
 
 // Smooth 3D volumetric noise via trilinear Z-slicing of the 256x256 tileable LUT
-// Zero ALU hashes, zero Adreno/Mali seam artifacts.
+// Fractional slice offsets preserve full UV precision forever with zero seam artifacts.
 vec4 sampleNoise3D(vec3 p) {
     float zFloor = floor(p.z);
     float zFrac = p.z - zFloor;
     float sFrac = zFrac * zFrac * (3.0 - 2.0 * zFrac);
-    vec2 off0 = vec2(zFloor * 0.3713, zFloor * 0.1937);
-    vec2 off1 = vec2((zFloor + 1.0) * 0.3713, (zFloor + 1.0) * 0.1937);
+    vec2 off0 = fract(vec2(zFloor * 0.3713, zFloor * 0.1937));
+    vec2 off1 = fract(vec2((zFloor + 1.0) * 0.3713, (zFloor + 1.0) * 0.1937));
     vec4 t0 = texture(uNoiseTex, p.xy + off0);
     vec4 t1 = texture(uNoiseTex, p.xy + off1);
     return mix(t0, t1, sFrac);
@@ -254,21 +258,22 @@ float henyeyGreenstein(float cosTheta, float g) {
     return (1.0 - g2) / (4.0 * 3.14159265 * pow(denom, 1.5));
 }
 
-// Evaluates 3D sculpted cumulus cloud density at world position p inside the curved slab
-float evaluateCloudDensity(vec3 p, float heightFrac, vec2 windDrift, float coverage, float lowWeight, float midWeight) {
+// Evaluates silky 3D volumetric cumulus cloud density at world position p inside the curved slab.
+// Uses strictly smooth periodic R/G/B Perlin-Worley channels (zero white-noise .a grain).
+float evaluateCloudDensity(vec3 p, float heightFrac, vec2 windDrift, float morphZ, float coverage, float lowWeight, float midWeight) {
     // Domain-warped 3D coordinates sized so multiple cumulus towers frame a portrait viewport
-    vec3 baseCoord = vec3(p.xz * 0.155 + windDrift, p.y * 0.34 + uTime * 0.004);
+    vec3 baseCoord = vec3(p.xz * 0.155 + windDrift, p.y * 0.34 + morphZ);
     vec4 baseTex = sampleNoise3D(baseCoord);
 
-    // Expand Perlin (R) and inverted Worley billow (G) contrast so cumulus domes read vividly
+    // Smooth Perlin (R) and inverted Worley billow (G) for silky cumulus domes
     float perlin = smoothstep(0.18, 0.82, baseTex.r);
-    float worley = smoothstep(0.12, 0.90, baseTex.g);
-    float billow = clamp(mix(perlin, worley, 0.58) + perlin * worley * 0.26, 0.0, 1.0);
+    float worley = smoothstep(0.14, 0.88, baseTex.g);
+    float billow = clamp(mix(perlin, worley, 0.54) + perlin * worley * 0.24, 0.0, 1.0);
 
-    // Vertical cumulus shape: stays at 1.0 across the cloud core, flat base, towering cauliflower top
-    float baseShape = smoothstep(0.0, 0.15, heightFrac);
-    float topHeight = mix(0.76, 1.0, clamp(lowWeight * 0.45 + midWeight * 0.55 + billow * 0.25, 0.0, 1.0));
-    float topShape = smoothstep(topHeight, topHeight * 0.52, heightFrac);
+    // Soft vertical cumulus profile: gentle flat base, billowing cauliflower crown
+    float baseShape = smoothstep(0.0, 0.18, heightFrac);
+    float topHeight = mix(0.78, 1.0, clamp(lowWeight * 0.45 + midWeight * 0.55 + billow * 0.22, 0.0, 1.0));
+    float topShape = smoothstep(topHeight, topHeight * 0.46, heightFrac);
     float verticalProfile = baseShape * topShape;
 
     // Coverage remapping BEFORE vertical profile so cores never collapse to 0.0
@@ -279,31 +284,32 @@ float evaluateCloudDensity(vec3 p, float heightFrac, vec2 windDrift, float cover
         return 0.0;
     }
 
-    // High-frequency Worley/Perlin edge erosion applied only at fringes to preserve fluffy cores
-    vec2 detailUv = p.xz * 0.30 + windDrift * 1.45 + vec2(p.y * 0.22, -p.y * 0.18);
+    // Light smooth Worley-Perlin fringe erosion using R/G/B only (integer drift multiplier = 100% seamless)
+    vec2 detailUv = p.xz * 0.26 + windDrift * 2.0 + vec2(p.y * 0.18, -p.y * 0.15);
     vec4 detailTex = texture(uNoiseTex, detailUv);
-    float detailNoise = detailTex.b * 0.65 + detailTex.a * 0.35;
-    float erosion = (1.0 - detailNoise) * 0.34 * (1.0 - baseDensity) * (1.0 - baseDensity);
+    float detailNoise = detailTex.b * 0.56 + detailTex.g * 0.28 + detailTex.r * 0.16;
+    float erosion = (1.0 - detailNoise) * 0.22 * (1.0 - baseDensity) * (1.0 - baseDensity);
     float sculpted = clamp(baseDensity - erosion, 0.0, 1.0);
 
-    return smoothstep(0.02, 0.68, sculpted);
+    return smoothstep(0.04, 0.78, sculpted);
 }
 
-// Lightweight shadow-ray density evaluator: skips the secondary detailTex fetch
-// (cuts directional lighting texture bandwidth by ~40% with identical soft self-shadowing).
-float evaluateCloudDensityFast(vec3 p, float heightFrac, vec2 windDrift, float coverage, float lowWeight, float midWeight) {
-    vec3 baseCoord = vec3(p.xz * 0.155 + windDrift, p.y * 0.34 + uTime * 0.004);
-    vec4 baseTex = sampleNoise3D(baseCoord);
+// Single-tap shadow-ray density evaluator (1 texture fetch instead of 2-tap Z-slice,
+// invoked only when primary density > 0.08).
+float evaluateCloudDensityFast(vec3 p, float heightFrac, vec2 windDrift, float morphZ, float coverage, float lowWeight, float midWeight) {
+    vec2 sliceOff = fract(vec2(morphZ * 0.3713, morphZ * 0.1937));
+    vec2 uv = p.xz * 0.155 + windDrift + sliceOff + vec2(p.y * 0.126, p.y * 0.066);
+    vec4 baseTex = texture(uNoiseTex, uv);
     float perlin = smoothstep(0.18, 0.82, baseTex.r);
-    float worley = smoothstep(0.12, 0.90, baseTex.g);
-    float billow = clamp(mix(perlin, worley, 0.58) + perlin * worley * 0.26, 0.0, 1.0);
-    float baseShape = smoothstep(0.0, 0.15, heightFrac);
-    float topHeight = mix(0.76, 1.0, clamp(lowWeight * 0.45 + midWeight * 0.55 + billow * 0.25, 0.0, 1.0));
-    float topShape = smoothstep(topHeight, topHeight * 0.52, heightFrac);
+    float worley = smoothstep(0.14, 0.88, baseTex.g);
+    float billow = clamp(mix(perlin, worley, 0.54) + perlin * worley * 0.24, 0.0, 1.0);
+    float baseShape = smoothstep(0.0, 0.18, heightFrac);
+    float topHeight = mix(0.78, 1.0, clamp(lowWeight * 0.45 + midWeight * 0.55 + billow * 0.22, 0.0, 1.0));
+    float topShape = smoothstep(topHeight, topHeight * 0.46, heightFrac);
     float verticalProfile = baseShape * topShape;
     float threshold = mix(0.68, 0.18, clamp(coverage, 0.0, 1.0));
     float baseDensity = clamp((billow - threshold) / max(1.0 - threshold, 0.22), 0.0, 1.0) * verticalProfile;
-    return smoothstep(0.02, 0.68, baseDensity);
+    return smoothstep(0.04, 0.78, baseDensity);
 }
 
 void main() {
@@ -347,7 +353,7 @@ void main() {
         float riftCenter = exp(-mw.y * mw.y * 175.0);
         float darkLane = riftCenter * smoothstep(0.36, 0.68, riftN.r * 0.65 + riftN.b * 0.35);
         float cloudSig = smoothstep(0.28, 0.72, mwN1.r * 0.62 + mwN1.b * 0.38) * 0.65
-            + smoothstep(0.36, 0.78, mwN2.b * 0.60 + mwN2.a * 0.40) * 0.35;
+            + smoothstep(0.36, 0.78, mwN2.b * 0.60 + mwN2.g * 0.40) * 0.35;
         vec3 mwCol = mix(vec3(0.26, 0.44, 0.82), vec3(0.82, 0.90, 1.0), cloudSig);
         float mwStrength = band * (0.24 + 0.76 * cloudSig) * (1.0 - darkLane * 0.74) * uMilkyWay;
         sky += mwCol * mwStrength * (uIsLightTheme > 0.5 ? 0.10 : 0.28);
@@ -355,6 +361,54 @@ void main() {
         float dAirglow = screenY - 0.88;
         float airglow = exp(-(dAirglow * dAirglow) * 18.0);
         sky += vec3(0.07, 0.16, 0.29) * airglow * (1.0 - uIsLightTheme) * 0.44;
+    }
+
+    // 2B. 3D Undulating Aurora Borealis Curtains (emerald green -> cyan -> violet/magenta)
+    // Seamless 2*PI integer-harmonic waves, zero grain, rendered behind clouds so clouds occlude naturally.
+    if (uAuroraIntensity > 0.01 && screenY < 0.74) {
+        vec2 aurShift = uParallax * 0.018;
+        float horizonFade = smoothstep(0.74, 0.24, screenY) * smoothstep(0.0, 0.07, screenY);
+        vec3 auroraAccum = vec3(0.0);
+
+        for (int c = 0; c < 2; c++) {
+            float cf = float(c);
+            float depthZ = mix(1.0, 1.55, cf);
+            float ax = (vUv.x - 0.5 - aurShift.x * (1.2 - cf * 0.35)) * aspect * depthZ;
+            float ay = screenY - aurShift.y * (0.8 - cf * 0.3);
+
+            // Curved geomagnetic oval arc undulating seamlessly across the upper sky
+            float baseLine = mix(0.37, 0.25, cf) + ax * ax * mix(0.11, 0.08, cf);
+            float wave1 = sin(ax * 3.2 + uAuroraPhase * 1.0 + cf * 2.1) * 0.055;
+            float wave2 = sin(ax * 6.4 - uAuroraPhase * 2.0 + cf * 4.3) * 0.022;
+            float ribbonY = baseLine + wave1 + wave2;
+
+            float hAbove = ribbonY - ay;
+            float curtainHeight = mix(0.28, 0.22, cf);
+            float vNorm = clamp(hAbove / curtainHeight, 0.0, 1.0);
+            float lowerEdge = smoothstep(-0.035, 0.028, hAbove);
+            float upperFade = pow(max(1.0 - vNorm, 0.0001), 1.65);
+            float vEnv = lowerEdge * upperFade;
+
+            if (vEnv > 0.002) {
+                float rayPhase = ax * 14.0 + sin(ax * 4.5 + uAuroraPhase * 1.0 + cf * 1.7) * 1.6;
+                float rays = 0.56 + 0.28 * sin(rayPhase + uAuroraPhase * 2.0)
+                    + 0.16 * sin(rayPhase * 2.0 - uAuroraPhase * 1.0 + cf * 2.4);
+                vec2 smoothUv = vec2(ax * 0.24 + cf * 0.37, vNorm * 0.20 + 0.15 + cf * 0.31);
+                float veilSmooth = smoothstep(0.18, 0.85, texture(uNoiseTex, smoothUv).r);
+                float sheetIntensity = vEnv * rays * (0.58 + 0.42 * veilSmooth);
+
+                vec3 colEmerald = vec3(0.14, 0.96, 0.56);
+                vec3 colCyan = vec3(0.12, 0.82, 0.92);
+                vec3 colViolet = vec3(0.68, 0.26, 0.88);
+                vec3 colLowMid = mix(colEmerald, colCyan, smoothstep(0.12, 0.56, vNorm));
+                vec3 curtainCol = mix(colLowMid, colViolet, smoothstep(0.45, 0.94, vNorm));
+
+                auroraAccum += curtainCol * sheetIntensity * mix(0.64, 0.42, cf);
+            }
+        }
+
+        float aurScale = uAuroraIntensity * horizonFade * (uIsLightTheme > 0.5 ? 0.38 : 0.92);
+        sky += auroraAccum * aurScale;
     }
 
     // 3. Smooth atmospheric solar / lunar Mie sky glow (ZERO geometric stripes!)
@@ -375,9 +429,7 @@ void main() {
     // 4. True 3D Volumetric Raymarched Clouds through curved atmospheric slab
     float maxCloud = max(uCloudCover, max(uCloudLow, max(uCloudMid, uCloudHigh)));
     if (maxCloud > 0.02) {
-        float dirRad = uWindDir * 0.0174532925;
-        float speedScale = 0.014 + clamp(uWindSpeed / 36.0, 0.0, 1.0) * 0.042;
-        vec2 windDrift = vec2(-sin(dirRad), cos(dirRad) * 0.45) * (uTime * speedScale);
+        vec2 windDrift = uCloudDrift;
 
         // 3D Camera ray looking out & up into sky dome (Y parallax aligned with screenY sky/sun/Milky Way)
         vec2 rayScreen = vec2((vUv.x - 0.5) * aspect - uParallax.x * 0.055, (vUv.y - 0.16) + uParallax.y * 0.055);
@@ -395,12 +447,12 @@ void main() {
         float phaseVal = mix(hgBack, hgFwd, 0.72) * 2.8;
         float phase = clamp(0.68 + phaseVal * (uIsNight > 0.5 ? 0.32 : 0.85), 0.55, 2.35);
 
-        // High wispy cirrus layer above the cumulus slab (gentle dome curve, zero streaks)
+        // High wispy cirrus layer above the cumulus slab (100% seamless mod-1 drift)
         if (uCloudHigh > 0.03 && screenY < 0.72) {
             float tCirrus = 4.2 / max(rd.y, 0.12);
             vec2 cirrusPos = rd.xz * min(tCirrus, 24.0);
-            vec2 warp = texture(uNoiseTex, cirrusPos * 0.035 + windDrift * 0.35).rg - 0.5;
-            vec4 cirrusN = texture(uNoiseTex, cirrusPos * 0.075 + warp * 0.14 + windDrift * 0.52);
+            vec2 warp = texture(uNoiseTex, cirrusPos * 0.035 + uCirrusDrift).rg - 0.5;
+            vec4 cirrusN = texture(uNoiseTex, cirrusPos * 0.075 + warp * 0.14 + uCirrusDrift);
             float cirrusVal = cirrusN.r * 0.58 + cirrusN.b * 0.42;
             float cThresh = mix(0.72, 0.44, clamp(uCloudHigh, 0.0, 1.0));
             float cirrusMask = smoothstep(cThresh, cThresh + 0.20, cirrusVal)
@@ -410,22 +462,22 @@ void main() {
             sky = mix(sky, cirrusCol, cirrusMask * (uIsNight > 0.5 ? 0.22 : 0.38));
         }
 
-        // Curved volumetric cumulus slab raymarch (adaptive 10..12 steps)
+        // Curved volumetric cumulus slab raymarch (adaptive 7..8 silky steps)
         float volCover = clamp(max(uCloudCover, uCloudLow * 0.58 + uCloudMid * 0.42), 0.0, 1.0);
         if (volCover > 0.03 && vUv.y > 0.04) {
             const float CLOUD_BASE = 1.40;
             const float CLOUD_TOP = 3.20;
             const float CLOUD_THICKNESS = CLOUD_TOP - CLOUD_BASE;
-            int steps = (volCover < 0.45) ? 8 : 10;
+            int steps = (volCover < 0.45) ? 7 : 8;
 
             float tNear = CLOUD_BASE / rd.y;
             float tFar = min(CLOUD_TOP / rd.y, tNear + 10.5);
             float tSpan = max(tFar - tNear, 0.25);
             float stepLen = tSpan / float(steps);
 
-            // Tileable fine grain jitter eliminates volumetric slicing bands
-            float jitter = texture(uNoiseTex, gl_FragCoord.xy / 256.0).a;
-            float t = tNear + jitter * stepLen;
+            // Interleaved Gradient Noise (IGN) eliminates volumetric banding without white-noise grain
+            float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            float t = tNear + jitter * (0.5 * stepLen);
 
             // 3D intra-cloud lightning point light coordinates
             vec2 flashScreen = vec2((uFlashPos.x - 0.5) * aspect, (1.0 - uFlashPos.y) - 0.16);
@@ -438,7 +490,7 @@ void main() {
             float sigmaLight = mix(1.45, 2.30, uCloudDarkness);
             float sunStrength = uIsNight > 0.5 ? 0.68 : mix(1.28, 0.70, uCloudDarkness);
 
-            for (int i = 0; i < 10; i++) {
+            for (int i = 0; i < 8; i++) {
                 if (i >= steps || transmittance < 0.035) {
                     break;
                 }
@@ -448,14 +500,14 @@ void main() {
                 float hFrac = (curvedY - CLOUD_BASE) / CLOUD_THICKNESS;
 
                 if (hFrac > 0.0 && hFrac < 1.0) {
-                    float dens = evaluateCloudDensity(pos, hFrac, windDrift, volCover, uCloudLow, uCloudMid);
+                    float dens = evaluateCloudDensity(pos, hFrac, windDrift, uCloudMorphZ, volCover, uCloudLow, uCloudMid);
                     if (dens > 0.004) {
-                        // Directional sun/moon self-shadowing sample along sunDir (skip fetch on tiny fringes)
+                        // Single-tap directional sun/moon self-shadowing (only when dens > 0.08)
                         vec3 lightPos3D = pos + sunDir * 0.52;
                         float lightCurvedY = lightPos3D.y - dot(lightPos3D.xz, lightPos3D.xz) * 0.0085;
                         float lightHFrac = clamp((lightCurvedY - CLOUD_BASE) / CLOUD_THICKNESS, 0.0, 1.0);
-                        float lightDens = (dens > 0.035)
-                            ? evaluateCloudDensityFast(lightPos3D, lightHFrac, windDrift, volCover, uCloudLow, uCloudMid)
+                        float lightDens = (dens > 0.08)
+                            ? evaluateCloudDensityFast(lightPos3D, lightHFrac, windDrift, uCloudMorphZ, volCover, uCloudLow, uCloudMid)
                             : dens;
 
                         // Beer-Lambert attenuation + silver-lining powder effect
@@ -510,13 +562,10 @@ void main() {
         sky += vec3(0.68, 0.80, 1.0) * exp(-fDist * 2.2) * uFlashIntensity * 0.30;
     }
 
-    // 5. Volumetric rolling valley mist for MIST_FOG and humid rain/snow horizons
+    // 5. Volumetric rolling valley mist for MIST_FOG and humid rain/snow horizons (100% seamless mod-1 drift)
     if (uFogDensity > 0.01 && screenY > 0.14) {
-        float dirRad = uWindDir * 0.0174532925;
-        float driftSign = abs(sin(dirRad)) < 0.15 ? 1.0 : -sign(sin(dirRad));
-        float fogDrift = uTime * (0.014 + clamp(uWindSpeed / 38.0, 0.0, 1.0) * 0.022) * driftSign;
-        vec2 fogUvA = vec2(pAspect.x * 0.55 + fogDrift, screenY * 1.15 + 0.22);
-        vec2 fogUvB = vec2(pAspect.x * 0.92 - fogDrift * 0.62, screenY * 1.65 + 0.58);
+        vec2 fogUvA = vec2(pAspect.x * 0.55 + uFogDrift.x, screenY * 1.15 + 0.22);
+        vec2 fogUvB = vec2(pAspect.x * 0.92 + uFogDrift.y, screenY * 1.65 + 0.58);
         vec4 fA = texture(uNoiseTex, fogUvA);
         vec4 fB = texture(uNoiseTex, fogUvB);
         float mistField = smoothstep(0.24, 0.78, fA.r * 0.58 + fB.g * 0.24 + fB.b * 0.18);
@@ -546,7 +595,8 @@ out vec4 fragColor;
 uniform sampler2D uSceneTex;
 uniform sampler2D uNoiseTex;
 uniform vec2 uResolution;
-uniform float uTime;
+uniform vec2 uFboTexel;
+uniform float uPhaseTwoPi;
 uniform float uSunIntensity;
 uniform float uIsGoldenHour;
 uniform float uIsNight;
@@ -583,7 +633,14 @@ void main() {
         col += texture(uSceneTex, clamp(vUv + vec2( outerDiag.x, -outerDiag.y), vec2(0.002), vec2(0.998))).rgb * 0.06;
         col += texture(uSceneTex, clamp(vUv + vec2(-outerDiag.x, -outerDiag.y), vec2(0.002), vec2(0.998))).rgb * 0.06;
     } else {
-        col = texture(uSceneTex, vUv).rgb;
+        // Soft 4-tap bilinear tent reconstruction (±0.65 FBO texel) eliminates grain & upscaling banding
+        vec2 tent = uFboTexel * 0.65;
+        col = (
+            texture(uSceneTex, clamp(vUv + vec2( tent.x,  tent.y), vec2(0.001), vec2(0.999))).rgb +
+            texture(uSceneTex, clamp(vUv + vec2(-tent.x,  tent.y), vec2(0.001), vec2(0.999))).rgb +
+            texture(uSceneTex, clamp(vUv + vec2( tent.x, -tent.y), vec2(0.001), vec2(0.999))).rgb +
+            texture(uSceneTex, clamp(vUv + vec2(-tent.x, -tent.y), vec2(0.001), vec2(0.999))).rgb
+        ) * 0.25;
     }
 
     float screenY = 1.0 - vUv.y;
@@ -604,7 +661,7 @@ void main() {
         // Smooth radial atmospheric corona (soft multi-scale Gaussian/exponential falloff)
         float tightCorona = exp(-dist * 24.0) * 0.58;
         float midCorona = exp(-dist * 8.5) * 0.28;
-        float breath = 1.0 + 0.025 * sin(uTime * 0.55);
+        float breath = 1.0 + 0.025 * sin(uPhaseTwoPi);
         float coronaScale = uSunIntensity * (uIsLightTheme > 0.5 ? 0.65 : 0.92) * breath;
         col += uSunColor * (tightCorona + midCorona) * coronaScale;
 
@@ -615,7 +672,7 @@ void main() {
     // 2. Crisp Full-Res Realistic Moon (basalt maria, earthshine & exact 3D phase terminator)
     if (uIsNight > 0.5 && uMoonVisibility > 0.04) {
         float moonR = 0.0265;
-        float haloBreath = 1.0 + 0.025 * sin(uTime * 0.42);
+        float haloBreath = 1.0 + 0.025 * sin(uPhaseTwoPi);
         float halo = exp(-dist * 10.5) * 0.24 + exp(-dist * 3.8) * 0.09;
         vec3 haloCol = uIsLightTheme > 0.5 ? vec3(0.96, 0.98, 1.0) : vec3(0.76, 0.85, 0.96);
         col += haloCol * halo * uMoonVisibility * haloBreath;

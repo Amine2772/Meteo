@@ -80,7 +80,11 @@ fun FullScreenWeatherAtmosphereView(
     visibilityMeters: Double = 10000.0,
     cloudCoverLow: Int? = null,
     cloudCoverMid: Int? = null,
-    cloudCoverHigh: Int? = null
+    cloudCoverHigh: Int? = null,
+    kpIndex: Double = 0.0,
+    auroraBortle4Alert: Boolean = false,
+    isSpaceWeatherLive: Boolean = false,
+    auroraIntensityOverride: Float = 0f
 ) {
     val isDarkTheme = LocalExtendedColors.current.isDark
     val isMotionAllowed = rememberAreAnimationsAllowed()
@@ -204,7 +208,11 @@ fun FullScreenWeatherAtmosphereView(
                 effects3DEnabled = effects3DEnabled,
                 onGlFirstFrameRendered = { glFirstFrameRendered = true },
                 onGlUnavailable = { glFirstFrameRendered = false },
-                onGlSurfaceLost = { glFirstFrameRendered = false }
+                onGlSurfaceLost = { glFirstFrameRendered = false },
+                kpIndex = kpIndex,
+                auroraBortle4Alert = auroraBortle4Alert,
+                isSpaceWeatherLive = isSpaceWeatherLive,
+                auroraIntensityOverride = auroraIntensityOverride
             )
         }
     }
@@ -236,6 +244,38 @@ private fun resolveSkyGradient(
     return listOf(params.skyTop, params.skyMid, params.skyBot)
 }
 
+/**
+ * Pure deterministic calculator for 3D Aurora Borealis visibility `[0f..1f]`.
+ * - Explicit preview overrides ([overrideIntensity] > 0) take precedence (e.g. `AURORA` 3D preset).
+ * - Automatic live trigger activates only at night (`!isDay`) with live NOAA space-weather data
+ *   (`isLiveData`) when `kpIndex >= 5.0 || auroraBortle4Alert`, smoothly attenuated by [cloudCoverFrac].
+ */
+fun computeAuroraIntensity(
+    isDay: Boolean,
+    cloudCoverFrac: Float,
+    kpIndex: Double,
+    auroraBortle4Alert: Boolean,
+    isLiveData: Boolean,
+    overrideIntensity: Float = 0f
+): Float {
+    if (overrideIntensity.isFinite() && overrideIntensity > 0.001f) {
+        return overrideIntensity.coerceIn(0f, 1f)
+    }
+    if (isDay || !isLiveData) return 0f
+    val safeKp = if (kpIndex.isFinite()) kpIndex.coerceIn(0.0, 9.0) else 0.0
+    if (safeKp < 5.0 && !auroraBortle4Alert) return 0f
+
+    val kpStrength = if (safeKp >= 5.0) {
+        (0.42 + ((safeKp - 5.0) / 3.5) * 0.58).toFloat().coerceIn(0.42f, 1.0f)
+    } else {
+        0f
+    }
+    val baseStrength = if (auroraBortle4Alert) maxOf(kpStrength, 0.55f) else kpStrength
+    val safeCloud = if (cloudCoverFrac.isFinite()) cloudCoverFrac.coerceIn(0f, 1f) else 0f
+    val cloudAttenuation = (1f - safeCloud * 0.90f).coerceIn(0f, 1f)
+    return (baseStrength * cloudAttenuation).coerceIn(0f, 1f)
+}
+
 @Composable
 fun WeatherAtmosphere3DView(
     weatherCode: Int,
@@ -261,7 +301,11 @@ fun WeatherAtmosphere3DView(
     effects3DEnabled: Boolean = true,
     onGlFirstFrameRendered: () -> Unit = {},
     onGlUnavailable: () -> Unit = {},
-    onGlSurfaceLost: () -> Unit = {}
+    onGlSurfaceLost: () -> Unit = {},
+    kpIndex: Double = 0.0,
+    auroraBortle4Alert: Boolean = false,
+    isSpaceWeatherLive: Boolean = false,
+    auroraIntensityOverride: Float = 0f
 ) {
     val scene = preResolvedScene ?: remember(
         weatherCode, isDay, precipitationMm, currentTimeFormatted, sunrise, sunset, visibilityMeters
@@ -465,6 +509,28 @@ fun WeatherAtmosphere3DView(
         }
     }
 
+    val auroraIntensity = remember(
+        isDay,
+        resolvedShaderParams,
+        kpIndex,
+        auroraBortle4Alert,
+        isSpaceWeatherLive,
+        auroraIntensityOverride
+    ) {
+        val cloudFrac = maxOf(
+            resolvedShaderParams.cloudCover,
+            resolvedShaderParams.cloudLow * 0.7f + resolvedShaderParams.cloudMid * 0.3f
+        ).coerceIn(0f, 1f)
+        computeAuroraIntensity(
+            isDay = isDay,
+            cloudCoverFrac = cloudFrac,
+            kpIndex = kpIndex,
+            auroraBortle4Alert = auroraBortle4Alert,
+            isLiveData = isSpaceWeatherLive,
+            overrideIntensity = auroraIntensityOverride
+        )
+    }
+
     val isPowerSaveMode = rememberIsPowerSaveMode()
     // OpenGL ES 3.0 is governed by the user's explicit 3D toggle — never silently killed by Battery Saver.
     val useGlEngine = effects3DEnabled && !isRobolectric && !glFallbackForced
@@ -485,7 +551,8 @@ fun WeatherAtmosphere3DView(
             celestialNormPos,
             moonPhaseFraction,
             resolvedShaderParams,
-            audioThunderSignal
+            audioThunderSignal,
+            auroraIntensity
         ) {
             WeatherGlSceneState(
                 scene = scene,
@@ -503,7 +570,8 @@ fun WeatherAtmosphere3DView(
                 lightNormY = celestialNormPos.y,
                 moonPhaseFraction = moonPhaseFraction,
                 shaderParams = resolvedShaderParams,
-                audioThunderSignal = audioThunderSignal
+                audioThunderSignal = audioThunderSignal,
+                auroraIntensity = auroraIntensity
             )
         }
         WeatherGlTextureView(
@@ -542,6 +610,7 @@ fun WeatherAtmosphere3DView(
             celestialNormPos = celestialNormPos,
             resolvedShaderParams = resolvedShaderParams,
             moonPhaseFraction = moonPhaseFraction,
+            auroraIntensity = auroraIntensity,
             skyTopColor = skyTopColor,
             parallaxXY = parallaxXY,
             audioThunderSignal = audioThunderSignal,
@@ -571,6 +640,7 @@ private fun WeatherAtmosphereCanvasFallback(
     celestialNormPos: Offset,
     resolvedShaderParams: AtmosphereAgslShader.SceneShaderParams,
     moonPhaseFraction: Float,
+    auroraIntensity: Float,
     skyTopColor: Color,
     parallaxXY: FloatArray,
     audioThunderSignal: Long,
@@ -589,6 +659,7 @@ private fun WeatherAtmosphereCanvasFallback(
     val starfield = remember { CosmosStarfield(count = 85) }
     val lightningPool = remember { FractalLightningPool(variantCount = 8) }
     val lightningPath = remember { Path() }
+    val auroraPath = remember { Path() }
     val stormFlashState = remember { StormFlashState() }
     val colorFilterCache = remember { AtmosphereColorFilterCache() }
 
@@ -600,6 +671,7 @@ private fun WeatherAtmosphereCanvasFallback(
     }
 
     val clockSecondsState = remember { mutableFloatStateOf(14.2f) }
+    val auroraPhaseState = remember { mutableFloatStateOf(0f) }
     val audioThunderTriggerSec = remember { FloatArray(1) { -10f } }
     val audioThunderOriginFrac = remember { FloatArray(1) { 0.5f } }
     val audioThunderVariant = remember { IntArray(1) }
@@ -616,6 +688,8 @@ private fun WeatherAtmosphereCanvasFallback(
         if (isPaused || !isLifecycleStarted || !isMotionAllowed) return@LaunchedEffect
         val minStepNanos = if (scene.requiresHighFps) 0L else 33_000_000L
         var lastFrameNanos = 0L
+        var clockDouble = clockSecondsState.floatValue.toDouble()
+        var auroraPhaseDouble = auroraPhaseState.floatValue.toDouble()
         while (true) {
             if (isRobolectric || scene.requiresHighFps) {
                 delay(16L)
@@ -629,8 +703,11 @@ private fun WeatherAtmosphereCanvasFallback(
                 } else {
                     val deltaNanos = frameNanos - lastFrameNanos
                     if (deltaNanos >= minStepNanos) {
-                        val dtSec = (deltaNanos / 1_000_000_000f).coerceIn(0f, 0.064f)
-                        clockSecondsState.floatValue += dtSec
+                        val dtSec = (deltaNanos / 1_000_000_000.0).coerceIn(0.0, 0.064)
+                        clockDouble += dtSec
+                        auroraPhaseDouble = SeamlessAtmosphereClock.wrapTwoPi(auroraPhaseDouble + dtSec * 0.38)
+                        clockSecondsState.floatValue = clockDouble.toFloat()
+                        auroraPhaseState.floatValue = auroraPhaseDouble.toFloat()
                         lastFrameNanos = frameNanos
                     }
                 }
@@ -727,6 +804,30 @@ private fun WeatherAtmosphereCanvasFallback(
                     )
                 } else null
 
+                val auroraCurtainPrimaryBrush = if (auroraIntensity > 0.01f) {
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.28f to Color(0xFFAE42E0).copy(alpha = if (isLightTheme) 0.14f else 0.34f),
+                        0.60f to Color(0xFF1FD1EB).copy(alpha = if (isLightTheme) 0.20f else 0.48f),
+                        0.84f to Color(0xFF24F58F).copy(alpha = if (isLightTheme) 0.24f else 0.58f),
+                        1.0f to Color.Transparent,
+                        startY = height * 0.06f,
+                        endY = height * 0.52f
+                    )
+                } else null
+
+                val auroraCurtainSecondaryBrush = if (auroraIntensity > 0.01f) {
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.32f to Color(0xFFC048E8).copy(alpha = if (isLightTheme) 0.10f else 0.26f),
+                        0.68f to Color(0xFF22D3EE).copy(alpha = if (isLightTheme) 0.15f else 0.36f),
+                        0.88f to Color(0xFF34D399).copy(alpha = if (isLightTheme) 0.16f else 0.42f),
+                        1.0f to Color.Transparent,
+                        startY = height * 0.04f,
+                        endY = height * 0.40f
+                    )
+                } else null
+
                 val moonClipPath = if (
                     (scene == WeatherAtmosphereScene.CLEAR_NIGHT || scene == WeatherAtmosphereScene.CLOUDY_NIGHT) &&
                     width > 0f && height > 0f
@@ -809,6 +910,48 @@ private fun WeatherAtmosphereCanvasFallback(
                             parallaxX = px,
                             parallaxY = py
                         )
+                    }
+
+                    // Smooth 2-curtain Aurora Borealis Canvas fallback (zero alloc/frame, 100% seamless 2*PI phase)
+                    if (auroraIntensity > 0.01f && auroraCurtainPrimaryBrush != null && auroraCurtainSecondaryBrush != null) {
+                        val aPhase = auroraPhaseState.floatValue
+                        val segments = 16
+                        val invSeg = 1f / segments
+                        for (c in 0..1) {
+                            val brush = if (c == 0) auroraCurtainPrimaryBrush else auroraCurtainSecondaryBrush
+                            val baseFrac = if (c == 0) 0.38f else 0.26f
+                            val curtainH = height * (if (c == 0) 0.26f else 0.19f)
+                            val cPhaseOff = c * 2.1f
+                            val pShiftX = px * width * (if (c == 0) 0.020f else 0.012f)
+                            val pShiftY = py * height * (if (c == 0) 0.014f else 0.008f)
+
+                            auroraPath.reset()
+                            for (s in 0..segments) {
+                                val u = s * invSeg
+                                val x = u * width
+                                val centered = u - 0.5f
+                                val arcY = height * (baseFrac + centered * centered * 0.12f) + pShiftY +
+                                    height * (sin(u * ATMOSPHERE_TWO_PI * 1.5f + aPhase + cPhaseOff) * 0.042f +
+                                        sin(u * ATMOSPHERE_TWO_PI * 3.0f - aPhase * 2f + cPhaseOff * 1.7f) * 0.016f)
+                                val topY = (arcY - curtainH).coerceAtLeast(0f)
+                                if (s == 0) auroraPath.moveTo(x - pShiftX, topY) else auroraPath.lineTo(x - pShiftX, topY)
+                            }
+                            for (s in segments downTo 0) {
+                                val u = s * invSeg
+                                val x = u * width
+                                val centered = u - 0.5f
+                                val arcY = height * (baseFrac + centered * centered * 0.12f) + pShiftY +
+                                    height * (sin(u * ATMOSPHERE_TWO_PI * 1.5f + aPhase + cPhaseOff) * 0.042f +
+                                        sin(u * ATMOSPHERE_TWO_PI * 3.0f - aPhase * 2f + cPhaseOff * 1.7f) * 0.016f)
+                                auroraPath.lineTo(x - pShiftX, arcY)
+                            }
+                            auroraPath.close()
+                            drawPath(
+                                path = auroraPath,
+                                brush = brush,
+                                alpha = (auroraIntensity * (if (c == 0) 0.92f else 0.72f)).coerceIn(0f, 1f)
+                            )
+                        }
                     }
 
                     when (scene) {

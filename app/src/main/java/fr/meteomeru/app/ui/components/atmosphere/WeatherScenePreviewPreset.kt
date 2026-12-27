@@ -25,7 +25,8 @@ enum class WeatherScenePreviewPreset(
     val cloudCoverHigh: Int,
     val visibilityMeters: Double,
     val previewSunrise: String = "06:00",
-    val previewSunset: String = "21:30"
+    val previewSunset: String = "21:30",
+    val auroraIntensityOverride: Float = 0f
 ) {
     LIVE(
         labelFr = "Réel",
@@ -184,6 +185,23 @@ enum class WeatherScenePreviewPreset(
         visibilityMeters = 18000.0,
         previewSunrise = "08:42",
         previewSunset = "17:00"
+    ),
+    AURORA(
+        labelFr = "Aurore boréale",
+        labelEn = "Aurora Borealis",
+        weatherCode = 0,
+        isDay = false,
+        windSpeedKmh = 8.0,
+        windDirectionDegrees = 190,
+        precipitationMm = 0.0,
+        timeFormatted = "2026-12-26T02:00",
+        cloudCoverLow = 0,
+        cloudCoverMid = 0,
+        cloudCoverHigh = 0,
+        visibilityMeters = 20000.0,
+        previewSunrise = "08:42",
+        previewSunset = "17:00",
+        auroraIntensityOverride = 1.0f
     );
 
     fun localizedLabel(): String = AppStrings.tr(labelFr, labelEn)
