@@ -621,4 +621,89 @@ class AudioSoundscapeUnitTest {
     val maxLoadingAmp = pcm.maxOf { kotlin.math.abs(it.toInt()) }
     assertEquals("Synthetic crickets must be suppressed while OGGs load", 0, maxLoadingAmp)
   }
+
+  @Test
+  fun calmSunnyAndNightPresets_haveZeroWindAndQuietBed_whileWindRampsAndFiltersAbove10Kmh() {
+    // 1. Calm presets have zero wind layer and quiet atmospheric bed
+    val sunny = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.SUNNY_MEADOW_BIRDS,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    )
+    val quietNight = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.QUIET_NIGHT_ASTRO,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    )
+    val fog = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.FOG_VALLEY_MIST,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    )
+
+    assertEquals(0f, sunny.windGain, 0.0001f)
+    assertTrue("Sunny bedGain must stay very quiet (got ${sunny.bedGain})", sunny.bedGain <= 0.03f)
+    assertTrue("Sunny preset must enable birdsong", sunny.birdsEnabled)
+    assertFalse("Sunny summary must not claim wind when windGain=0", sunny.activeLayersSummary().contains("Vent"))
+    assertFalse("Sunny summary must not claim Wind when windGain=0", sunny.activeLayersSummary().contains("Wind"))
+
+    assertEquals(0f, quietNight.windGain, 0.0001f)
+    assertTrue("Quiet night bedGain must stay quiet (got ${quietNight.bedGain})", quietNight.bedGain <= 0.06f)
+    assertFalse(quietNight.activeLayersSummary().contains("Vent"))
+
+    assertEquals(0f, fog.windGain, 0.0001f)
+    assertTrue("Fog bedGain must stay quiet (got ${fog.bedGain})", fog.bedGain <= 0.06f)
+    assertFalse(fog.activeLayersSummary().contains("Vent"))
+
+    // 2. Wind dead-zone below 10 km/h and smooth ramp above
+    val calm = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 0, isDay = true, temperatureC = 20.0,
+      windSpeedKmh = 8.0, windGustsKmh = 12.0, precipitationMm = 0.0
+    )
+    val lightBreeze = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 1, isDay = true, temperatureC = 20.0,
+      windSpeedKmh = 18.0, windGustsKmh = 24.0, precipitationMm = 0.0
+    )
+    val strongWind = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+      weatherCode = 2, isDay = true, temperatureC = 16.0,
+      windSpeedKmh = 45.0, windGustsKmh = 60.0, precipitationMm = 0.0
+    )
+    assertEquals(0f, calm.windGain, 0.0001f)
+    assertTrue("Light breeze (18 km/h) must be subtle (got ${lightBreeze.windGain})", lightBreeze.windGain in 0.01f..0.25f)
+    assertTrue("Strong wind (45 km/h) must exceed 0.55 (got ${strongWind.windGain})", strongWind.windGain > 0.55f)
+
+    // 3. DSP with windLoop sample: calm sunny with events=0 stays near-silent, light breeze filters HF more than strong wind
+    val sampleRate = 32_000
+    val frames = 1024
+    val pcm = ShortArray(frames * 2)
+    val hfWindLoop = ShortArray(sampleRate * 2) { i ->
+      (kotlin.math.sin(2.0 * kotlin.math.PI * 2_200.0 * i / sampleRate) * 18_000.0).toInt().toShort()
+    }
+    val bank = fr.meteomeru.app.util.WeatherAudioSampleBank(
+      windLoop = hfWindLoop,
+      windLoopRight = hfWindLoop
+    )
+
+    val sunnyDsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+    sunnyDsp.sampleBank = bank
+    repeat(12) {
+      sunnyDsp.renderBlock(
+        pcm, frames, sunny, targetMasterGain = 0.6f,
+        layerMix = fr.meteomeru.app.util.SoundscapeLayerMix(eventsLevel = 0f)
+      )
+    }
+    val sunnyRms = kotlin.math.sqrt(pcm.map { it.toDouble() * it.toDouble() }.average())
+    assertTrue("Calm sunny with events muted must be near-silent (rms=$sunnyRms)", sunnyRms < 120.0)
+
+    fun measureWindHfRms(windKmh: Double, gustKmh: Double): Double {
+      val dsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+      dsp.sampleBank = bank
+      val prof = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
+        weatherCode = 2, isDay = true, temperatureC = 16.0,
+        windSpeedKmh = windKmh, windGustsKmh = gustKmh, precipitationMm = 0.0
+      ).copy(bedGain = 0f, precipGain = 0f, birdsEnabled = false, windGain = 0.5f)
+      repeat(90) { dsp.renderBlock(pcm, frames, prof, targetMasterGain = 0.6f) }
+      return kotlin.math.sqrt(pcm.map { it.toDouble() * it.toDouble() }.average())
+    }
+    val breezeHfRms = measureWindHfRms(14.0, 18.0)
+    val galeHfRms = measureWindHfRms(50.0, 68.0)
+    assertTrue("Light breeze must filter 2.2 kHz wind sample much more than strong wind (breeze=$breezeHfRms, gale=$galeHfRms)", breezeHfRms < galeHfRms * 0.7)
+  }
 }

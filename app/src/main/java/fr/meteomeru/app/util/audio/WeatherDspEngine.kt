@@ -126,6 +126,8 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
     private var gustWalkCountdownSec = 0f
     private var snowLpL = 0f
     private var snowLpR = 0f
+    private var windSampleLpL = 0f
+    private var windSampleLpR = 0f
 
     // Hybrid real-sample loop playheads (primitive indices, zero allocation)
     private var rainSoftIdx = 0
@@ -191,7 +193,7 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
     private var thunderSubLp = 0f
 
     // Layer 4b: 4 varied bird motifs (0=trill, 1=descending glide, 2=double call, 3=soft warble)
-    private var birdCountdownSec = 1.0f + nextFloat01() * 1.5f
+    private var birdCountdownSec = 0.25f + nextFloat01() * 0.45f
     private var birdAgeSec = -1f
     private var birdDurationSec = 0.45f
     private var birdMotif = 0
@@ -365,6 +367,7 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
         var gustEnvR = 1f
         var windFL = 0.04f
         var windFR = 0.04f
+        var windSampleLpAlpha = 0.25f
         var lpCoeff = 0.5f
         var cricketEnvL = 0f
         var cricketEnvR = 0f
@@ -445,8 +448,8 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
             var mixL = 0f
             var mixR = 0f
             if (needBed) {
-                mixL = (brownL * 0.72f + pinkL * 0.14f) * bedG
-                mixR = (brownR * 0.72f + pinkR * 0.14f) * bedG
+                mixL = (brownL * 0.55f + pinkL * 0.025f) * bedG
+                mixR = (brownR * 0.55f + pinkR * 0.025f) * bedG
             }
 
             // --- LAYER 1b: Night Crickets (native stereo loop or harmonic DSP fallback) ---
@@ -507,6 +510,9 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                         .coerceIn(0.005f, 0.42f)
                     windFR = (2f * fastSin(PI_FLOAT * (windHz * (0.78f + 0.45f * gustSmoothR)).coerceIn(80f, 1600f) * invSampleRate))
                         .coerceIn(0.005f, 0.42f)
+                    val sampleCutoffHz = (windHz * 1.35f * (0.75f + 0.45f * ((gustSmoothL + gustSmoothR) * 0.5f))).coerceIn(220f, 3400f)
+                    val wWindLp = TWO_PI * sampleCutoffHz * invSampleRate
+                    windSampleLpAlpha = (wWindLp / (wWindLp + 1f)).coerceIn(0.03f, 0.72f)
                 }
                 // High damping (q = 1.15) eliminates whistling/pipe resonance
                 val q = 1.15f
@@ -523,16 +529,19 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                 var wL = synthWL
                 var wR = synthWR
 
-                // Real stereo CC0 wind recording blended smoothly in via sampleBankBlend
+                // Real stereo CC0 wind recording filtered by wind speed & blended smoothly via sampleBankBlend
                 if (windBuf != null && windBuf.isNotEmpty()) {
                     val len = windBuf.size
                     val idxL = windLoopIdx % len
                     val idxR = if (windBufR != null && windBufR.size == len) idxL else (idxL + len / 3) % len
                     windLoopIdx = (idxL + 1) % len
-                    val sampleL = windBuf[idxL] * INV_SHORT
-                    val sampleR = (windBufR ?: windBuf)[idxR] * INV_SHORT
-                    val realWL = synthWL * 0.08f + sampleL * windG * gustEnvL * 0.92f
-                    val realWR = synthWR * 0.08f + sampleR * windG * gustEnvR * 0.92f
+                    val rawSampleL = windBuf[idxL] * INV_SHORT
+                    val rawSampleR = (windBufR ?: windBuf)[idxR] * INV_SHORT
+                    windSampleLpL += windSampleLpAlpha * (rawSampleL - windSampleLpL)
+                    windSampleLpR += windSampleLpAlpha * (rawSampleR - windSampleLpR)
+                    val samplePresence = ((windG - 0.03f) / 0.22f).coerceIn(0.20f, 1.0f)
+                    val realWL = synthWL * (1f - 0.92f * samplePresence) + windSampleLpL * windG * gustEnvL * (0.92f * samplePresence)
+                    val realWR = synthWR * (1f - 0.92f * samplePresence) + windSampleLpR * windG * gustEnvR * (0.92f * samplePresence)
                     wL = lerp(synthWL, realWL, sampleBankBlend)
                     wR = lerp(synthWR, realWR, sampleBankBlend)
                 }
@@ -765,7 +774,7 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                     off < fade -> off.toFloat() / fade.toFloat().coerceAtLeast(1f)
                     off > len - fade -> (len - off).toFloat() / fade.toFloat().coerceAtLeast(1f)
                     else -> 1f
-                } * birdVoiceFade * 0.44f * eventsG
+                } * birdVoiceFade * 0.56f * eventsG
                 val sIdx = (activeBirdPhraseStartIdx + off) % birdsBuf.size
                 if (birdsBufR != null && birdsBufR.size == birdsBuf.size) {
                     val bL = birdsBuf[sIdx] * INV_SHORT
@@ -1100,11 +1109,11 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                     birdVoiceFade = 1f
                     val birdsBuf = bank.birdsLoop
                     if (birdsBuf != null && birdsBuf.size >= safeSampleRate * 2) {
-                        val durSec = 4.0f + nextFloat01() * 4.0f
+                        val durSec = 5.0f + nextFloat01() * 4.5f
                         activeBirdPhraseLen = (safeSampleRate * durSec).toInt().coerceIn(safeSampleRate, birdsBuf.size)
                         activeBirdPhraseStartIdx = ((nextRngInt() and 0x7FFFFFFF) % birdsBuf.size)
                         activeBirdPhraseOffset = 0
-                        birdCountdownSec = 3.0f + nextFloat01() * 4.0f
+                        birdCountdownSec = 1.2f + nextFloat01() * 2.4f
                     } else if (!isSampleBankLoading) {
                         birdAgeSec = 0f
                         birdMotif = nextRngInt() and 3
@@ -1126,7 +1135,7 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
             if (activeBirdPhraseLen > 0 || birdAgeSec >= 0f) {
                 birdStopping = true
             }
-            birdCountdownSec = 1.0f + nextFloat01() * 1.5f
+            birdCountdownSec = 0.25f + nextFloat01() * 0.45f
         }
 
         // 3. Sparse gentle droplets (drizzle / valley fog) routed into the 8-slot pool
@@ -1145,6 +1154,7 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
         masterLpL = 0f; masterLpR = 0f
         windLpL = 0f; windBpL = 0f; windLpR = 0f; windBpR = 0f
         snowLpL = 0f; snowLpR = 0f
+        windSampleLpL = 0f; windSampleLpR = 0f
         thunderClipLpL = 0f; thunderClipLpR = 0f
         dropFilterState.fill(0f)
         shelterLpL = 0f; shelterLpR = 0f

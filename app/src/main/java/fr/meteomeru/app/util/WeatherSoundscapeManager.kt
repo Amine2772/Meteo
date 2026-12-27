@@ -15,8 +15,8 @@ enum class WeatherAmbianceType(
 ) {
     SUNNY_MEADOW_BIRDS(
         title = "Plein soleil & oiseaux",
-        shortLabel = "Soleil, brise & oiseaux discrets",
-        subtitle = "Air extérieur doux sous une brise légère et chants d'oiseaux espacés au loin",
+        shortLabel = "Soleil calme & oiseaux",
+        subtitle = "Air extérieur calme par beau temps et chants d'oiseaux naturels",
         emoji = "☀️"
     ),
     GENTLE_CLOUDY_BREEZE(
@@ -88,7 +88,7 @@ enum class WeatherAmbianceType(
     }
 
     fun localizedShortLabel(): String = when (this) {
-        SUNNY_MEADOW_BIRDS -> AppStrings.tr("Soleil, brise & oiseaux discrets", "Sun, breeze & gentle birds")
+        SUNNY_MEADOW_BIRDS -> AppStrings.tr("Soleil calme & oiseaux", "Calm sun & birdsong")
         GENTLE_CLOUDY_BREEZE -> AppStrings.tr("Nuages & souffle apaisant", "Clouds & soothing breeze")
         LIGHT_RAIN -> AppStrings.tr("Bruine & gouttes délicates", "Drizzle & soft drops")
         HEAVY_RAIN_ROOF -> AppStrings.tr("Forte pluie & rafales", "Heavy rain & gusts")
@@ -102,8 +102,8 @@ enum class WeatherAmbianceType(
 
     fun localizedSubtitle(): String = when (this) {
         SUNNY_MEADOW_BIRDS -> AppStrings.tr(
-            "Air extérieur doux sous une brise légère et chants d'oiseaux espacés au loin",
-            "Mild outdoor air with a light breeze and distant birdsong"
+            "Air extérieur calme par beau temps et chants d'oiseaux naturels",
+            "Calm outdoor air in sunny weather with natural birdsong"
         )
         GENTLE_CLOUDY_BREEZE -> AppStrings.tr(
             "Ondulation continue de l'air sous un ciel voilé ou variable",

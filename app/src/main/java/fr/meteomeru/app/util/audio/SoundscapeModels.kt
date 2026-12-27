@@ -1,6 +1,7 @@
 package fr.meteomeru.app.util
 
 import androidx.compose.runtime.Immutable
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -203,16 +204,18 @@ data class SoundscapeMixProfile(
             parts += AppStrings.tr("Oiseaux discrets", "Gentle birds")
         }
 
-        val windRound = windSpeedKmh.roundToInt().coerceAtLeast(0)
-        val gustRound = windGustsKmh.roundToInt().coerceAtLeast(windRound)
-        when {
-            gustRound >= 35 -> {
-                val gustLabel = fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(windGustsKmh.coerceAtLeast(0.0), windUnit)
-                parts += AppStrings.tr("Rafales $gustLabel", "Gusts $gustLabel")
-            }
-            windRound >= 1 -> {
-                val windLabel = fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(windSpeedKmh.coerceAtLeast(0.0), windUnit)
-                parts += AppStrings.tr("Vent $windLabel", "Wind $windLabel")
+        if (windGain > 0.005f) {
+            val windRound = windSpeedKmh.roundToInt().coerceAtLeast(0)
+            val gustRound = windGustsKmh.roundToInt().coerceAtLeast(windRound)
+            when {
+                gustRound >= 35 -> {
+                    val gustLabel = fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(windGustsKmh.coerceAtLeast(0.0), windUnit)
+                    parts += AppStrings.tr("Rafales $gustLabel", "Gusts $gustLabel")
+                }
+                windRound >= 1 -> {
+                    val windLabel = fr.meteomeru.app.ui.util.WeatherFormatters.formatWindSpeed(windSpeedKmh.coerceAtLeast(0.0), windUnit)
+                    parts += AppStrings.tr("Vent $windLabel", "Wind $windLabel")
+                }
             }
         }
 
@@ -315,41 +318,45 @@ data class SoundscapeMixProfile(
             when {
                 isSnow -> {
                     bedType = AtmosphericBedType.WINTER_SNOW_HUSH
-                    bedGain = 0.22f
+                    bedGain = 0.09f
                     cricketGain = 0f
                 }
                 isFog -> {
                     bedType = AtmosphericBedType.FOG_MIST_HUSH
-                    bedGain = 0.20f
+                    bedGain = 0.06f
                     cricketGain = 0f
                 }
                 !isDay -> {
                     if (safeTemp >= 14.0 && isDry && !isStorm && safeWind < 24.0) {
                         bedType = AtmosphericBedType.MILD_NIGHT_CRICKETS
-                        bedGain = 0.16f
+                        bedGain = 0.025f
                         cricketGain = (((safeTemp - 13.0) / 10.0).coerceIn(0.08, 0.24)).toFloat()
                     } else {
                         bedType = AtmosphericBedType.COOL_NIGHT_AIR
-                        bedGain = if (safeTemp < 12.0) 0.14f else 0.16f
+                        bedGain = 0.03f
                         cricketGain = 0f
                     }
                 }
                 else -> {
                     bedType = AtmosphericBedType.DRY_MILD_DAY
-                    val humiditySoftening = if (safeHumidity > 85) 0.02f else 0f
-                    val overcastBoost = if (effectiveCloudCover > 75) 0.02f else 0f
-                    bedGain = (if (safeTemp > 5.0 && isDry) 0.17f else 0.14f) + humiditySoftening + overcastBoost
+                    val baseDayBed = when {
+                        isDry && effectiveCloudCover <= 40 -> 0.022f
+                        isDry -> 0.036f
+                        else -> 0.042f
+                    }
+                    val humiditySoftening = if (safeHumidity > 85) 0.008f else 0f
+                    bedGain = baseDayBed + humiditySoftening
                     cricketGain = 0f
                 }
             }
 
-            // --- Layer 2: Continuous wind & gusts ---
+            // --- Layer 2: Continuous wind & gusts (zero below 10 km/h calm dead-zone) ---
             val effectiveWind = maxOf(safeWind, safeGusts * 0.72)
             val windGain: Float = when {
-                effectiveWind < 8.0 -> (effectiveWind / 8.0 * 0.045).toFloat()
-                effectiveWind < 25.0 -> (0.045 + ((effectiveWind - 8.0) / 17.0) * 0.275).toFloat()
-                effectiveWind < 50.0 -> (0.32 + ((effectiveWind - 25.0) / 25.0) * 0.42).toFloat()
-                else -> (0.74 + ((effectiveWind - 50.0) / 35.0).coerceIn(0.0, 1.0) * 0.18).toFloat()
+                effectiveWind < 10.0 -> 0f
+                effectiveWind < 25.0 -> (((effectiveWind - 10.0) / 15.0).pow(1.35) * 0.28).toFloat()
+                effectiveWind < 50.0 -> (0.28 + ((effectiveWind - 25.0) / 25.0) * 0.44).toFloat()
+                else -> (0.72 + ((effectiveWind - 50.0) / 35.0).coerceIn(0.0, 1.0) * 0.20).toFloat()
             }.coerceIn(0f, 0.92f)
 
             val windCutoffHz: Float = (170.0 + (effectiveWind / 65.0).coerceIn(0.0, 1.0) * 680.0).toFloat()
@@ -437,8 +444,8 @@ data class SoundscapeMixProfile(
                 weatherCode = 0,
                 isDay = true,
                 temperatureC = 19.0,
-                windSpeedKmh = 7.0,
-                windGustsKmh = 12.0,
+                windSpeedKmh = 2.0,
+                windGustsKmh = 4.0,
                 precipitationMm = 0.0,
                 acousticsMode = acousticsMode
             )
@@ -510,8 +517,8 @@ data class SoundscapeMixProfile(
                 weatherCode = 45,
                 isDay = true,
                 temperatureC = 6.0,
-                windSpeedKmh = 4.0,
-                windGustsKmh = 7.0,
+                windSpeedKmh = 2.0,
+                windGustsKmh = 3.0,
                 precipitationMm = 0.0,
                 acousticsMode = acousticsMode
             )
@@ -528,8 +535,8 @@ data class SoundscapeMixProfile(
                 weatherCode = 0,
                 isDay = false,
                 temperatureC = 17.0,
-                windSpeedKmh = 5.0,
-                windGustsKmh = 8.0,
+                windSpeedKmh = 2.0,
+                windGustsKmh = 3.0,
                 precipitationMm = 0.0,
                 acousticsMode = acousticsMode
             )
