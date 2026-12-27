@@ -29,6 +29,10 @@ object AppShortcutsHelper {
     @Volatile
     private var lastPublishedSignature: String? = null
 
+    internal fun invalidatePublishedSignature() {
+        lastPublishedSignature = null
+    }
+
     @Immutable
     data class ShortcutSpec(
         val id: String,
@@ -99,15 +103,20 @@ object AppShortcutsHelper {
     ) {
         val appCtx = context.applicationContext ?: context
         val specs = buildShortcutSpecs(cities, reports, units)
-        val sig = specs.joinToString("|") { "${it.id}:${it.shortLabel}:${it.longLabel}:${it.cityId}:${it.sectionKey}" }
+        val activeAliasKey = DynamicWeatherIconManager.getInstalledLauncherAliasKey(appCtx)
+        val sig = "$activeAliasKey|" + specs.joinToString("|") { "${it.id}:${it.shortLabel}:${it.longLabel}:${it.cityId}:${it.sectionKey}" }
         if (sig == lastPublishedSignature) return
 
         ioScope.launch {
             fr.meteomeru.app.util.runSuspendQuietly {
                 val shortcuts = specs.map { spec ->
-                    val intent = Intent(appCtx, MainActivity::class.java).apply {
+                    val intent = (appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
+                        if (action.isNullOrBlank()) action = Intent.ACTION_VIEW
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    } ?: Intent(appCtx, MainActivity::class.java).apply {
                         action = Intent.ACTION_VIEW
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    }).apply {
                         spec.cityId?.let { putExtra(AppNavigationBus.EXTRA_OPEN_CITY_ID, it) }
                         spec.sectionKey?.let { putExtra(AppNavigationBus.EXTRA_OPEN_SECTION, it) }
                     }

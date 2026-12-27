@@ -1,5 +1,6 @@
 package fr.meteomeru.app.worker
 
+import android.annotation.SuppressLint
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -108,9 +109,10 @@ object WeatherNotificationPrefs {
         return (nowMs - last) >= cooldownMs
     }
 
+    @SuppressLint("ApplySharedPref")
     fun markNotified(context: Context, alertKey: String, nowMs: Long = System.currentTimeMillis()) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putLong("$KEY_LAST_PREFIX$alertKey", nowMs).apply()
+            .edit().putLong("$KEY_LAST_PREFIX$alertKey", nowMs).commit()
     }
 
     /**
@@ -132,6 +134,7 @@ object WeatherNotificationPrefs {
         return (nowMs - lastMs) >= cooldownMs
     }
 
+    @SuppressLint("ApplySharedPref")
     fun markVigilanceNotified(
         context: Context,
         cityId: String,
@@ -143,13 +146,14 @@ object WeatherNotificationPrefs {
             .edit()
             .putLong("$KEY_LAST_PREFIX$scopedKey", nowMs)
             .putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", levelOrdinal)
-            .apply()
+            .commit()
     }
 
+    @SuppressLint("ApplySharedPref")
     fun resetVigilanceLevelIfCalm(context: Context, cityId: String) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0) != 0) {
-            prefs.edit().putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0).apply()
+            prefs.edit().putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0).commit()
         }
     }
 }

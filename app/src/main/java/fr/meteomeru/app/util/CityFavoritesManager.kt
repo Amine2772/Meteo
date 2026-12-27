@@ -184,4 +184,17 @@ object CityFavoritesManager {
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit { putInt(KEY_LAST_SELECTED_INDEX, index) }
     }
+
+    /**
+     * Updates [cachedLastIndex] synchronously and persists it sequentially on a single-lane IO
+     * dispatcher so rapid city swipes never write older indices out of order.
+     */
+    fun setLastSelectedCityIndexAsync(context: Context, index: Int) {
+        cachedLastIndex = index
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit { putInt(KEY_LAST_SELECTED_INDEX, index) }
+        }
+    }
 }

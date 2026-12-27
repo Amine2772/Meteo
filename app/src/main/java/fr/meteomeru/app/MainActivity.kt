@@ -22,14 +22,17 @@ import fr.meteomeru.app.ui.util.MotionPolicyMonitor
 import fr.meteomeru.app.util.AppNavigationBus
 import fr.meteomeru.app.util.AppThemeMode
 import fr.meteomeru.app.util.DynamicWeatherIconManager
-import fr.meteomeru.app.util.LocalBarometerSensorHelper
-import fr.meteomeru.app.util.NetworkConnectivityHelper
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherSoundscapeManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
+
+  companion object {
+    private val hasScheduledProcessWarmup = AtomicBoolean(false)
+  }
 
   private fun consumeDeepLinkIntent(targetIntent: Intent?) {
     if (targetIntent == null) return
@@ -89,14 +92,24 @@ class MainActivity : ComponentActivity() {
       }
     }
 
-    // Defer disk/IPC-backed managers until after the initial surface frame is committed
-    window.decorView.post {
-      fr.meteomeru.app.data.api.NetworkClient.prewarmDnsAsync()
-      lifecycleScope.launch(Dispatchers.IO) {
-        DynamicWeatherIconManager.init(appContext)
-        WeatherSoundscapeManager.init(appContext)
-        fr.meteomeru.app.worker.WeatherNotificationPrefs.init(appContext)
-        fr.meteomeru.app.worker.WeatherNotificationScheduler.syncSchedule(appContext)
+    // Defer disk/IPC-backed managers until after the initial surface frame is committed (once per process)
+    if (!hasScheduledProcessWarmup.get()) {
+      window.decorView.post {
+        if (hasScheduledProcessWarmup.compareAndSet(false, true)) {
+          fr.meteomeru.app.data.api.NetworkClient.prewarmDnsAsync()
+          val warmupBlock: suspend kotlinx.coroutines.CoroutineScope.() -> Unit = {
+            DynamicWeatherIconManager.init(appContext)
+            WeatherSoundscapeManager.init(appContext)
+            fr.meteomeru.app.worker.WeatherNotificationPrefs.init(appContext)
+            fr.meteomeru.app.worker.WeatherNotificationScheduler.syncSchedule(appContext)
+          }
+          val app = application as? MeteoApplication
+          if (app != null) {
+            app.launchBackgroundWork(warmupBlock)
+          } else {
+            lifecycleScope.launch(Dispatchers.IO, block = warmupBlock)
+          }
+        }
       }
     }
   }
@@ -105,13 +118,6 @@ class MainActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     consumeDeepLinkIntent(intent)
-  }
-
-  override fun onStart() {
-    super.onStart()
-    WeatherSoundscapeManager.onAppForegrounded(applicationContext)
-    NetworkConnectivityHelper.startMonitoring(applicationContext)
-    LocalBarometerSensorHelper.sampleOnceAsync(applicationContext)
   }
 
   override fun onResume() {
@@ -124,21 +130,12 @@ class MainActivity : ComponentActivity() {
     super.onPause()
   }
 
-  override fun onStop() {
-    super.onStop()
-    if (!isChangingConfigurations) {
-      WeatherSoundscapeManager.onAppBackgrounded()
-      DynamicWeatherIconManager.onAppBackgrounded(applicationContext)
-      NetworkConnectivityHelper.stopMonitoring(applicationContext)
-      LocalBarometerSensorHelper.cancelPendingSample()
-    }
-  }
-
   override fun onDestroy() {
     super.onDestroy()
     val keepBackgroundAudio = WeatherSoundscapeManager.isSoundEnabledFlow.value &&
       WeatherSoundscapeManager.backgroundPlaybackFlow.value
-    if (!isChangingConfigurations && !keepBackgroundAudio) {
+    val hasOtherStartedActivity = (application as? MeteoApplication)?.hasStartedActivities() == true
+    if (!isChangingConfigurations && !keepBackgroundAudio && !hasOtherStartedActivity) {
       WeatherSoundscapeManager.releaseAllImmediate()
     }
   }

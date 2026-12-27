@@ -1,35 +1,83 @@
 package fr.meteomeru.app
 
+import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.os.Bundle
 import fr.meteomeru.app.data.api.LightPollutionAtlasService
 import fr.meteomeru.app.data.api.NetworkClient
 import fr.meteomeru.app.data.api.RainViewerService
 import fr.meteomeru.app.data.local.AppDatabase
 import fr.meteomeru.app.ui.components.WeatherIconSceneCache
+import fr.meteomeru.app.util.DynamicWeatherIconManager
+import fr.meteomeru.app.util.LocalBarometerSensorHelper
+import fr.meteomeru.app.util.NetworkConnectivityHelper
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherSoundscapeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Custom Application entry point ensuring:
- * 1. OkHttp HTTP disk cache directory is registered synchronously before any lazy client access
- *    from MainActivity, WorkManager, Glance widgets, or Quick Settings tile.
- * 2. User preferences (theme, language, units) begin loading off-main immediately on process start
- *    to reduce Frame 0 theme/language flash.
+ * 1. OkHttp HTTP disk cache directory, user preferences, and database initialize off-main on process start.
+ * 2. Process-wide foreground/background transitions are tracked via ActivityLifecycleCallbacks
+ *    (`0 -> 1` foreground, `1 -> 0` background, ignoring config changes) so stacked aliases/activities
+ *    never prematurely tear down network, audio, barometer, or dynamic icon singletons.
  * 3. Application-wide memory trimming releases tile/icon caches and idle audio resources even when
  *    MainActivity is not in the foreground.
  */
 class MeteoApplication : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val startedActivityCount = AtomicInteger(0)
+
+    internal fun hasStartedActivities(): Boolean = startedActivityCount.get() > 0
+
+    internal fun launchBackgroundWork(block: suspend CoroutineScope.() -> Unit) {
+        appScope.launch(block = block)
+    }
 
     override fun onCreate() {
         super.onCreate()
-        fr.meteomeru.app.util.runSuspendQuietly { NetworkClient.initHttpCache(this) }
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var isChangingConfigurations = false
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+            override fun onActivityStarted(activity: Activity) {
+                val count = startedActivityCount.incrementAndGet()
+                val wasChangingConfig = isChangingConfigurations
+                isChangingConfigurations = false
+                if (count == 1 && !wasChangingConfig) {
+                    WeatherSoundscapeManager.onAppForegrounded(this@MeteoApplication)
+                    NetworkConnectivityHelper.startMonitoring(this@MeteoApplication)
+                    LocalBarometerSensorHelper.sampleOnceAsync(this@MeteoApplication)
+                }
+            }
+
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+
+            override fun onActivityStopped(activity: Activity) {
+                val changingConfig = activity.isChangingConfigurations
+                isChangingConfigurations = changingConfig
+                val remaining = startedActivityCount.updateAndGet { (it - 1).coerceAtLeast(0) }
+                if (remaining == 0 && !changingConfig) {
+                    WeatherSoundscapeManager.onAppBackgrounded()
+                    DynamicWeatherIconManager.onAppBackgrounded(this@MeteoApplication)
+                    NetworkConnectivityHelper.stopMonitoring(this@MeteoApplication)
+                    LocalBarometerSensorHelper.cancelPendingSample()
+                }
+            }
+
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+
         appScope.launch {
+            fr.meteomeru.app.util.runSuspendQuietly { NetworkClient.initHttpCache(this@MeteoApplication) }
             fr.meteomeru.app.util.runSuspendQuietly { WeatherPreferencesManager.init(this@MeteoApplication) }
             fr.meteomeru.app.util.runSuspendQuietly { AppDatabase.getInstance(this@MeteoApplication) }
             fr.meteomeru.app.util.runSuspendQuietly {

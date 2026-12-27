@@ -30,6 +30,8 @@ class MeteoQuickSettingsTileService : TileService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var listenJob: Job? = null
+    @Volatile
+    private var cachedCityId: String? = null
 
     override fun onStartListening() {
         super.onStartListening()
@@ -38,6 +40,7 @@ class MeteoQuickSettingsTileService : TileService() {
         listenJob = serviceScope.launch {
             WeatherPreferencesManager.init(appCtx)
             val snapshot = WeatherWidgetUpdater.loadSnapshot(appCtx)
+            cachedCityId = snapshot?.cityId?.takeIf { it.isNotBlank() }
             val units = WeatherPreferencesManager.unitsFlow.value
             val presentation = formatTilePresentation(snapshot, units)
             withContext(Dispatchers.Main.immediate) {
@@ -65,23 +68,36 @@ class MeteoQuickSettingsTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val snapshot = WeatherWidgetUpdater.snapshotFlow.value
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            snapshot?.cityId?.takeIf { it.isNotBlank() }?.let { cityId ->
-                putExtra(AppNavigationBus.EXTRA_OPEN_CITY_ID, cityId)
+        val launch = {
+            val resolvedCityId = WeatherWidgetUpdater.snapshotFlow.value?.cityId?.takeIf { it.isNotBlank() }
+                ?: cachedCityId
+                ?: WeatherWidgetUpdater.loadSnapshot(applicationContext ?: this)?.cityId?.takeIf { it.isNotBlank() }
+                    ?.also { cachedCityId = it }
+            val launchIntent = (packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            } ?: Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }).apply {
+                resolvedCityId?.let { cityId ->
+                    putExtra(AppNavigationBus.EXTRA_OPEN_CITY_ID, cityId)
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val pi = PendingIntent.getActivity(
+                    this,
+                    9401,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                fr.meteomeru.app.util.runSuspendQuietly { startActivityAndCollapse(pi) }
+            } else {
+                startActivityAndCollapseLegacy(launchIntent)
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val pi = PendingIntent.getActivity(
-                this,
-                9401,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            fr.meteomeru.app.util.runSuspendQuietly { startActivityAndCollapse(pi) }
+        if (isLocked) {
+            fr.meteomeru.app.util.runSuspendQuietly { unlockAndRun { launch() } }
         } else {
-            startActivityAndCollapseLegacy(launchIntent)
+            launch()
         }
     }
 

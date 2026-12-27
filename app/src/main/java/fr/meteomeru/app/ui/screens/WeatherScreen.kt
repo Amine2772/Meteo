@@ -294,6 +294,7 @@ fun WeatherScreen(
     var activePageAtTopForCityBar by remember { mutableStateOf(true) }
     val activePageSectionPosReader = remember { mutableStateOf<(() -> Float?)?>(null) }
     var isNestedGestureActive by remember { mutableStateOf(false) }
+    var pendingSectionJump by remember { mutableStateOf<Pair<String, Int>?>(null) }
     // Plain non-state refs so switching cities never triggers extra root WeatherScreen recompositions!
     val activePageSelectSectionRef = remember { arrayOf<(Int) -> Unit>({}) }
     val activePageScrollToTopRef = remember { arrayOf<() -> Unit>({}) }
@@ -561,9 +562,15 @@ fun WeatherScreen(
         pagerCurrentPage = pagerState.currentPage,
         activeIsNightLayout = activeIsNightLayout,
         showAstroSpace = dashboardModules.showAstroSpace,
-        activePageSectionIndex = activePageSectionIndex,
+        onDismissOverlays = {
+            showSettingsDialog = false
+            showCityFavoritesDialog = false
+            showAirQualityDetails = false
+        },
         onSelectCityAction = onSelectCityAction,
-        onSelectSection = { activePageSelectSectionRef[0](it) }
+        onScheduleSectionJump = { cityId, sectionIdx ->
+            pendingSectionJump = cityId to sectionIdx
+        }
     )
 
     var rootContainerSizePx by remember { mutableStateOf(IntSize.Zero) }
@@ -643,11 +650,6 @@ fun WeatherScreen(
             !activePageHeroVisible && isFrostOrFogScene -> 3.dp
             else -> 0.dp
         }
-        val backdropBlurDpState = animateDpAsState(
-            targetValue = if (backdropAnimationsAllowed) targetBackdropBlurDp else 0.dp,
-            animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 180, easing = FastOutSlowInEasing),
-            label = "skyBackdropBlur"
-        )
         val cardWeatherSurfaceState = remember(
             effectiveWeatherCode,
             effectivePrecipitation,
@@ -677,7 +679,7 @@ fun WeatherScreen(
             }
         }
         if (effectiveBackgroundReport != null) {
-            fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView(
+            WeatherAtmosphereBackdropLayer(
                 weatherCode = effectiveWeatherCode ?: effectiveBackgroundReport.current.weatherCode,
                 isDay = effectiveIsDay ?: effectiveBackgroundReport.current.isDay,
                 windSpeedKmh = effectiveWindSpeed ?: effectiveBackgroundReport.current.windSpeed,
@@ -688,9 +690,10 @@ fun WeatherScreen(
                 effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
                 isPaused = isAtmospherePaused,
                 isReducedRate = !activePageHeroVisible,
-                backdropBlurDp = backdropBlurDpState.value,
-                backdropBlurEnabled = backdropAnimationsAllowed && (hasActiveOverlay || !activePageHeroVisible || backdropBlurDpState.value > 0.1.dp),
-                modifier = Modifier.fillMaxSize(),
+                backdropAnimationsAllowed = backdropAnimationsAllowed,
+                hasActiveOverlay = hasActiveOverlay,
+                activePageHeroVisible = activePageHeroVisible,
+                targetBackdropBlurDp = targetBackdropBlurDp,
                 currentTimeFormatted = effectiveTimeFormatted,
                 visibilityMeters = effectiveVisibility ?: effectiveBackgroundReport.current.visibilityMeters,
                 cloudCoverLow = effectiveCloudLow,
@@ -1001,7 +1004,8 @@ fun WeatherScreen(
                                 timeTravelHourIndex = timeTravelHourIndex,
                                 effectiveBackgroundCurrent = if (isActivePage && timeTravelHourIndex != null) effectiveBackgroundReport?.current else null,
                                 pagerState = pagerState,
-                                coroutineScope = coroutineScope,
+                                pendingSectionJump = pendingSectionJump,
+                                onConsumePendingSectionJump = { pendingSectionJump = null },
                                 activePageSelectSectionRef = activePageSelectSectionRef,
                                 activePageScrollToTopRef = activePageScrollToTopRef,
                                 activePageSectionPosReader = activePageSectionPosReader,
@@ -1122,4 +1126,54 @@ fun WeatherScreen(
         }
         }
     }
+}
+
+@Composable
+private fun WeatherAtmosphereBackdropLayer(
+    weatherCode: Int,
+    isDay: Boolean,
+    windSpeedKmh: Double,
+    windDirectionDegrees: Int,
+    precipitationMm: Double,
+    sunrise: String?,
+    sunset: String?,
+    effects3DEnabled: Boolean,
+    isPaused: Boolean,
+    isReducedRate: Boolean,
+    backdropAnimationsAllowed: Boolean,
+    hasActiveOverlay: Boolean,
+    activePageHeroVisible: Boolean,
+    targetBackdropBlurDp: androidx.compose.ui.unit.Dp,
+    currentTimeFormatted: String?,
+    visibilityMeters: Double,
+    cloudCoverLow: Int?,
+    cloudCoverMid: Int?,
+    cloudCoverHigh: Int?
+) {
+    val backdropBlurDpState = animateDpAsState(
+        targetValue = if (backdropAnimationsAllowed) targetBackdropBlurDp else 0.dp,
+        animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 180, easing = FastOutSlowInEasing),
+        label = "skyBackdropBlur"
+    )
+    val currentBlurDp = backdropBlurDpState.value
+    fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView(
+        weatherCode = weatherCode,
+        isDay = isDay,
+        windSpeedKmh = windSpeedKmh,
+        windDirectionDegrees = windDirectionDegrees,
+        precipitationMm = precipitationMm,
+        sunrise = sunrise,
+        sunset = sunset,
+        effects3DEnabled = effects3DEnabled,
+        isPaused = isPaused,
+        isReducedRate = isReducedRate,
+        backdropBlurDp = currentBlurDp,
+        backdropBlurEnabled = backdropAnimationsAllowed && (hasActiveOverlay || !activePageHeroVisible || currentBlurDp > 0.1.dp),
+        modifier = Modifier.fillMaxSize(),
+        currentTimeFormatted = currentTimeFormatted,
+        visibilityMeters = visibilityMeters,
+        cloudCoverLow = cloudCoverLow,
+        cloudCoverMid = cloudCoverMid,
+        cloudCoverHigh = cloudCoverHigh
+    )
 }

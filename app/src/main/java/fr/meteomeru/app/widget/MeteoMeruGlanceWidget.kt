@@ -1,6 +1,7 @@
 package fr.meteomeru.app.widget
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -11,15 +12,15 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
-import androidx.glance.action.actionParametersOf
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
@@ -124,17 +125,17 @@ private fun WidgetCardContent(
     val textPrimary = adaptiveColorProvider(themeMode, light = Color(0xFF0F172A), dark = Color(0xFFF8FAFC))
     val textSecondary = adaptiveColorProvider(themeMode, light = Color(0xFF475569), dark = Color(0xFF94A3B8))
 
-    val openAction = if (snapshot?.cityId?.isNotBlank() == true) {
-        actionStartActivity<MainActivity>(
-            actionParametersOf(
-                androidx.glance.action.ActionParameters.Key<String>(
-                    fr.meteomeru.app.util.AppNavigationBus.EXTRA_OPEN_CITY_ID
-                ) to snapshot.cityId
-            )
-        )
-    } else {
-        actionStartActivity<MainActivity>()
+    val context = LocalContext.current
+    val openIntent = (context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    } ?: Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }).apply {
+        snapshot?.cityId?.takeIf { it.isNotBlank() }?.let { cityId ->
+            putExtra(fr.meteomeru.app.util.AppNavigationBus.EXTRA_OPEN_CITY_ID, cityId)
+        }
     }
+    val openAction = actionStartActivity(openIntent)
 
     Box(
         modifier = GlanceModifier

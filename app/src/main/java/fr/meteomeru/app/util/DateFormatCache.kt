@@ -10,8 +10,22 @@ import java.util.TimeZone
  * Eliminates repeated [SimpleDateFormat] allocations and pattern compilation on hot parsing/formatting paths.
  */
 object DateFormatCache {
+    internal const val MAX_ENTRIES_PER_THREAD = 32
+
+    private fun createBoundedMap(): MutableMap<String, SimpleDateFormat> =
+        object : LinkedHashMap<String, SimpleDateFormat>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SimpleDateFormat>?): Boolean =
+                size > MAX_ENTRIES_PER_THREAD
+        }
+
     private val cache = object : ThreadLocal<MutableMap<String, SimpleDateFormat>>() {
-        override fun initialValue(): MutableMap<String, SimpleDateFormat> = HashMap(16)
+        override fun initialValue(): MutableMap<String, SimpleDateFormat> = createBoundedMap()
+    }
+
+    internal fun currentThreadCacheSize(): Int = cache.get()?.size ?: 0
+
+    internal fun clearCurrentThreadCache() {
+        cache.get()?.clear()
     }
 
     fun get(
@@ -19,7 +33,7 @@ object DateFormatCache {
         locale: Locale = Locale.US,
         timeZoneId: String = "UTC"
     ): SimpleDateFormat {
-        val map = cache.get() ?: HashMap<String, SimpleDateFormat>(16).also { cache.set(it) }
+        val map = cache.get() ?: createBoundedMap().also { cache.set(it) }
         val key = "$pattern|${locale.toLanguageTag()}|$timeZoneId"
         val existing = map[key]
         if (existing != null) return existing

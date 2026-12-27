@@ -1,5 +1,6 @@
 package fr.meteomeru.app.util
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -156,6 +157,9 @@ object DynamicWeatherIconManager {
     private val _currentIconFlow = MutableStateFlow(WeatherIconType.DEFAULT)
     val currentIconFlow: StateFlow<WeatherIconType> = _currentIconFlow.asStateFlow()
 
+    private val _installedLauncherIconFlow = MutableStateFlow(WeatherIconType.DEFAULT)
+    val installedLauncherIconFlow: StateFlow<WeatherIconType> = _installedLauncherIconFlow.asStateFlow()
+
     // Opt-in by default: mutating Android <activity-alias> via PackageManager on onStop() broadcasts
     // ACTION_PACKAGE_CHANGED and causes activity stalls/kills on HyperOS/MIUI/Android 14-16 app switches.
     // The in-app top-bar badge stays live dynamically regardless of this launcher-icon toggle!
@@ -171,6 +175,9 @@ object DynamicWeatherIconManager {
                 val savedAutoSync = prefs.getBoolean(KEY_AUTO_SYNC, false)
                 val savedManual = prefs.getBoolean(KEY_MANUAL_OVERRIDE, false)
                 val savedInstalledName = prefs.getString(KEY_INSTALLED_ICON, WeatherIconType.DEFAULT.name)
+                val savedInstalledType = WeatherIconType.entries.firstOrNull { it.name == savedInstalledName }
+                    ?: WeatherIconType.DEFAULT
+                _installedLauncherIconFlow.value = savedInstalledType
 
                 if (KEY_AUTO_SYNC !in dirtyKeysBeforeInit) {
                     _isAutoSyncFlow.value = savedAutoSync
@@ -296,6 +303,7 @@ object DynamicWeatherIconManager {
      * enters background. Enables the target alias FIRST so Android never sees 0 enabled launcher
      * activities, and skips Binder IPC calls for aliases that are already disabled.
      */
+    @SuppressLint("ApplySharedPref")
     fun onAppBackgrounded(context: Context) {
         // Never mutate <activity-alias> launcher components on app switch unless opted in or reverting to DEFAULT
         if (!_isAutoSyncFlow.value && !hasManualOverride && !pendingDefaultRevert) return
@@ -307,6 +315,7 @@ object DynamicWeatherIconManager {
                     val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     val installedName = prefs.getString(KEY_INSTALLED_ICON, WeatherIconType.DEFAULT.name)
                     if (installedName == target.name) {
+                        _installedLauncherIconFlow.value = target
                         if (target == WeatherIconType.DEFAULT) pendingDefaultRevert = false
                         return@synchronized
                     }
@@ -325,6 +334,7 @@ object DynamicWeatherIconManager {
                     }
 
                     // 2. Disable only aliases that are not already disabled (cuts Binder IPCs from 9 down to ~2)
+                    var allDisabled = true
                     for (iconType in WeatherIconType.entries) {
                         if (iconType != target) {
                             try {
@@ -338,18 +348,42 @@ object DynamicWeatherIconManager {
                                 }
                             } catch (ce: CancellationException) {
                                 throw ce
-                            } catch (_: Throwable) {}
+                            } catch (_: Throwable) {
+                                allDisabled = false
+                            }
                         }
                     }
 
-                    prefs.edit { putString(KEY_INSTALLED_ICON, target.name) }
-                    if (target == WeatherIconType.DEFAULT) pendingDefaultRevert = false
+                    if (allDisabled) {
+                        prefs.edit().putString(KEY_INSTALLED_ICON, target.name).commit()
+                        _installedLauncherIconFlow.value = target
+                        if (target == WeatherIconType.DEFAULT) pendingDefaultRevert = false
+                        AppShortcutsHelper.invalidatePublishedSignature()
+                    }
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Throwable) {
                     // Gracefully ignore in non-manifest environments (e.g., JVM unit tests)
                 }
             }
+        }
+    }
+
+    /**
+     * Returns the currently installed launcher `<activity-alias>` key so dynamic shortcuts
+     * automatically re-publish after an icon alias swap.
+     */
+    fun getInstalledLauncherAliasKey(context: Context): String {
+        if (isInitialized) {
+            return _installedLauncherIconFlow.value.aliasName
+        }
+        return try {
+            val appContext = context.applicationContext ?: context
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val name = prefs.getString(KEY_INSTALLED_ICON, WeatherIconType.DEFAULT.name)
+            (WeatherIconType.entries.firstOrNull { it.name == name } ?: WeatherIconType.DEFAULT).aliasName
+        } catch (_: Throwable) {
+            WeatherIconType.DEFAULT.aliasName
         }
     }
 

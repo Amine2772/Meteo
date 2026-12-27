@@ -242,7 +242,33 @@ object WeatherPreferencesManager {
                 showPollen = prefs.getBoolean(KEY_MOD_POLLEN, true)
             )
             val savedWidgetCityId = prefs.getString(KEY_WIDGET_ALERT_CITY_ID, null)?.takeIf { it.isNotBlank() }
-            val savedLanguage = AppLanguage.fromKey(prefs.getString(KEY_APP_LANGUAGE, null))
+            val persistedLanguage = AppLanguage.fromKey(prefs.getString(KEY_APP_LANGUAGE, null))
+            val savedLanguage = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                val systemAppLocales = try {
+                    appContext.getSystemService(android.app.LocaleManager::class.java)?.applicationLocales
+                } catch (_: Throwable) {
+                    null
+                }
+                if (systemAppLocales != null) {
+                    val reconciled = if (systemAppLocales.isEmpty) {
+                        AppLanguage.SYSTEM
+                    } else {
+                        when (systemAppLocales.get(0)?.language?.lowercase(java.util.Locale.ROOT)) {
+                            "fr" -> AppLanguage.FRENCH
+                            "en" -> AppLanguage.ENGLISH
+                            else -> AppLanguage.SYSTEM
+                        }
+                    }
+                    if (reconciled != persistedLanguage) {
+                        prefs.edit { putString(KEY_APP_LANGUAGE, reconciled.name) }
+                    }
+                    reconciled
+                } else {
+                    persistedLanguage
+                }
+            } else {
+                persistedLanguage
+            }
             val savedTerminology = WeatherTerminologyMode.fromKey(prefs.getString(KEY_TERMINOLOGY_MODE, null))
             val onboardingDone = if (prefs.contains(KEY_ONBOARDING_COMPLETED)) {
                 prefs.getBoolean(KEY_ONBOARDING_COMPLETED, true)

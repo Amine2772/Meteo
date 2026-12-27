@@ -151,11 +151,7 @@ class WeatherAlertWorker(
                 spaceWeather = spaceWeather
             )
 
-            if (report.generalVigilance < VigilanceLevel.ORANGE &&
-                WeatherNotificationPrefs.canNotify(ctx, "vigilance_${anchorCity.id}", 2L * 60L * 60L * 1000L)
-            ) {
-                WeatherNotificationPrefs.resetVigilanceLevelIfCalm(ctx, anchorCity.id)
-            }
+            maybeResetVigilanceIfCalm(ctx, anchorCity.id, report)
 
             val effectiveVigilanceOrdinal = if (
                 report.officialVigilance == VigilanceLevel.ORANGE ||
@@ -223,6 +219,27 @@ class WeatherAlertWorker(
     }
 
     companion object {
+        internal const val VIGILANCE_CALM_RESET_COOLDOWN_MS = 2L * 60L * 60L * 1000L
+
+        internal fun isVigilanceCalm(report: MeruWeatherReport): Boolean =
+            report.generalVigilance < VigilanceLevel.ORANGE &&
+                report.officialVigilance < VigilanceLevel.ORANGE
+
+        internal fun maybeResetVigilanceIfCalm(
+            context: Context,
+            cityId: String,
+            report: MeruWeatherReport,
+            nowMs: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (isVigilanceCalm(report) &&
+                WeatherNotificationPrefs.canNotify(context, "vigilance_$cityId", VIGILANCE_CALM_RESET_COOLDOWN_MS, nowMs)
+            ) {
+                WeatherNotificationPrefs.resetVigilanceLevelIfCalm(context, cityId)
+                return true
+            }
+            return false
+        }
+
         /**
          * Pure deterministic evaluation of weather alert conditions (unit-testable).
          */

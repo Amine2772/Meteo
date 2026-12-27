@@ -15,23 +15,23 @@ class MeteoMeruWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        runPendingScheduleSync(context, assumeActiveWidget = true)
+        runPendingScheduleSync(context, activeWidgetsOverride = true)
     }
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        runPendingScheduleSync(context, assumeActiveWidget = false)
+        runPendingScheduleSync(context, activeWidgetsOverride = false)
     }
 
-    private fun runPendingScheduleSync(context: Context, assumeActiveWidget: Boolean) {
+    private fun runPendingScheduleSync(context: Context, activeWidgetsOverride: Boolean) {
         val pending = goAsync()
         val appCtx = context.applicationContext ?: context
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        syncScope.launch {
             try {
                 withTimeoutOrNull(8_000L) {
                     WeatherNotificationScheduler.syncScheduleNow(
                         context = appCtx,
-                        assumeActiveWidget = assumeActiveWidget
+                        activeWidgetsOverride = activeWidgetsOverride
                     )
                 }
             } catch (_: Throwable) {
@@ -39,5 +39,9 @@ class MeteoMeruWidgetReceiver : GlanceAppWidgetReceiver() {
                 pending.finish()
             }
         }
+    }
+
+    companion object {
+        private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

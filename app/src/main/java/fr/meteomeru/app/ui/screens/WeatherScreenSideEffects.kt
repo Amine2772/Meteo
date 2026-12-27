@@ -61,9 +61,9 @@ internal fun WeatherScreenSystemSyncEffects(
     pagerCurrentPage: Int,
     activeIsNightLayout: Boolean,
     showAstroSpace: Boolean,
-    activePageSectionIndex: Int,
+    onDismissOverlays: () -> Unit,
     onSelectCityAction: (Int) -> Unit,
-    onSelectSection: (Int) -> Unit
+    onScheduleSectionJump: (String, Int) -> Unit
 ) {
     LaunchedEffect(isFirstFrameSettled, anchorReport?.current?.weatherCode, anchorReport?.current?.isDay, isIconAutoSync) {
         if (isFirstFrameSettled && isIconAutoSync) {
@@ -131,13 +131,28 @@ internal fun WeatherScreenSystemSyncEffects(
         wasRefreshing = isRefreshing
     }
 
-    LaunchedEffect(isFirstFrameSettled, cities, activeCityId, currentReport?.current?.temperature, units.temperature, appLanguage) {
+    val installedLauncherIcon by DynamicWeatherIconManager.installedLauncherIconFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(
+        isFirstFrameSettled,
+        cities,
+        activeCityId,
+        currentReport?.current?.temperature,
+        units.temperature,
+        appLanguage,
+        installedLauncherIcon
+    ) {
         if (!isFirstFrameSettled || cities.isEmpty()) return@LaunchedEffect
         delay(800)
         AppShortcutsHelper.syncShortcutsAsync(context, cities, cityReports, units)
     }
 
     val pendingNavRequest by AppNavigationBus.pendingRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingNavRequest?.seq) {
+        if (pendingNavRequest != null) {
+            onDismissOverlays()
+        }
+    }
+
     val hasActiveCityError = cityErrors[activeCityId] != null
     LaunchedEffect(
         pendingNavRequest,
@@ -178,8 +193,8 @@ internal fun WeatherScreenSystemSyncEffects(
                 AppNavigationBus.SECTION_ASTRO -> if (showAstroSpace) (if (activeIsNightLayout) 3 else 4) else null
                 else -> null
             }
-            if (targetSec != null && targetSec != activePageSectionIndex) {
-                onSelectSection(targetSec)
+            if (targetSec != null) {
+                onScheduleSectionJump(activeCityId, targetSec)
             }
         }
         AppNavigationBus.consume(req.seq)

@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,6 +79,8 @@ class WeatherViewModel @JvmOverloads constructor(
     val isRefreshingAllCities: StateFlow<Boolean> = _isRefreshingAllCities.asStateFlow()
 
     private var comparisonJob: Job? = null
+    @Volatile
+    private var comparisonCityId: String? = null
     private var allFavoritesRefreshJob: Job? = null
 
     private val _currentGpsLocation = MutableStateFlow<CityLocation?>(null)
@@ -109,6 +112,10 @@ class WeatherViewModel @JvmOverloads constructor(
     @Volatile
     private var hasInitializedCities: Boolean = false
     @Volatile
+    private var hasUserChangedEffects3D: Boolean = false
+    @Volatile
+    private var hasUserChangedSource: Boolean = false
+    @Volatile
     private var appContextRef: Context? = null
 
     init {
@@ -118,6 +125,7 @@ class WeatherViewModel @JvmOverloads constructor(
 
         // Automatically refresh active city with live data ONLY when connectivity transitions offline -> online
         viewModelScope.launch {
+            _isCitiesInitialized.first { it }
             var wasOffline = !fr.meteomeru.app.util.NetworkConnectivityHelper.isOnline.value
             fr.meteomeru.app.util.NetworkConnectivityHelper.isOnline.collect { online ->
                 if (online && wasOffline) {
@@ -161,8 +169,12 @@ class WeatherViewModel @JvmOverloads constructor(
                 InitRestoreState(favs, idx, fxEnabled, persistedSource)
             }
 
-            _effects3DEnabled.value = effectsEnabled
-            _selectedSource.value = savedSource
+            if (!hasUserChangedEffects3D) {
+                _effects3DEnabled.value = effectsEnabled
+            }
+            if (!hasUserChangedSource) {
+                _selectedSource.value = savedSource
+            }
             // Preserve any live GPS city already resolved before IO restore finished
             val alreadyResolvedGps = _currentGpsLocation.value
             val mergedSaved = if (alreadyResolvedGps != null) {
@@ -297,6 +309,7 @@ class WeatherViewModel @JvmOverloads constructor(
     }
 
     fun toggleEffects3D(enabled: Boolean, context: Context? = null) {
+        hasUserChangedEffects3D = true
         _effects3DEnabled.value = enabled
         val appCtx = context?.applicationContext ?: context
         if (appCtx != null) {
@@ -308,6 +321,14 @@ class WeatherViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun cancelAndRemoveFetchJob(key: String, job: Job) {
+        job.cancel()
+        if (activeFetchJobs.remove(key, job)) {
+            activeForcedFetchKeys.remove(key)
+            activeFetchCoords.remove(key)
+        }
+    }
+
     fun clearCacheAndRefresh() {
         viewModelScope.launch {
             neighborPreloadJob?.cancel()
@@ -315,13 +336,12 @@ class WeatherViewModel @JvmOverloads constructor(
             citySwitchFetchJob?.cancel()
             manualGpsRefreshJob?.cancel()
             comparisonJob?.cancel()
+            comparisonCityId = null
             activeFetchJobs.entries.toList().forEach { (key, job) ->
-                job.cancel()
-                if (activeFetchJobs.remove(key, job)) {
-                    activeForcedFetchKeys.remove(key)
-                }
+                cancelAndRemoveFetchJob(key, job)
             }
             activeForcedFetchKeys.clear()
+            activeFetchCoords.clear()
             lastFetchTimes.clear()
             _cityReports.value = emptyMap()
             _cityErrors.value = emptyMap()
@@ -360,18 +380,20 @@ class WeatherViewModel @JvmOverloads constructor(
      */
     fun loadModelComparison(city: CityLocation) {
         comparisonJob?.cancel()
+        comparisonCityId = city.id
         comparisonJob = viewModelScope.launch {
             val myJob = coroutineContext[Job]
             _isLoadingComparison.value = true
             try {
                 val summary = WeatherBatchOrchestrator.fetchModelComparisonConsensus(repository, city)
-                if (summary != null) {
+                if (summary != null && _cities.value.any { it.id == city.id }) {
                     val updated = _modelComparisons.value.toMutableMap()
                     updated[city.id] = summary
                     _modelComparisons.value = updated
                 }
             } finally {
                 if (comparisonJob === myJob) {
+                    comparisonCityId = null
                     _isLoadingComparison.value = false
                 }
             }
@@ -469,13 +491,10 @@ class WeatherViewModel @JvmOverloads constructor(
     }
 
     private fun cancelStaleBackgroundFetches(keepCityIds: Set<String>) {
-        activeFetchJobs.entries.forEach { (key, job) ->
+        activeFetchJobs.entries.toList().forEach { (key, job) ->
             val cityId = cityIdFromFetchKey(key)
             if (cityId !in keepCityIds && job.isActive) {
-                job.cancel()
-                if (activeFetchJobs.remove(key, job)) {
-                    activeForcedFetchKeys.remove(key)
-                }
+                cancelAndRemoveFetchJob(key, job)
             }
         }
     }
@@ -486,9 +505,7 @@ class WeatherViewModel @JvmOverloads constructor(
             _selectedCityIndex.value = index
             if (context != null) {
                 val appCtx = context.applicationContext ?: context
-                viewModelScope.launch(Dispatchers.IO) {
-                    CityFavoritesManager.setLastSelectedCityIndex(appCtx, index)
-                }
+                CityFavoritesManager.setLastSelectedCityIndexAsync(appCtx, index)
             }
             val targetCity = currentList[index]
             if (!targetCity.isGps) {
@@ -684,14 +701,14 @@ class WeatherViewModel @JvmOverloads constructor(
         // Cancel any in-flight jobs and reclaim memory caches for the removed city
         citySwitchFetchJob?.cancel()
         neighborPreloadJob?.cancel()
+        if (comparisonCityId == cityId) {
+            comparisonJob?.cancel()
+            comparisonCityId = null
+        }
         val removedPrefix = "$cityId|"
-        activeFetchJobs.entries.forEach { (key, job) ->
+        activeFetchJobs.entries.toList().forEach { (key, job) ->
             if (key.startsWith(removedPrefix)) {
-                job.cancel()
-                if (activeFetchJobs.remove(key, job)) {
-                    activeForcedFetchKeys.remove(key)
-                    activeFetchCoords.remove(key)
-                }
+                cancelAndRemoveFetchJob(key, job)
             }
         }
         lastFetchTimes.keys.filter { it.startsWith(removedPrefix) }.forEach { lastFetchTimes.remove(it) }
@@ -724,9 +741,7 @@ class WeatherViewModel @JvmOverloads constructor(
             selectCityIndex(nextIndex, appCtx)
         } else if (nextIndex != oldSelectedIdx) {
             _selectedCityIndex.value = nextIndex
-            viewModelScope.launch(Dispatchers.IO) {
-                CityFavoritesManager.setLastSelectedCityIndex(appCtx, nextIndex)
-            }
+            CityFavoritesManager.setLastSelectedCityIndexAsync(appCtx, nextIndex)
         }
         if (fr.meteomeru.app.util.WeatherPreferencesManager.widgetAlertCityIdFlow.value == cityId) {
             syncWidgetForSelectedCity(appCtx, null)
@@ -749,9 +764,7 @@ class WeatherViewModel @JvmOverloads constructor(
             val newSelectedIdx = updated.indexOfFirst { it.id == activeCityId }
             if (newSelectedIdx in updated.indices && newSelectedIdx != _selectedCityIndex.value) {
                 _selectedCityIndex.value = newSelectedIdx
-                viewModelScope.launch(Dispatchers.IO) {
-                    CityFavoritesManager.setLastSelectedCityIndex(appCtx, newSelectedIdx)
-                }
+                CityFavoritesManager.setLastSelectedCityIndexAsync(appCtx, newSelectedIdx)
             }
         }
     }
@@ -820,9 +833,9 @@ class WeatherViewModel @JvmOverloads constructor(
 
         // If switching weather model on the same city, cancel any older source fetch for this city
         val cityPrefix = "${city.id}|"
-        activeFetchJobs.entries.forEach { (key, job) ->
+        activeFetchJobs.entries.toList().forEach { (key, job) ->
             if (key.startsWith(cityPrefix) && key != cacheKey && job.isActive) {
-                job.cancel()
+                cancelAndRemoveFetchJob(key, job)
             }
         }
 
@@ -997,12 +1010,9 @@ class WeatherViewModel @JvmOverloads constructor(
         val finalList = listOf(gpsEntry) + fixed
         val keptIds = finalList.map { it.id }.toSet()
         activeFetchJobs.entries.toList().forEach { (key, job) ->
-            val cityId = key.substringBefore("|")
+            val cityId = cityIdFromFetchKey(key)
             if (cityId !in keptIds) {
-                job.cancel()
-                if (activeFetchJobs.remove(key, job)) {
-                    activeForcedFetchKeys.remove(key)
-                }
+                cancelAndRemoveFetchJob(key, job)
             }
         }
         _cityReports.value = _cityReports.value.filterKeys { it in keptIds }
@@ -1041,17 +1051,16 @@ class WeatherViewModel @JvmOverloads constructor(
         // Cancel any in-flight fetches built for the old language so refresh isn't dropped
         allFavoritesRefreshJob?.cancel()
         comparisonJob?.cancel()
+        comparisonCityId = null
         neighborPreloadJob?.cancel()
         citySwitchFetchJob?.cancel()
         manualGpsRefreshJob?.cancel()
         activeFetchJobs.entries.toList().forEach { (key, job) ->
-            job.cancel()
-            if (activeFetchJobs.remove(key, job)) {
-                activeForcedFetchKeys.remove(key)
-            }
+            cancelAndRemoveFetchJob(key, job)
         }
 
         // Rebuild all loaded cities from Room DTOs immediately (works 100% offline in <50ms)
+        val langChangeAtMs = System.currentTimeMillis()
         languageRebuildJob?.cancel()
         if (loadedCityIds.isNotEmpty()) {
             languageRebuildJob = viewModelScope.launch(Dispatchers.IO) {
@@ -1071,12 +1080,16 @@ class WeatherViewModel @JvmOverloads constructor(
                                 val next = currentMap.toMutableMap()
                                 for ((cityId, report) in rebuilt) {
                                     val existing = next[cityId] ?: continue
-                                    // Never overwrite a newer live report with an older cached rebuild
+                                    // Skip overwrite ONLY if a fresh live report arrived AFTER the language switch started
                                     val existingIsLive = !existing.isFromCache
                                     val existingTs = existing.cacheTimestamp ?: 0L
                                     val rebuiltTs = report.cacheTimestamp ?: 0L
-                                    if (existingIsLive && existingTs >= rebuiltTs) continue
-                                    next[cityId] = report
+                                    if (existingIsLive && existingTs > langChangeAtMs) continue
+                                    next[cityId] = if (existingIsLive && existingTs == rebuiltTs) {
+                                        report.copy(isFromCache = existing.isFromCache)
+                                    } else {
+                                        report
+                                    }
                                 }
                                 next
                             }
@@ -1113,6 +1126,7 @@ class WeatherViewModel @JvmOverloads constructor(
     }
 
     fun selectSource(source: WeatherSource) {
+        hasUserChangedSource = true
         if (_selectedSource.value != source) {
             _selectedSource.value = source
             languageRebuildJob?.cancel()
@@ -1149,10 +1163,7 @@ class WeatherViewModel @JvmOverloads constructor(
             // Cancel all in-flight fetches belonging to the previous model so stale data cannot race back
             activeFetchJobs.entries.toList().forEach { (key, job) ->
                 if (!key.endsWith("|${source.id}")) {
-                    job.cancel()
-                    if (activeFetchJobs.remove(key, job)) {
-                        activeForcedFetchKeys.remove(key)
-                    }
+                    cancelAndRemoveFetchJob(key, job)
                 }
             }
             appContextRef?.let { fr.meteomeru.app.util.WeatherPreferencesManager.setWeatherSource(it, source) }

@@ -223,10 +223,15 @@ object LocationServiceHelper {
                 } else {
                     // Run blocking binder IPC on a detached job so withTimeoutOrNull returns immediately at 3.5s
                     withTimeoutOrNull(3500L) {
-                        legacyGeocoderScope.async {
+                        val deferred = legacyGeocoderScope.async {
                             @Suppress("DEPRECATION")
                             runCatching { geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull() }.getOrNull()
-                        }.await()
+                        }
+                        try {
+                            deferred.await()
+                        } finally {
+                            deferred.cancel()
+                        }
                     }
                 }
             } else {

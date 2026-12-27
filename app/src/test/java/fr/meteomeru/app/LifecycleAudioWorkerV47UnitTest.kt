@@ -12,13 +12,19 @@ import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.AudioAcousticsMode
 import fr.meteomeru.app.util.AudioPlaybackStatus
+import fr.meteomeru.app.util.DateFormatCache
 import fr.meteomeru.app.util.FourLayerWeatherDsp
 import fr.meteomeru.app.util.SoundscapeMixProfile
 import fr.meteomeru.app.util.WeatherAmbianceType
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherSoundscapeManager
 import fr.meteomeru.app.widget.WeatherWidgetUpdater
+import fr.meteomeru.app.worker.WeatherAlertWorker
 import fr.meteomeru.app.worker.WeatherNotificationPrefs
+import fr.meteomeru.app.worker.WeatherNotificationScheduler
+import androidx.work.Configuration
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -40,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
@@ -322,5 +329,212 @@ class LifecycleAudioWorkerV47UnitTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun viewModel_onLanguageChanged_rebuildsLiveCityFromRoomAndPreservesLiveFlag() {
+        val testDispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(testDispatcher)
+        try {
+            val fetchTs = System.currentTimeMillis() - 10_000L
+            val baseSample = createTestSampleReport(WeatherSource.AROME_HD)
+            val lyon = CityLocation(
+                id = "city_lyon_lang_rebuild",
+                name = "Lyon",
+                department = "69",
+                postalCode = "69000",
+                latitude = 45.7640,
+                longitude = 4.8357
+            )
+
+            val fakeRepo = object : IWeatherRepository {
+                override suspend fun getMeruWeather(source: WeatherSource): MeruWeatherReport =
+                    baseSample.copy(
+                        activeSource = source,
+                        isFromCache = false,
+                        cacheTimestamp = fetchTs,
+                        lastUpdated = if (AppStrings.isEn) "2:30 PM" else "14h30"
+                    )
+
+                override suspend fun getWeatherForLocation(
+                    location: CityLocation,
+                    source: WeatherSource
+                ): MeruWeatherReport =
+                    baseSample.copy(
+                        cityName = location.name,
+                        activeSource = source,
+                        isFromCache = false,
+                        cacheTimestamp = fetchTs,
+                        lastUpdated = if (AppStrings.isEn) "2:30 PM" else "14h30"
+                    )
+
+                override suspend fun getCachedReportForLocation(
+                    location: CityLocation,
+                    source: WeatherSource
+                ): MeruWeatherReport =
+                    baseSample.copy(
+                        cityName = location.name,
+                        activeSource = source,
+                        isFromCache = true,
+                        cacheTimestamp = fetchTs,
+                        lastUpdated = if (AppStrings.isEn) "2:30 PM" else "14h30"
+                    )
+            }
+
+            val vm = WeatherViewModel(repository = fakeRepo)
+            vm.registerCitiesForTest(listOf(lyon))
+            vm.loadWeatherForCity(lyon, forceRefresh = true)
+            testDispatcher.scheduler.runCurrent()
+
+            runBlocking {
+                withTimeout(2_000L) {
+                    while (vm.cityReports.value[lyon.id] == null) {
+                        testDispatcher.scheduler.runCurrent()
+                        delay(10L)
+                    }
+                }
+            }
+            val initialLyon = vm.cityReports.value[lyon.id]
+            assertNotNull(initialLyon)
+            assertFalse("Initial Lyon report should be live", initialLyon!!.isFromCache)
+            assertEquals("14h30", initialLyon.lastUpdated)
+
+            // Switch to English: non-active live city Lyon must be rebuilt from Room (matching cacheTimestamp)
+            // and preserve isFromCache == false instead of being discarded by `existingTs >= rebuiltTs`.
+            AppStrings.currentLanguage = AppLanguage.ENGLISH
+            vm.onLanguageChanged(context)
+            testDispatcher.scheduler.runCurrent()
+
+            runBlocking {
+                withTimeout(2_000L) {
+                    while (vm.cityReports.value[lyon.id]?.lastUpdated != "2:30 PM") {
+                        testDispatcher.scheduler.runCurrent()
+                        delay(10L)
+                    }
+                }
+            }
+            val rebuiltLyon = vm.cityReports.value[lyon.id]
+            assertNotNull(rebuiltLyon)
+            assertEquals("2:30 PM", rebuiltLyon!!.lastUpdated)
+            assertFalse("Live city rebuilt from matching Room timestamp must preserve isFromCache=false", rebuiltLyon.isFromCache)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun dateFormatCache_capsPerThreadEntriesAt32() {
+        DateFormatCache.clearCurrentThreadCache()
+        try {
+            val zones = TimeZone.getAvailableIDs().take(60)
+            assertTrue("Expected at least 50 JVM timezones", zones.size >= 50)
+            zones.forEach { tz ->
+                DateFormatCache.get("yyyy-MM-dd HH:mm", Locale.US, tz)
+            }
+            assertEquals(
+                "Per-thread DateFormatCache must cap entries at MAX_ENTRIES_PER_THREAD",
+                DateFormatCache.MAX_ENTRIES_PER_THREAD,
+                DateFormatCache.currentThreadCacheSize()
+            )
+        } finally {
+            DateFormatCache.clearCurrentThreadCache()
+        }
+    }
+
+    @Test
+    fun weatherNotificationScheduler_activeWidgetsOverrideFalse_cancelsPeriodicWork() {
+        if (!WorkManager.isInitialized()) {
+            WorkManager.initialize(
+                context,
+                Configuration.Builder()
+                    .setExecutor { runnable -> runnable.run() }
+                    .build()
+            )
+        }
+        WeatherNotificationPrefs.setAlertsEnabled(context, false)
+
+        runBlocking {
+            // Simulate widget enabled -> periodic work is enqueued
+            WeatherNotificationScheduler.syncScheduleNow(context, activeWidgetsOverride = true)
+            val wm = WorkManager.getInstance(context)
+            val enqueued = wm.getWorkInfosForUniqueWork(WeatherNotificationScheduler.UNIQUE_WORK_NAME).get()
+            assertTrue(
+                "Expected periodic work to be ENQUEUED when activeWidgetsOverride=true",
+                enqueued.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
+            )
+
+            // Simulate last widget disabled -> explicit false override MUST cancel periodic work
+            WeatherNotificationScheduler.syncScheduleNow(context, activeWidgetsOverride = false)
+            val afterDisable = wm.getWorkInfosForUniqueWork(WeatherNotificationScheduler.UNIQUE_WORK_NAME).get()
+            assertTrue(
+                "Expected periodic work to be cancelled when activeWidgetsOverride=false and alerts disabled",
+                afterDisable.none { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
+            )
+        }
+    }
+
+    @Test
+    fun weatherAlertWorker_calmResetRespectsOfficialVigilance() {
+        val cityId = "city_vig_official_reset_test"
+        val t0 = 2_000_000_000L
+        val alertCooldown = 6L * 3600_000L
+        val afterResetCooldown = t0 + WeatherAlertWorker.VIGILANCE_CALM_RESET_COOLDOWN_MS + 60_000L
+
+        WeatherNotificationPrefs.markVigilanceNotified(
+            context = context,
+            cityId = cityId,
+            levelOrdinal = VigilanceLevel.ORANGE.ordinal,
+            nowMs = t0
+        )
+
+        // generalVigilance is calm (VERT), but officialVigilance is still ORANGE -> must NOT reset!
+        val stillOfficialOrange = createTestSampleReport(WeatherSource.AROME_HD).copy(
+            generalVigilance = VigilanceLevel.VERT,
+            officialVigilance = VigilanceLevel.ORANGE
+        )
+        assertFalse(WeatherAlertWorker.isVigilanceCalm(stillOfficialOrange))
+        assertFalse(
+            WeatherAlertWorker.maybeResetVigilanceIfCalm(
+                context = context,
+                cityId = cityId,
+                report = stillOfficialOrange,
+                nowMs = afterResetCooldown
+            )
+        )
+        assertFalse(
+            "ORANGE vigilance cooldown must remain active when officialVigilance is still ORANGE",
+            WeatherNotificationPrefs.canNotifyVigilance(
+                context = context,
+                cityId = cityId,
+                levelOrdinal = VigilanceLevel.ORANGE.ordinal,
+                cooldownMs = alertCooldown,
+                nowMs = afterResetCooldown
+            )
+        )
+
+        // Both generalVigilance and officialVigilance are below ORANGE -> calm reset succeeds
+        val calmReport = stillOfficialOrange.copy(
+            generalVigilance = VigilanceLevel.JAUNE,
+            officialVigilance = VigilanceLevel.VERT
+        )
+        assertTrue(WeatherAlertWorker.isVigilanceCalm(calmReport))
+        assertTrue(
+            WeatherAlertWorker.maybeResetVigilanceIfCalm(
+                context = context,
+                cityId = cityId,
+                report = calmReport,
+                nowMs = afterResetCooldown
+            )
+        )
+        assertTrue(
+            "ORANGE vigilance must be allowed immediately after both general and official vigilance return calm",
+            WeatherNotificationPrefs.canNotifyVigilance(
+                context = context,
+                cityId = cityId,
+                levelOrdinal = VigilanceLevel.ORANGE.ordinal,
+                cooldownMs = alertCooldown,
+                nowMs = afterResetCooldown
+            )
+        )
     }
 }

@@ -24,19 +24,22 @@ object WeatherNotificationScheduler {
     private val scheduleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val syncMutex = Mutex()
 
-    fun syncSchedule(context: Context) {
+    fun syncSchedule(context: Context, activeWidgetsOverride: Boolean? = null) {
         val appContext = context.applicationContext ?: context
         scheduleScope.launch {
-            syncScheduleNow(appContext)
+            syncScheduleNow(appContext, activeWidgetsOverride = activeWidgetsOverride)
         }
     }
 
-    suspend fun syncScheduleNow(context: Context, assumeActiveWidget: Boolean = false) = syncMutex.withLock {
+    suspend fun syncScheduleNow(
+        context: Context,
+        activeWidgetsOverride: Boolean? = null
+    ) = syncMutex.withLock {
         val appContext = context.applicationContext ?: context
         fr.meteomeru.app.util.WeatherPreferencesManager.init(appContext)
         WeatherNotificationPrefs.init(appContext)
         val alertsEnabled = WeatherNotificationPrefs.alertsEnabledFlow.value
-        val hasActiveWidgets = assumeActiveWidget || fr.meteomeru.app.util.runSuspendCatching {
+        val hasActiveWidgets = activeWidgetsOverride ?: fr.meteomeru.app.util.runSuspendCatching {
             GlanceAppWidgetManager(appContext)
                 .getGlanceIds(MeteoMeruGlanceWidget::class.java)
                 .isNotEmpty()

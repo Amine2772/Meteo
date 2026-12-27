@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -38,7 +39,6 @@ import fr.meteomeru.app.ui.components.GpsPermissionCard
 import fr.meteomeru.app.ui.components.RainNextHourAnalyzer
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.util.DashboardModulesConfig
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -72,7 +72,8 @@ internal fun WeatherCityPage(
     timeTravelHourIndex: Int?,
     effectiveBackgroundCurrent: CurrentConditions?,
     pagerState: PagerState,
-    coroutineScope: CoroutineScope,
+    pendingSectionJump: Pair<String, Int>? = null,
+    onConsumePendingSectionJump: () -> Unit = {},
     activePageSelectSectionRef: Array<(Int) -> Unit>,
     activePageScrollToTopRef: Array<() -> Unit>,
     activePageSectionPosReader: MutableState<(() -> Float?)?>,
@@ -170,25 +171,22 @@ internal fun WeatherCityPage(
             }
     }
 
+    val pageScope = rememberCoroutineScope()
     val sectionScrollGenRef = remember { IntArray(1) }
-    val handleSelectSection: (Int) -> Unit = remember(
+    val scrollToSection: (Int) -> Unit = remember(
         listState,
         sectionLayout,
-        coroutineScope
+        pageScope
     ) {
         { rawSectionIdx ->
-            val clampedRaw = rawSectionIdx.coerceIn(0, sectionLayout.maxSectionIndex)
-            // 1-tap smooth scroll-to-top when tapping the already-active section pill
-            // (including tapping section 0 while scrolled partway down within section 0)
-            val isScrolledDown = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
-            val sectionIdx = if (clampedRaw == pageSectionIdx && (clampedRaw != 0 || isScrolledDown)) 0 else clampedRaw
+            val sectionIdx = rawSectionIdx.coerceIn(0, sectionLayout.maxSectionIndex)
             val myGen = ++sectionScrollGenRef[0]
             sectionScrollJob?.cancel()
             programmaticTargetSection = sectionIdx
             pageSectionIdx = sectionIdx
             onActiveSectionChanged(sectionIdx, isPageHeroVisible)
             val targetItem = sectionLayout.targetItemForSection(sectionIdx)
-            sectionScrollJob = coroutineScope.launch {
+            sectionScrollJob = pageScope.launch {
                 try {
                     val currentFirst = listState.firstVisibleItemIndex
                     val currentOffset = listState.firstVisibleItemScrollOffset
@@ -218,6 +216,28 @@ internal fun WeatherCityPage(
                 }
             }
         }
+    }
+
+    val handleSelectSection: (Int) -> Unit = remember(
+        listState,
+        sectionLayout,
+        scrollToSection
+    ) {
+        { rawSectionIdx ->
+            val clampedRaw = rawSectionIdx.coerceIn(0, sectionLayout.maxSectionIndex)
+            // 1-tap smooth scroll-to-top when tapping the already-active section pill
+            // (including tapping section 0 while scrolled partway down within section 0)
+            val isScrolledDown = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+            val sectionIdx = if (clampedRaw == pageSectionIdx && (clampedRaw != 0 || isScrolledDown)) 0 else clampedRaw
+            scrollToSection(sectionIdx)
+        }
+    }
+
+    LaunchedEffect(pendingSectionJump, pageCity.id, pageReport != null, isActivePage, scrollToSection) {
+        val jump = pendingSectionJump ?: return@LaunchedEffect
+        if (!isActivePage || jump.first != pageCity.id || pageReport == null) return@LaunchedEffect
+        scrollToSection(jump.second)
+        onConsumePendingSectionJump()
     }
 
     val handleScrollToTop: () -> Unit = remember(handleSelectSection) {
