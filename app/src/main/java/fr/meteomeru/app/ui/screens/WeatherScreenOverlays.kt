@@ -1,6 +1,8 @@
 package fr.meteomeru.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,33 +11,57 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.components.AirQualityDetailDialog
 import fr.meteomeru.app.ui.components.CityFavoritesDialog
+import fr.meteomeru.app.ui.components.CityTabBar
 import fr.meteomeru.app.ui.components.SettingsDialog
+import fr.meteomeru.app.ui.components.WeatherScenePreviewPreset
 import fr.meteomeru.app.ui.components.WelcomeOnboardingDialog
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.CardWeatherSurfaceMode
@@ -44,6 +70,8 @@ import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.LocalCardWeatherPhysicsPhaseState
 import fr.meteomeru.app.ui.util.LocalCardWeatherSurfaceState
 import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
+import fr.meteomeru.app.ui.util.PremiumHaptics
+import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.WeatherTerminologyMode
@@ -135,6 +163,205 @@ internal fun BackToTopFab(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun ScenePreviewResetPill(
+    visible: Boolean,
+    preset: WeatherScenePreviewPreset,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val view = LocalView.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(180)) +
+            scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
+            slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { it / 2 },
+        exit = fadeOut(animationSpec = tween(140)) +
+            scaleOut(targetScale = 0.90f, animationSpec = tween(140)) +
+            slideOutVertically { it / 2 },
+        modifier = modifier
+    ) {
+        val presetLabel = preset.localizedLabel()
+        val previewPillLabel = tr(
+            "🎬 Aperçu 3D : $presetLabel • ↺ Météo réelle",
+            "🎬 3D Preview: $presetLabel • ↺ Live weather"
+        )
+        Surface(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .clickable {
+                    PremiumHaptics.snap(view)
+                    onReset()
+                }
+                .testTag("weather_preview_reset_pill"),
+            shape = RoundedCornerShape(50),
+            color = if (ext.isDark) Color(0xEC0E2942) else Color(0xF5E0F2FE),
+            border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.85f)),
+            tonalElevation = 8.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = previewPillLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    ),
+                    color = ext.accentCyan,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TimeTravelResetPill(
+    visible: Boolean,
+    slot: HourlyForecast?,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val view = LocalView.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(180)) +
+            scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
+            slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { it / 2 },
+        exit = fadeOut(animationSpec = tween(140)) +
+            scaleOut(targetScale = 0.90f, animationSpec = tween(140)) +
+            slideOutVertically { it / 2 },
+        modifier = modifier
+    ) {
+        val isLargeFont = LocalDensity.current.fontScale >= 1.3f
+        val slotLabel = slot?.hourLabel?.let { WeatherFormatters.formatLocalizedHour(it) }.orEmpty()
+        val pillLabel = if (isLargeFont) {
+            "⏱ $slotLabel  •  ↺ ${tr("Maintenant", "Now")}"
+        } else {
+            "⏱ ${tr("Voyage", "Preview")} $slotLabel  •  ↺ ${tr("Revenir à maintenant", "Back to now")}"
+        }
+        Surface(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .clickable {
+                    PremiumHaptics.snap(view)
+                    onReset()
+                }
+                .testTag("time_travel_reset_pill"),
+            shape = RoundedCornerShape(50),
+            color = if (ext.isDark) Color(0xEC0E2942) else Color(0xF5E0F2FE),
+            border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.85f)),
+            tonalElevation = 8.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = pillLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    ),
+                    color = ext.accentCyan,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EasterEggToastBanner(
+    message: String?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    AnimatedVisibility(
+        visible = message != null,
+        enter = fadeIn(animationSpec = tween(180)) +
+            scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
+            slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { -it / 2 },
+        exit = fadeOut(animationSpec = tween(130)) +
+            scaleOut(targetScale = 0.90f, animationSpec = tween(130)) +
+            slideOutVertically { -it / 2 },
+        modifier = modifier
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .clickable(onClick = onDismiss),
+            shape = RoundedCornerShape(16.dp),
+            color = ext.dialogBackground,
+            border = BorderStroke(1.2.dp, ext.accentCyan)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = message ?: "",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = ext.textPrimary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FloatingCityTabBarOverlay(
+    showCityTabBar: Boolean,
+    cities: List<CityLocation>,
+    visualTabIndex: Int,
+    onSelectCity: (Int) -> Unit,
+    onOpenCityManager: () -> Unit,
+    cityReports: Map<String, MeruWeatherReport>,
+    livePageOffsetProvider: () -> Float,
+    horizontalSafeInsets: WindowInsets,
+    horizontalContentPadding: Dp,
+    modifier: Modifier = Modifier
+) {
+    val cityBarProgress by animateFloatAsState(
+        targetValue = if (showCityTabBar) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "cityTabBarSlide"
+    )
+    if (showCityTabBar || cityBarProgress > 0.01f) {
+        CityTabBar(
+            cities = cities,
+            selectedCityIndex = visualTabIndex,
+            onSelectCity = onSelectCity,
+            onOpenCityManager = onOpenCityManager,
+            cityReports = cityReports,
+            isCompact = false,
+            enableTestTags = true,
+            livePageOffsetProvider = livePageOffsetProvider,
+            modifier = modifier
+                .windowInsetsPadding(horizontalSafeInsets)
+                .padding(
+                    start = horizontalContentPadding,
+                    end = horizontalContentPadding,
+                    top = 8.dp,
+                    bottom = 4.dp
+                )
+                .graphicsLayer {
+                    translationY = -size.height * (1f - cityBarProgress)
+                    alpha = cityBarProgress
+                }
+        )
     }
 }
 

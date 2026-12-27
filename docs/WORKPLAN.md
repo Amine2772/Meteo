@@ -3,7 +3,32 @@
 Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque session significative** pour garder une continuité immédiate d'un chat à l'autre.
 
 ## État courant
-- **Dernière release publiée :** `v4.9.1` (Build `57`) — Correctifs perf/bugs OpenGL ES 3.0 (`requestStopAsync` non bloquant, frame 0 immédiate, anti-overdraw fallback, FBO 1/3 résolution + LUT partagée, raymarch adaptatif 10–12 étapes, 20 fps hors Hero, clamp pluie proche caméra, garde éclairs) et audio non bloquant (`sampleLoaderScope`, `INFO_OUTPUT_FORMAT_CHANGED`, `MAX_EMPTY_POLLS`).
+- **Dernière release publiée :** `v4.9.5` (Build `61`) — Audio naturel CC0 stéréo (vent terrain `felix.blume`, grêle `Ylmir`, crossfade 450 ms, zéro bip/comb-filter DSP), moteur OpenGL ES 3.0 fiable & fluide (60 fps pluie/gouttes, nuages 30 fps 480 px, soleil pur 0 % nuages, flou neige/brouillard uniquement), Liquid Glass translucide chromé adouci, top bar sans cassure, et aperçu scène 3D en direct.
+- **Dernière passe d'hygiène technique :** découpage de `WeatherCurvesCard.kt`, `WeatherScreen.kt` et `WeatherViewModel.kt` + synchronisation `WORKPLAN.md` / `ARCHITECTURE.md` (130 fichiers Kotlin en `main`).
+
+## Terminé (Hygiène technique post-v4.9.5 : Modularisation & Docs)
+- [x] **`WeatherCurvesCard.kt` (1 214 → 318 L)** : extraction de `WeatherCurvesControls.kt` (480 L : légende, tooltip, synthèse pied de carte) et `WeatherCurvesChartCanvas.kt` (559 L : gestes tactile/drag, courbes Bézier 2 couches, bulle magnétique, axes).
+- [x] **`WeatherScreen.kt` (1 315 → 1 105 L)** : extraction des effets système/lifecycle dans `WeatherScreenSideEffects.kt` (180 L) et des 4 overlays flottants (`ScenePreviewResetPill`, `TimeTravelResetPill`, `EasterEggToastBanner`, `FloatingCityTabBarOverlay`) dans `WeatherScreenOverlays.kt` (475 L).
+- [x] **`WeatherViewModel.kt` (1 282 → 1 215 L)** : extraction des orchestrations IO / batch / widget / cache dans `WeatherBatchOrchestrator.kt` (143 L).
+- [x] **Documentation synchronisée** : `docs/WORKPLAN.md` et `docs/ARCHITECTURE.md` alignés sur `v4.9.5` (Build `61`, 130 fichiers Kotlin).
+
+## Terminé (v4.9.5 — Build 61 : Audio Naturel CC0 Stéréo)
+- [x] **Vrais enregistrements CC0 stéréo** : remplacement du vent synthétisé par `sfx_wind_bed.ogg` (`felix.blume` / Blanket, CC0 1.0) et ajout de `sfx_hail.ogg` (`Ylmir`, CC0 1.0) pour grêle/grésil (9 OGG Vorbis dans `res/raw/`). Décodage stéréo natif (`windLoopRight`) et crossfade de boucle étendu de `60 ms` à **`450 ms`** (`WeatherAudioSampleBank.kt`, `docs/AUDIO_CREDITS.md`).
+- [x] **Zéro son robotique / métallique** : remplacement des oscillateurs sinusoïdaux gouttes/vitre/grêle par des transitoires de bruit filtré organiques, suppression du retard fixe `11 ms` (comb-filter) sur le tonnerre, désactivation de la réverb extérieure, amortissement relevé abri, retrait du filtre sifflant `2100 Hz` neige, vent modulé par random-walk organique (92 % sample terrain), et suppression du fallback 8-bit oiseaux/grillons pendant le décodage OGG (`isSampleBankLoading`).
+
+## Terminé (v4.9.4 — Build 60 : Bordures Douces, Soleil Pur & Framerate 60–120 Hz)
+- [x] **Bordures & transitions** : contraste `liquidGlassCard` adouci (`GlassCardBorder`, `specularHighlightAlpha`), reflet vertical uniforme sur `LiquidGlassSegmentedBar` / `QuickJumpAnchorBar` (plus d'éclair gauche/droite au switch) et teinte d'icône animée sur `OutdoorActivityPlannerCard`.
+- [x] **Soleil pur & netteté** : `SUNNY_DAY` forcé à `0 %` de nuages (sombre, clair & aperçu Soleil), flou de scroll restreint à Neige/Brouillard, FBO volumétrique rehaussé à `480 px`.
+- [x] **Performance** : court-circuit idle réactivé sur `LiquidGlassOpticalLensNode`, découplage OpenGL Pass 1 (nuages en cache 30 fps) vs Pass 2+3 (pluie/gouttes/éclairs 60 fps), raymarch adaptatif 8–10 étapes.
+
+## Terminé (v4.9.3 — Build 59 : Déblocage Animations/GL, Top Bar Fluide & Liquid Glass Chromé)
+- [x] **Déblocage `isPowerSaveMode`** : l'économiseur de batterie Android ne coupe plus les animations Compose ni OpenGL ES 3.0 (il réduit simplement la cadence GL via `powerSaveModeFlow`). Statut temps réel `WeatherGlEngineStatus` affiché dans Paramètres.
+- [x] **Top Bar sans cassure** : `TopAppBar` passé en `Color.Transparent`, ligne de 1 dp supprimée, `TopHeaderAtmosphericScrim` aligné sur `ext.headerBackground`.
+- [x] **Liquid Glass chromé & courbes** : biseau diagonal prismatique/chromé et reflet diagonal sur `liquidGlassCard`, animation de tracé `WeatherCurvesCard` étendue de `0 %` à `100 %` sur `380 ms`.
+
+## Terminé (v4.9.2 — Build 58 : Fiabilisation OpenGL ES 3.0, Nuages 3D & Aperçu Live)
+- [x] **OpenGL ES 3.0 & nuages** : fallback `EGL_OPENGL_ES2_BIT` + logs `Log.e`, recalibrage complet de `evaluateCloudDensity()` / `evaluateCloudDensityFast()` (contraste Perlin-Worley étendu, profil vertical post-seuil, éclairage lunaire nocturne), flou GPU natif 9-tap dans Pass 2 (`uBlurAmount`).
+- [x] **Liquid Glass & aperçu 3D** : translucidité cartes/header recalibrée WCAG (`GlassCardBackground` 65 %, `GlassCardBackgroundLight` 77 %), lecture Snapshot fixée dans `LiquidGlassOpticalLensNode`, pilule active `QuickJumpAnchorBar` translucide, sélecteur live `WeatherScenePreviewPreset` (Réel, Soleil, Nuages 3D, Pluie 3D, Orage, Neige 3D, Nuit).
 
 ## Terminé (v4.9.1 — Build 57 : Correctifs Perf OpenGL ES 3.0 & Audio)
 - [x] **OpenGL ES 3.0 perf & cycle de vie (`001961d`)** : démontage asynchrone sans `join()` UI (`WeatherGlTextureView.kt`, `WeatherGlRenderer.kt`), rendu immédiat frame 0 + suppression overdraw fallback (`WeatherAtmosphere3DView.kt`), FBO 1/3 résolution, `sharedNoiseLutBytes`, `evaluateCloudDensityFast`, raymarch adaptatif 10–12 étapes (`WeatherGlShaders.kt`), cadence `20 fps` hors Hero (`WeatherScreen.kt`), clamp traits pluie proche caméra et garde buffer éclairs.
@@ -57,9 +82,9 @@ Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque ses
 ## Backlog priorisé
 
 ### Technique / Modularité
+- [x] Découper `ui/screens/WeatherScreen.kt`, `ui/screens/WeatherViewModel.kt` et `ui/components/WeatherCurvesCard.kt` *(fait post-v4.9.5)*
 - [ ] Découper progressivement les derniers fichiers > 1 000 L si de nouvelles fonctionnalités les enrichissent :
-  - `ui/screens/WeatherViewModel.kt` (1 282 L) & `ui/screens/WeatherScreen.kt` (1 239 L)
-  - `ui/components/WeatherCurvesCard.kt` (1 179 L), `ui/components/RainRadarCard.kt` (1 080 L), `ui/components/NightSkyAstronomyEngine.kt` (1 032 L)
+  - `ui/components/RainRadarCard.kt` (1 080 L), `ui/components/NightSkyAstronomyEngine.kt` (1 032 L)
 - [ ] Ajouter un test dédié pour les nouvelles options du script `bump-version.ps1` ou un check CI de stabilité Compose si besoin.
 
 ### Publication Google Play

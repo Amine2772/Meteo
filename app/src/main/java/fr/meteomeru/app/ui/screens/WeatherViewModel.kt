@@ -277,11 +277,7 @@ class WeatherViewModel @JvmOverloads constructor(
     private fun refreshLiveSpaceWeatherSilently() {
         if (isCustomRepository || spaceWeatherRefreshJob?.isActive == true) return
         spaceWeatherRefreshJob = viewModelScope.launch {
-            val liveSpace = withContext(Dispatchers.IO) {
-                fr.meteomeru.app.util.runSuspendCatching {
-                    fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather()
-                }.getOrNull()
-            }
+            val liveSpace = WeatherBatchOrchestrator.fetchLiveSpaceWeatherSilently()
             if (liveSpace != null && liveSpace.isLiveData) {
                 val updatedMap = _cityReports.value.mapValues { (_, rep) ->
                     if (!rep.spaceWeather.isLiveData) rep.copy(spaceWeather = liveSpace) else rep
@@ -368,28 +364,8 @@ class WeatherViewModel @JvmOverloads constructor(
             val myJob = coroutineContext[Job]
             _isLoadingComparison.value = true
             try {
-                val results = withContext(Dispatchers.IO) {
-                    coroutineScope {
-                        WeatherSource.entries.map { src ->
-                            async {
-                                val rep = try {
-                                    repository.getForecastComparisonReport(city, src)
-                                } catch (ce: kotlinx.coroutines.CancellationException) {
-                                    throw ce
-                                } catch (_: Exception) {
-                                    repository.getCachedReportForLocation(city, src)
-                                }
-                                src to rep
-                            }
-                        }.awaitAll()
-                    }
-                }
-                val validMap = LinkedHashMap<WeatherSource, MeruWeatherReport>(3)
-                results.forEach { (src, rep) ->
-                    if (rep != null) validMap[src] = rep
-                }
-                if (validMap.isNotEmpty()) {
-                    val summary = ModelConsensusSummary.compute(city.id, validMap)
+                val summary = WeatherBatchOrchestrator.fetchModelComparisonConsensus(repository, city)
+                if (summary != null) {
                     val updated = _modelComparisons.value.toMutableMap()
                     updated[city.id] = summary
                     _modelComparisons.value = updated
@@ -416,32 +392,11 @@ class WeatherViewModel @JvmOverloads constructor(
                 val targets = _cities.value.filter { !it.isGps || _isGpsPermissionGranted.value }
                 if (targets.isEmpty()) return@launch
 
-                val fetchedPairs = withContext(Dispatchers.IO) {
-                    // Pre-warm global NOAA space weather once before fanning out across cities
-                    fr.meteomeru.app.util.runSuspendCatching {
-                        fr.meteomeru.app.data.api.NoaaSpaceWeatherService.fetchSpaceWeather(forceRefresh = true)
-                    }
-                    val sem = kotlinx.coroutines.sync.Semaphore(3)
-                    coroutineScope {
-                        targets.map { city ->
-                            async {
-                                sem.acquire()
-                                try {
-                                    val rep = try {
-                                        repository.getWeatherForLocation(city, targetSource, forceRefresh = true)
-                                    } catch (ce: kotlinx.coroutines.CancellationException) {
-                                        throw ce
-                                    } catch (_: Exception) {
-                                        repository.getCachedReportForLocation(city, targetSource)
-                                    }
-                                    city to rep
-                                } finally {
-                                    sem.release()
-                                }
-                            }
-                        }.awaitAll()
-                    }
-                }
+                val fetchedPairs = WeatherBatchOrchestrator.fetchFavoriteCitiesBatch(
+                    repository = repository,
+                    targets = targets,
+                    targetSource = targetSource
+                )
 
                 // Discard stale batch if user switched weather model while batch was in flight
                 if (_selectedSource.value != targetSource) return@launch
@@ -484,13 +439,7 @@ class WeatherViewModel @JvmOverloads constructor(
                 val ctx = appContextRef
                 val reportForWidget = widgetReport
                 if (ctx != null && reportForWidget != null) {
-                    viewModelScope.launch(Dispatchers.IO) {
-                        try {
-                            fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidgetNow(ctx, widgetTarget, reportForWidget)
-                        } catch (ce: kotlinx.coroutines.CancellationException) {
-                            throw ce
-                        } catch (_: Throwable) {}
-                    }
+                    WeatherBatchOrchestrator.syncWidgetAsync(viewModelScope, ctx, widgetTarget, reportForWidget)
                 }
             } finally {
                 if (allFavoritesRefreshJob === myJob) {
@@ -513,13 +462,7 @@ class WeatherViewModel @JvmOverloads constructor(
         )
         val existingReport = _cityReports.value[targetCity.id]
         if (existingReport != null) {
-            viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidgetNow(appCtx, targetCity, existingReport)
-                } catch (ce: kotlinx.coroutines.CancellationException) {
-                    throw ce
-                } catch (_: Throwable) {}
-            }
+            WeatherBatchOrchestrator.syncWidgetAsync(viewModelScope, appCtx, targetCity, existingReport)
         } else {
             loadWeatherForCity(targetCity, forceRefresh = false)
         }
@@ -735,13 +678,7 @@ class WeatherViewModel @JvmOverloads constructor(
         val appCtx = context.applicationContext ?: context
         CityFavoritesManager.saveFavoriteCitiesAsync(appCtx, updated)
         if (!isCustomRepository) {
-            viewModelScope.launch(Dispatchers.IO) {
-                fr.meteomeru.app.util.runSuspendCatching {
-                    fr.meteomeru.app.data.local.AppDatabase.getInstance(appCtx)
-                        .weatherCacheDao()
-                        .deleteByCityId(cityId)
-                }
-            }
+            WeatherBatchOrchestrator.deleteCityCacheAsync(viewModelScope, appCtx, cityId)
         }
 
         // Cancel any in-flight jobs and reclaim memory caches for the removed city
@@ -1118,16 +1055,12 @@ class WeatherViewModel @JvmOverloads constructor(
         languageRebuildJob?.cancel()
         if (loadedCityIds.isNotEmpty()) {
             languageRebuildJob = viewModelScope.launch(Dispatchers.IO) {
-                val rebuilt = mutableMapOf<String, MeruWeatherReport>()
-                for (city in snapshotCities) {
-                    if (city.id !in loadedCityIds) continue
-                    val rebuiltReport = fr.meteomeru.app.util.runSuspendCatching {
-                        repository.getCachedReportForLocation(city, targetSource)
-                    }.getOrNull()
-                    if (rebuiltReport != null) {
-                        rebuilt[city.id] = rebuiltReport
-                    }
-                }
+                val rebuilt = WeatherBatchOrchestrator.rebuildCachedReportsForLanguage(
+                    repository = repository,
+                    cities = snapshotCities,
+                    loadedCityIds = loadedCityIds,
+                    targetSource = targetSource
+                )
                 if (rebuilt.isNotEmpty()) {
                     withContext(Dispatchers.Main.immediate) {
                         // Ignore stale rebuild if user switched weather model meanwhile

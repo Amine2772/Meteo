@@ -1,6 +1,6 @@
 # Architecture — Météo Méru
 
-Carte synthétique du dépôt (**v4.9.1 / Build 57**, 125 fichiers Kotlin en `main`) pour orienter rapidement chaque session de développement sans ré-explorer tout l'arbre source.
+Carte synthétique du dépôt (**v4.9.5 / Build 61** + modularisation post-v4.9.5, 130 fichiers Kotlin en `main`) pour orienter rapidement chaque session de développement sans ré-explorer tout l'arbre source.
 
 ## Structure des packages (`app/src/main/java/fr/meteomeru/app/`)
 
@@ -11,17 +11,17 @@ Carte synthétique du dépôt (**v4.9.1 / Build 57**, 125 fichiers Kotlin en `ma
 | `data/local/` | 3 | Room SQLite (`AppDatabase.kt` v3 + `MIGRATION_1_2`/`MIGRATION_2_3`, `WeatherCacheDao.kt`, `WeatherCacheEntity.kt`) — cache SWR + vigilance officielle hors-ligne (≤ 30 min) isolé par ville et modèle, schémas exportés dans `app/schemas/` |
 | `data/model/` | 4 | Modèles immuables (`WeatherData.kt` avec alertes structurées/unités réactives, `CityLocation.kt`), historique des versions (`AppVersionInfo.kt`, `AppVersionLegacyHistory.kt`) |
 | `data/repository/` | 3 | `IWeatherRepository.kt`, `WeatherRepository.kt` (SWR, TTL 10 min, déduplication, vigilance Room hors-ligne), `WeatherReportAssembler.kt` |
-| `ui/screens/` | 9 | Orchestration UI, pager multi-villes, barre haute, overlays, layout adaptatif 2 colonnes (`≥ 600 dp`) |
-| `ui/components/` | 35 | Cartes météo, prévisions, courbes (`WeatherCurvesCard`, `WeatherCurvesMath`), radar (`RainRadarCard`, `RainRadarArrivalBadge`), pollens (`PollenAllergyCard`, `PollenHealthAnalyzer`), qualité de l'air, planning activités, archives ERA5 (`ClimateArchiveCard`), favoris (`CityFavoritesDialog`), onboarding, réglages, accueil/forêt (`HomeAndForestCalculators`, `ThermalInversionCard`, `HomeComfortCard`, `ForestTrailsCard`) |
+| `ui/screens/` | 11 | Orchestration UI, pager multi-villes, barre haute, overlays (`WeatherScreenOverlays.kt`), effets système (`WeatherScreenSideEffects.kt`), orchestration batch IO (`WeatherBatchOrchestrator.kt`), layout adaptatif 2 colonnes (`≥ 600 dp`) |
+| `ui/components/` | 37 | Cartes météo, prévisions, courbes (`WeatherCurvesCard`, `WeatherCurvesControls`, `WeatherCurvesChartCanvas`, `WeatherCurvesMath`), radar (`RainRadarCard`, `RainRadarArrivalBadge`), pollens (`PollenAllergyCard`, `PollenHealthAnalyzer`), qualité de l'air, planning activités, archives ERA5 (`ClimateArchiveCard`), favoris (`CityFavoritesDialog`), onboarding, réglages, accueil/forêt (`HomeAndForestCalculators`, `ThermalInversionCard`, `HomeComfortCard`, `ForestTrailsCard`) |
 | `ui/components/astro/` | 7 | Carte du ciel nocturne, éphémérides, profil Bortle/VIIRS, calculs physiques astronomiques, scoring des fenêtres nocturnes (`NightSkyWindowScorer.kt`), ciel profond & météo spatiale (`DeepSkyAndSpaceWeatherPanel.kt`) |
-| `ui/components/atmosphere/` | 6 | Moteur OpenGL ES 3.0 (`WeatherGlShaders`, `WeatherGlRenderer`, `WeatherGlTextureView`), shaders AGSL 3D, particules météo, renderers de scènes ciel |
+| `ui/components/atmosphere/` | 7 | Moteur OpenGL ES 3.0 (`WeatherGlShaders`, `WeatherGlRenderer`, `WeatherGlTextureView`), présets d'aperçu 3D live & statut GL (`WeatherScenePreviewPreset`), shaders AGSL 3D, particules météo, renderers de scènes ciel |
 | `ui/components/radar/` | 3 | Plein écran radar hybride (`RainRadarFullscreenDialog.kt`), contrôleur partagé de tuiles/cache (`RainRadarTileController.kt`) & utilitaires de projection/tuiles (`RainRadarHelpers.kt`) |
 | `ui/components/settings/` | 3 | Sections de `SettingsDialog` (apparence, icône/audio, alertes/à propos) |
 | `ui/components/weathericon/` | 3 | Icônes météo animées modulaires |
 | `ui/theme/` | 3 | Palette Liquid Glass, thèmes clair/sombre, typographie variable (`Outfit`, `Plus Jakarta Sans`) |
 | `ui/util/` | 9 | Shaders Liquid Glass AGSL (`Modifier.Node`), flou backdrop, physique météo des cartes (`Modifier.Node`), haptique, animations `IosMotion`, formateurs |
 | `util/` | 15 | Localisation FR/EN + terminologie Simple/Expert, préférences, favoris, partage PNG, mise à jour GitHub, capteurs, réseau |
-| `util/audio/` | 4 | Moteur Audio hybride CC0/CC-BY (`WeatherAudioSampleBank`, 8 OGG Vorbis) + DSP Pro 4 couches 32 kHz, modèles de scènes sonores, `WeatherSoundscapeService` (`ForegroundService`) |
+| `util/audio/` | 4 | Moteur Audio hybride CC0/CC-BY (`WeatherAudioSampleBank`, 9 OGG Vorbis dont vent stéréo & grêle, crossfade 450 ms) + DSP Pro 4 couches 32 kHz, modèles de scènes sonores, `WeatherSoundscapeService` (`ForegroundService`) |
 | `widget/` | 4 | Widget Jetpack Glance v2, receiver, Quick Settings Tile, updater |
 | `worker/` | 4 | Alertes locales WorkManager, notifications, préférences & planification |
 
@@ -31,13 +31,13 @@ Carte synthétique du dépôt (**v4.9.1 / Build 57**, 125 fichiers Kotlin en `ma
 | :--- | :--- |
 | **Ajouter une préférence / un preset** | `util/WeatherPreferencesManager.kt` → `ui/components/SettingsDialog.kt` → `ui/components/settings/Settings*.kt` → `ui/components/WelcomeOnboardingDialog.kt` (si onboarding) |
 | **Traductions FR/EN & Mode Simple/Expert** | `util/AppLocalization.kt` (`AppStrings.tr(...)`, `WeatherTerminologyMode`) • Export PNG : `util/WeatherShareHelper.kt` |
-| **État écran & rafraîchissement** | `ui/screens/WeatherViewModel.kt`, `ui/screens/WeatherScreen.kt`, `ui/screens/WeatherCityPage.kt`, `ui/screens/CityPagerScrollCoordinator.kt` |
+| **État écran & rafraîchissement** | `ui/screens/WeatherViewModel.kt`, `ui/screens/WeatherBatchOrchestrator.kt`, `ui/screens/WeatherScreen.kt`, `ui/screens/WeatherScreenSideEffects.kt`, `ui/screens/WeatherCityPage.kt`, `ui/screens/CityPagerScrollCoordinator.kt` |
 | **Barre haute & navigation rapide** | `ui/screens/WeatherTopBar.kt`, `ui/screens/QuickJumpAnchorBar.kt`, `ui/screens/WeatherScreenOverlays.kt` |
 | **Tableau de bord & sections** | `ui/screens/WeatherDashboardContent.kt`, `ui/screens/DashboardSectionLayout.kt` |
 | **Données, cache SWR, schémas Room & alertes** | `data/repository/WeatherRepository.kt`, `data/repository/WeatherReportAssembler.kt`, `data/local/AppDatabase.kt`, `data/local/WeatherCacheDao.kt`, `app/schemas/`, `ui/components/AlertBannerCard.kt` |
 | **APIs, recherche & sécurité réseau/XML** | `data/api/OpenMeteoApi.kt`, `data/api/CitySearchEngine.kt`, `data/api/RainViewerService.kt` (validation `isoUtcTime`), `data/api/MeteoFranceVigilanceService.kt`, `data/api/VigilanceCapParser.kt` (`FEATURE_PROCESS_DOCDECL = false`), `data/api/ClimateAndSpaceHelper.kt`, `data/api/LightPollutionAtlasService.kt` |
 | **Radar pluie / satellite** | `ui/components/RainRadarCard.kt`, `ui/components/radar/RainRadarFullscreenDialog.kt`, `ui/components/radar/RainRadarTileController.kt`, `ui/components/radar/RainRadarHelpers.kt`, `ui/components/RainNextHourCard.kt` |
-| **Courbes & Pollens** | `ui/components/WeatherCurvesCard.kt`, `ui/components/WeatherCurvesMath.kt`, `ui/components/PollenAllergyCard.kt`, `ui/components/PollenHealthAnalyzer.kt` |
+| **Courbes & Pollens** | `ui/components/WeatherCurvesCard.kt`, `ui/components/WeatherCurvesControls.kt`, `ui/components/WeatherCurvesChartCanvas.kt`, `ui/components/WeatherCurvesMath.kt`, `ui/components/PollenAllergyCard.kt`, `ui/components/PollenHealthAnalyzer.kt` |
 | **Astronomie, climat & météo spatiale** | `ui/components/NightSkyAstronomyEngine.kt`, `ui/components/astro/NightSkyWindowScorer.kt`, `ui/components/astro/DeepSkyAndSpaceWeatherPanel.kt`, `ui/components/ClimateArchiveCard.kt`, `ui/components/AstroSpotMapCard.kt`, `ui/components/astro/*` |
 | **Atmosphère 3D & Liquid Glass (`Modifier.Node`)** | `ui/components/WeatherAtmosphere3DView.kt`, `ui/components/atmosphere/*`, `ui/util/LiquidGlassAgslEffect.kt`, `ui/util/BackdropBlurEffect.kt`, `ui/util/CardWeatherPhysics.kt`, `ui/util/MotionPolicy.kt` |
 | **Audio DSP 32 kHz** | `util/AudioWeatherManager.kt`, `util/WeatherSoundscapeManager.kt`, `util/audio/WeatherDspEngine.kt`, `util/audio/SoundscapeModels.kt`, `util/audio/WeatherSoundscapeService.kt` |

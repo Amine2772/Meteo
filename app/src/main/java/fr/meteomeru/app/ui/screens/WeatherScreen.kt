@@ -488,18 +488,6 @@ fun WeatherScreen(
         anchorCity?.let { cityReports[it.id] } ?: backgroundReport
     }
     val isIconAutoSync by DynamicWeatherIconManager.isAutoSyncFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(isFirstFrameSettled, anchorReport?.current?.weatherCode, anchorReport?.current?.isDay, isIconAutoSync) {
-        if (isFirstFrameSettled && isIconAutoSync) {
-            anchorReport?.let {
-                DynamicWeatherIconManager.updateIconForWeather(
-                    context = context,
-                    weatherCode = it.current.weatherCode,
-                    isDay = it.current.isDay
-                )
-            }
-        }
-    }
-
     val isSoundEnabled by WeatherSoundscapeManager.isSoundEnabledFlow.collectAsStateWithLifecycle()
     val activeSoundAmbiance by WeatherSoundscapeManager.activeAmbianceFlow.collectAsStateWithLifecycle()
     val soundVolume by WeatherSoundscapeManager.volumeFlow.collectAsStateWithLifecycle()
@@ -546,107 +534,37 @@ fun WeatherScreen(
     } else {
         settledReport
     }
-    LaunchedEffect(
-        isFirstFrameSettled,
-        settledCity.id,
-        isPagerScrolling,
-        isSoundEnabled,
-        activeTimeTravelSlot?.timeFormatted,
-        soundscapeSourceReport?.current?.weatherCode,
-        soundscapeSourceReport?.current?.isDay,
-        soundscapeSourceReport?.current?.temperature,
-        soundscapeSourceReport?.current?.precipitation,
-        soundscapeSourceReport?.current?.windSpeed,
-        soundscapeSourceReport?.current?.windGusts,
-        soundscapeSourceReport?.current?.humidity
-    ) {
-        if (!isFirstFrameSettled || isPagerScrolling) return@LaunchedEffect
-        val current = soundscapeSourceReport?.current ?: return@LaunchedEffect
-        val precipMm = activeTimeTravelSlot?.precipitationAmount
-            ?: settledReport?.hourly?.firstOrNull()?.precipitationAmount
-            ?: (current.precipitation * 4.0)
-        WeatherSoundscapeManager.updateWeatherContext(
-            context = context,
-            weatherCode = current.weatherCode,
-            isDay = current.isDay,
-            temperatureC = current.temperature,
-            precipitationMm = precipMm,
-            windSpeedKmh = current.windSpeed,
-            windGustsKmh = current.windGusts,
-            humidity = current.humidity,
-            cloudCover = activeTimeTravelSlot?.cloudCoverPercent
-        )
-    }
-
-    var hasReportedFullyDrawn by remember { mutableStateOf(false) }
-    LaunchedEffect(isCitiesInitialized, currentReport != null, cityErrors[activeCity.id] != null) {
-        if (!hasReportedFullyDrawn && isCitiesInitialized && (currentReport != null || cityErrors[activeCity.id] != null)) {
-            hasReportedFullyDrawn = true
-            fr.meteomeru.app.util.runSuspendQuietly { (context as? android.app.Activity)?.reportFullyDrawn() }
-        }
-    }
-
-    var wasRefreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(isRefreshing) {
-        if (wasRefreshing && !isRefreshing && isFirstFrameSettled) {
-            PremiumHaptics.confirm(view)
-        }
-        wasRefreshing = isRefreshing
-    }
-
-    LaunchedEffect(isFirstFrameSettled, cities, activeCity.id, currentReport?.current?.temperature, units.temperature, appLanguage) {
-        if (!isFirstFrameSettled || cities.isEmpty()) return@LaunchedEffect
-        delay(800)
-        AppShortcutsHelper.syncShortcutsAsync(context, cities, cityReports, units)
-    }
-
-    val pendingNavRequest by AppNavigationBus.pendingRequest.collectAsStateWithLifecycle()
-    val hasActiveCityError = cityErrors[activeCity.id] != null
-    LaunchedEffect(
-        pendingNavRequest,
-        isCitiesInitialized,
-        hasAppliedInitialRestore,
-        settledPageIndex,
-        isProgrammaticScroll,
-        pagerState.currentPage,
-        currentReport != null,
-        hasActiveCityError,
-        activeIsNightLayout,
-        dashboardModules.showAstroSpace
-    ) {
-        val req = pendingNavRequest ?: return@LaunchedEffect
-        if (!isCitiesInitialized || !hasAppliedInitialRestore) return@LaunchedEffect
-        if (req.cityId != null) {
-            val idx = cities.indexOfFirst { it.id == req.cityId }
-            if (idx >= 0) {
-                if (idx != settledPageIndex && !isProgrammaticScroll) {
-                    onSelectCityAction(idx)
-                    if (req.sectionKey != null) return@LaunchedEffect
-                }
-                if (isProgrammaticScroll || settledPageIndex != idx || pagerState.currentPage != idx) {
-                    return@LaunchedEffect
-                }
-            }
-        }
-        if (req.sectionKey != null) {
-            if (currentReport == null) {
-                if (hasActiveCityError) {
-                    AppNavigationBus.consume(req.seq)
-                }
-                return@LaunchedEffect
-            }
-            val targetSec = when (req.sectionKey) {
-                AppNavigationBus.SECTION_SYNTHESE -> 0
-                AppNavigationBus.SECTION_RADAR -> 1
-                AppNavigationBus.SECTION_ASTRO -> if (dashboardModules.showAstroSpace) (if (activeIsNightLayout) 3 else 4) else null
-                else -> null
-            }
-            if (targetSec != null && targetSec != activePageSectionIndex) {
-                activePageSelectSectionRef[0](targetSec)
-            }
-        }
-        AppNavigationBus.consume(req.seq)
-    }
+    WeatherScreenSystemSyncEffects(
+        context = context,
+        view = view,
+        isFirstFrameSettled = isFirstFrameSettled,
+        isIconAutoSync = isIconAutoSync,
+        anchorReport = anchorReport,
+        settledCityId = settledCity.id,
+        isPagerScrolling = isPagerScrolling,
+        isSoundEnabled = isSoundEnabled,
+        activeTimeTravelSlot = activeTimeTravelSlot,
+        soundscapeSourceReport = soundscapeSourceReport,
+        settledReport = settledReport,
+        isCitiesInitialized = isCitiesInitialized,
+        hasAppliedInitialRestore = hasAppliedInitialRestore,
+        cities = cities,
+        cityReports = cityReports,
+        cityErrors = cityErrors,
+        activeCityId = activeCity.id,
+        currentReport = currentReport,
+        isRefreshing = isRefreshing,
+        units = units,
+        appLanguage = appLanguage,
+        settledPageIndex = settledPageIndex,
+        isProgrammaticScroll = isProgrammaticScroll,
+        pagerCurrentPage = pagerState.currentPage,
+        activeIsNightLayout = activeIsNightLayout,
+        showAstroSpace = dashboardModules.showAstroSpace,
+        activePageSectionIndex = activePageSectionIndex,
+        onSelectCityAction = onSelectCityAction,
+        onSelectSection = { activePageSelectSectionRef[0](it) }
+    )
 
     var rootContainerSizePx by remember { mutableStateOf(IntSize.Zero) }
     val backdropAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
@@ -772,14 +690,10 @@ fun WeatherScreen(
             !showCityFavoritesDialog &&
             !showAirQualityDetails &&
             !showOnboarding
-        AnimatedVisibility(
+        ScenePreviewResetPill(
             visible = isScenePreviewActive && !hasActiveOverlay,
-            enter = fadeIn(animationSpec = tween(180)) +
-                scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
-                slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { it / 2 },
-            exit = fadeOut(animationSpec = tween(140)) +
-                scaleOut(targetScale = 0.90f, animationSpec = tween(140)) +
-                slideOutVertically { it / 2 },
+            preset = activePreviewPreset,
+            onReset = { WeatherScenePreviewController.reset() },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -793,132 +707,28 @@ fun WeatherScreen(
                     end = 16.dp
                 )
                 .zIndex(98f)
-        ) {
-            val presetLabel = activePreviewPreset.localizedLabel()
-            val previewPillLabel = tr(
-                "🎬 Aperçu 3D : $presetLabel • ↺ Météo réelle",
-                "🎬 3D Preview: $presetLabel • ↺ Live weather"
-            )
-            Surface(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable {
-                        PremiumHaptics.snap(view)
-                        WeatherScenePreviewController.reset()
-                    }
-                    .testTag("weather_preview_reset_pill"),
-                shape = RoundedCornerShape(50),
-                color = if (ext.isDark) Color(0xEC0E2942) else Color(0xF5E0F2FE),
-                border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.85f)),
-                tonalElevation = 8.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = previewPillLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        ),
-                        color = ext.accentCyan,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-        AnimatedVisibility(
-            visible = activeTimeTravelSlot != null && !showSettingsDialog && !showCityFavoritesDialog && !showAirQualityDetails && !showOnboarding,
-            enter = fadeIn(animationSpec = tween(180)) +
-                scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
-                slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { it / 2 },
-            exit = fadeOut(animationSpec = tween(140)) +
-                scaleOut(targetScale = 0.90f, animationSpec = tween(140)) +
-                slideOutVertically { it / 2 },
+        )
+
+        TimeTravelResetPill(
+            visible = activeTimeTravelSlot != null && !hasActiveOverlay,
+            slot = activeTimeTravelSlot,
+            onReset = { timeTravelHourIndex = null },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = if (showBackToTop) 74.dp else 18.dp, start = 16.dp, end = 16.dp)
                 .zIndex(98f)
-        ) {
-            val isLargeFont = LocalDensity.current.fontScale >= 1.3f
-            val slotLabel = activeTimeTravelSlot?.hourLabel?.let {
-                fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedHour(it)
-            }.orEmpty()
-            val pillLabel = if (isLargeFont) {
-                "⏱ $slotLabel  •  ↺ ${tr("Maintenant", "Now")}"
-            } else {
-                "⏱ ${tr("Voyage", "Preview")} $slotLabel  •  ↺ ${tr("Revenir à maintenant", "Back to now")}"
-            }
-            Surface(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable {
-                        PremiumHaptics.snap(view)
-                        timeTravelHourIndex = null
-                    }
-                    .testTag("time_travel_reset_pill"),
-                shape = RoundedCornerShape(50),
-                color = if (ext.isDark) Color(0xEC0E2942) else Color(0xF5E0F2FE),
-                border = BorderStroke(1.2.dp, ext.accentCyan.copy(alpha = 0.85f)),
-                tonalElevation = 8.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = pillLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        ),
-                        color = ext.accentCyan,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
+        )
 
-        AnimatedVisibility(
-            visible = easterEggToast != null,
-            enter = fadeIn(animationSpec = tween(180)) +
-                scaleIn(initialScale = 0.88f, animationSpec = IosMotion.LiquidMorphSpring) +
-                slideInVertically(animationSpec = IosMotion.SlideOffsetSpring) { -it / 2 },
-            exit = fadeOut(animationSpec = tween(130)) +
-                scaleOut(targetScale = 0.90f, animationSpec = tween(130)) +
-                slideOutVertically { -it / 2 },
+        EasterEggToastBanner(
+            message = easterEggToast,
+            onDismiss = { easterEggToast = null },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
                 .padding(top = 64.dp)
                 .zIndex(99f)
-        ) {
-            Surface(
-                modifier = Modifier
-                    .padding(horizontal = 20.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .clickable { easterEggToast = null },
-                shape = RoundedCornerShape(16.dp),
-                color = ext.dialogBackground,
-                border = BorderStroke(1.2.dp, ext.accentCyan)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = easterEggToast ?: "",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = ext.textPrimary
-                    )
-                }
-            }
-        }
+        )
 
         val onSelectSourceCallback = remember(viewModel) { { src: WeatherSource -> viewModel.selectSource(src) } }
         val onOpenAirQualityCallback = remember { { showAirQualityDetails = true } }
@@ -1190,40 +1000,20 @@ fun WeatherScreen(
                         }
                     }
 
-                    // Floating CityTabBar overlay animated strictly on GPU via graphicsLayer
-                    val showCityTabBar = activePageAtTopForCityBar || pagerState.isScrollInProgress
-                    val cityBarProgress by animateFloatAsState(
-                        targetValue = if (showCityTabBar) 1f else 0f,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                        label = "cityTabBarSlide"
+                    FloatingCityTabBarOverlay(
+                        showCityTabBar = activePageAtTopForCityBar || pagerState.isScrollInProgress,
+                        cities = cities,
+                        visualTabIndex = visualTabIndex,
+                        onSelectCity = onSelectCityAction,
+                        onOpenCityManager = onOpenCityManagerCallback,
+                        cityReports = cityReports,
+                        livePageOffsetProvider = {
+                            pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        },
+                        horizontalSafeInsets = horizontalSafeInsets,
+                        horizontalContentPadding = horizontalContentPadding,
+                        modifier = Modifier.align(Alignment.TopCenter)
                     )
-                    if (showCityTabBar || cityBarProgress > 0.01f) {
-                        CityTabBar(
-                            cities = cities,
-                            selectedCityIndex = visualTabIndex,
-                            onSelectCity = onSelectCityAction,
-                            onOpenCityManager = onOpenCityManagerCallback,
-                            cityReports = cityReports,
-                            isCompact = false,
-                            enableTestTags = true,
-                            livePageOffsetProvider = {
-                                pagerState.currentPage + pagerState.currentPageOffsetFraction
-                            },
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .windowInsetsPadding(horizontalSafeInsets)
-                                .padding(
-                                    start = horizontalContentPadding,
-                                    end = horizontalContentPadding,
-                                    top = 8.dp,
-                                    bottom = 4.dp
-                                )
-                                .graphicsLayer {
-                                    translationY = -size.height * (1f - cityBarProgress)
-                                    alpha = cityBarProgress
-                                }
-                        )
-                    }
                 }
 
                 // Discreet one-handed iOS floating "Back to top" button isolated in its own scope
