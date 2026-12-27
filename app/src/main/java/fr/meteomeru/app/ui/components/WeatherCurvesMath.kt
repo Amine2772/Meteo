@@ -4,6 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import fr.meteomeru.app.data.model.HourlyForecast
+import fr.meteomeru.app.data.model.HourlyModelEnvelopePoint
+import fr.meteomeru.app.data.model.ModelHourlyCurve
+import fr.meteomeru.app.data.model.WeatherSource
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -266,5 +269,231 @@ internal object WeatherCurvesMath {
         precipFillPath.close()
         tempFillPath.lineTo(lastX, baselineY)
         tempFillPath.close()
+    }
+
+    fun computeAxisBoundsWithEnvelope(
+        stats: CurveStatsSummary,
+        envelope: List<HourlyModelEnvelopePoint>
+    ): CurveAxisBounds {
+        if (envelope.isEmpty()) return computeAxisBounds(stats)
+        var minT = stats.minTemp
+        var maxT = stats.maxTemp
+        for (pt in envelope) {
+            if (pt.minTemp.isFinite() && pt.minTemp < minT) minT = pt.minTemp
+            if (pt.maxTemp.isFinite() && pt.maxTemp > maxT) maxT = pt.maxTemp
+        }
+        val rawTempSpan = maxT - minT
+        val axisCenterTemp = (maxT + minT) / 2.0
+        val axisMinTemp = if (rawTempSpan >= 2.0) minT else axisCenterTemp - 1.0
+        val axisMaxTemp = if (rawTempSpan >= 2.0) maxT else axisCenterTemp + 1.0
+        val axisTempRange = (axisMaxTemp - axisMinTemp).coerceAtLeast(2.0)
+        return CurveAxisBounds(
+            axisMinTemp = axisMinTemp,
+            axisCenterTemp = axisCenterTemp,
+            axisMaxTemp = axisMaxTemp,
+            axisTempRange = axisTempRange
+        )
+    }
+
+    fun modelCurveColor(source: WeatherSource, isDark: Boolean): Color = when (source) {
+        WeatherSource.AROME_HD -> if (isDark) Color(0xFF22D3EE) else Color(0xFF0284C7)
+        WeatherSource.BEST_MATCH -> if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
+        WeatherSource.ECMWF -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+    }
+
+    fun populateTempEnvelopePath(
+        envelope: List<HourlyModelEnvelopePoint>,
+        pointCount: Int,
+        axis: CurveAxisBounds,
+        padLeft: Float,
+        padTop: Float,
+        innerH: Float,
+        stepX: Float,
+        outPath: Path
+    ): Boolean {
+        outPath.rewind()
+        val count = minOf(pointCount, envelope.size)
+        if (count < 2) return false
+
+        for (i in 0 until count) {
+            val x = padLeft + i * stepX
+            val y = valueYForTemp(envelope[i].maxTemp, axis, padTop, innerH)
+            if (i == 0) {
+                outPath.moveTo(x, y)
+            } else {
+                val prevX = padLeft + (i - 1) * stepX
+                val midX = (prevX + x) * 0.5f
+                val prevY = valueYForTemp(envelope[i - 1].maxTemp, axis, padTop, innerH)
+                outPath.cubicTo(midX, prevY, midX, y, x, y)
+            }
+        }
+        for (i in count - 1 downTo 0) {
+            val x = padLeft + i * stepX
+            val y = valueYForTemp(envelope[i].minTemp, axis, padTop, innerH)
+            if (i == count - 1) {
+                outPath.lineTo(x, y)
+            } else {
+                val nextX = padLeft + (i + 1) * stepX
+                val midX = (nextX + x) * 0.5f
+                val nextY = valueYForTemp(envelope[i + 1].minTemp, axis, padTop, innerH)
+                outPath.cubicTo(midX, nextY, midX, y, x, y)
+            }
+        }
+        outPath.close()
+        return true
+    }
+
+    fun populateTempSpaghettiPath(
+        temps: List<Double>,
+        pointCount: Int,
+        axis: CurveAxisBounds,
+        padLeft: Float,
+        padTop: Float,
+        innerH: Float,
+        stepX: Float,
+        outPath: Path
+    ): Boolean {
+        outPath.rewind()
+        val count = minOf(pointCount, temps.size)
+        if (count < 2) return false
+
+        for (i in 0 until count) {
+            val x = padLeft + i * stepX
+            val y = valueYForTemp(temps[i], axis, padTop, innerH)
+            if (i == 0) {
+                outPath.moveTo(x, y)
+            } else {
+                val prevX = padLeft + (i - 1) * stepX
+                val midX = (prevX + x) * 0.5f
+                val prevY = valueYForTemp(temps[i - 1], axis, padTop, innerH)
+                outPath.cubicTo(midX, prevY, midX, y, x, y)
+            }
+        }
+        return true
+    }
+
+    private fun usePrecipProbabilityScale(envelope: List<HourlyModelEnvelopePoint>, count: Int): Boolean {
+        for (i in 0 until count) {
+            if (envelope[i].maxPrecipProb > 0) return true
+        }
+        return false
+    }
+
+    private fun maxPrecipMmScale(envelope: List<HourlyModelEnvelopePoint>, count: Int): Double {
+        var maxMm = 0.0
+        for (i in 0 until count) {
+            val m = envelope[i].maxPrecipMm
+            if (m.isFinite() && m > maxMm) maxMm = m
+        }
+        return maxMm.coerceAtLeast(2.0)
+    }
+
+    fun populatePrecipEnvelopePath(
+        envelope: List<HourlyModelEnvelopePoint>,
+        pointCount: Int,
+        padLeft: Float,
+        padTop: Float,
+        innerH: Float,
+        stepX: Float,
+        outPath: Path
+    ): Boolean {
+        outPath.rewind()
+        val count = minOf(pointCount, envelope.size)
+        if (count < 2) return false
+
+        val useProb = usePrecipProbabilityScale(envelope, count)
+        val mmScale = if (useProb) 1.0 else maxPrecipMmScale(envelope, count)
+        fun upperPct(idx: Int): Float = if (useProb) {
+            envelope[idx].maxPrecipProb.toFloat()
+        } else {
+            ((envelope[idx].maxPrecipMm / mmScale) * 100.0).toFloat().coerceIn(0f, 100f)
+        }
+        fun lowerPct(idx: Int): Float = if (useProb) {
+            envelope[idx].minPrecipProb.toFloat()
+        } else {
+            ((envelope[idx].minPrecipMm / mmScale) * 100.0).toFloat().coerceIn(0f, 100f)
+        }
+
+        for (i in 0 until count) {
+            val x = padLeft + i * stepX
+            val y = valueYForPercent(upperPct(i), padTop, innerH)
+            if (i == 0) {
+                outPath.moveTo(x, y)
+            } else {
+                val prevX = padLeft + (i - 1) * stepX
+                val midX = (prevX + x) * 0.5f
+                val prevY = valueYForPercent(upperPct(i - 1), padTop, innerH)
+                outPath.cubicTo(midX, prevY, midX, y, x, y)
+            }
+        }
+        for (i in count - 1 downTo 0) {
+            val x = padLeft + i * stepX
+            val y = valueYForPercent(lowerPct(i), padTop, innerH)
+            if (i == count - 1) {
+                outPath.lineTo(x, y)
+            } else {
+                val nextX = padLeft + (i + 1) * stepX
+                val midX = (nextX + x) * 0.5f
+                val nextY = valueYForPercent(lowerPct(i + 1), padTop, innerH)
+                outPath.cubicTo(midX, nextY, midX, y, x, y)
+            }
+        }
+        outPath.close()
+        return true
+    }
+
+    fun populatePrecipSpaghettiPath(
+        curve: ModelHourlyCurve,
+        envelope: List<HourlyModelEnvelopePoint>,
+        pointCount: Int,
+        padLeft: Float,
+        padTop: Float,
+        innerH: Float,
+        stepX: Float,
+        outPath: Path
+    ): Boolean {
+        outPath.rewind()
+        val envCount = minOf(pointCount, envelope.size)
+        val count = minOf(envCount, curve.precipProb24h.size, curve.precipMm24h.size)
+        if (count < 2) return false
+
+        val useProb = usePrecipProbabilityScale(envelope, envCount)
+        val mmScale = if (useProb) 1.0 else maxPrecipMmScale(envelope, envCount)
+        fun pctAt(idx: Int): Float = if (useProb) {
+            curve.precipProb24h[idx].toFloat()
+        } else {
+            ((curve.precipMm24h[idx] / mmScale) * 100.0).toFloat().coerceIn(0f, 100f)
+        }
+
+        for (i in 0 until count) {
+            val x = padLeft + i * stepX
+            val y = valueYForPercent(pctAt(i), padTop, innerH)
+            if (i == 0) {
+                outPath.moveTo(x, y)
+            } else {
+                val prevX = padLeft + (i - 1) * stepX
+                val midX = (prevX + x) * 0.5f
+                val prevY = valueYForPercent(pctAt(i - 1), padTop, innerH)
+                outPath.cubicTo(midX, prevY, midX, y, x, y)
+            }
+        }
+        return true
+    }
+
+    fun formatEnvelopePrecipRange(point: HourlyModelEnvelopePoint, isEn: Boolean): String {
+        val loc = if (isEn) Locale.US else Locale.FRANCE
+        val probPart = if (point.minPrecipProb == point.maxPrecipProb) {
+            "${point.maxPrecipProb}%"
+        } else {
+            "${point.minPrecipProb}–${point.maxPrecipProb}%"
+        }
+        return if (point.maxPrecipMm >= 0.1) {
+            val minMm = String.format(loc, "%.1f", point.minPrecipMm)
+            val maxMm = String.format(loc, "%.1f", point.maxPrecipMm)
+            val mmPart = if (minMm == maxMm) "$maxMm mm" else "$minMm–$maxMm mm"
+            "$probPart ($mmPart)"
+        } else {
+            probPart
+        }
     }
 }

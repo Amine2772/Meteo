@@ -646,6 +646,26 @@ data class ModelComparisonEntry(
 )
 
 @Immutable
+data class HourlyModelEnvelopePoint(
+    val hourLabel: String,
+    val minTemp: Double,
+    val maxTemp: Double,
+    val meanTemp: Double,
+    val minPrecipMm: Double,
+    val maxPrecipMm: Double,
+    val minPrecipProb: Int,
+    val maxPrecipProb: Int
+)
+
+@Immutable
+data class ModelHourlyCurve(
+    val source: WeatherSource,
+    val temps24h: List<Double>,
+    val precipMm24h: List<Double>,
+    val precipProb24h: List<Int>
+)
+
+@Immutable
 data class ModelConsensusSummary(
     val cityId: String,
     val entries: List<ModelComparisonEntry>,
@@ -653,13 +673,80 @@ data class ModelConsensusSummary(
     val consensusLabel: String,
     val tempSpreadC: Double,
     val rainSpreadMm: Double,
-    val probSpreadPercent: Int? = null
+    val probSpreadPercent: Int? = null,
+    val hourlyEnvelope: List<HourlyModelEnvelopePoint> = emptyList(),
+    val modelHourlyCurves: List<ModelHourlyCurve> = emptyList()
 ) {
     fun localizedConsensusLabel(): String = when {
         entries.size < 2 -> AppStrings.tr("Modèle unique", "Single model")
         consensusScore >= 82 -> AppStrings.tr("Consensus élevé", "High consensus")
         consensusScore >= 62 -> AppStrings.tr("Consensus modéré", "Moderate consensus")
         else -> AppStrings.tr("Modèles divergents", "Models diverge")
+    }
+
+    fun localizedConfidenceHeadline(isExpert: Boolean = false): String {
+        if (entries.size < 2) {
+            return AppStrings.tr("Modèle unique", "Single model")
+        }
+        val isEn = AppStrings.isEn
+        val locale = AppStrings.locale
+        val tempImpact = (tempSpreadC * 9.0).coerceAtMost(45.0)
+        val rainImpact = (rainSpreadMm * 3.5 + (probSpreadPercent ?: 0) * 0.25).coerceAtMost(45.0)
+        val rainDominant = rainImpact > tempImpact && (rainSpreadMm >= 0.5 || (probSpreadPercent ?: 0) >= 15)
+
+        val tempFmt = String.format(locale, "%.1f", tempSpreadC)
+        val rainFmt = String.format(locale, "%.1f", rainSpreadMm)
+        val tempExpertMetric = if (isEn) "±$tempFmt°C" else "±$tempFmt °C"
+        val rainExpertMetric = if (rainSpreadMm >= 0.1 || probSpreadPercent == null) {
+            "±$rainFmt mm"
+        } else {
+            if (isEn) "±$probSpreadPercent%" else "±$probSpreadPercent %"
+        }
+
+        return when {
+            consensusScore >= 82 -> {
+                val base = if (isEn) {
+                    "Confidence $consensusScore% — models agree"
+                } else {
+                    "Fiabilité $consensusScore % — modèles unanimes"
+                }
+                if (isExpert) "$base ($tempExpertMetric • ±$rainFmt mm)" else base
+            }
+            consensusScore >= 62 -> {
+                if (rainDominant) {
+                    val base = if (isEn) {
+                        "Confidence $consensusScore% — slight rain spread"
+                    } else {
+                        "Fiabilité $consensusScore % — léger écart sur la pluie"
+                    }
+                    if (isExpert) "$base ($rainExpertMetric)" else base
+                } else {
+                    val base = if (isEn) {
+                        "Confidence $consensusScore% — slight temperature spread"
+                    } else {
+                        "Fiabilité $consensusScore % — léger écart sur la température"
+                    }
+                    if (isExpert) "$base ($tempExpertMetric)" else base
+                }
+            }
+            else -> {
+                if (rainDominant) {
+                    val base = if (isEn) {
+                        "Uncertain ($consensusScore%) — strong rain divergence"
+                    } else {
+                        "Incertain ($consensusScore %) — forte divergence sur la pluie"
+                    }
+                    if (isExpert) "$base ($rainExpertMetric)" else base
+                } else {
+                    val base = if (isEn) {
+                        "Uncertain ($consensusScore%) — strong temperature divergence"
+                    } else {
+                        "Incertain ($consensusScore %) — forte divergence sur la température"
+                    }
+                    if (isExpert) "$base ($tempExpertMetric)" else base
+                }
+            }
+        }
     }
 
     companion object {
@@ -698,7 +785,9 @@ data class ModelConsensusSummary(
                     consensusLabel = fr.meteomeru.app.util.AppStrings.tr("Modèle unique", "Single model"),
                     tempSpreadC = 0.0,
                     rainSpreadMm = 0.0,
-                    probSpreadPercent = null
+                    probSpreadPercent = null,
+                    hourlyEnvelope = emptyList(),
+                    modelHourlyCurves = emptyList()
                 )
             }
             val maxTemps = entries.map { it.todayMaxTemp }
@@ -721,6 +810,69 @@ data class ModelConsensusSummary(
                 score >= 62 -> fr.meteomeru.app.util.AppStrings.tr("Consensus modéré", "Moderate consensus")
                 else -> fr.meteomeru.app.util.AppStrings.tr("Modèles divergents", "Models diverge")
             }
+
+            val hourlyByModel = orderedSources.mapNotNull { src ->
+                val rep = byEffectiveSource[src] ?: return@mapNotNull null
+                val h25 = rep.hourly.take(25)
+                if (h25.isEmpty()) null else rep.activeSource to h25
+            }
+            val alignedCount = if (hourlyByModel.size >= 2) {
+                hourlyByModel.minOf { it.second.size }.coerceAtMost(25)
+            } else {
+                0
+            }
+            val modelHourlyCurves = if (alignedCount > 0) {
+                hourlyByModel.map { (source, hours) ->
+                    val slice = hours.take(alignedCount)
+                    ModelHourlyCurve(
+                        source = source,
+                        temps24h = slice.map { if (it.temperature.isFinite()) it.temperature else 0.0 },
+                        precipMm24h = slice.map {
+                            if (it.precipitationAmount.isFinite()) it.precipitationAmount.coerceAtLeast(0.0) else 0.0
+                        },
+                        precipProb24h = slice.map { it.precipitationProbability.coerceIn(0, 100) }
+                    )
+                }
+            } else {
+                emptyList()
+            }
+            val hourlyEnvelope = if (alignedCount > 0 && modelHourlyCurves.size >= 2) {
+                val referenceHours = hourlyByModel.first().second
+                List(alignedCount) { idx ->
+                    var minT = Double.POSITIVE_INFINITY
+                    var maxT = Double.NEGATIVE_INFINITY
+                    var sumT = 0.0
+                    var minMm = Double.POSITIVE_INFINITY
+                    var maxMm = Double.NEGATIVE_INFINITY
+                    var minProb = Int.MAX_VALUE
+                    var maxProb = Int.MIN_VALUE
+                    for (curve in modelHourlyCurves) {
+                        val t = curve.temps24h[idx]
+                        if (t < minT) minT = t
+                        if (t > maxT) maxT = t
+                        sumT += t
+                        val mm = curve.precipMm24h[idx]
+                        if (mm < minMm) minMm = mm
+                        if (mm > maxMm) maxMm = mm
+                        val p = curve.precipProb24h[idx]
+                        if (p < minProb) minProb = p
+                        if (p > maxProb) maxProb = p
+                    }
+                    HourlyModelEnvelopePoint(
+                        hourLabel = referenceHours[idx].hourLabel,
+                        minTemp = minT,
+                        maxTemp = maxT,
+                        meanTemp = sumT / modelHourlyCurves.size,
+                        minPrecipMm = minMm,
+                        maxPrecipMm = maxMm,
+                        minPrecipProb = minProb,
+                        maxPrecipProb = maxProb
+                    )
+                }
+            } else {
+                emptyList()
+            }
+
             return ModelConsensusSummary(
                 cityId = cityId,
                 entries = entries,
@@ -728,7 +880,9 @@ data class ModelConsensusSummary(
                 consensusLabel = label,
                 tempSpreadC = kotlin.math.round(tempSpread * 10.0) / 10.0,
                 rainSpreadMm = kotlin.math.round(rainSpread * 10.0) / 10.0,
-                probSpreadPercent = probSpread
+                probSpreadPercent = probSpread,
+                hourlyEnvelope = hourlyEnvelope,
+                modelHourlyCurves = modelHourlyCurves
             )
         }
     }

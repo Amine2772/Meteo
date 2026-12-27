@@ -49,6 +49,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.HourlyForecast
+import fr.meteomeru.app.data.model.HourlyModelEnvelopePoint
+import fr.meteomeru.app.data.model.ModelHourlyCurve
+import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.PremiumHaptics
@@ -73,7 +76,10 @@ internal fun WeatherCurvesChartCanvas(
     humidityLabelColor: Color,
     isEn: Boolean,
     isLargeFont: Boolean,
-    units: WeatherUnits
+    units: WeatherUnits,
+    modelEnvelope: List<HourlyModelEnvelopePoint> = emptyList(),
+    modelCurves: List<ModelHourlyCurve> = emptyList(),
+    showModelOverlay: Boolean = false
 ) {
     val ext = LocalExtendedColors.current
     val view = LocalView.current
@@ -91,6 +97,10 @@ internal fun WeatherCurvesChartCanvas(
     val tempFillPath = remember { Path() }
     val humidityPath = remember { Path() }
     val humidityFillPath = remember { Path() }
+    val tempEnvelopePath = remember { Path() }
+    val precipEnvelopePath = remember { Path() }
+    val spaghettiTempPaths = remember { List(WeatherSource.entries.size) { Path() } }
+    val spaghettiPrecipPaths = remember { List(WeatherSource.entries.size) { Path() } }
     val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
     val humidityDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f) }
 
@@ -274,6 +284,78 @@ internal fun WeatherCurvesChartCanvas(
                     val tickLen = 4.dp.toPx()
                     val mode = selectedMode
 
+                    val overlayActive = showModelOverlay && modelEnvelope.size >= 2 && modelCurves.size >= 2
+                    val hasTempEnvelope = overlayActive && WeatherCurvesMath.populateTempEnvelopePath(
+                        envelope = modelEnvelope,
+                        pointCount = count,
+                        axis = axis,
+                        padLeft = padLeft,
+                        padTop = padTop,
+                        innerH = innerH,
+                        stepX = stepX,
+                        outPath = tempEnvelopePath
+                    )
+                    val hasPrecipEnvelope = overlayActive && WeatherCurvesMath.populatePrecipEnvelopePath(
+                        envelope = modelEnvelope,
+                        pointCount = count,
+                        padLeft = padLeft,
+                        padTop = padTop,
+                        innerH = innerH,
+                        stepX = stepX,
+                        outPath = precipEnvelopePath
+                    )
+                    val curveSlots = if (overlayActive) minOf(modelCurves.size, spaghettiTempPaths.size) else 0
+                    val spaghettiTempValid = BooleanArray(curveSlots)
+                    val spaghettiPrecipValid = BooleanArray(curveSlots)
+                    val spaghettiStrokeColors = Array(curveSlots) { idx ->
+                        WeatherCurvesMath.modelCurveColor(modelCurves[idx].source, ext.isDark).copy(alpha = 0.78f)
+                    }
+                    for (idx in 0 until curveSlots) {
+                        val curve = modelCurves[idx]
+                        spaghettiTempValid[idx] = WeatherCurvesMath.populateTempSpaghettiPath(
+                            temps = curve.temps24h,
+                            pointCount = count,
+                            axis = axis,
+                            padLeft = padLeft,
+                            padTop = padTop,
+                            innerH = innerH,
+                            stepX = stepX,
+                            outPath = spaghettiTempPaths[idx]
+                        )
+                        spaghettiPrecipValid[idx] = WeatherCurvesMath.populatePrecipSpaghettiPath(
+                            curve = curve,
+                            envelope = modelEnvelope,
+                            pointCount = count,
+                            padLeft = padLeft,
+                            padTop = padTop,
+                            innerH = innerH,
+                            stepX = stepX,
+                            outPath = spaghettiPrecipPaths[idx]
+                        )
+                    }
+                    val tempEnvelopeFillColor = if (ext.isDark) {
+                        Color(0xFFFBBF24).copy(alpha = 0.16f)
+                    } else {
+                        Color(0xFFD97706).copy(alpha = 0.14f)
+                    }
+                    val tempEnvelopeBorderColor = if (ext.isDark) {
+                        Color(0xFFFBBF24).copy(alpha = 0.36f)
+                    } else {
+                        Color(0xFFD97706).copy(alpha = 0.32f)
+                    }
+                    val precipEnvelopeFillColor = if (ext.isDark) {
+                        Color(0xFF38BDF8).copy(alpha = 0.18f)
+                    } else {
+                        Color(0xFF2563EB).copy(alpha = 0.14f)
+                    }
+                    val precipEnvelopeBorderColor = if (ext.isDark) {
+                        Color(0xFF38BDF8).copy(alpha = 0.36f)
+                    } else {
+                        Color(0xFF2563EB).copy(alpha = 0.32f)
+                    }
+                    val envelopeBorderStroke = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+                    val spaghettiStroke = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round)
+
                     onDrawBehind {
                         if (count < 2) return@onDrawBehind
 
@@ -329,15 +411,51 @@ internal fun WeatherCurvesChartCanvas(
                             }
 
                             if (mode == CurveMode.PRECIPITATION) {
-                                drawPath(path = precipFillPath, brush = precipBrush)
+                                if (hasPrecipEnvelope) {
+                                    drawPath(path = precipEnvelopePath, color = precipEnvelopeFillColor)
+                                    drawPath(
+                                        path = precipEnvelopePath,
+                                        color = precipEnvelopeBorderColor,
+                                        style = envelopeBorderStroke
+                                    )
+                                    for (idx in 0 until curveSlots) {
+                                        if (spaghettiPrecipValid[idx]) {
+                                            drawPath(
+                                                path = spaghettiPrecipPaths[idx],
+                                                color = spaghettiStrokeColors[idx],
+                                                style = spaghettiStroke
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    drawPath(path = precipFillPath, brush = precipBrush)
+                                }
                                 drawPath(path = precipPath, color = CURVES_RAIN_BAR_COLOR, style = precipStroke)
                             }
 
                             if (mode == CurveMode.TEMPERATURE || mode == CurveMode.COMBINED) {
-                                drawPath(
-                                    path = tempFillPath,
-                                    brush = if (mode == CurveMode.TEMPERATURE) tempBrush else tempBrushSubtle
-                                )
+                                if (hasTempEnvelope) {
+                                    drawPath(path = tempEnvelopePath, color = tempEnvelopeFillColor)
+                                    drawPath(
+                                        path = tempEnvelopePath,
+                                        color = tempEnvelopeBorderColor,
+                                        style = envelopeBorderStroke
+                                    )
+                                    for (idx in 0 until curveSlots) {
+                                        if (spaghettiTempValid[idx]) {
+                                            drawPath(
+                                                path = spaghettiTempPaths[idx],
+                                                color = spaghettiStrokeColors[idx],
+                                                style = spaghettiStroke
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    drawPath(
+                                        path = tempFillPath,
+                                        brush = if (mode == CurveMode.TEMPERATURE) tempBrush else tempBrushSubtle
+                                    )
+                                }
                                 drawPath(
                                     path = tempPath,
                                     brush = tempStrokeBrush,
@@ -483,6 +601,24 @@ internal fun WeatherCurvesChartCanvas(
                     maxLines = 1,
                     softWrap = false
                 )
+                val magnetEnv = if (showModelOverlay) modelEnvelope.getOrNull(magnetIdx) else null
+                if (magnetEnv != null && selectedMode != CurveMode.HUMIDITY) {
+                    val rangeText = if (selectedMode == CurveMode.PRECIPITATION) {
+                        WeatherCurvesMath.formatEnvelopePrecipRange(magnetEnv, isEn)
+                    } else {
+                        val lo = WeatherFormatters.formatTemperature(magnetEnv.minTemp, units.temperature)
+                        val hi = WeatherFormatters.formatTemperature(magnetEnv.maxTemp, units.temperature)
+                        "$lo–$hi"
+                    }
+                    Text(
+                        text = rangeText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 8.5.sp),
+                        color = ext.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("curves_magnetic_envelope_range")
+                    )
+                }
             }
         }
 

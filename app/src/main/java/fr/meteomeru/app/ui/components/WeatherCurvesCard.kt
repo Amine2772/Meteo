@@ -41,10 +41,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.HourlyForecast
+import fr.meteomeru.app.data.model.ModelConsensusSummary
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.ui.util.liquidGlassCard
@@ -73,12 +75,16 @@ fun WeatherCurvesCard(
     activeSource: WeatherSource = WeatherSource.AROME_HD,
     timeTravelHourIndex: Int? = null,
     onInteractionActiveChange: (Boolean) -> Unit = {},
+    modelComparison: ModelConsensusSummary? = null,
+    isLoadingComparison: Boolean = false,
+    onRequestCompare: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
     val units = LocalWeatherUnits.current
     val density = LocalDensity.current
     val isEn = isEnglish()
+    val isExpert = isExpertTerminology()
     val isLargeFont = density.fontScale >= 1.3f
     val animationsAllowed = rememberAreAnimationsAllowed()
     val latestOnInteractionChange by rememberUpdatedState(onInteractionActiveChange)
@@ -94,6 +100,11 @@ fun WeatherCurvesCard(
     var selectedMode by remember { mutableStateOf(CurveMode.COMBINED) }
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
     var syncedFromTimeTravel by remember { mutableStateOf(false) }
+    var showModelOverlay by remember(modelComparison?.cityId) { mutableStateOf(true) }
+    val hasEnvelope = modelComparison != null &&
+        modelComparison.hourlyEnvelope.size >= 2 &&
+        modelComparison.modelHourlyCurves.size >= 2
+    val overlayActive = hasEnvelope && showModelOverlay
     LaunchedEffect(timeTravelHourIndex, data24h.size) {
         val tt = timeTravelHourIndex
         if (tt != null && tt in 1 until data24h.size) {
@@ -112,9 +123,22 @@ fun WeatherCurvesCard(
     }
 
     val stats = remember(data24h) { WeatherCurvesMath.computeStats(data24h) }
-    val axis = remember(stats) { WeatherCurvesMath.computeAxisBounds(stats) }
+    val axis = remember(stats, overlayActive, modelComparison?.hourlyEnvelope) {
+        if (overlayActive) {
+            WeatherCurvesMath.computeAxisBoundsWithEnvelope(stats, modelComparison.hourlyEnvelope)
+        } else {
+            WeatherCurvesMath.computeAxisBounds(stats)
+        }
+    }
     val activeItem = remember(data24h, selectedIndex) {
         selectedIndex?.let { data24h.getOrNull(it) } ?: data24h.firstOrNull()
+    }
+    val activeEnvelopePoint = remember(overlayActive, modelComparison?.hourlyEnvelope, selectedIndex) {
+        if (overlayActive) {
+            modelComparison.hourlyEnvelope.getOrNull(selectedIndex ?: 0)
+        } else {
+            null
+        }
     }
 
     // Zero-Path-rebuild left-to-right sweep reveal when switching curve modes
@@ -210,6 +234,17 @@ fun WeatherCurvesCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            WeatherCurvesConfidenceBanner(
+                modelComparison = modelComparison,
+                isLoadingComparison = isLoadingComparison,
+                showModelOverlay = showModelOverlay,
+                onToggleModelOverlay = { showModelOverlay = !showModelOverlay },
+                onRequestCompare = onRequestCompare,
+                isExpert = isExpert
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             WeatherCurvesLegendBar(
                 selectedMode = selectedMode,
                 onSelectMode = { selectedMode = it },
@@ -218,6 +253,14 @@ fun WeatherCurvesCard(
                 isLargeFont = isLargeFont,
                 units = units
             )
+
+            if (overlayActive && selectedMode != CurveMode.HUMIDITY) {
+                Spacer(modifier = Modifier.height(6.dp))
+                WeatherCurvesModelsLegend(
+                    curves = modelComparison.modelHourlyCurves,
+                    selectedMode = selectedMode
+                )
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -277,7 +320,9 @@ fun WeatherCurvesCard(
                     onResetScrub = { selectedIndex = null },
                     humidityLabelColor = humidityLabelColor,
                     isEn = isEn,
-                    units = units
+                    units = units,
+                    envelopePoint = activeEnvelopePoint,
+                    selectedMode = selectedMode
                 )
             }
 
@@ -299,7 +344,10 @@ fun WeatherCurvesCard(
                 humidityLabelColor = humidityLabelColor,
                 isEn = isEn,
                 isLargeFont = isLargeFont,
-                units = units
+                units = units,
+                modelEnvelope = modelComparison?.hourlyEnvelope.orEmpty(),
+                modelCurves = modelComparison?.modelHourlyCurves.orEmpty(),
+                showModelOverlay = overlayActive
             )
 
             Spacer(modifier = Modifier.height(14.dp))

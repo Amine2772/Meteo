@@ -235,13 +235,10 @@ fun ModelSelectorBar(
                         softWrap = false
                     )
                     if (modelComparison != null && modelComparison.entries.size >= 2) {
-                        val (reliabilityLabel, reliabilityColor) = when {
-                            modelComparison.consensusScore >= 82 ->
-                                tr("Fiabilité élevée", "High confidence") to Color(0xFF10B981)
-                            modelComparison.consensusScore >= 62 ->
-                                tr("Fiabilité modérée", "Moderate confidence") to ext.accentAmber
-                            else ->
-                                tr("Fiabilité incertaine", "Low confidence") to Color(0xFFEF4444)
+                        val reliabilityColor = when {
+                            modelComparison.consensusScore >= 82 -> Color(0xFF10B981)
+                            modelComparison.consensusScore >= 62 -> ext.accentAmber
+                            else -> Color(0xFFEF4444)
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -257,12 +254,12 @@ fun ModelSelectorBar(
                                     .background(reliabilityColor)
                             )
                             AutoResizedText(
-                                text = "$reliabilityLabel (${modelComparison.consensusScore}%)",
+                                text = modelComparison.localizedConfidenceHeadline(isExpert),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 10.sp
                                 ),
-                                minFontSize = 10.sp,
+                                minFontSize = 9.sp,
                                 color = reliabilityColor.readableOnSurface(ext.isDark),
                                 maxLines = 1,
                                 softWrap = false
@@ -603,6 +600,7 @@ private fun ModelComparisonDrawer(
                 }
             }
         } else {
+            val isExpert = isExpertTerminology()
             val scoreColor = when {
                 comparison.consensusScore >= 82 -> Color(0xFF10B981)
                 comparison.consensusScore >= 62 -> ext.accentAmber
@@ -622,21 +620,16 @@ private fun ModelComparisonDrawer(
                         ),
                         color = ext.textPrimary
                     )
-                    val tempSpreadLabel = WeatherFormatters.formatTemperatureDelta(
-                        comparison.tempSpreadC,
-                        units.temperature,
-                        decimals = 1
-                    ).removePrefix("+")
-                    val rainSpreadFmt = String.format(AppStrings.locale, "%.1f", comparison.rainSpreadMm)
                     Text(
-                        text = tr(
-                            "Écart : $tempSpreadLabel • Pluie $rainSpreadFmt mm",
-                            "Spread: $tempSpreadLabel • Rain $rainSpreadFmt mm"
+                        text = comparison.localizedConfidenceHeadline(isExpert),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.sp
                         ),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = ext.textSecondary
+                        color = scoreColor.readableOnSurface(ext.isDark)
                     )
                 }
+                Spacer(modifier = Modifier.width(6.dp))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
