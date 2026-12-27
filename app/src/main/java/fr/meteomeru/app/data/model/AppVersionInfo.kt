@@ -28,6 +28,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.9.8",
+                buildNumber = 64,
+                releaseDate = "27 Décembre 2026",
+                releaseDateEn = "December 27, 2026",
+                title = "Réalisme Audio : Soleil Calme Sans Vent & Brise Naturelle v4.9.8",
+                titleEn = "Audio Realism: Wind-Free Calm Sun & Natural Breeze v4.9.8",
+                isMajor = false,
+                changes = listOf(
+                    "☀️ [SOLEIL CALME SANS VENT] Ajout d'une zone morte de vent sous 10 km/h (`windGain = 0`) avec montée progressive entre 10 et 25 km/h. Les préréglages Plein soleil, Nuit calme et Brouillard n'injectent plus de vent artificiel et le résumé live n'affiche plus « Vent » / « Rafales » quand la couche vent est muette.",
+                    "🌿 [FOND ATMOSPHÉRIQUE ULTRA-DOUX] Réduction forte du fond atmosphérique par temps calme (0.022–0.06) et retrait du souffle rose large bande qui imitait un vent continu entre les phrases d'oiseaux.",
+                    "🍃 [FILTRAGE DYNAMIQUE DU VENT] Filtrage passe-bas dynamique et présence progressive du vrai sample stéréo sfx_wind_bed.ogg selon la vitesse du vent et les rafales : une brise légère reste douce et aérienne, les bourrasques n'arrivent que par vent fort.",
+                    "🐦 [OISEAUX PLUS NATURELS] Chants d'oiseaux plus présents (0.44 → 0.56), phrases légèrement plus longues (5–9,5 s) et pauses plus courtes (1,2–3,6 s) par plein soleil calme."
+                ),
+                changesEn = listOf(
+                    "☀️ [WIND-FREE CALM SUN] Added a calm wind dead-zone below 10 km/h (`windGain = 0`) with a smooth progressive ramp from 10 to 25 km/h. Sunny, Quiet Night, and Fog presets no longer force artificial wind and the live summary omits Wind/Gusts when the wind layer is silent.",
+                    "🌿 [ULTRA-QUIET OUTDOOR BED] Lowered atmospheric bed gain in calm weather (0.022–0.06) and removed broadband pink hiss that sounded like constant background wind between bird phrases.",
+                    "🍃 [DYNAMIC WIND FILTERING] Applied speed-dependent low-pass filtering and progressive presence to the real stereo sfx_wind_bed.ogg sample so light breezes stay airy while heavy gusts only emerge in strong wind.",
+                    "🐦 [MORE NATURAL BIRDSONG] Raised birdsong presence (0.44 → 0.56), slightly longer phrases (5–9.5 s), and shorter pauses (1.2–3.6 s) on calm sunny days."
+                )
+            ),
+            VersionRelease(
                 version = "4.9.7",
                 buildNumber = 63,
                 releaseDate = "27 Décembre 2026",
