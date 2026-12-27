@@ -609,7 +609,27 @@ fun WeatherScreen(
         val effectiveIsDay = if (isScenePreviewActive) activePreviewPreset.isDay else effectiveBackgroundReport?.current?.isDay
         val effectiveWindSpeed = if (isScenePreviewActive) activePreviewPreset.windSpeedKmh else effectiveBackgroundReport?.current?.windSpeed
         val effectiveWindDir = if (isScenePreviewActive) activePreviewPreset.windDirectionDegrees else effectiveBackgroundReport?.current?.windDirection
-        val effectivePrecipitation = if (isScenePreviewActive) activePreviewPreset.precipitationMm else effectiveBackgroundReport?.current?.precipitation
+        val effectivePrecipitation = if (isScenePreviewActive) {
+            activePreviewPreset.precipitationMm
+        } else {
+            effectiveBackgroundReport?.current?.let { cur ->
+                resolveSoundscapeWeatherInputs(
+                    current = cur,
+                    activeTimeTravelSlot = activeTimeTravelSlot,
+                    firstHourlySlot = settledBackgroundReport?.hourly?.firstOrNull()
+                ).first
+            }
+        }
+        val effectiveSunrise = if (isScenePreviewActive) {
+            activePreviewPreset.previewSunrise
+        } else {
+            effectiveBackgroundReport?.daily?.firstOrNull()?.sunrise
+        }
+        val effectiveSunset = if (isScenePreviewActive) {
+            activePreviewPreset.previewSunset
+        } else {
+            effectiveBackgroundReport?.daily?.firstOrNull()?.sunset
+        }
         val effectiveTimeFormatted = if (isScenePreviewActive) activePreviewPreset.timeFormatted else effectiveBackgroundReport?.current?.timeFormatted
         val effectiveVisibility = if (isScenePreviewActive) activePreviewPreset.visibilityMeters else effectiveBackgroundReport?.current?.visibilityMeters
         val effectiveCloudLow = if (isScenePreviewActive) activePreviewPreset.cloudCoverLow else activeCloudSlot?.cloudCoverLowPercent
@@ -663,8 +683,8 @@ fun WeatherScreen(
                 windSpeedKmh = effectiveWindSpeed ?: effectiveBackgroundReport.current.windSpeed,
                 windDirectionDegrees = effectiveWindDir ?: effectiveBackgroundReport.current.windDirection,
                 precipitationMm = effectivePrecipitation ?: effectiveBackgroundReport.current.precipitation,
-                sunrise = effectiveBackgroundReport.daily.firstOrNull()?.sunrise,
-                sunset = effectiveBackgroundReport.daily.firstOrNull()?.sunset,
+                sunrise = effectiveSunrise,
+                sunset = effectiveSunset,
                 effects3DEnabled = effects3DEnabled && isFirstFrameSettled,
                 isPaused = isAtmospherePaused,
                 isReducedRate = !activePageHeroVisible,

@@ -23,7 +23,9 @@ enum class WeatherScenePreviewPreset(
     val cloudCoverLow: Int,
     val cloudCoverMid: Int,
     val cloudCoverHigh: Int,
-    val visibilityMeters: Double
+    val visibilityMeters: Double,
+    val previewSunrise: String = "06:00",
+    val previewSunset: String = "21:30"
 ) {
     LIVE(
         labelFr = "Réel",
@@ -51,7 +53,25 @@ enum class WeatherScenePreviewPreset(
         cloudCoverLow = 0,
         cloudCoverMid = 0,
         cloudCoverHigh = 0,
-        visibilityMeters = 20000.0
+        visibilityMeters = 20000.0,
+        previewSunrise = "06:00",
+        previewSunset = "21:30"
+    ),
+    GOLDEN_HOUR(
+        labelFr = "Heure dorée",
+        labelEn = "Golden Hour",
+        weatherCode = 1,
+        isDay = true,
+        windSpeedKmh = 10.0,
+        windDirectionDegrees = 240,
+        precipitationMm = 0.0,
+        timeFormatted = "2026-06-21T20:55",
+        cloudCoverLow = 20,
+        cloudCoverMid = 28,
+        cloudCoverHigh = 38,
+        visibilityMeters = 18000.0,
+        previewSunrise = "06:00",
+        previewSunset = "21:15"
     ),
     CLOUDY(
         labelFr = "Nuages 3D",
@@ -65,7 +85,25 @@ enum class WeatherScenePreviewPreset(
         cloudCoverLow = 65,
         cloudCoverMid = 75,
         cloudCoverHigh = 40,
-        visibilityMeters = 14000.0
+        visibilityMeters = 14000.0,
+        previewSunrise = "06:00",
+        previewSunset = "21:30"
+    ),
+    FOG(
+        labelFr = "Brouillard",
+        labelEn = "Fog",
+        weatherCode = 45,
+        isDay = true,
+        windSpeedKmh = 6.0,
+        windDirectionDegrees = 90,
+        precipitationMm = 0.0,
+        timeFormatted = "2026-11-15T09:30",
+        cloudCoverLow = 75,
+        cloudCoverMid = 60,
+        cloudCoverHigh = 30,
+        visibilityMeters = 350.0,
+        previewSunrise = "07:45",
+        previewSunset = "17:15"
     ),
     RAIN(
         labelFr = "Pluie 3D",
@@ -79,7 +117,25 @@ enum class WeatherScenePreviewPreset(
         cloudCoverLow = 90,
         cloudCoverMid = 85,
         cloudCoverHigh = 50,
-        visibilityMeters = 6500.0
+        visibilityMeters = 6500.0,
+        previewSunrise = "06:00",
+        previewSunset = "21:30"
+    ),
+    HAIL(
+        labelFr = "Grêle",
+        labelEn = "Hail",
+        weatherCode = 77,
+        isDay = true,
+        windSpeedKmh = 32.0,
+        windDirectionDegrees = 280,
+        precipitationMm = 3.5,
+        timeFormatted = "2026-03-18T14:30",
+        cloudCoverLow = 90,
+        cloudCoverMid = 85,
+        cloudCoverHigh = 55,
+        visibilityMeters = 4500.0,
+        previewSunrise = "06:55",
+        previewSunset = "19:00"
     ),
     STORM(
         labelFr = "Orage",
@@ -93,7 +149,9 @@ enum class WeatherScenePreviewPreset(
         cloudCoverLow = 95,
         cloudCoverMid = 95,
         cloudCoverHigh = 60,
-        visibilityMeters = 4500.0
+        visibilityMeters = 4500.0,
+        previewSunrise = "06:00",
+        previewSunset = "21:30"
     ),
     SNOW(
         labelFr = "Neige 3D",
@@ -107,21 +165,25 @@ enum class WeatherScenePreviewPreset(
         cloudCoverLow = 80,
         cloudCoverMid = 75,
         cloudCoverHigh = 45,
-        visibilityMeters = 5000.0
+        visibilityMeters = 5000.0,
+        previewSunrise = "08:40",
+        previewSunset = "16:55"
     ),
     NIGHT(
         labelFr = "Nuit",
         labelEn = "Night",
-        weatherCode = 1,
+        weatherCode = 0,
         isDay = false,
         windSpeedKmh = 10.0,
         windDirectionDegrees = 200,
         precipitationMm = 0.0,
         timeFormatted = "2026-12-26T02:00",
-        cloudCoverLow = 22,
-        cloudCoverMid = 28,
-        cloudCoverHigh = 15,
-        visibilityMeters = 18000.0
+        cloudCoverLow = 0,
+        cloudCoverMid = 0,
+        cloudCoverHigh = 0,
+        visibilityMeters = 18000.0,
+        previewSunrise = "08:42",
+        previewSunset = "17:00"
     );
 
     fun localizedLabel(): String = AppStrings.tr(labelFr, labelEn)

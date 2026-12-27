@@ -150,6 +150,13 @@ fun FullScreenWeatherAtmosphereView(
     var glFirstFrameRendered by remember { mutableStateOf(false) }
     val glBlurFraction = if (backdropBlurEnabled) (backdropBlurDp.value / 14f).coerceIn(0f, 1f) else 0f
 
+    LaunchedEffect(effects3DEnabled) {
+        if (!effects3DEnabled) {
+            glFirstFrameRendered = false
+            WeatherGlEngineStatus.reset()
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -196,7 +203,8 @@ fun FullScreenWeatherAtmosphereView(
                 cloudCoverHigh = cloudCoverHigh,
                 effects3DEnabled = effects3DEnabled,
                 onGlFirstFrameRendered = { glFirstFrameRendered = true },
-                onGlUnavailable = { glFirstFrameRendered = false }
+                onGlUnavailable = { glFirstFrameRendered = false },
+                onGlSurfaceLost = { glFirstFrameRendered = false }
             )
         }
     }
@@ -252,7 +260,8 @@ fun WeatherAtmosphere3DView(
     cloudCoverHigh: Int? = null,
     effects3DEnabled: Boolean = true,
     onGlFirstFrameRendered: () -> Unit = {},
-    onGlUnavailable: () -> Unit = {}
+    onGlUnavailable: () -> Unit = {},
+    onGlSurfaceLost: () -> Unit = {}
 ) {
     val scene = preResolvedScene ?: remember(
         weatherCode, isDay, precipitationMm, currentTimeFormatted, sunrise, sunset, visibilityMeters
@@ -512,6 +521,7 @@ fun WeatherAtmosphere3DView(
                 WeatherGlEngineStatus.reportActive()
                 onGlFirstFrameRendered()
             },
+            onGlSurfaceLost = onGlSurfaceLost,
             modifier = modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = sceneFadeAlpha.value }
@@ -589,9 +599,6 @@ private fun WeatherAtmosphereCanvasFallback(
         if (agslSurface == null) createCrispCloudSprite(96) else null
     }
 
-    val celestialNormPosState = rememberUpdatedState(celestialNormPos)
-    val shaderParamsState = rememberUpdatedState(resolvedShaderParams)
-
     val clockSecondsState = remember { mutableFloatStateOf(14.2f) }
     val audioThunderTriggerSec = remember { FloatArray(1) { -10f } }
     val audioThunderOriginFrac = remember { FloatArray(1) { 0.5f } }
@@ -610,9 +617,9 @@ private fun WeatherAtmosphereCanvasFallback(
         val minStepNanos = if (scene.requiresHighFps) 0L else 33_000_000L
         var lastFrameNanos = 0L
         while (true) {
-            if (isRobolectric) {
+            if (isRobolectric || scene.requiresHighFps) {
                 delay(16L)
-            } else if (!scene.requiresHighFps) {
+            } else {
                 // Allow LTPO displays to drop refresh rate on calm scenes
                 delay(32L)
             }
@@ -642,8 +649,8 @@ private fun WeatherAtmosphereCanvasFallback(
                 val d = density.coerceIn(0.75f, 5.0f)
                 val strokes = AtmosphereStrokeCache(d)
 
-                val shaderParams = shaderParamsState.value
-                val normPos = celestialNormPosState.value
+                val shaderParams = resolvedShaderParams
+                val normPos = celestialNormPos
                 val lightPos = Offset(width * normPos.x, height * normPos.y)
                 val moonCenter = if (!isDay) lightPos else Offset(width * 0.80f, height * 0.23f)
                 val moonRadiusPx = 14.5f * d

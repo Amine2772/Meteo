@@ -33,11 +33,13 @@ internal fun WeatherGlTextureView(
     blurFraction: Float = 0f,
     onGlUnavailable: () -> Unit,
     onFirstFrameRendered: () -> Unit = {},
+    onGlSurfaceLost: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current.density.coerceIn(0.75f, 5.0f)
     val latestOnUnavailable = rememberUpdatedState(onGlUnavailable)
     val latestOnFirstFrame = rememberUpdatedState(onFirstFrameRendered)
+    val latestOnSurfaceLost = rememberUpdatedState(onGlSurfaceLost)
 
     val controller = remember(parallaxXY, density) {
         WeatherGlTextureController(
@@ -48,7 +50,8 @@ internal fun WeatherGlTextureView(
             initialReducedRate = isReducedRate,
             initialBlurFraction = blurFraction,
             onGlUnavailable = { latestOnUnavailable.value.invoke() },
-            onFirstFrameRendered = { latestOnFirstFrame.value.invoke() }
+            onFirstFrameRendered = { latestOnFirstFrame.value.invoke() },
+            onGlSurfaceLost = { latestOnSurfaceLost.value.invoke() }
         )
     }
 
@@ -98,8 +101,11 @@ private class WeatherGlTextureController(
     initialReducedRate: Boolean,
     initialBlurFraction: Float,
     private val onGlUnavailable: () -> Unit,
-    private val onFirstFrameRendered: () -> Unit
+    private val onFirstFrameRendered: () -> Unit,
+    private val onGlSurfaceLost: () -> Unit
 ) : TextureView.SurfaceTextureListener {
+
+    private val lifecycleLock = Any()
 
     @Volatile
     private var latestState: WeatherGlSceneState = initialState
@@ -114,31 +120,38 @@ private class WeatherGlTextureController(
     private var latestBlurFraction: Float = initialBlurFraction
 
     private var renderThread: WeatherGlRenderThread? = null
+    private var stoppingThread: WeatherGlRenderThread? = null
 
     fun updateState(state: WeatherGlSceneState) {
         latestState = state
-        renderThread?.updateSceneState(state)
+        synchronized(lifecycleLock) { renderThread }?.updateSceneState(state)
     }
 
     fun setActive(active: Boolean) {
         latestActive = active
-        renderThread?.setActive(active)
+        synchronized(lifecycleLock) { renderThread }?.setActive(active)
     }
 
     fun setReducedRate(reduced: Boolean) {
         latestReducedRate = reduced
-        renderThread?.setReducedRate(reduced)
+        synchronized(lifecycleLock) { renderThread }?.setReducedRate(reduced)
     }
 
     fun setBlurFraction(fraction: Float) {
         val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
         latestBlurFraction = clamped
-        renderThread?.setBlurFraction(clamped)
+        synchronized(lifecycleLock) { renderThread }?.setBlurFraction(clamped)
     }
 
     fun release() {
-        val thread = renderThread
-        renderThread = null
+        val thread = synchronized(lifecycleLock) {
+            val active = renderThread
+            renderThread = null
+            if (active != null && active.isAlive) {
+                stoppingThread = active
+            }
+            active
+        }
         thread?.requestStopAsync(releaseSurfaceOnExit = false)
     }
 
@@ -153,24 +166,36 @@ private class WeatherGlTextureController(
             parallaxXY = parallaxXY,
             initialActive = latestActive,
             onGlUnavailable = onGlUnavailable,
-            onFirstFrameRendered = onFirstFrameRendered
+            onFirstFrameRendered = onFirstFrameRendered,
+            onGlSurfaceLost = onGlSurfaceLost
         )
         thread.setReducedRate(latestReducedRate)
         thread.setBlurFraction(latestBlurFraction)
-        renderThread = thread
+        synchronized(lifecycleLock) {
+            renderThread = thread
+        }
         thread.start()
     }
 
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-        renderThread?.updateViewportSize(width, height)
+        synchronized(lifecycleLock) { renderThread }?.updateViewportSize(width, height)
     }
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-        val thread = renderThread
-        renderThread = null
-        if (thread != null) {
-            thread.requestStopAsync(releaseSurfaceOnExit = true)
+        val active: WeatherGlRenderThread?
+        val alreadyStopping: WeatherGlRenderThread?
+        synchronized(lifecycleLock) {
+            active = renderThread
+            alreadyStopping = stoppingThread
+            renderThread = null
+            stoppingThread = null
+        }
+        if (active != null) {
+            active.requestStopAsync(releaseSurfaceOnExit = true)
             return false
+        }
+        if (alreadyStopping != null && alreadyStopping.isAlive) {
+            alreadyStopping.requestStopAndJoin(220L)
         }
         return true
     }

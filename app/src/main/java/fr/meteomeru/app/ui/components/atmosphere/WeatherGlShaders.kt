@@ -379,8 +379,8 @@ void main() {
         float speedScale = 0.014 + clamp(uWindSpeed / 36.0, 0.0, 1.0) * 0.042;
         vec2 windDrift = vec2(-sin(dirRad), cos(dirRad) * 0.45) * (uTime * speedScale);
 
-        // 3D Camera ray looking out & up into sky dome
-        vec2 rayScreen = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.16) - uParallax * 0.055;
+        // 3D Camera ray looking out & up into sky dome (Y parallax aligned with screenY sky/sun/Milky Way)
+        vec2 rayScreen = vec2((vUv.x - 0.5) * aspect - uParallax.x * 0.055, (vUv.y - 0.16) + uParallax.y * 0.055);
         float elevY = max(rayScreen.y * 0.88 + 0.20, 0.075);
         vec3 rd = normalize(vec3(rayScreen.x * 1.18, elevY, 1.0));
 
@@ -565,17 +565,23 @@ void main() {
     float aspect = res.x / res.y;
     vec3 col;
     if (uBlurAmount > 0.01) {
-        vec2 texel = vec2(uBlurAmount * 0.016 / max(aspect, 0.5), uBlurAmount * 0.016);
-        col = texture(uSceneTex, vUv).rgb * 0.24;
-        col += texture(uSceneTex, clamp(vUv + vec2( texel.x,  0.0), vec2(0.002), vec2(0.998))).rgb * 0.11;
-        col += texture(uSceneTex, clamp(vUv + vec2(-texel.x,  0.0), vec2(0.002), vec2(0.998))).rgb * 0.11;
-        col += texture(uSceneTex, clamp(vUv + vec2( 0.0,  texel.y), vec2(0.002), vec2(0.998))).rgb * 0.11;
-        col += texture(uSceneTex, clamp(vUv + vec2( 0.0, -texel.y), vec2(0.002), vec2(0.998))).rgb * 0.11;
-        vec2 diag = texel * 0.72;
-        col += texture(uSceneTex, clamp(vUv + vec2( diag.x,  diag.y), vec2(0.002), vec2(0.998))).rgb * 0.08;
-        col += texture(uSceneTex, clamp(vUv + vec2(-diag.x,  diag.y), vec2(0.002), vec2(0.998))).rgb * 0.08;
-        col += texture(uSceneTex, clamp(vUv + vec2( diag.x, -diag.y), vec2(0.002), vec2(0.998))).rgb * 0.08;
-        col += texture(uSceneTex, clamp(vUv + vec2(-diag.x, -diag.y), vec2(0.002), vec2(0.998))).rgb * 0.08;
+        vec2 texel = vec2(uBlurAmount * 0.018 / max(aspect, 0.5), uBlurAmount * 0.018);
+        vec2 inner = texel * 0.48;
+        vec2 outerDiag = texel * 0.74;
+        // 13-tap 2-ring smooth modal blur kernel (sum = 0.16 + 4*0.09 + 8*0.06 = 1.00)
+        col = texture(uSceneTex, vUv).rgb * 0.16;
+        col += texture(uSceneTex, clamp(vUv + vec2( inner.x,  inner.y), vec2(0.002), vec2(0.998))).rgb * 0.09;
+        col += texture(uSceneTex, clamp(vUv + vec2(-inner.x,  inner.y), vec2(0.002), vec2(0.998))).rgb * 0.09;
+        col += texture(uSceneTex, clamp(vUv + vec2( inner.x, -inner.y), vec2(0.002), vec2(0.998))).rgb * 0.09;
+        col += texture(uSceneTex, clamp(vUv + vec2(-inner.x, -inner.y), vec2(0.002), vec2(0.998))).rgb * 0.09;
+        col += texture(uSceneTex, clamp(vUv + vec2( texel.x,  0.0), vec2(0.002), vec2(0.998))).rgb * 0.06;
+        col += texture(uSceneTex, clamp(vUv + vec2(-texel.x,  0.0), vec2(0.002), vec2(0.998))).rgb * 0.06;
+        col += texture(uSceneTex, clamp(vUv + vec2( 0.0,  texel.y), vec2(0.002), vec2(0.998))).rgb * 0.06;
+        col += texture(uSceneTex, clamp(vUv + vec2( 0.0, -texel.y), vec2(0.002), vec2(0.998))).rgb * 0.06;
+        col += texture(uSceneTex, clamp(vUv + vec2( outerDiag.x,  outerDiag.y), vec2(0.002), vec2(0.998))).rgb * 0.06;
+        col += texture(uSceneTex, clamp(vUv + vec2(-outerDiag.x,  outerDiag.y), vec2(0.002), vec2(0.998))).rgb * 0.06;
+        col += texture(uSceneTex, clamp(vUv + vec2( outerDiag.x, -outerDiag.y), vec2(0.002), vec2(0.998))).rgb * 0.06;
+        col += texture(uSceneTex, clamp(vUv + vec2(-outerDiag.x, -outerDiag.y), vec2(0.002), vec2(0.998))).rgb * 0.06;
     } else {
         col = texture(uSceneTex, vUv).rgb;
     }
@@ -694,6 +700,8 @@ in float vKind;
 
 out vec4 fragColor;
 
+uniform float uBlurDim;
+
 void main() {
     vec2 p = vUv * 2.0 - 1.0;
 
@@ -705,7 +713,7 @@ void main() {
         float core = exp(-across * across / max(width * width * 0.18, 0.002));
         float tail = pow(max(along, 0.0001), 1.8) * (1.0 - smoothstep(0.92, 1.0, along));
         float head = exp(-dot(vec2((along - 0.94) * 9.0, p.y * 2.4), vec2((along - 0.94) * 9.0, p.y * 2.4)));
-        float alpha = clamp((core * tail * 0.85 + head * 0.95) * vColor.a, 0.0, 1.0);
+        float alpha = clamp((core * tail * 0.85 + head * 0.95) * vColor.a, 0.0, 1.0) * uBlurDim;
         if (alpha < 0.005) discard;
         vec3 col = mix(vColor.rgb, vec3(1.0), clamp(head * 0.85 + core * 0.35, 0.0, 1.0));
         fragColor = vec4(col, alpha);
@@ -722,14 +730,14 @@ void main() {
         float spikeH = exp(-abs(p.y) * 18.0) * exp(-abs(p.x) * 3.2) * 0.62;
         float spikeV = exp(-abs(p.x) * 18.0) * exp(-abs(p.y) * 3.2) * 0.62;
         float intensity = clamp(core + halo + spikeH + spikeV, 0.0, 1.0);
-        float alpha = intensity * vColor.a;
+        float alpha = intensity * vColor.a * uBlurDim;
         if (alpha < 0.005) discard;
         vec3 col = mix(vColor.rgb, vec3(1.0), clamp(core * 0.90, 0.0, 1.0));
         fragColor = vec4(col, alpha);
     } else {
         // Pinpoint field star
         float core = exp(-r2 * 8.5);
-        float alpha = core * vColor.a;
+        float alpha = core * vColor.a * uBlurDim;
         if (alpha < 0.005) discard;
         fragColor = vec4(vColor.rgb, alpha);
     }
@@ -777,6 +785,7 @@ out vec4 fragColor;
 
 uniform float uIsLightTheme;
 uniform float uLightningBoost;
+uniform float uBlurDim;
 
 // Analytic crisp 6-armed hexagonal dendritic snowflake crystal
 float evalHexSnowflake(vec2 p) {
@@ -825,7 +834,7 @@ void main() {
         float headDy = (along - 0.88) * 7.5;
         float headCore = exp(-(headDy * headDy)) * exp(-across * across * 3.8);
 
-        float alpha = clamp((radial * tailFade * 0.78 + headCore * 0.65) * vAlpha, 0.0, 0.96);
+        float alpha = clamp((radial * tailFade * 0.78 + headCore * 0.65) * vAlpha, 0.0, 0.96) * uBlurDim;
         if (alpha < 0.006) discard;
 
         vec3 tailCol = uIsLightTheme > 0.5 ? vec3(0.20, 0.34, 0.50) : vec3(0.62, 0.78, 0.94);
@@ -850,7 +859,7 @@ void main() {
 
         vec3 iceBase = uIsLightTheme > 0.5 ? vec3(0.32, 0.52, 0.68) : vec3(0.68, 0.88, 1.0);
         vec3 col = mix(iceBase, vec3(1.0), clamp(spec * 0.85 + glint * 0.9 + 0.25, 0.0, 1.0));
-        float alpha = clamp(edge * vAlpha, 0.0, 0.98);
+        float alpha = clamp(edge * vAlpha, 0.0, 0.98) * uBlurDim;
         if (alpha < 0.008) discard;
         fragColor = vec4(col, alpha);
         return;
@@ -863,7 +872,7 @@ void main() {
         if (r2 > 1.0) discard;
         float mask = 1.0 - smoothstep(0.25, 1.0, r2);
         vec3 col = uIsLightTheme > 0.5 ? vec3(0.42, 0.56, 0.72) : vec3(0.92, 0.96, 1.0);
-        fragColor = vec4(col, mask * vAlpha);
+        fragColor = vec4(col, mask * vAlpha * uBlurDim);
         return;
     }
 
@@ -876,7 +885,7 @@ void main() {
         float crystal = evalHexSnowflake(rp);
         if (crystal < 0.01) discard;
         vec3 col = uIsLightTheme > 0.5 ? vec3(0.34, 0.52, 0.70) : vec3(0.96, 0.99, 1.0);
-        fragColor = vec4(col, crystal * vAlpha);
+        fragColor = vec4(col, crystal * vAlpha * uBlurDim);
         return;
     }
 
@@ -887,7 +896,7 @@ void main() {
         if (r2 > 1.0) discard;
         float soft = exp(-r2 * 3.4) * (1.0 - r2);
         vec3 col = uIsLightTheme > 0.5 ? vec3(0.54, 0.68, 0.82) : vec3(0.95, 0.98, 1.0);
-        fragColor = vec4(col, soft * vAlpha);
+        fragColor = vec4(col, soft * vAlpha * uBlurDim);
         return;
     }
 
@@ -897,7 +906,7 @@ void main() {
     if (r2 > 1.0) discard;
     float puff = (1.0 - r2) * exp(-r2 * 2.6);
     vec3 mistCol = uIsLightTheme > 0.5 ? vec3(0.84, 0.90, 0.96) : vec3(0.74, 0.85, 0.96);
-    fragColor = vec4(mistCol, puff * vAlpha);
+    fragColor = vec4(mistCol, puff * vAlpha * uBlurDim);
 }
 """
 
@@ -988,6 +997,7 @@ out vec4 fragColor;
 uniform sampler2D uSceneTex;
 uniform float uIsLightTheme;
 uniform float uLightningBoost;
+uniform float uBlurDim;
 
 void main() {
     // Local quad coords in [-1.25 .. +1.25] so lower contact shadow fits cleanly inside the quad
@@ -1004,7 +1014,7 @@ void main() {
         vec3 refr = texture(uSceneTex, refrUv).rgb;
         float spec = pow(max(dot(nDir, normalize(vec2(-0.55, 0.83))), 0.0001), 4.0) * 0.55;
         vec3 col = mix(refr * 1.12, vec3(0.92, 0.97, 1.0), 0.34 + spec);
-        float alpha = clamp(ring * vAlpha, 0.0, 0.72);
+        float alpha = clamp(ring * vAlpha, 0.0, 0.72) * uBlurDim;
         fragColor = vec4(col, alpha);
         return;
     }
@@ -1034,7 +1044,7 @@ void main() {
     if (dropMask < 0.005) {
         // Pure outer lower contact shadow rim
         vec3 shadowCol = uIsLightTheme > 0.5 ? vec3(0.14, 0.22, 0.32) : vec3(0.02, 0.05, 0.10);
-        fragColor = vec4(shadowCol, shadowMask * vAlpha * 0.38);
+        fragColor = vec4(shadowCol, shadowMask * vAlpha * 0.38 * uBlurDim);
         return;
     }
 
@@ -1065,7 +1075,7 @@ void main() {
     dropColor += vec3(0.84, 0.93, 1.0) * rimFresnel * (uIsLightTheme > 0.5 ? 0.14 : 0.22);
     dropColor += vec3(1.0, 0.995, 0.99) * (specCrescent * 0.82 + secondaryPin * 0.55 + uLightningBoost * 0.16);
 
-    float finalAlpha = clamp((dropMask * 0.86 + shadowMask * 0.28) * vAlpha, 0.0, 0.94);
+    float finalAlpha = clamp((dropMask * 0.86 + shadowMask * 0.28) * vAlpha, 0.0, 0.94) * uBlurDim;
     fragColor = vec4(clamp(dropColor, 0.0, 1.0), finalAlpha);
 }
 """

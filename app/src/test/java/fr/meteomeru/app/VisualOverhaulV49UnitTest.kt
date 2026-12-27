@@ -348,6 +348,79 @@ class VisualOverhaulV49UnitTest {
         }
         composeTestRule.onNodeWithTag("preview_3d_storm").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("preview_3d_rain").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("preview_3d_golden_hour").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("preview_3d_fog").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("preview_3d_hail").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun exactAspectFboSize_preservesAspectRatioAcrossOrientationsAndTablets() {
+        val cases = listOf(
+            1080 to 2400,
+            1440 to 3200,
+            2400 to 1080,
+            2560 to 1600,
+            720 to 1280
+        )
+        for ((w, h) in cases) {
+            val (fw, fh) = fr.meteomeru.app.ui.components.computeExactAspectFboSize(w, h)
+            assertTrue("FBO width must be >= 128 for ${w}x${h}, got $fw", fw >= 128)
+            assertTrue("FBO height must be >= 128 for ${w}x${h}, got $fh", fh >= 128)
+            assertTrue("FBO short side must be <= 480 for ${w}x${h}, got ${minOf(fw, fh)}", minOf(fw, fh) <= 480)
+            val srcRatio = w.toDouble() / h.toDouble()
+            val fboRatio = fw.toDouble() / fh.toDouble()
+            val relErr = kotlin.math.abs(fboRatio - srcRatio) / srcRatio
+            assertTrue(
+                "FBO aspect ratio drift too high for ${w}x${h}: src=$srcRatio fbo=$fboRatio err=$relErr",
+                relErr < 0.015
+            )
+        }
+    }
+
+    @Test
+    fun weatherScenePreviewPresets_resolveAll10ScenesCleanlyWithoutGoldenHourLeak() {
+        val presets = WeatherScenePreviewPreset.entries
+        assertEquals("Expected 10 3D preview presets", 10, presets.size)
+
+        // NIGHT preset must be 100% cloudless starry sky
+        assertEquals(0, WeatherScenePreviewPreset.NIGHT.cloudCoverLow)
+        assertEquals(0, WeatherScenePreviewPreset.NIGHT.cloudCoverMid)
+        assertEquals(0, WeatherScenePreviewPreset.NIGHT.cloudCoverHigh)
+        assertEquals(0, WeatherScenePreviewPreset.NIGHT.weatherCode)
+
+        // Bilingual FR/EN labels must be non-blank for every preset
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        WeatherPreferencesManager.setAppLanguage(ctx, AppLanguage.FRENCH)
+        AppStrings.currentLanguage = AppLanguage.FRENCH
+        presets.forEach { assertTrue(it.localizedLabel().isNotBlank()) }
+        WeatherPreferencesManager.setAppLanguage(ctx, AppLanguage.ENGLISH)
+        AppStrings.currentLanguage = AppLanguage.ENGLISH
+        presets.forEach { assertTrue(it.localizedLabel().isNotBlank()) }
+
+        // Resolve checks using each preset's own isolated previewSunrise/previewSunset
+        fun resolvePreset(p: WeatherScenePreviewPreset) = fr.meteomeru.app.ui.components.WeatherAtmosphereScene.resolve(
+            weatherCode = p.weatherCode,
+            isDay = p.isDay,
+            precipitationMm = p.precipitationMm,
+            currentTimeFormatted = p.timeFormatted,
+            sunrise = p.previewSunrise,
+            sunset = p.previewSunset,
+            visibilityMeters = p.visibilityMeters
+        )
+        assertEquals(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.SUNNY_DAY, resolvePreset(WeatherScenePreviewPreset.SUNNY))
+        assertEquals(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.GOLDEN_HOUR, resolvePreset(WeatherScenePreviewPreset.GOLDEN_HOUR))
+        assertEquals(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.MIST_FOG, resolvePreset(WeatherScenePreviewPreset.FOG))
+        assertEquals(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.FREEZING_RAIN_HAIL, resolvePreset(WeatherScenePreviewPreset.HAIL))
+        assertEquals(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.CLEAR_NIGHT, resolvePreset(WeatherScenePreviewPreset.NIGHT))
+    }
+
+    @Test
+    fun glShaders_include13TapBlur_uBlurDim_andAlignedYParallax() {
+        assertTrue("COMPOSITE_FS must use 13-tap 2-ring blur", WeatherGlShaders.COMPOSITE_FS.contains("0.48"))
+        assertTrue("STARS_FS must declare uBlurDim", WeatherGlShaders.STARS_FS.contains("uniform float uBlurDim;"))
+        assertTrue("PRECIP_3D_FS must declare uBlurDim", WeatherGlShaders.PRECIP_3D_FS.contains("uniform float uBlurDim;"))
+        assertTrue("GLASS_DROPS_FS must declare uBlurDim", WeatherGlShaders.GLASS_DROPS_FS.contains("uniform float uBlurDim;"))
+        assertTrue("SKY_CLOUD_FS must align Y parallax", WeatherGlShaders.SKY_CLOUD_FS.contains("+ uParallax.y * 0.055"))
     }
 
     @Test

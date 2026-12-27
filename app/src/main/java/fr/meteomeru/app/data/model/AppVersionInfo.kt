@@ -28,6 +28,29 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.9.6",
+                buildNumber = 62,
+                releaseDate = "27 Décembre 2026",
+                releaseDateEn = "December 27, 2026",
+                title = "Audit Complet 3D OpenGL, Audio Naturel & Hygiène v4.9.6",
+                titleEn = "Full 3D OpenGL, Natural Audio & Code Hygiene Audit v4.9.6",
+                isMajor = false,
+                changes = listOf(
+                    "🌌 [ARRIÈRE-PLAN 3D & VSYNC] Synchronisation VSync Choreographer (60/30/20 fps sans judder 120 Hz), VBO orphaning anti-stall, reset dt au réveil, FBO au ratio d'aspect exact en portrait/paysage/tablette, et parallaxe Y unifiée (ciel, Soleil, Voie Lactée, étoiles et nuages 3D).",
+                    "🪟 [FLOU MODAL 13-TAPS & RÉACTIVITÉ] Flou GPU 2 anneaux sans ghosting avec atténuation douce des particules/étoiles/gouttes (uBlurDim), rendu « 1 frame à la demande » derrière les modales, invalidation complète du cache Pass 1, et reprise EGL automatique après perte de surface transitoire.",
+                    "🎨 [10 APERÇUS 3D & NUIT ÉTOILÉE] Ajout des aperçus Heure dorée, Brouillard et Grêle dans Paramètres, Nuit 100 % étoilée (0 % nuages), sunrise/sunset isolés en mode aperçu, et pluie temps réel cohérente (15 min × 4).",
+                    "🎧 [AUDIT AUDIO OPTION A] Crossfade de boucle equal-power (fin du pompage -3 dB), filtre anti-aliasing Butterworth 44,1→32 kHz, stéréo native oiseaux & grillons, fondus anti-clic tonnerre/oiseaux/précipitations, headroom recalibré, MediaSession resynchronisée et sous-titre complet au changement de mode.",
+                    "🧹 [HYGIÈNE TECHNIQUE] Modularisation de WeatherCurvesCard, WeatherScreen et WeatherViewModel (zéro changement fonctionnel) et synchronisation de WORKPLAN.md / ARCHITECTURE.md."
+                ),
+                changesEn = listOf(
+                    "🌌 [3D BACKDROP & VSYNC] Choreographer VSync pacing (60/30/20 fps with zero 120 Hz judder), anti-stall VBO orphaning, resume dt reset, exact aspect-ratio FBO across portrait/landscape/tablet viewports, and unified Y parallax across sky, Sun, Milky Way, stars, and 3D clouds.",
+                    "🪟 [13-TAP MODAL BLUR & REACTIVITY] Smooth 2-ring GPU modal blur with soft particle/star/droplet attenuation (uBlurDim), on-demand dirty single-frame rendering while paused, full Pass 1 cache invalidation, and automatic EGL recovery after transient surface loss.",
+                    "🎨 [10 3D PREVIEWS & STARRY NIGHT] Added Golden Hour, Fog, and Hail 3D preview presets in Settings, cloudless 100% starry Night preset, isolated preview sunrise/sunset, and coherent live rain scaling (15 min × 4).",
+                    "🎧 [AUDIO AUDIT OPTION A] Equal-power loop crossfades (no -3 dB dip), Butterworth 44.1→32 kHz anti-aliasing filter, native stereo birds & crickets, click-free thunder/bird/precip fades, recalibrated headroom, resynced MediaSession state, and full mode-cycle notification subtitles.",
+                    "🧹 [TECHNICAL HYGIENE] Modularized WeatherCurvesCard, WeatherScreen, and WeatherViewModel (zero behavioral change) and synced WORKPLAN.md / ARCHITECTURE.md."
+                )
+            ),
+            VersionRelease(
                 version = "4.9.5",
                 buildNumber = 61,
                 releaseDate = "26 Décembre 2026",

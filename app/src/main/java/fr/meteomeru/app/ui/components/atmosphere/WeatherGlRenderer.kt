@@ -12,11 +12,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import androidx.compose.ui.graphics.Color
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.math.abs
@@ -765,6 +768,20 @@ internal class GlLensDropletSim {
  * full-res composite + 3D precipitation + fractal lightning + camera-glass droplet refraction,
  * and guaranteed GL/EGL resource teardown on surface destruction.
  */
+/**
+ * Computes a half-res FBO size that preserves the exact viewport aspect ratio across
+ * portrait phones, landscape phones, and tablets so Pass 1 Mie glows align identically
+ * with Pass 2 full-res solar/lunar discs.
+ */
+internal fun computeExactAspectFboSize(surfaceWidth: Int, surfaceHeight: Int): Pair<Int, Int> {
+    val safeW = surfaceWidth.coerceAtLeast(1)
+    val safeH = surfaceHeight.coerceAtLeast(1)
+    val shortSide = minOf(safeW, safeH).toFloat()
+    val longSide = maxOf(safeW, safeH).toFloat()
+    val scale = minOf(480f / shortSide, 1080f / longSide).coerceIn(0.25f, 0.55f)
+    return (safeW * scale).toInt().coerceAtLeast(128) to (safeH * scale).toInt().coerceAtLeast(128)
+}
+
 internal class WeatherGlRenderThread(
     private val surfaceTexture: SurfaceTexture,
     initialWidth: Int,
@@ -774,18 +791,42 @@ internal class WeatherGlRenderThread(
     private val parallaxXY: FloatArray,
     initialActive: Boolean,
     private val onGlUnavailable: () -> Unit,
-    private val onFirstFrameRendered: (() -> Unit)? = null
+    private val onFirstFrameRendered: (() -> Unit)? = null,
+    private val onGlSurfaceLost: (() -> Unit)? = null
 ) : Thread("WeatherGlEngine") {
 
     private val pauseLock = ReentrantLock()
     private val pauseCondition = pauseLock.newCondition()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val vsyncTick = AtomicLong(0L)
+    private val choreographerRegistered = AtomicBoolean(false)
+
+    private val vsyncCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!isRunning || !isActive) {
+                choreographerRegistered.set(false)
+                return
+            }
+            vsyncTick.incrementAndGet()
+            pauseLock.withLock {
+                pauseCondition.signalAll()
+            }
+            try {
+                Choreographer.getInstance().postFrameCallback(this)
+            } catch (_: Throwable) {
+                choreographerRegistered.set(false)
+            }
+        }
+    }
 
     @Volatile
     private var sceneState: WeatherGlSceneState = initialState
 
     @Volatile
     private var isActive: Boolean = initialActive
+
+    @Volatile
+    private var dirtyFrameRequested: Boolean = false
 
     @Volatile
     private var isReducedRate: Boolean = false
@@ -887,12 +928,15 @@ internal class WeatherGlRenderThread(
     private var uCompHorizonAlpha = -1
     private var uCompBlurAmount = -1
 
+    private var uStarsBlurDim = -1
     private var uPrecipLightTheme = -1
     private var uPrecipLightningBoost = -1
+    private var uPrecipBlurDim = -1
 
     private var uGlassSceneTex = -1
     private var uGlassLightTheme = -1
     private var uGlassLightningBoost = -1
+    private var uGlassBlurDim = -1
 
     // Pre-allocated simulation pools & direct NIO buffers (zero per-frame heap allocations)
     private val precipSim = GlPrecip3DSim(capacity = 320)
@@ -914,6 +958,9 @@ internal class WeatherGlRenderThread(
     private var lastPass1LightTheme = false
     private var lastPass1LightX = Float.NaN
     private var lastPass1LightY = Float.NaN
+    private var lastPass1WindSpeed = Float.NaN
+    private var lastPass1WindDir = Int.MIN_VALUE
+    private var lastPass1Params: AtmosphereAgslShader.SceneShaderParams? = null
     private var pass1Dirty = true
 
     // Audio-synced lightning tracking
@@ -922,16 +969,50 @@ internal class WeatherGlRenderThread(
     private var audioThunderVariant = 0
     private var audioThunderOriginFrac = 0.5f
 
+    private fun scheduleChoreographerOnMain() {
+        if (!isRunning || !isActive) return
+        if (!choreographerRegistered.compareAndSet(false, true)) return
+        mainHandler.post {
+            if (!isRunning || !isActive) {
+                choreographerRegistered.set(false)
+                return@post
+            }
+            try {
+                Choreographer.getInstance().postFrameCallback(vsyncCallback)
+            } catch (_: Throwable) {
+                choreographerRegistered.set(false)
+            }
+        }
+    }
+
+    private fun cancelChoreographerOnMain() {
+        if (!choreographerRegistered.getAndSet(false)) return
+        mainHandler.post {
+            try {
+                Choreographer.getInstance().removeFrameCallback(vsyncCallback)
+            } catch (_: Throwable) {
+                // Ignored during teardown
+            }
+        }
+    }
+
     fun updateSceneState(newState: WeatherGlSceneState) {
         val prev = sceneState
         sceneState = newState
-        if (isActive && (
-                newState.scene != prev.scene ||
-                    newState.lightNormX != prev.lightNormX ||
-                    newState.audioThunderSignal != prev.audioThunderSignal
-                )
-        ) {
+        val visuallyChanged = newState.scene != prev.scene ||
+            newState.isLightTheme != prev.isLightTheme ||
+            newState.lightNormX != prev.lightNormX ||
+            newState.lightNormY != prev.lightNormY ||
+            newState.shaderParams != prev.shaderParams ||
+            newState.rainIntensityTier != prev.rainIntensityTier ||
+            newState.windSpeedKmh != prev.windSpeedKmh ||
+            newState.windDirectionDegrees != prev.windDirectionDegrees ||
+            newState.isHeavySnow != prev.isHeavySnow ||
+            newState.isStormHail != prev.isStormHail ||
+            newState.audioThunderSignal != prev.audioThunderSignal
+        if (visuallyChanged) {
             pauseLock.withLock {
+                dirtyFrameRequested = true
                 pauseCondition.signalAll()
             }
         }
@@ -942,6 +1023,11 @@ internal class WeatherGlRenderThread(
         pauseLock.withLock {
             isActive = active
             pauseCondition.signalAll()
+        }
+        if (active) {
+            scheduleChoreographerOnMain()
+        } else {
+            cancelChoreographerOnMain()
         }
     }
 
@@ -958,6 +1044,7 @@ internal class WeatherGlRenderThread(
         if (abs(blurFraction - clamped) <= 0.004f) return
         blurFraction = clamped
         pauseLock.withLock {
+            dirtyFrameRequested = true
             pauseCondition.signalAll()
         }
     }
@@ -967,6 +1054,7 @@ internal class WeatherGlRenderThread(
         pendingHeight = height.coerceAtLeast(1)
         sizeDirty = true
         pauseLock.withLock {
+            dirtyFrameRequested = true
             pauseCondition.signalAll()
         }
     }
@@ -978,8 +1066,10 @@ internal class WeatherGlRenderThread(
             }
             isRunning = false
             isActive = false
+            dirtyFrameRequested = false
             pauseCondition.signalAll()
         }
+        cancelChoreographerOnMain()
     }
 
     fun requestStopAndJoin(timeoutMs: Long = 450L) {
@@ -995,6 +1085,13 @@ internal class WeatherGlRenderThread(
 
     private fun notifyGlUnavailable() {
         mainHandler.post { onGlUnavailable() }
+    }
+
+    private fun notifyGlSurfaceLost() {
+        val cb = onGlSurfaceLost
+        if (cb != null) {
+            mainHandler.post { cb() }
+        }
     }
 
     override fun run() {
@@ -1014,6 +1111,7 @@ internal class WeatherGlRenderThread(
 
             var elapsedSec = 14.2f
             var lastTickMs = SystemClock.uptimeMillis()
+            var wasPaused = !isActive
 
             // Render Frame 0 immediately (even if paused at launch) so TextureView never sits black
             if (isRunning) {
@@ -1021,10 +1119,15 @@ internal class WeatherGlRenderThread(
                 EGL14.eglSwapBuffers(eglDisplay, eglSurface)
                 onFirstFrameRendered?.let { cb -> mainHandler.post { cb() } }
             }
+            if (isRunning && isActive) {
+                scheduleChoreographerOnMain()
+            }
 
             while (isRunning) {
+                var isDirtyOnly = false
                 pauseLock.withLock {
-                    while (isRunning && !isActive) {
+                    while (isRunning && !isActive && !dirtyFrameRequested) {
+                        wasPaused = true
                         try {
                             pauseCondition.await()
                         } catch (_: InterruptedException) {
@@ -1032,14 +1135,29 @@ internal class WeatherGlRenderThread(
                         }
                     }
                     if (!isRunning) return
+                    if (!isActive && dirtyFrameRequested) {
+                        dirtyFrameRequested = false
+                        isDirtyOnly = true
+                    } else if (isActive && dirtyFrameRequested) {
+                        dirtyFrameRequested = false
+                    }
                 }
 
                 val frameStartMs = SystemClock.uptimeMillis()
-                val rawDtSec = (frameStartMs - lastTickMs) / 1000f
-                lastTickMs = frameStartMs
-                // Clamp dt cleanly so returning from pause never leaps particles
-                val dtSec = rawDtSec.coerceIn(0.004f, 0.055f)
-                elapsedSec = (elapsedSec + dtSec) % 36000f
+                val dtSec: Float
+                if (isDirtyOnly) {
+                    dtSec = 0f
+                } else {
+                    if (wasPaused) {
+                        lastTickMs = frameStartMs
+                        wasPaused = false
+                        scheduleChoreographerOnMain()
+                    }
+                    val rawDtSec = (frameStartMs - lastTickMs) / 1000f
+                    lastTickMs = frameStartMs
+                    dtSec = rawDtSec.coerceIn(0.004f, 0.055f)
+                    elapsedSec = (elapsedSec + dtSec) % 36000f
+                }
 
                 if (sizeDirty) {
                     surfaceW = pendingWidth
@@ -1051,34 +1169,41 @@ internal class WeatherGlRenderThread(
                     sizeDirty = false
                 }
 
+                val observedVsync = vsyncTick.get()
                 val state = sceneState
                 renderFrame(state, surfaceW, surfaceH, elapsedSec, dtSec)
 
                 if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
                     val err = EGL14.eglGetError()
                     if (err == EGL14.EGL_CONTEXT_LOST || err == EGL14.EGL_BAD_SURFACE) {
-                        notifyGlUnavailable()
+                        Log.w(TAG, "Transient EGL surface/context loss (err=0x${Integer.toHexString(err)}) — awaiting new surface")
+                        notifyGlSurfaceLost()
                         return
                     }
                 }
 
-                // LTPO frame pacing: ~20 fps scrolled behind blurred cards, ~60 fps precip, ~30 fps calm
+                if (isDirtyOnly) continue
+
+                // VSync-aligned LTPO pacing: ~20 fps reduced, ~60 fps precip, ~30 fps calm
                 val targetFrameMs = when {
                     isReducedRate -> 50L
-                    state.scene.requiresHighFps -> 16L
-                    else -> 33L
+                    state.scene.requiresHighFps -> 15L
+                    else -> 31L
                 }
-                val frameElapsedMs = SystemClock.uptimeMillis() - frameStartMs
-                val sleepMs = targetFrameMs - frameElapsedMs
-                if (sleepMs > 1L) {
-                    pauseLock.withLock {
-                        if (isRunning && isActive) {
-                            try {
-                                pauseCondition.await(sleepMs, TimeUnit.MILLISECONDS)
-                            } catch (_: InterruptedException) {
-                                // Exit or continue cleanly
-                            }
+                val deadlineMs = frameStartMs + targetFrameMs
+                pauseLock.withLock {
+                    while (isRunning && isActive && !dirtyFrameRequested) {
+                        val remainingMs = deadlineMs - SystemClock.uptimeMillis()
+                        if (remainingMs <= 1L && (vsyncTick.get() != observedVsync || !choreographerRegistered.get())) {
+                            break
                         }
+                        val waitMs = if (remainingMs > 1L) remainingMs else 16L
+                        try {
+                            pauseCondition.await(waitMs, TimeUnit.MILLISECONDS)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        if (!choreographerRegistered.get()) break
                     }
                 }
             }
@@ -1088,6 +1213,7 @@ internal class WeatherGlRenderThread(
                 notifyGlUnavailable()
             }
         } finally {
+            cancelChoreographerOnMain()
             releaseGlResources()
             releaseEgl()
             if (releaseSurfaceOnExit) {
@@ -1153,6 +1279,9 @@ internal class WeatherGlRenderThread(
             state.isLightTheme != lastPass1LightTheme ||
             abs(state.lightNormX - lastPass1LightX) > 0.002f ||
             abs(state.lightNormY - lastPass1LightY) > 0.002f ||
+            abs(state.windSpeedKmh - lastPass1WindSpeed) > 0.25f ||
+            state.windDirectionDegrees != lastPass1WindDir ||
+            params != lastPass1Params ||
             flashIntensity > 0.005f
         val shouldRenderPass1 = sceneChangedForPass1 || !state.scene.requiresHighFps || (pass1FrameCounter and 1 == 0)
         pass1FrameCounter = (pass1FrameCounter + 1) and 0x7FFFFFFF
@@ -1200,6 +1329,9 @@ internal class WeatherGlRenderThread(
             lastPass1LightTheme = state.isLightTheme
             lastPass1LightX = state.lightNormX
             lastPass1LightY = state.lightNormY
+            lastPass1WindSpeed = state.windSpeedKmh
+            lastPass1WindDir = state.windDirectionDegrees
+            lastPass1Params = params
         }
 
         // ---------------------------------------------------------------------
@@ -1264,6 +1396,13 @@ internal class WeatherGlRenderThread(
         GLES30.glBindVertexArray(quadVao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
+        // Smoothly attenuate foreground stars, precip, lightning & droplets behind modal blur
+        val blurDim = (1f - ((blurFraction - 0.05f) / 0.60f).coerceIn(0f, 1f))
+        if (blurDim <= 0.01f) {
+            GLES30.glBindVertexArray(0)
+            return
+        }
+
         // Enable standard alpha blending for foreground particles, stars, lightning & glass droplets
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -1284,8 +1423,15 @@ internal class WeatherGlRenderThread(
             )
             if (starQuads > 0) {
                 GLES30.glUseProgram(starsProg)
+                if (uStarsBlurDim >= 0) GLES30.glUniform1f(uStarsBlurDim, blurDim)
                 GLES30.glBindVertexArray(starsVao)
                 GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, starsVbo)
+                GLES30.glBufferData(
+                    GLES30.GL_ARRAY_BUFFER,
+                    MAX_STAR_QUADS * 4 * STAR_FLOATS_PER_VERTEX * 4,
+                    null,
+                    GLES30.GL_STREAM_DRAW
+                )
                 GLES30.glBufferSubData(
                     GLES30.GL_ARRAY_BUFFER,
                     0,
@@ -1357,8 +1503,15 @@ internal class WeatherGlRenderThread(
             GLES30.glUseProgram(precipProg)
             GLES30.glUniform1f(uPrecipLightTheme, if (state.isLightTheme) 1f else 0f)
             GLES30.glUniform1f(uPrecipLightningBoost, flash?.intensity ?: 0f)
+            if (uPrecipBlurDim >= 0) GLES30.glUniform1f(uPrecipBlurDim, blurDim)
             GLES30.glBindVertexArray(precipVao)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, precipVbo)
+            GLES30.glBufferData(
+                GLES30.GL_ARRAY_BUFFER,
+                320 * 4 * GlPrecip3DSim.FLOATS_PER_VERTEX * 4,
+                null,
+                GLES30.GL_STREAM_DRAW
+            )
             GLES30.glBufferSubData(
                 GLES30.GL_ARRAY_BUFFER,
                 0,
@@ -1378,6 +1531,12 @@ internal class WeatherGlRenderThread(
                 GLES30.glUseProgram(lightningProg)
                 GLES30.glBindVertexArray(lightningVao)
                 GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, lightningVbo)
+                GLES30.glBufferData(
+                    GLES30.GL_ARRAY_BUFFER,
+                    MAX_LIGHTNING_QUADS * 4 * LIGHTNING_FLOATS_PER_VERTEX * 4,
+                    null,
+                    GLES30.GL_STREAM_DRAW
+                )
                 GLES30.glBufferSubData(
                     GLES30.GL_ARRAY_BUFFER,
                     0,
@@ -1418,9 +1577,16 @@ internal class WeatherGlRenderThread(
                 GLES30.glUniform1i(uGlassSceneTex, 0)
                 GLES30.glUniform1f(uGlassLightTheme, if (state.isLightTheme) 1f else 0f)
                 GLES30.glUniform1f(uGlassLightningBoost, flash?.intensity ?: 0f)
+                if (uGlassBlurDim >= 0) GLES30.glUniform1f(uGlassBlurDim, blurDim)
 
                 GLES30.glBindVertexArray(glassVao)
                 GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, glassVbo)
+                GLES30.glBufferData(
+                    GLES30.GL_ARRAY_BUFFER,
+                    GlLensDropletSim.MAX_QUADS * 4 * GlLensDropletSim.FLOATS_PER_VERTEX * 4,
+                    null,
+                    GLES30.GL_STREAM_DRAW
+                )
                 GLES30.glBufferSubData(
                     GLES30.GL_ARRAY_BUFFER,
                     0,
@@ -1458,8 +1624,8 @@ internal class WeatherGlRenderThread(
         }.coerceAtMost(starfield.count)
 
         val starDim = (if (isCloudyNight) 0.56f else 1.0f) * (if (isLightTheme) 0.48f else 1.0f)
-        val shiftX = -parallaxX * 4.5f * density
-        val shiftY = -parallaxY * 3.0f * density
+        val shiftX = parallaxX * 4.5f * density
+        val shiftY = parallaxY * 3.0f * density
         var quadCount = 0
 
         for (i in 0 until starLimit) {
@@ -1814,12 +1980,16 @@ internal class WeatherGlRenderThread(
         uCompHorizonAlpha = GLES30.glGetUniformLocation(compositeProg, "uHorizonTintAlpha")
         uCompBlurAmount = GLES30.glGetUniformLocation(compositeProg, "uBlurAmount")
 
+        uStarsBlurDim = GLES30.glGetUniformLocation(starsProg, "uBlurDim")
+
         uPrecipLightTheme = GLES30.glGetUniformLocation(precipProg, "uIsLightTheme")
         uPrecipLightningBoost = GLES30.glGetUniformLocation(precipProg, "uLightningBoost")
+        uPrecipBlurDim = GLES30.glGetUniformLocation(precipProg, "uBlurDim")
 
         uGlassSceneTex = GLES30.glGetUniformLocation(glassProg, "uSceneTex")
         uGlassLightTheme = GLES30.glGetUniformLocation(glassProg, "uIsLightTheme")
         uGlassLightningBoost = GLES30.glGetUniformLocation(glassProg, "uLightningBoost")
+        uGlassBlurDim = GLES30.glGetUniformLocation(glassProg, "uBlurDim")
     }
 
     private fun createNoiseLutTexture(): Boolean {
@@ -1968,12 +2138,7 @@ internal class WeatherGlRenderThread(
     }
 
     private fun recreateHalfResFbo(surfaceWidth: Int, surfaceHeight: Int): Boolean {
-        val safeW = surfaceWidth.coerceAtLeast(1)
-        val safeH = surfaceHeight.coerceAtLeast(1)
-        // Crisp ~480px volumetric FBO (sharp clouds without heavy full-res raymarch cost)
-        val scale = (480f / safeW.toFloat()).coerceIn(0.35f, 0.55f)
-        val targetW = (safeW * scale).toInt().coerceIn(192, 540)
-        val targetH = (safeH * scale).toInt().coerceIn(192, 1100)
+        val (targetW, targetH) = computeExactAspectFboSize(surfaceWidth, surfaceHeight)
         if (fboId != 0 && fboTexId != 0 && targetW == fboWidth && targetH == fboHeight) {
             return true
         }
