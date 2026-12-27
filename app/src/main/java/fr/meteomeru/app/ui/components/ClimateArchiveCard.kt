@@ -232,7 +232,7 @@ fun ClimateArchiveCard(
                         )
                         Text(
                             text = if (isExpanded) {
-                                "${archive.localizedNormalsSourceLabel()} • $cityName"
+                                "${archive.localizedNormalsSourceLabel(isExpert = isExpert)} • $cityName"
                             } else if (archive.hasLocalNormals && safeRainNorm > 0.0 && canJudgeRainAnomaly) {
                                 "${tr("Pluie", "Rain")} $rainSign$rainDeltaPct% • $rainQualif"
                             } else {

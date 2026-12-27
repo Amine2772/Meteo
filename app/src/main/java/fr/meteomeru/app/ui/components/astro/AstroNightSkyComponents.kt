@@ -194,7 +194,7 @@ internal fun AstroConditionRow(
 }
 
 /**
- * Compact 21h -> 05h hourly night timeline combining low/mid/high cloud opacity,
+ * Compact dynamic hourly night timeline combining low/mid/high cloud opacity,
  * Moon presence, and optical dew risk to pinpoint the single best viewing window.
  */
 @Composable
@@ -206,6 +206,7 @@ internal fun AstroPrimeWindowTimelineCard(
     if (scores.isEmpty()) return
 
     val ext = LocalExtendedColors.current
+    val windowRange = "${scores.first().hourLabel} → ${scores.last().hourLabel}"
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -233,7 +234,7 @@ internal fun AstroPrimeWindowTimelineCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = tr("Créneau idéal (21h → 05h)", "Best Window (21:00 → 05:00)"),
+                    text = tr("Créneau idéal ($windowRange)", "Best Window ($windowRange)"),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp
@@ -357,7 +358,11 @@ internal fun AstroPrimeWindowTimelineCard(
                         }
                     }
                     Text(
-                        text = WeatherFormatters.formatLocalizedHour(slot.hourLabel),
+                        text = if (AppStrings.isEn) {
+                            WeatherFormatters.formatLocalizedHour(slot.hourLabel).removeSuffix(":00")
+                        } else {
+                            WeatherFormatters.formatLocalizedHour(slot.hourLabel)
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 8.5.sp,
                             fontWeight = if (slot.isBestHour) FontWeight.Bold else FontWeight.Normal

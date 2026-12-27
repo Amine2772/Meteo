@@ -50,13 +50,27 @@ object WeatherShareHelper {
     private val SANS_BOLD: Typeface by lazy { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
     private val SANS_NORMAL: Typeface by lazy { Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
 
-    internal fun purgeStaleSharedFiles(context: Context, maxAgeMs: Long = 3600_000L) {
+    internal fun purgeStaleSharedFiles(
+        context: Context,
+        maxAgeMs: Long = 3600_000L,
+        maxFiles: Int = 5
+    ) {
         val dir = File(context.cacheDir, "shared_weather")
         if (!dir.exists()) return
         val cutoffMs = System.currentTimeMillis() - maxAgeMs
-        dir.listFiles()?.forEach { stale ->
-            if (stale.isFile && stale.lastModified() < cutoffMs) {
-                runQuietly { stale.delete() }
+        val remaining = mutableListOf<File>()
+        dir.listFiles()?.forEach { entry ->
+            if (!entry.isFile) return@forEach
+            if (entry.lastModified() < cutoffMs) {
+                runQuietly { entry.delete() }
+            } else {
+                remaining.add(entry)
+            }
+        }
+        if (remaining.size > maxFiles) {
+            remaining.sortByDescending { it.lastModified() }
+            remaining.drop(maxFiles.coerceAtLeast(0)).forEach { excess ->
+                runQuietly { excess.delete() }
             }
         }
     }
@@ -74,10 +88,19 @@ object WeatherShareHelper {
                 try {
                     val dir = File(context.cacheDir, "shared_weather").apply { mkdirs() }
                     purgeStaleSharedFiles(context)
-                    val safeId = city.id.replace(SAFE_FILENAME_REGEX, "_")
+                    val safeId = city.id.replace(SAFE_FILENAME_REGEX, "_").take(48).ifEmpty { "city" }
                     val outFile = File(dir, "meteo_${safeId}_${System.currentTimeMillis()}.png")
-                    FileOutputStream(outFile).buffered().use { fos ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                    try {
+                        val compressed = FileOutputStream(outFile).buffered().use { fos ->
+                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                        }
+                        if (!compressed) {
+                            throw IllegalStateException("PNG compression failed for ${outFile.name}")
+                        }
+                        purgeStaleSharedFiles(context, maxFiles = 5)
+                    } catch (t: Throwable) {
+                        runQuietly { outFile.delete() }
+                        throw t
                     }
                     outFile
                 } finally {
@@ -91,7 +114,7 @@ object WeatherShareHelper {
                 file
             )
 
-            val caption = buildShareCaption(city, report, units)
+            val caption = buildShareCaption(city, report, units, terminologyMode)
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
@@ -122,7 +145,8 @@ object WeatherShareHelper {
     internal fun buildShareCaption(
         city: CityLocation,
         report: MeruWeatherReport,
-        units: WeatherUnits
+        units: WeatherUnits,
+        terminologyMode: WeatherTerminologyMode = WeatherTerminologyMode.SIMPLE
     ): String {
         val current = report.current
         val today = report.daily.firstOrNull()
@@ -136,7 +160,12 @@ object WeatherShareHelper {
             " • ${report.generalVigilance.localizedShortTitle()}"
         } else ""
         val aqiPart = if (report.airQuality.isAvailable) {
-            " • Air ${report.airQuality.localizedLevelName()} (EAQI ${report.airQuality.eaqi})"
+            val aqiLabel = if (terminologyMode == WeatherTerminologyMode.EXPERT) {
+                "EAQI ${report.airQuality.eaqi}"
+            } else {
+                AppStrings.tr("indice ${report.airQuality.eaqi}", "index ${report.airQuality.eaqi}")
+            }
+            " • Air ${report.airQuality.localizedLevelName()} ($aqiLabel)"
         } else ""
         val deptDisplay = city.localizedDepartment().ifBlank { report.department }
         val updatedDisplay = WeatherFormatters.formatLocalizedClock(report.lastUpdated)

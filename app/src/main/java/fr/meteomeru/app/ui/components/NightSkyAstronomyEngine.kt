@@ -815,10 +815,17 @@ object NightSkyAstronomyEngine {
             )
             bortle.bortleClass >= 8 && effectiveOpacity <= 45 -> Triple(
                 AppStrings.tr("Bon pour la Lune et les planètes", "Good for Moon & planets"),
-                AppStrings.tr(
-                    "Ciel exploitable, mais la pollution lumineuse de ${city.name} (Bortle ${bortle.bortleClass}) masque la Voie lactée.",
-                    "Clear enough, but light pollution in ${city.name} (Bortle ${bortle.bortleClass}) washes out the Milky Way."
-                ),
+                if (isExpert) {
+                    AppStrings.tr(
+                        "Ciel exploitable, mais la pollution lumineuse de ${city.name} (Bortle ${bortle.bortleClass}) masque la Voie lactée.",
+                        "Clear enough, but light pollution in ${city.name} (Bortle ${bortle.bortleClass}) washes out the Milky Way."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Ciel exploitable, mais la forte pollution lumineuse de ${city.name} masque la Voie lactée.",
+                        "Clear enough, but heavy light pollution in ${city.name} washes out the Milky Way."
+                    )
+                },
                 WeatherAmber
             )
             finalScore >= 7.8 -> Triple(

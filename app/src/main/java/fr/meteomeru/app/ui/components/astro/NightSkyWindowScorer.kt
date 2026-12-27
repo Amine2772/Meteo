@@ -157,7 +157,7 @@ internal object NightSkyWindowScorer {
 
             val slot = hourSlotByHourOfDay[h]
             val hLabel = if (AppStrings.isEn) {
-                String.format(AppStrings.locale, "%02d", h)
+                String.format(AppStrings.locale, "%02d:00", h)
             } else {
                 String.format(AppStrings.locale, "%02dh", h)
             }
@@ -242,17 +242,21 @@ internal object NightSkyWindowScorer {
         }
         val bestItems = finalList.filter { it.isBestHour }
         val summary = when {
-            bestItems.isEmpty() -> AppStrings.tr(
-                "Aucune fenêtre favorable entre 21h et 05h (nuages ou buée).",
-                "No favorable window between 21:00 and 05:00 (clouds or dew)."
-            )
+            bestItems.isEmpty() -> {
+                val firstLbl = finalList.firstOrNull()?.hourLabel ?: if (AppStrings.isEn) "21:00" else "21h"
+                val lastLbl = finalList.lastOrNull()?.hourLabel ?: if (AppStrings.isEn) "05:00" else "05h"
+                AppStrings.tr(
+                    "Aucune fenêtre favorable entre $firstLbl et $lastLbl (nuages ou buée).",
+                    "No favorable window between $firstLbl and $lastLbl (clouds or dew)."
+                )
+            }
             bestItems.size == 1 -> {
                 val only = bestItems.first()
                 val scoreFmt = String.format(AppStrings.locale, "%.1f", only.score)
                 val dewNote = if (only.isDewRisk) AppStrings.tr(" • risque de buée", " • dew risk") else ""
                 AppStrings.tr(
                     "Pic d'observation vers ${only.hourLabel} ($scoreFmt/10)$dewNote",
-                    "Best viewing around ${only.hourLabel}:00 ($scoreFmt/10)$dewNote"
+                    "Best viewing around ${only.hourLabel} ($scoreFmt/10)$dewNote"
                 )
             }
             else -> {
@@ -263,7 +267,7 @@ internal object NightSkyWindowScorer {
                 val dewNote = if (anyDew) AppStrings.tr(" • buée possible", " • possible dew") else ""
                 AppStrings.tr(
                     "Meilleur créneau : ${first.hourLabel} – ${last.hourLabel} (jusqu'à $scoreFmt/10)$dewNote",
-                    "Best window: ${first.hourLabel}:00 – ${last.hourLabel}:00 (up to $scoreFmt/10)$dewNote"
+                    "Best window: ${first.hourLabel} – ${last.hourLabel} (up to $scoreFmt/10)$dewNote"
                 )
             }
         }
@@ -345,14 +349,28 @@ internal object NightSkyWindowScorer {
             return MilkyWayForecast(
                 status = ObservationStatus.UNAVAILABLE,
                 badge = AppStrings.tr("Non (ville)", "No (city glow)"),
-                headline = AppStrings.tr(
-                    "Invisible à l'œil nu à $cityName (Bortle ${bortle.bortleClass})",
-                    "Invisible naked-eye in $cityName (Bortle ${bortle.bortleClass})"
-                ),
-                detail = AppStrings.tr(
-                    "Le halo lumineux urbain efface complètement la Voie lactée. Il faut rejoindre un site rural sombre (Bortle ≤ 4).",
-                    "Urban light pollution completely washes out the Milky Way. Travel to a dark rural site (Bortle ≤ 4)."
-                ),
+                headline = if (isExpert) {
+                    AppStrings.tr(
+                        "Invisible à l'œil nu à $cityName (Bortle ${bortle.bortleClass})",
+                        "Invisible naked-eye in $cityName (Bortle ${bortle.bortleClass})"
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Invisible à l'œil nu à $cityName (ciel urbain)",
+                        "Invisible naked-eye in $cityName (urban sky)"
+                    )
+                },
+                detail = if (isExpert) {
+                    AppStrings.tr(
+                        "Le halo lumineux urbain efface complètement la Voie lactée. Il faut rejoindre un site rural sombre (Bortle ≤ 4).",
+                        "Urban light pollution completely washes out the Milky Way. Travel to a dark rural site (Bortle ≤ 4)."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Le halo lumineux urbain efface complètement la Voie lactée. Il faut rejoindre un site rural sombre loin des villes.",
+                        "Urban light pollution completely washes out the Milky Way. Travel to a dark rural site far from city lights."
+                    )
+                },
                 isCoreSeasonTonight = isCoreSeasonTonight,
                 coreMaxAltitudeDeg = coreMaxAltDeg,
                 coreWindowLabel = coreWindowLabel,
@@ -400,17 +418,26 @@ internal object NightSkyWindowScorer {
             return MilkyWayForecast(
                 status = ObservationStatus.FAINT_OR_PARTIAL,
                 badge = AppStrings.tr("Très faible", "Very faint"),
-                headline = AppStrings.tr("Quasi invisible à l'œil nu (Bortle 6)", "Barely visible naked-eye (Bortle 6)"),
+                headline = if (isExpert) {
+                    AppStrings.tr("Quasi invisible à l'œil nu (Bortle 6)", "Barely visible naked-eye (Bortle 6)")
+                } else {
+                    AppStrings.tr("Quasi invisible à l'œil nu (banlieue éclairée)", "Barely visible naked-eye (bright suburbs)")
+                },
                 detail = if (isCoreSeasonTonight && coreWindowLabel != null) {
                     val resolvedDir = coreDirection ?: defaultCoreDir
                     AppStrings.tr(
                         "Le cœur galactique passe ${NightSkyPhysicsCalculator.frAtDirection(resolvedDir)} ($coreWindowLabel), accessible surtout en photo pose longue hors lampadaires.",
                         "The galactic core crosses the $resolvedDir ($coreWindowLabel), best captured with long-exposure photography away from streetlights."
                     )
-                } else {
+                } else if (isExpert) {
                     AppStrings.tr(
                         "En cette saison le cœur galactique est caché ; sous Bortle 6 seule l'astrophoto pose longue révèle l'arche ($offCoreBandDesc).",
                         "The galactic core is below the horizon this season; under Bortle 6 only long-exposure photos reveal the arch ($offCoreBandDesc)."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "En cette saison le cœur galactique est caché ; sous un ciel de banlieue éclairée seule la photo pose longue révèle l'arche ($offCoreBandDesc).",
+                        "The galactic core is below the horizon this season; under bright suburban skies only long-exposure photos reveal the arch ($offCoreBandDesc)."
                     )
                 },
                 isCoreSeasonTonight = isCoreSeasonTonight,
@@ -455,7 +482,11 @@ internal object NightSkyWindowScorer {
                 MilkyWayForecast(
                     status = ObservationStatus.FAINT_OR_PARTIAL,
                     badge = AppStrings.tr("Faible au zénith", "Faint overhead"),
-                    headline = AppStrings.tr("Visible faiblement au zénith (Bortle 5)", "Faintly visible overhead (Bortle 5)"),
+                    headline = if (isExpert) {
+                        AppStrings.tr("Visible faiblement au zénith (Bortle 5)", "Faintly visible overhead (Bortle 5)")
+                    } else {
+                        AppStrings.tr("Visible faiblement au zénith (ciel périurbain)", "Faintly visible overhead (suburban sky)")
+                    },
                     detail = buildString {
                         val resolvedDir = coreDirection ?: defaultCoreDir
                         append(AppStrings.tr("Cœur galactique ${NightSkyPhysicsCalculator.frAtDirection(resolvedDir)} ", "Galactic core to the $resolvedDir "))
@@ -496,10 +527,17 @@ internal object NightSkyWindowScorer {
                     status = ObservationStatus.FAINT_OR_PARTIAL,
                     badge = AppStrings.tr("Très discrète", "Very faint"),
                     headline = AppStrings.tr("Arche galactique très pâle (cœur caché)", "Very faint galactic arch (core hidden)"),
-                    detail = AppStrings.tr(
-                        "À cette période le cœur (Sagittaire) reste bas ou sous l'horizon ; sous Bortle 5 l'arche ($offCoreBandDesc) reste à peine perceptible à l'œil nu.",
-                        "This season the galactic core (Sagittarius) stays low or below the horizon; under Bortle 5 the arch ($offCoreBandDesc) is barely perceptible naked-eye."
-                    ),
+                    detail = if (isExpert) {
+                        AppStrings.tr(
+                            "À cette période le cœur (Sagittaire) reste bas ou sous l'horizon ; sous Bortle 5 l'arche ($offCoreBandDesc) reste à peine perceptible à l'œil nu.",
+                            "This season the galactic core (Sagittarius) stays low or below the horizon; under Bortle 5 the arch ($offCoreBandDesc) is barely perceptible naked-eye."
+                        )
+                    } else {
+                        AppStrings.tr(
+                            "À cette période le cœur (Sagittaire) reste bas ou sous l'horizon ; sous un ciel périurbain l'arche ($offCoreBandDesc) reste à peine perceptible à l'œil nu.",
+                            "This season the galactic core (Sagittarius) stays low or below the horizon; under a suburban sky the arch ($offCoreBandDesc) is barely perceptible naked-eye."
+                        )
+                    },
                     isCoreSeasonTonight = false,
                     coreMaxAltitudeDeg = coreMaxAltDeg,
                     coreWindowLabel = null,

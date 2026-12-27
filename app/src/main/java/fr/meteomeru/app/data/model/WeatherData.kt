@@ -542,7 +542,7 @@ data class ClimateArchiveSummary(
         }
     }
 
-    fun localizedNormalsSourceLabel(): String {
+    fun localizedNormalsSourceLabel(isExpert: Boolean = false): String {
         val raw = normalsSourceLabel
         val isEn = fr.meteomeru.app.util.AppStrings.isEn
         return when {
@@ -556,12 +556,23 @@ data class ClimateArchiveSummary(
             } else {
                 "ERA5 & Normales Météo-France 1991-2020 (Oise)"
             }
-            raw.contains("Référence ERA5 locale") || raw.contains("Local ERA5 reference") -> {
+            raw.contains("Référence ERA5 locale") ||
+                raw.contains("Local ERA5 reference") ||
+                raw.contains("Normales climatiques locales") ||
+                raw.contains("Local climate normals") -> {
                 val year = raw.substringAfter("(", "").substringBefore(")", "")
-                if (year.isNotEmpty()) {
-                    if (isEn) "Local ERA5 reference ($year)" else "Référence ERA5 locale ($year)"
+                if (isExpert) {
+                    if (year.isNotEmpty()) {
+                        if (isEn) "Local ERA5 reference ($year)" else "Référence ERA5 locale ($year)"
+                    } else {
+                        if (isEn) "Local ERA5 reference" else "Référence ERA5 locale"
+                    }
                 } else {
-                    if (isEn) "Local ERA5 reference" else "Référence ERA5 locale"
+                    if (year.isNotEmpty()) {
+                        if (isEn) "Local climate normals ($year)" else "Normales climatiques locales ($year)"
+                    } else {
+                        if (isEn) "Local climate normals" else "Normales climatiques locales"
+                    }
                 }
             }
             else -> raw
