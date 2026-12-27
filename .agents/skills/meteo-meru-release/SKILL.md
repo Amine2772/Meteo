@@ -12,6 +12,7 @@ description: >-
 - Vérifier que l'arbre git est propre (`git status --short`) et sur `main`.
 - Ne jamais commiter ni exposer `my-upload-key.jks` ou des secrets de signature.
 - Utiliser la syntaxe **Windows PowerShell 5.1** (`;` + `$LASTEXITCODE`).
+- **Tests utilisateur sans téléphone branché** : l'utilisateur teste exclusivement via les APK signés GitHub Releases. Après un correctif à tester, lorsqu'il demande « push » ou « push apk », enchaîner directement la release signée complète (bump version/build → push `main` → `Android CI` verte → tag annoté → `Release Signed APK` vérifiée), sauf demande explicite d'un push code seul.
 
 ## Étape 1 — Incrémenter la version et aligner tous les fichiers
 Pour une nouvelle version `vX.Y.Z` et un `buildNumber` séquentiel `N` (toujours `N = précédent + 1`) :
