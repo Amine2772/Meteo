@@ -12,6 +12,7 @@ import okhttp3.Response
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Query
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,8 @@ interface OpenMeteoApi {
         @Query("timezone") timezone: String = "Europe/Paris",
         @Query("forecast_hours") forecastHours: Int? = 72,
         @Query("past_hours") pastHours: Int? = 12,
-        @Query("elevation") elevation: Double? = null
+        @Query("elevation") elevation: Double? = null,
+        @Header("Cache-Control") cacheControl: String? = null
     ): ForecastResponseDto
 
     /**
@@ -65,7 +67,8 @@ interface OpenMeteoApi {
         @Query("models") models: String? = null,
         @Query("forecast_hours") forecastHours: Int? = 72,
         @Query("past_hours") pastHours: Int? = 12,
-        @Query("elevation") elevation: Double? = null
+        @Query("elevation") elevation: Double? = null,
+        @Header("Cache-Control") cacheControl: String? = null
     ): ForecastResponseDto
 
     /**
@@ -79,7 +82,8 @@ interface OpenMeteoApi {
         @Query("elevation") elevation: Double? = null,
         @Query("models") models: String? = null,
         @Query("current") current: String = "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,visibility",
-        @Query("timezone") timezone: String = "Europe/Paris"
+        @Query("timezone") timezone: String = "Europe/Paris",
+        @Header("Cache-Control") cacheControl: String? = null
     ): ForecastResponseDto
 }
 
@@ -101,7 +105,8 @@ interface OpenMeteoAirQualityApi {
         @Query("latitude") latitude: Double = 49.2372,
         @Query("longitude") longitude: Double = 2.1350,
         @Query("current") current: String = "european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone,sulphur_dioxide,uv_index,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen",
-        @Query("timezone") timezone: String = "Europe/Paris"
+        @Query("timezone") timezone: String = "Europe/Paris",
+        @Header("Cache-Control") cacheControl: String? = null
     ): AirQualityResponseDto
 }
 
@@ -118,6 +123,62 @@ interface OpenMeteoGeocodingApi {
 object NetworkClient {
     private const val HTTP_CACHE_SIZE_BYTES = 15L * 1024L * 1024L // 15 MB disk cache
     private const val MAX_TRANSIENT_RETRIES = 1
+    private const val MAX_RETRY_AFTER_MS = 2_000L
+
+    internal val ALLOWED_REDIRECT_HOSTS: Set<String> = setOf(
+        "api.open-meteo.com",
+        "air-quality-api.open-meteo.com",
+        "archive-api.open-meteo.com",
+        "geocoding-api.open-meteo.com",
+        "geo.api.gouv.fr",
+        "djlorenz.github.io",
+        "feeds.meteoalarm.org",
+        "services.swpc.noaa.gov",
+        "api.rainviewer.com",
+        "tilecache.rainviewer.com",
+        "view.eumetsat.int",
+        "gibs.earthdata.nasa.gov",
+        "basemaps.cartocdn.com",
+        "api.github.com"
+    )
+
+    internal fun isAllowedHttpsRedirectTarget(
+        requestUrl: okhttp3.HttpUrl,
+        locationHeader: String?
+    ): Boolean {
+        val rawLocation = locationHeader?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val target = requestUrl.resolve(rawLocation) ?: return false
+        if (!target.isHttps || target.port != 443) return false
+        return target.host.lowercase(java.util.Locale.ROOT) in ALLOWED_REDIRECT_HOSTS
+    }
+
+    internal fun parseBoundedRetryAfterMs(headerValue: String?, nowMs: Long = System.currentTimeMillis()): Long? {
+        val trimmed = headerValue?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val seconds = trimmed.toLongOrNull()
+        if (seconds != null) {
+            return (seconds.coerceIn(0L, 2L) * 1_000L).coerceAtMost(MAX_RETRY_AFTER_MS)
+        }
+        val parsedDate = fr.meteomeru.app.util.DateFormatCache.parse(
+            pattern = "EEE, dd MMM yyyy HH:mm:ss zzz",
+            source = trimmed,
+            locale = java.util.Locale.US,
+            timeZoneId = "GMT"
+        ) ?: return null
+        return (parsedDate.time - nowMs).coerceIn(0L, MAX_RETRY_AFTER_MS)
+    }
+
+    internal val httpsRedirectAllowlistInterceptor = Interceptor { chain ->
+        val request = chain.request()
+        val response = chain.proceed(request)
+        if (response.code in 300..399 && response.code != 304) {
+            val location = response.header("Location")
+            if (!isAllowedHttpsRedirectTarget(request.url, location)) {
+                response.close()
+                throw IOException("Blocked untrusted HTTP redirect (${response.code})")
+            }
+        }
+        response
+    }
 
     /**
      * Suspending, cancellation-aware OkHttp call wrapper: cancels the underlying HTTP socket
@@ -177,24 +238,34 @@ object NetworkClient {
         Moshi.Builder().build()
     }
 
-    private val transientRetryInterceptor = Interceptor { chain ->
+    internal val transientRetryInterceptor = Interceptor { chain ->
         val request = chain.request()
+        val isIdempotent = request.method.equals("GET", ignoreCase = true) ||
+            request.method.equals("HEAD", ignoreCase = true)
+        if (!isIdempotent) {
+            return@Interceptor chain.proceed(request)
+        }
+
         var attempt = 0
         var lastException: IOException? = null
 
         while (attempt <= MAX_TRANSIENT_RETRIES) {
             try {
                 val response: Response = chain.proceed(request)
-                // Retry only on transient gateway/server overload errors (502, 503, 504), never 4xx (0 allocation)
+                // Retry only on transient rate-limit or gateway/server overload errors (429, 502, 503, 504)
                 val code = response.code
-                if ((code == 502 || code == 503 || code == 504) && attempt < MAX_TRANSIENT_RETRIES) {
+                val isTransientStatus = code == 429 || code == 502 || code == 503 || code == 504
+                if (isTransientStatus && attempt < MAX_TRANSIENT_RETRIES) {
+                    val retryAfterMs = if (code == 429) parseBoundedRetryAfterMs(response.header("Retry-After")) else null
                     response.close()
-                    val backoffMs = 280L shl attempt
-                    try {
-                        Thread.sleep(backoffMs)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        break
+                    val backoffMs = retryAfterMs ?: (280L shl attempt)
+                    if (backoffMs > 0L) {
+                        try {
+                            Thread.sleep(backoffMs)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            break
+                        }
                     }
                     if (chain.call().isCanceled()) {
                         throw IOException("Canceled")
@@ -254,6 +325,7 @@ object NetworkClient {
                 chain.proceed(request)
             }
             .addInterceptor(transientRetryInterceptor)
+            .addNetworkInterceptor(httpsRedirectAllowlistInterceptor)
             .build()
     }
 

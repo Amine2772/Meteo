@@ -135,9 +135,47 @@ class WeatherRepository @JvmOverloads constructor(
                 size > MAX_MEMORY_CACHE_ENTRIES
         }
 
+        private val cacheKeyGeneration = HashMap<String, Long>()
+        private val lastCommittedGeneration = HashMap<String, Long>()
+        private val lastGpsCoordsByCacheKey = HashMap<String, Pair<Double, Double>>()
+
         private const val AROME_CYCLE_DURATION_MS = 3L * 3600_000L
         private const val AROME_CACHE_MAX_TTL_MS = 20L * 60_000L
         private const val MAX_MEMORY_CACHE_ENTRIES = 24
+
+        private fun isNonRetryableNetworkError(t: Throwable): Boolean =
+            t is java.net.UnknownHostException || t is javax.net.ssl.SSLException
+
+        private fun captureFetchGeneration(
+            cacheKey: String,
+            forceRefresh: Boolean,
+            isGps: Boolean,
+            lat: Double,
+            lon: Double
+        ): Long = synchronized(lruCacheLock) {
+            val current = cacheKeyGeneration[cacheKey] ?: 0L
+            val gpsMoved = if (isGps) {
+                val prev = lastGpsCoordsByCacheKey[cacheKey]
+                val moved = prev != null && (prev.first != lat || prev.second != lon)
+                lastGpsCoordsByCacheKey[cacheKey] = lat to lon
+                moved
+            } else {
+                false
+            }
+            if (current == 0L || forceRefresh || gpsMoved) {
+                val next = current + 1L
+                cacheKeyGeneration[cacheKey] = next
+                next
+            } else {
+                current
+            }
+        }
+
+        private fun isStaleGeneration(cacheKey: String, fetchGeneration: Long): Boolean =
+            synchronized(lruCacheLock) {
+                val committed = lastCommittedGeneration[cacheKey] ?: 0L
+                fetchGeneration < committed
+            }
 
         private fun <V> getBounded(map: LinkedHashMap<String, V>, key: String): V? =
             synchronized(lruCacheLock) { map[key] }
@@ -154,6 +192,12 @@ class WeatherRepository @JvmOverloads constructor(
             synchronized(lruCacheLock) {
                 aromeCycleCache.clear()
                 lastSuccessfulReportsByCityId.clear()
+                lastGpsCoordsByCacheKey.clear()
+                for ((key, gen) in cacheKeyGeneration) {
+                    val next = gen + 1L
+                    cacheKeyGeneration[key] = next
+                    lastCommittedGeneration[key] = next
+                }
             }
         }
 
@@ -244,10 +288,8 @@ class WeatherRepository @JvmOverloads constructor(
     }
 
     override suspend fun clearCache() {
-        synchronized(lruCacheLock) {
-            lastSuccessfulReportsByCityId.clear()
-            aromeCycleCache.clear()
-        }
+        invalidateInMemoryCaches()
+        fr.meteomeru.app.data.api.CitySearchEngine.clearCache()
         fr.meteomeru.app.data.api.MeteoFranceVigilanceService.clearCache()
         fr.meteomeru.app.data.api.NoaaSpaceWeatherService.clearCache()
         fr.meteomeru.app.data.api.ClimateArchiveService.clearCache()
@@ -384,6 +426,14 @@ class WeatherRepository @JvmOverloads constructor(
             location.postalCode == "60110" ||
             (lat in 49.18..49.30 && lon in 2.04..2.22)
 
+        val fetchGeneration = captureFetchGeneration(
+            cacheKey = cacheKey,
+            forceRefresh = forceRefresh,
+            isGps = location.isGps,
+            lat = lat,
+            lon = lon
+        )
+
         val dedupKey = buildString {
             append(cacheKey)
             if (location.isGps) append("_${lat}_${lon}")
@@ -405,7 +455,8 @@ class WeatherRepository @JvmOverloads constructor(
                 isMeruOrEschesValley = isMeruOrEschesValley,
                 forceRefresh = forceRefresh,
                 includeAuxiliaryTelemetry = includeAuxiliaryTelemetry,
-                includeAqiAndPlateau = includeAqiAndPlateau
+                includeAqiAndPlateau = includeAqiAndPlateau,
+                fetchGeneration = fetchGeneration
             )
         }
     }
@@ -421,13 +472,15 @@ class WeatherRepository @JvmOverloads constructor(
         isMeruOrEschesValley: Boolean,
         forceRefresh: Boolean = false,
         includeAuxiliaryTelemetry: Boolean = true,
-        includeAqiAndPlateau: Boolean = true
+        includeAqiAndPlateau: Boolean = true,
+        fetchGeneration: Long = 0L
     ): MeruWeatherReport {
         val expectedSource = if (source == WeatherSource.AROME_HD && !isFrenchCity) {
             WeatherSource.BEST_MATCH
         } else {
             source
         }
+        val cacheControlHeader = if (forceRefresh) "no-cache" else null
         NetworkClient.warmUp()
         val effectiveWeatherApi = if (location.isGps && weatherApi === NetworkClient.weatherApi) {
             NetworkClient.noStoreWeatherApi
@@ -446,7 +499,12 @@ class WeatherRepository @JvmOverloads constructor(
                 if (!includeAqiAndPlateau) return@async null
                 kotlinx.coroutines.withTimeoutOrNull(4500L) {
                     try {
-                        effectiveAirQualityApi.getAirQuality(latitude = lat, longitude = lon, timezone = targetTimezone)
+                        effectiveAirQualityApi.getAirQuality(
+                            latitude = lat,
+                            longitude = lon,
+                            timezone = targetTimezone,
+                            cacheControl = cacheControlHeader
+                        )
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (_: Exception) {
@@ -455,14 +513,21 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
-            val probDeferred = async {
+            val probResultDeferred = async {
                 if (source == WeatherSource.AROME_HD && isFrenchCity) {
                     try {
-                        effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
+                        Result.success(
+                            effectiveWeatherApi.getForecast(
+                                latitude = lat,
+                                longitude = lon,
+                                timezone = targetTimezone,
+                                cacheControl = cacheControlHeader
+                            )
+                        )
                     } catch (ce: CancellationException) {
                         throw ce
-                    } catch (_: Exception) {
-                        null
+                    } catch (e: Exception) {
+                        Result.failure<ForecastResponseDto>(e)
                     }
                 } else {
                     null
@@ -470,48 +535,68 @@ class WeatherRepository @JvmOverloads constructor(
             }
 
             val forecastDeferred = async {
-                try {
-                    when (source) {
-                        WeatherSource.AROME_HD -> {
-                            if (isFrenchCity) {
-                                try {
-                                    effectiveWeatherApi.getMeteoFranceForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.AROME_HD
-                                } catch (ce: CancellationException) {
-                                    throw ce
-                                } catch (_: Exception) {
-                                    val reusedProb = probDeferred.await()
-                                    val fallbackDto = reusedProb ?: effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone)
-                                    fallbackDto to WeatherSource.BEST_MATCH
-                                }
-                            } else {
-                                effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
-                            }
-                        }
-                        WeatherSource.BEST_MATCH -> {
-                            effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
-                        }
-                        WeatherSource.ECMWF -> {
+                when (source) {
+                    WeatherSource.AROME_HD -> {
+                        if (isFrenchCity) {
                             try {
-                                effectiveWeatherApi.getForecast(
+                                effectiveWeatherApi.getMeteoFranceForecast(
                                     latitude = lat,
                                     longitude = lon,
                                     timezone = targetTimezone,
-                                    models = "ecmwf_ifs025",
-                                    minutely15 = null,
-                                    forecastMinutely15 = null
-                                ) to WeatherSource.ECMWF
+                                    cacheControl = cacheControlHeader
+                                ) to WeatherSource.AROME_HD
                             } catch (ce: CancellationException) {
                                 throw ce
-                            } catch (_: Exception) {
-                                effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
+                            } catch (e: Exception) {
+                                if (isNonRetryableNetworkError(e)) throw e
+                                val probResult = probResultDeferred.await()
+                                val reusedProb = probResult?.getOrNull()
+                                if (reusedProb != null) {
+                                    reusedProb to WeatherSource.BEST_MATCH
+                                } else {
+                                    throw (probResult?.exceptionOrNull() ?: e)
+                                }
                             }
+                        } else {
+                            effectiveWeatherApi.getForecast(
+                                latitude = lat,
+                                longitude = lon,
+                                timezone = targetTimezone,
+                                cacheControl = cacheControlHeader
+                            ) to WeatherSource.BEST_MATCH
                         }
                     }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (_: Exception) {
-                    kotlinx.coroutines.delay(400)
-                    effectiveWeatherApi.getForecast(latitude = lat, longitude = lon, timezone = targetTimezone) to WeatherSource.BEST_MATCH
+                    WeatherSource.BEST_MATCH -> {
+                        effectiveWeatherApi.getForecast(
+                            latitude = lat,
+                            longitude = lon,
+                            timezone = targetTimezone,
+                            cacheControl = cacheControlHeader
+                        ) to WeatherSource.BEST_MATCH
+                    }
+                    WeatherSource.ECMWF -> {
+                        try {
+                            effectiveWeatherApi.getForecast(
+                                latitude = lat,
+                                longitude = lon,
+                                timezone = targetTimezone,
+                                models = "ecmwf_ifs025",
+                                minutely15 = null,
+                                forecastMinutely15 = null,
+                                cacheControl = cacheControlHeader
+                            ) to WeatherSource.ECMWF
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            if (isNonRetryableNetworkError(e)) throw e
+                            effectiveWeatherApi.getForecast(
+                                latitude = lat,
+                                longitude = lon,
+                                timezone = targetTimezone,
+                                cacheControl = cacheControlHeader
+                            ) to WeatherSource.BEST_MATCH
+                        }
+                    }
                 }
             }
 
@@ -530,7 +615,8 @@ class WeatherRepository @JvmOverloads constructor(
                                 longitude = lon,
                                 elevation = null,
                                 models = plateauModel,
-                                timezone = targetTimezone
+                                timezone = targetTimezone,
+                                cacheControl = cacheControlHeader
                             )
                         } catch (ce: CancellationException) {
                             throw ce
@@ -614,7 +700,7 @@ class WeatherRepository @JvmOverloads constructor(
             }
 
             val (forecastDto, effectiveSource) = forecastDeferred.await()
-            val probDto = probDeferred.await()
+            val probDto = probResultDeferred.await()?.getOrNull()
             val plateauDto = plateauDeferred.await()
             val aqiDto = aqiDeferred.await()
             val remoteMfAlerts = mfVigilanceDeferred.await()
@@ -661,35 +747,58 @@ class WeatherRepository @JvmOverloads constructor(
                 )
             }
 
-            val existingCycle = getBounded(aromeCycleCache, cacheKey)
-            val reportToCacheInCycle = if (!includeAuxiliaryTelemetry && existingCycle != null &&
-                existingCycle.report.climateArchive != null &&
-                getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.cachedAtMs)
-            ) {
-                report.copy(climateArchive = existingCycle.report.climateArchive)
-            } else {
-                report
-            }
-            if (effectiveSource == expectedSource && (includeAqiAndPlateau || existingCycle == null || !existingCycle.aqiAndPlateauIncluded)) {
-                putBounded(
-                    aromeCycleCache,
-                    cacheKey,
-                    CycleCacheEntry(
-                        cachedAtMs = now,
-                        report = reportToCacheInCycle,
-                        auxiliaryAttempted = includeAuxiliaryTelemetry ||
-                            (existingCycle?.auxiliaryAttempted == true && getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.cachedAtMs)),
-                        aqiAndPlateauIncluded = includeAqiAndPlateau ||
-                            (existingCycle?.aqiAndPlateauIncluded == true && getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.cachedAtMs))
-                    )
-                )
+            val canCommit = synchronized(lruCacheLock) {
+                val committed = lastCommittedGeneration[cacheKey] ?: 0L
+                if (fetchGeneration < committed) {
+                    false
+                } else {
+                    val existingCycle = aromeCycleCache[cacheKey]
+                    val gpsCoordsMatch = existingCycle != null && (
+                        !location.isGps ||
+                            (abs(existingCycle.report.latitude - lat) < 0.02 &&
+                                abs(existingCycle.report.longitude - lon) < 0.02)
+                        )
+                    val reportToCacheInCycle = if (!includeAuxiliaryTelemetry && existingCycle != null &&
+                        gpsCoordsMatch &&
+                        existingCycle.report.climateArchive != null &&
+                        getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.cachedAtMs)
+                    ) {
+                        report.copy(climateArchive = existingCycle.report.climateArchive)
+                    } else {
+                        report
+                    }
+                    if (effectiveSource == expectedSource &&
+                        (includeAqiAndPlateau || existingCycle == null || !existingCycle.aqiAndPlateauIncluded || !gpsCoordsMatch)
+                    ) {
+                        aromeCycleCache[cacheKey] = CycleCacheEntry(
+                            cachedAtMs = now,
+                            report = reportToCacheInCycle,
+                            auxiliaryAttempted = includeAuxiliaryTelemetry ||
+                                (existingCycle?.auxiliaryAttempted == true &&
+                                    gpsCoordsMatch &&
+                                    getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.cachedAtMs)),
+                            aqiAndPlateauIncluded = includeAqiAndPlateau ||
+                                (existingCycle?.aqiAndPlateauIncluded == true &&
+                                    gpsCoordsMatch &&
+                                    getAromeRunCycleId(now) == getAromeRunCycleId(existingCycle.cachedAtMs))
+                        )
+                    }
+                    if (includeAqiAndPlateau) {
+                        lastSuccessfulReportsByCityId[cacheKey] = report
+                    }
+                    if (fetchGeneration > committed) {
+                        lastCommittedGeneration[cacheKey] = fetchGeneration
+                    }
+                    true
+                }
             }
 
             fr.meteomeru.app.util.NetworkConnectivityHelper.markOnline()
 
-            if (!location.isGps && includeAqiAndPlateau && effectiveSource == expectedSource) {
+            if (canCommit && !location.isGps && includeAqiAndPlateau && effectiveSource == expectedSource) {
                 cacheDao?.let { dao ->
                     withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        if (isStaleGeneration(cacheKey, fetchGeneration)) return@withContext
                         try {
                             val fJson = forecastAdapter.toJson(forecastDto)
                             val pJson = probDto?.let { forecastAdapter.toJson(it) }
@@ -703,6 +812,7 @@ class WeatherRepository @JvmOverloads constructor(
                                 null
                             }
                             val vigTs = if (vigJson != null) now else 0L
+                            if (isStaleGeneration(cacheKey, fetchGeneration)) return@withContext
                             dao.insertOrUpdate(
                                 fr.meteomeru.app.data.local.WeatherCacheEntity(
                                     cacheKey = "${location.id}_${source.id}",
@@ -724,9 +834,6 @@ class WeatherRepository @JvmOverloads constructor(
                 }
             }
 
-            if (includeAqiAndPlateau) {
-                putBounded(lastSuccessfulReportsByCityId, cacheKey, report)
-            }
             report
             }
         } catch (ce: CancellationException) {

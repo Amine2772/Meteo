@@ -61,6 +61,11 @@ object MeteoFranceVigilanceService {
         cachedMeteoAlarmXml = null
     }
 
+    /** Releases the cached MeteoAlarm XML feed buffer safely under memory pressure. */
+    fun trimMemory() {
+        cachedMeteoAlarmXml = null
+    }
+
     internal fun polishAlertSentence(raw: String): String =
         VigilanceCapParser.polishAlertSentence(raw)
 
@@ -339,33 +344,42 @@ object MeteoFranceVigilanceService {
             val now = System.currentTimeMillis()
             val minTtlMs = if (forceRefresh) 5_000L else CACHE_VALIDITY_MS
             val cachedXml = cachedMeteoAlarmXml
-            val xmlContent = if (cachedXml != null && (now - cachedXml.first) < minTtlMs) {
+            val xmlContent = if (cachedXml != null && (now - cachedXml.first) in 0L until minTtlMs) {
                 cachedXml.second
             } else {
                 meteoAlarmMutex.withLock {
                     val recheckNow = System.currentTimeMillis()
                     val recheck = cachedMeteoAlarmXml
-                    if (recheck != null && (recheckNow - recheck.first) < minTtlMs) {
+                    if (recheck != null && (recheckNow - recheck.first) in 0L until minTtlMs) {
                         recheck.second
                     } else {
-                        val reqBuilder = Request.Builder()
-                            .url(METEOALARM_FRANCE_FEED_URL)
-                            .header("Accept", "application/atom+xml, application/xml, text/xml")
-                        if (noStore) {
-                            reqBuilder.cacheControl(okhttp3.CacheControl.Builder().noStore().noCache().build())
-                        } else if (forceRefresh) {
-                            reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+                        val fetchedXml = try {
+                            val reqBuilder = Request.Builder()
+                                .url(METEOALARM_FRANCE_FEED_URL)
+                                .header("Accept", "application/atom+xml, application/xml, text/xml")
+                            if (noStore) {
+                                reqBuilder.cacheControl(okhttp3.CacheControl.Builder().noStore().noCache().build())
+                            } else if (forceRefresh) {
+                                reqBuilder.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
+                            }
+                            val client = if (noStore) NetworkClient.noStoreOkHttpClient else NetworkClient.okHttpClient
+                            val call = client.newCall(reqBuilder.build())
+                            with(NetworkClient) { call.awaitResponse() }.use { resp ->
+                                if (resp.isSuccessful) NetworkClient.readResponseBodyBounded(resp, MAX_VIGILANCE_BODY_BYTES) else null
+                            }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            null
                         }
-                        val client = if (noStore) NetworkClient.noStoreOkHttpClient else NetworkClient.okHttpClient
-                        val call = client.newCall(reqBuilder.build())
-                        val fetchedXml = with(NetworkClient) { call.awaitResponse() }.use { resp ->
-                            if (resp.isSuccessful) NetworkClient.readResponseBodyBounded(resp, MAX_VIGILANCE_BODY_BYTES) else null
-                        }
-                        if (fetchedXml.isNullOrBlank()) {
+                        if (!fetchedXml.isNullOrBlank()) {
+                            cachedMeteoAlarmXml = recheckNow to fetchedXml
+                            fetchedXml
+                        } else if (recheck != null && (recheckNow - recheck.first) in 0L until OFFLINE_CACHE_MAX_AGE_MS) {
+                            recheck.second
+                        } else {
                             return VigilanceFetchResult.Failure
                         }
-                        cachedMeteoAlarmXml = recheckNow to fetchedXml
-                        fetchedXml
                     }
                 }
             }
@@ -376,7 +390,16 @@ object MeteoFranceVigilanceService {
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
-            VigilanceFetchResult.Failure
+            val fallbackNow = System.currentTimeMillis()
+            val fallback = cachedMeteoAlarmXml
+                ?.takeIf { (fallbackNow - it.first) in 0L until OFFLINE_CACHE_MAX_AGE_MS }
+            if (fallback != null) {
+                VigilanceFetchResult.Success(
+                    VigilanceCapParser.parseMeteoAlarmFranceAtomXml(fallback.second, deptCode, deptName, cityName, liveStormName)
+                )
+            } else {
+                VigilanceFetchResult.Failure
+            }
         }
     }
 

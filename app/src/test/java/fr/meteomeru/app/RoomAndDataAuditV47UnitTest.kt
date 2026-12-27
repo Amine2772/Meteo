@@ -166,18 +166,20 @@ class RoomAndDataAuditV47UnitTest {
         val failingApi = object : OpenMeteoApi {
             override suspend fun getMeteoFranceForecast(
                 latitude: Double, longitude: Double, current: String, hourly: String,
-                daily: String, timezone: String, forecastHours: Int?, pastHours: Int?, elevation: Double?
+                daily: String, timezone: String, forecastHours: Int?, pastHours: Int?,
+                elevation: Double?, cacheControl: String?
             ): ForecastResponseDto = throw IOException("Network unreachable")
 
             override suspend fun getForecast(
                 latitude: Double, longitude: Double, current: String, minutely15: String?,
                 forecastMinutely15: Int?, hourly: String, daily: String, timezone: String,
-                models: String?, forecastHours: Int?, pastHours: Int?, elevation: Double?
+                models: String?, forecastHours: Int?, pastHours: Int?, elevation: Double?,
+                cacheControl: String?
             ): ForecastResponseDto = throw IOException("Network unreachable")
 
             override suspend fun getPlateauProbe(
                 latitude: Double, longitude: Double, elevation: Double?, models: String?,
-                current: String, timezone: String
+                current: String, timezone: String, cacheControl: String?
             ): ForecastResponseDto = throw IOException("Network unreachable")
         }
 

@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +32,8 @@ object NetworkConnectivityHelper {
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
     private val monitorLock = Any()
+    @Volatile
+    internal var lostDebounceMsForTest: Long = 1500L
     @Volatile
     private var shouldMonitor = false
     @Volatile
@@ -65,11 +68,60 @@ object NetworkConnectivityHelper {
      * If live weather data is successfully downloaded, internet is 100% operational.
      */
     fun markOnline() {
-        pendingLostJob.getAndSet(null)?.cancel()
-        if (!_isOnline.value) {
-            Log.d(TAG, "Network confirmed ONLINE via successful live API response")
-            _isOnline.value = true
+        val flipped = synchronized(monitorLock) {
+            pendingLostJob.getAndSet(null)?.cancel()
+            if (!_isOnline.value) {
+                _isOnline.value = true
+                true
+            } else {
+                false
+            }
         }
+        if (flipped) {
+            Log.d(TAG, "Network confirmed ONLINE via successful live API response")
+        }
+    }
+
+    internal fun setOnlineForTest(online: Boolean) {
+        synchronized(monitorLock) {
+            _isOnline.value = online
+        }
+    }
+
+    internal fun hasPendingLostJobForTest(): Boolean =
+        synchronized(monitorLock) { pendingLostJob.get()?.isActive == true }
+
+    private fun scheduleDebouncedOffline(
+        cb: ConnectivityManager.NetworkCallback,
+        appContext: Context,
+        logReason: String
+    ) {
+        var jobToStart: Job? = null
+        synchronized(monitorLock) {
+            if (!isMonitoringStarted || activeCallback !== cb) return
+            val debounceMs = lostDebounceMsForTest
+            val newJob = scope.launch(start = CoroutineStart.LAZY) {
+                delay(debounceMs)
+                if (!checkIsOnline(appContext)) {
+                    val curJob = this.coroutineContext[Job]
+                    val wentOffline = synchronized(monitorLock) {
+                        if (isMonitoringStarted && activeCallback === cb && pendingLostJob.get() === curJob) {
+                            pendingLostJob.compareAndSet(curJob, null)
+                            _isOnline.value = false
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (wentOffline) {
+                        Log.d(TAG, logReason)
+                    }
+                }
+            }
+            pendingLostJob.getAndSet(newJob)?.cancel()
+            jobToStart = newJob
+        }
+        jobToStart?.start()
     }
 
     /**
@@ -90,47 +142,33 @@ object NetworkConnectivityHelper {
 
                     val callback = object : ConnectivityManager.NetworkCallback() {
                         override fun onAvailable(network: Network) {
+                            val cb = this
                             val caps = try {
                                 cm.getNetworkCapabilities(network)
                             } catch (_: Exception) {
                                 null
                             }
-                            val validNow = caps == null || (
+                            val validNow = caps != null &&
                                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                                    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
-                                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                                )
+                                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
+                                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                             if (validNow) {
                                 synchronized(monitorLock) {
-                                    if (!isMonitoringStarted || activeCallback !== this) return
+                                    if (!isMonitoringStarted || activeCallback !== cb) return
+                                    pendingLostJob.getAndSet(null)?.cancel()
+                                    _isOnline.value = true
                                 }
-                                pendingLostJob.getAndSet(null)?.cancel()
-                                _isOnline.value = true
                                 Log.d(TAG, "Network onAvailable -> ONLINE")
                             }
                         }
 
                         override fun onLost(network: Network) {
-                            val cb = this
                             // Debounce offline declaration to allow Wi-Fi <-> Cellular handover (typically 500-1200ms)
-                            synchronized(monitorLock) {
-                                if (!isMonitoringStarted || activeCallback !== cb) return
-                            }
-                            val newJob = scope.launch {
-                                delay(1500)
-                                val stillOnline = checkIsOnline(appContext)
-                                if (!stillOnline) {
-                                    val curJob = this.coroutineContext[Job]
-                                    val stillValid = synchronized(monitorLock) {
-                                        isMonitoringStarted && activeCallback === cb && pendingLostJob.get() === curJob
-                                    }
-                                    if (stillValid) {
-                                        Log.d(TAG, "Network onLost confirmed after debounce -> OFFLINE")
-                                        _isOnline.value = false
-                                    }
-                                }
-                            }
-                            pendingLostJob.getAndSet(newJob)?.cancel()
+                            scheduleDebouncedOffline(
+                                cb = this,
+                                appContext = appContext,
+                                logReason = "Network onLost confirmed after debounce -> OFFLINE"
+                            )
                         }
 
                         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
@@ -141,28 +179,16 @@ object NetworkConnectivityHelper {
                             if (hasInternet && !isCaptivePortal && isValidated) {
                                 synchronized(monitorLock) {
                                     if (!isMonitoringStarted || activeCallback !== cb) return
+                                    pendingLostJob.getAndSet(null)?.cancel()
+                                    _isOnline.value = true
                                 }
-                                pendingLostJob.getAndSet(null)?.cancel()
-                                _isOnline.value = true
                             } else {
                                 // Wi-Fi router lost upstream connectivity or entered a captive portal: debounce before offline
-                                synchronized(monitorLock) {
-                                    if (!isMonitoringStarted || activeCallback !== cb) return
-                                }
-                                val newJob = scope.launch {
-                                    delay(1500)
-                                    if (!checkIsOnline(appContext)) {
-                                        val curJob = this.coroutineContext[Job]
-                                        val stillValid = synchronized(monitorLock) {
-                                            isMonitoringStarted && activeCallback === cb && pendingLostJob.get() === curJob
-                                        }
-                                        if (stillValid) {
-                                            Log.d(TAG, "Network capabilities lost internet after debounce -> OFFLINE")
-                                            _isOnline.value = false
-                                        }
-                                    }
-                                }
-                                pendingLostJob.getAndSet(newJob)?.cancel()
+                                scheduleDebouncedOffline(
+                                    cb = cb,
+                                    appContext = appContext,
+                                    logReason = "Network capabilities lost internet after debounce -> OFFLINE"
+                                )
                             }
                         }
                     }
@@ -189,8 +215,8 @@ object NetworkConnectivityHelper {
         // Lock-free cancel so MainActivity.onStop() never blocks on ConnectivityManager IPC
         pendingLostJob.getAndSet(null)?.cancel()
         monitorControlScope.launch {
-            pendingLostJob.getAndSet(null)?.cancel()
             synchronized(monitorLock) {
+                pendingLostJob.getAndSet(null)?.cancel()
                 if (shouldMonitor) return@synchronized
                 val callback = activeCallback ?: run {
                     isMonitoringStarted = false

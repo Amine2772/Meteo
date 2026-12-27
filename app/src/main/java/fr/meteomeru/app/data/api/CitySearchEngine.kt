@@ -1,6 +1,7 @@
 package fr.meteomeru.app.data.api
 
 import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.CityFavoritesManager
 import kotlinx.coroutines.CancellationException
@@ -12,7 +13,6 @@ import org.json.JSONArray
 import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Multi-source resilient city & postal code search engine.
@@ -33,7 +33,18 @@ object CitySearchEngine {
     private val WORD_STE_REGEX = Regex("(?i)\\bste[\\s-]+")
 
     private const val MAX_REMOTE_SEARCH_CACHE = 32
-    private val remoteSearchCache = ConcurrentHashMap<String, List<CityLocation>>()
+    private val remoteSearchCacheLock = Any()
+    private val remoteSearchCache = object : LinkedHashMap<String, List<CityLocation>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<CityLocation>>?): Boolean =
+            size > MAX_REMOTE_SEARCH_CACHE
+    }
+    private val remoteSearchDeduplicator = InFlightRequestDeduplicator<String, List<CityLocation>>()
+
+    fun clearCache() {
+        synchronized(remoteSearchCacheLock) {
+            remoteSearchCache.clear()
+        }
+    }
 
     fun normalizeSearchText(input: String): String {
         if (input.isBlank()) return ""
@@ -129,37 +140,44 @@ object CitySearchEngine {
         ).map { it.first }
     }
 
-    suspend fun searchRemoteCities(rawQuery: String): List<CityLocation> = coroutineScope {
+    suspend fun searchRemoteCities(rawQuery: String): List<CityLocation> {
         val trimmed = rawQuery.trim()
-        if (trimmed.length < 2) return@coroutineScope emptyList()
+        if (trimmed.length < 2) return emptyList()
 
         val apiLang = if (AppStrings.isEn) "en" else "fr"
         val normalized = normalizeSearchText(trimmed)
         val cacheKey = if (normalized.isNotEmpty()) "$apiLang:$normalized" else ""
         if (cacheKey.isNotEmpty()) {
-            remoteSearchCache[cacheKey]?.let { return@coroutineScope it }
+            synchronized(remoteSearchCacheLock) { remoteSearchCache[cacheKey] }?.let { return it }
         }
 
-        val frenchGouvDeferred = async(Dispatchers.IO) {
-            fetchFromFrenchGouvApi(trimmed)
-        }
-        val openMeteoDeferred = async(Dispatchers.IO) {
-            fetchFromOpenMeteoApi(trimmed)
-        }
-
-        val gouvResults = frenchGouvDeferred.await()
-        val meteoResults = openMeteoDeferred.await()
-
-        val combined = ArrayList<CityLocation>(gouvResults.size + meteoResults.size)
-        combined.addAll(gouvResults)
-        combined.addAll(meteoResults)
-        if (cacheKey.isNotEmpty() && combined.isNotEmpty()) {
-            if (remoteSearchCache.size >= MAX_REMOTE_SEARCH_CACHE) {
-                remoteSearchCache.clear()
+        val dedupKey = cacheKey.ifEmpty { "$apiLang:$trimmed" }
+        return remoteSearchDeduplicator.execute(dedupKey) {
+            if (cacheKey.isNotEmpty()) {
+                synchronized(remoteSearchCacheLock) { remoteSearchCache[cacheKey] }?.let { return@execute it }
             }
-            remoteSearchCache[cacheKey] = combined
+            coroutineScope {
+                val frenchGouvDeferred = async(Dispatchers.IO) {
+                    fetchFromFrenchGouvApi(trimmed)
+                }
+                val openMeteoDeferred = async(Dispatchers.IO) {
+                    fetchFromOpenMeteoApi(trimmed)
+                }
+
+                val gouvResults = frenchGouvDeferred.await()
+                val meteoResults = openMeteoDeferred.await()
+
+                val combined = ArrayList<CityLocation>(gouvResults.size + meteoResults.size)
+                combined.addAll(gouvResults)
+                combined.addAll(meteoResults)
+                if (cacheKey.isNotEmpty() && combined.isNotEmpty()) {
+                    synchronized(remoteSearchCacheLock) {
+                        remoteSearchCache[cacheKey] = combined
+                    }
+                }
+                combined
+            }
         }
-        combined
     }
 
     private suspend fun fetchFromFrenchGouvApi(rawQuery: String): List<CityLocation> {

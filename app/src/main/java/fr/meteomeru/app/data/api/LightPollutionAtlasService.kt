@@ -47,11 +47,24 @@ object LightPollutionAtlasService {
     private const val MAX_PERSISTED_ENTRIES = 64
     private const val MAX_DECODED_TILES = 6
     const val DEFAULT_MAP_GRID_SIZE = 65
-    private val ATLAS_YEARS: IntArray by lazy {
+    internal const val MIN_ATLAS_YEAR = 2024
+
+    internal fun computeAtlasYears(currentYear: Int): IntArray {
+        val topYear = maxOf(currentYear, MIN_ATLAS_YEAR)
+        val recentFloor = maxOf(MIN_ATLAS_YEAR, topYear - 2)
+        val years = ArrayList<Int>(4)
+        for (y in topYear downTo recentFloor) {
+            years.add(y)
+        }
+        if (years.lastOrNull() != MIN_ATLAS_YEAR) {
+            years.add(MIN_ATLAS_YEAR)
+        }
+        return years.toIntArray()
+    }
+
+    internal val ATLAS_YEARS: IntArray by lazy {
         val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val minYear = 2024
-        val topYear = maxOf(currentYear, minYear)
-        (topYear downTo maxOf(minYear, topYear - 2)).toList().toIntArray()
+        computeAtlasYears(currentYear)
     }
 
     /** Natural (unpolluted) zenith sky brightness used by the atlas, in mag/arcsec². */
@@ -610,7 +623,7 @@ object LightPollutionAtlasService {
         if (prefsLoaded) return
         synchronized(prefsLoadLock) {
             if (prefsLoaded) return
-            val minAcceptedYear = ATLAS_YEARS.lastOrNull() ?: 2024
+            val minAcceptedYear = MIN_ATLAS_YEAR
             val loadedEntries = HashMap<String, SkyBrightnessSample>()
             fr.meteomeru.app.util.runSuspendQuietly {
                 val all = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).all

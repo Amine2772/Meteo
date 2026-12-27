@@ -10,7 +10,6 @@ import fr.meteomeru.app.util.DateFormatCache
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.round
 
 /**
@@ -22,14 +21,23 @@ import kotlin.math.round
 object ClimateArchiveService {
 
     private const val MAX_ARCHIVE_CACHE_ENTRIES = 32
-    private val monthCache = ConcurrentHashMap<String, ArchiveResponseDto>()
-    private val era5CityNormalsCache = ConcurrentHashMap<String, Pair<Double, Double>>()
+    private val archiveCacheLock = Any()
+    private val monthCache = object : LinkedHashMap<String, ArchiveResponseDto>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ArchiveResponseDto>?): Boolean =
+            size > MAX_ARCHIVE_CACHE_ENTRIES
+    }
+    private val era5CityNormalsCache = object : LinkedHashMap<String, Pair<Double, Double>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Double, Double>>?): Boolean =
+            size > MAX_ARCHIVE_CACHE_ENTRIES
+    }
     private val archiveDeduplicator = InFlightRequestDeduplicator<String, ArchiveResponseDto?>()
     private val normalsDeduplicator = InFlightRequestDeduplicator<String, Pair<Double, Double>?>()
 
     fun clearCache() {
-        monthCache.clear()
-        era5CityNormalsCache.clear()
+        synchronized(archiveCacheLock) {
+            monthCache.clear()
+            era5CityNormalsCache.clear()
+        }
     }
 
     private val OISE_BASSIN_PARISIEN_PREFIXES = setOf(
@@ -181,10 +189,10 @@ object ClimateArchiveService {
         val lon = round(location.longitude * 100.0) / 100.0
         val cacheKey = "${lat}_${lon}_${startDateStr}_${endDateStr}"
 
-        monthCache[cacheKey]?.let { return@withContext it }
+        synchronized(archiveCacheLock) { monthCache[cacheKey] }?.let { return@withContext it }
 
         archiveDeduplicator.execute(cacheKey) {
-            monthCache[cacheKey]?.let { return@execute it }
+            synchronized(archiveCacheLock) { monthCache[cacheKey] }?.let { return@execute it }
             try {
                 val archiveApi = if (location.isGps) NetworkClient.noStoreArchiveApi else NetworkClient.archiveApi
                 val fetched = archiveApi.getHistoricalDaily(
@@ -194,10 +202,9 @@ object ClimateArchiveService {
                     endDate = endDateStr,
                     timezone = "auto"
                 )
-                if (monthCache.size >= MAX_ARCHIVE_CACHE_ENTRIES) {
-                    monthCache.clear()
+                synchronized(archiveCacheLock) {
+                    monthCache[cacheKey] = fetched
                 }
-                monthCache[cacheKey] = fetched
                 fetched
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
@@ -230,7 +237,7 @@ object ClimateArchiveService {
         val cal = Calendar.getInstance(cityTimeZone)
         val refYear = cal.get(Calendar.YEAR) - 1
         val cacheKey = "norm_${lat}_${lon}_${refYear}_${monthIdx}"
-        era5CityNormalsCache[cacheKey]?.let { return it }
+        synchronized(archiveCacheLock) { era5CityNormalsCache[cacheKey] }?.let { return it }
         val startCal = Calendar.getInstance(cityTimeZone).apply {
             set(refYear, monthIdx, 1, 0, 0, 0)
         }
@@ -242,7 +249,7 @@ object ClimateArchiveService {
         val endStr = formatIsoDate(endCal, cityTimeZone)
 
         return normalsDeduplicator.execute(cacheKey) {
-            era5CityNormalsCache[cacheKey]?.let { return@execute it }
+            synchronized(archiveCacheLock) { era5CityNormalsCache[cacheKey] }?.let { return@execute it }
             try {
                 val archiveApi = if (location.isGps) NetworkClient.noStoreArchiveApi else NetworkClient.archiveApi
                 val dto = archiveApi.getHistoricalDaily(
@@ -256,10 +263,9 @@ object ClimateArchiveService {
                 val sunSecSum = dto.daily?.sunshineDuration?.filterNotNull()?.sum()
                 if (rainSum != null && sunSecSum != null && (rainSum > 0.0 || sunSecSum > 0.0)) {
                     val pair = (round(rainSum * 10.0) / 10.0) to (round((sunSecSum / 3600.0) * 10.0) / 10.0)
-                    if (era5CityNormalsCache.size >= MAX_ARCHIVE_CACHE_ENTRIES) {
-                        era5CityNormalsCache.clear()
+                    synchronized(archiveCacheLock) {
+                        era5CityNormalsCache[cacheKey] = pair
                     }
-                    era5CityNormalsCache[cacheKey] = pair
                     pair
                 } else {
                     null

@@ -57,6 +57,7 @@ internal object VigilanceCapParser {
     val UNIT_METRIC_REGEX = Regex("\\b(?:km/h|mm)\\b", RegexOption.IGNORE_CASE)
     private val SPACE_BEFORE_PUNCT_REGEX = Regex("\\s+([.,!?;:])")
     private val MULTI_PERIOD_REGEX = Regex("\\.{2,}")
+    private val XML_FORBIDDEN_DECL_REGEX = Regex("<!\\s*(?:DOCTYPE|ENTITY)\\b", RegexOption.IGNORE_CASE)
 
     private val SENTENCE_END_CHARS = charArrayOf('.', '!', '?')
     private val VOWEL_ELISION_CHARS = charArrayOf('a', 'e', 'i', 'o', 'u', 'y', 'à', 'â', 'é', 'è', 'ê', 'ë', 'î', 'ï', 'ô', 'ù', 'û', 'ü', 'œ', 'æ', 'h')
@@ -497,6 +498,11 @@ internal object VigilanceCapParser {
         }
     }
 
+    internal fun containsForbiddenXmlDeclarations(xml: String): Boolean =
+        xml.contains("<!DOCTYPE", ignoreCase = true) ||
+            xml.contains("<!ENTITY", ignoreCase = true) ||
+            XML_FORBIDDEN_DECL_REGEX.containsMatchIn(xml)
+
     fun parseMeteoAlarmFranceAtomXml(
         xml: String,
         deptCode: String,
@@ -505,6 +511,7 @@ internal object VigilanceCapParser {
         liveStormName: String? = null,
         nowMillis: Long = System.currentTimeMillis()
     ): List<WeatherAlert> {
+        if (xml.isBlank() || containsForbiddenXmlDeclarations(xml)) return emptyList()
         val alerts = mutableListOf<WeatherAlert>()
         val normTargetDept = normalizeText(deptName)
         if (normTargetDept.isBlank() && deptCode.isBlank()) return emptyList()
@@ -519,12 +526,21 @@ internal object VigilanceCapParser {
         try {
             val factory = XmlPullParserFactory.newInstance()
             factory.isNamespaceAware = false
-            try {
+            val docDeclDisabled = try {
                 factory.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+                !factory.getFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL)
             } catch (_: Exception) {
-                // Ignore if platform XmlPullParser implementation does not support disabling DOCDECL
+                false
             }
+            if (!docDeclDisabled) return emptyList()
             val parser = factory.newPullParser()
+            val parserDocDeclDisabled = try {
+                parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+                !parser.getFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL)
+            } catch (_: Exception) {
+                false
+            }
+            if (!parserDocDeclDisabled) return emptyList()
             parser.setInput(StringReader(xml))
 
             var inEntry = false
