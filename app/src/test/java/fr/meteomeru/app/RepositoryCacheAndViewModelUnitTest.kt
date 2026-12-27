@@ -768,18 +768,29 @@ class RepositoryCacheAndViewModelUnitTest {
       fr.meteomeru.app.util.WeatherPreferencesManager.resolveWidgetTargetCity(presets, "removed_city_id").id
     )
 
-    // 4. Share caption includes city, EAQI quality, and active Vigilance label
+    // 4. Share caption includes city, EAQI quality (Expert mode), plain index (Simple mode), and active Vigilance label
     val alertReport = createTestSampleReport(WeatherSource.AROME_HD).copy(
       generalVigilance = fr.meteomeru.app.data.model.VigilanceLevel.ORANGE
     )
-    val caption = fr.meteomeru.app.util.WeatherShareHelper.buildShareCaption(
+    val captionSimple = fr.meteomeru.app.util.WeatherShareHelper.buildShareCaption(
       city = fr.meteomeru.app.data.model.CityLocation.MERU,
       report = alertReport,
-      units = fr.meteomeru.app.util.WeatherUnits()
+      units = fr.meteomeru.app.util.WeatherUnits(),
+      terminologyMode = fr.meteomeru.app.util.WeatherTerminologyMode.SIMPLE
     )
-    assertTrue(caption.contains("Méru"))
-    assertTrue(caption.contains("EAQI"))
-    assertTrue(caption.contains("Vigilance Orange"))
+    assertTrue(captionSimple.contains("Méru"))
+    assertTrue(!captionSimple.contains("EAQI"))
+    assertTrue(captionSimple.contains("Vigilance Orange"))
+
+    val captionExpert = fr.meteomeru.app.util.WeatherShareHelper.buildShareCaption(
+      city = fr.meteomeru.app.data.model.CityLocation.MERU,
+      report = alertReport,
+      units = fr.meteomeru.app.util.WeatherUnits(),
+      terminologyMode = fr.meteomeru.app.util.WeatherTerminologyMode.EXPERT
+    )
+    assertTrue(captionExpert.contains("Méru"))
+    assertTrue(captionExpert.contains("EAQI"))
+    assertTrue(captionExpert.contains("Vigilance Orange"))
   }
 
   @Test

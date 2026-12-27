@@ -487,7 +487,8 @@ class AstronomyAndAtmosphereUnitTest {
       spaceWeather = calmSpaceWeather,
       timezoneId = "Europe/Paris",
       activeSource = WeatherSource.AROME_HD,
-      nowMillis = aug12NoonUtc
+      nowMillis = aug12NoonUtc,
+      isExpert = true
     )
     assertEquals(fr.meteomeru.app.ui.components.ObservationStatus.UNAVAILABLE, augParisReport.milkyWay.status)
     assertTrue(augParisReport.milkyWay.headline.contains("Bortle 9"))

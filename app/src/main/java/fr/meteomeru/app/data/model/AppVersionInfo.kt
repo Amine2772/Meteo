@@ -28,6 +28,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "4.9.7",
+                buildNumber = 63,
+                releaseDate = "27 Décembre 2026",
+                releaseDateEn = "December 27, 2026",
+                title = "Audit Complet 4 Piliers : Sécurité, Lifecycle, Radar & Parité v4.9.7",
+                titleEn = "Full 4-Pillar Audit: Security, Lifecycle, Radar & Parity v4.9.7",
+                isMajor = false,
+                changes = listOf(
+                    "🔒 [SÉCURITÉ & RÉSEAU] Protection XXE fail-closed (rejet DOCTYPE/ENTITY), allowlist HTTPS sur les redirections 3xx, validation stricte tag/path/%2f sur AppUpdateChecker (+ FORCE_NETWORK sans redirection), retries restreints à GET/HEAD avec support 429/Retry-After, désamorçage 2027 de l'atlas VIIRS (plancher permanent 2024), et cache disque contourné sur Pull-to-Refresh.",
+                    "🔄 [LIFECYCLE, FUITES & WIDGETS] Comptage d'activités dans MeteoApplication (fin de la coupure son/réseau sur empilement MainActivityAlias vs MainActivity), reconstruction Room FR↔EN préservant les villes live, deep-links AppNavigationBus consommés dans la page cible (+ fermeture modales), sync des raccourcis après bascule d'icône, cooldowns d'alertes commit()és, annulation WorkManager sans widget actif, tuile QS unlockAndRun, et DateFormatCache borné LRU.",
+                    "⚡ [RADAR, PERF UI & ACCESSIBILITÉ] Éviction Snapshot groupée et rétention 2 frames en plein écran Hybride (-30 % de pic RAM), cibles tactiles ≥ 44 dp (Radar, rayons AstroSpot), lambdas mémorisées sur LiquidGlassSegmentedBar, morph de fermeture sur IosLiquidAlertDialog, keys LazyRow et axes Y adaptés aux polices XL.",
+                    "🌐 [PARITÉ SIMPLE/EXPERT & MÉTIER] Masquage complet de EAQI (partage), ERA5 (climat), Bortle/SQM/VIIRS (Astro) en mode Simple, plage nocturne Astro dynamique, countryCode = FR explicite sur POPULAR_FRENCH_CITIES et vérification retour compress() + purge bornée dans WeatherShareHelper."
+                ),
+                changesEn = listOf(
+                    "🔒 [SECURITY & NETWORK] Fail-closed XXE protection (reject DOCTYPE/ENTITY), HTTPS 3xx redirect allowlist, strict tag/path/%2f validation in AppUpdateChecker (+ FORCE_NETWORK, no redirects), GET/HEAD retry guard with 429/Retry-After support, permanent 2024 VIIRS atlas fallback floor, and Pull-to-Refresh bypassing OkHttp disk cache.",
+                    "🔄 [LIFECYCLE, LEAKS & WIDGETS] Activity-counted foreground/background transitions in MeteoApplication (fixes MainActivityAlias vs MainActivity stacking teardown), FR↔EN Room rebuild preserving live cities, deep-link pendingSectionJump consumed inside target page (+ overlay dismissal), shortcut resync on icon swap, commit()ed alert cooldowns, WorkManager cancellation with zero widgets, QS tile unlockAndRun, and bounded LRU DateFormatCache.",
+                    "⚡ [RADAR, UI PERF & A11Y] Batched Snapshot tile eviction and 2-frame fullscreen Hybrid retention (-30% peak RAM), ≥ 44 dp touch targets (Radar, AstroSpot chips), memoized LiquidGlassSegmentedBar providers, IosLiquidAlertDialog exit morph, LazyRow keys, and XL-font Y-axis padding.",
+                    "🌐 [SIMPLE/EXPERT PARITY & DOMAIN] Hidden EAQI (share), ERA5 (climate), and Bortle/SQM/VIIRS (Astro) jargon in Simple mode, dynamic Astro night span, explicit countryCode = FR on POPULAR_FRENCH_CITIES, and compress() return check + bounded purge in WeatherShareHelper."
+                )
+            ),
+            VersionRelease(
                 version = "4.9.6",
                 buildNumber = 62,
                 releaseDate = "27 Décembre 2026",

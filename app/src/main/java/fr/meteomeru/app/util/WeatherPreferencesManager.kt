@@ -618,9 +618,11 @@ object WeatherPreferencesManager {
         _terminologyModeFlow.value = mode
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_TERMINOLOGY_MODE, mode.name)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_TERMINOLOGY_MODE, mode.name)
+                }
             }
         }
     }

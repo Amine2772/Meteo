@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.os.Bundle
 import fr.meteomeru.app.data.api.LightPollutionAtlasService
+import fr.meteomeru.app.data.api.MeteoFranceVigilanceService
 import fr.meteomeru.app.data.api.NetworkClient
 import fr.meteomeru.app.data.api.RainViewerService
 import fr.meteomeru.app.data.local.AppDatabase
@@ -105,6 +106,9 @@ class MeteoApplication : Application() {
             RainViewerService.clearMemoryCache()
             LightPollutionAtlasService.clearMemoryCache()
             WeatherIconSceneCache.clear()
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+                MeteoFranceVigilanceService.trimMemory()
+            }
             val keepBackgroundAudio = WeatherSoundscapeManager.isSoundEnabledFlow.value &&
                 WeatherSoundscapeManager.backgroundPlaybackFlow.value
             if (!keepBackgroundAudio && (!WeatherSoundscapeManager.isSoundEnabledFlow.value || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)) {
