@@ -79,8 +79,10 @@ class WeatherViewModel @JvmOverloads constructor(
     val isRefreshingAllCities: StateFlow<Boolean> = _isRefreshingAllCities.asStateFlow()
 
     private var comparisonJob: Job? = null
+    private var autoComparisonJob: Job? = null
     @Volatile
     private var comparisonCityId: String? = null
+    private val autoComparisonAttemptedAtMs = ConcurrentHashMap<String, Long>()
     private var allFavoritesRefreshJob: Job? = null
 
     private val _currentGpsLocation = MutableStateFlow<CityLocation?>(null)
@@ -335,8 +337,10 @@ class WeatherViewModel @JvmOverloads constructor(
             allFavoritesRefreshJob?.cancel()
             citySwitchFetchJob?.cancel()
             manualGpsRefreshJob?.cancel()
+            autoComparisonJob?.cancel()
             comparisonJob?.cancel()
             comparisonCityId = null
+            autoComparisonAttemptedAtMs.clear()
             activeFetchJobs.entries.toList().forEach { (key, job) ->
                 cancelAndRemoveFetchJob(key, job)
             }
@@ -379,8 +383,10 @@ class WeatherViewModel @JvmOverloads constructor(
      * side-by-side consensus comparison without altering the user's active weather source.
      */
     fun loadModelComparison(city: CityLocation) {
+        autoComparisonJob?.cancel()
         comparisonJob?.cancel()
         comparisonCityId = city.id
+        autoComparisonAttemptedAtMs[city.id] = System.currentTimeMillis()
         comparisonJob = viewModelScope.launch {
             val myJob = coroutineContext[Job]
             _isLoadingComparison.value = true
@@ -395,6 +401,44 @@ class WeatherViewModel @JvmOverloads constructor(
                 if (comparisonJob === myJob) {
                     comparisonCityId = null
                     _isLoadingComparison.value = false
+                }
+            }
+        }
+    }
+
+    /**
+     * Triggers a debounced, rate-limited background multi-model comparison for the active [city]
+     * when online and not yet cached, without contending with initial frame render or rapid swipes.
+     */
+    fun requestAutoModelComparisonIfNeeded(city: CityLocation) {
+        if (!isOnline.value) return
+        if (_modelComparisons.value.containsKey(city.id)) return
+        if (comparisonJob?.isActive == true && comparisonCityId == city.id) return
+        if (_cities.value.getOrNull(_selectedCityIndex.value)?.id != city.id) return
+        val now = System.currentTimeMillis()
+        val lastAttempt = autoComparisonAttemptedAtMs[city.id] ?: 0L
+        if (lastAttempt > 0L && (now - lastAttempt) in 0L until STALE_WHILE_REVALIDATE_TTL_MS) {
+            return
+        }
+        autoComparisonJob?.cancel()
+        autoComparisonJob = viewModelScope.launch {
+            val myJob = coroutineContext[Job]
+            try {
+                delay(1200L)
+                if (!isOnline.value) return@launch
+                if (_modelComparisons.value.containsKey(city.id)) return@launch
+                if (comparisonJob?.isActive == true && comparisonCityId == city.id) return@launch
+                val activeCity = _cities.value.getOrNull(_selectedCityIndex.value)
+                if (activeCity?.id != city.id) return@launch
+                val attemptNow = System.currentTimeMillis()
+                val prev = autoComparisonAttemptedAtMs[city.id] ?: 0L
+                if (prev > 0L && (attemptNow - prev) in 0L until STALE_WHILE_REVALIDATE_TTL_MS) {
+                    return@launch
+                }
+                loadModelComparison(activeCity)
+            } finally {
+                if (autoComparisonJob === myJob) {
+                    autoComparisonJob = null
                 }
             }
         }
@@ -521,6 +565,7 @@ class WeatherViewModel @JvmOverloads constructor(
 
             val existing = _cityReports.value[targetCity.id]
             val existingErr = _cityErrors.value[targetCity.id]
+            autoComparisonJob?.cancel()
             citySwitchFetchJob?.cancel()
             when {
                 existing != null -> {
@@ -701,6 +746,8 @@ class WeatherViewModel @JvmOverloads constructor(
         // Cancel any in-flight jobs and reclaim memory caches for the removed city
         citySwitchFetchJob?.cancel()
         neighborPreloadJob?.cancel()
+        autoComparisonJob?.cancel()
+        autoComparisonAttemptedAtMs.remove(cityId)
         if (comparisonCityId == cityId) {
             comparisonJob?.cancel()
             comparisonCityId = null
@@ -1050,6 +1097,8 @@ class WeatherViewModel @JvmOverloads constructor(
 
         // Cancel any in-flight fetches built for the old language so refresh isn't dropped
         allFavoritesRefreshJob?.cancel()
+        autoComparisonJob?.cancel()
+        autoComparisonAttemptedAtMs.clear()
         comparisonJob?.cancel()
         comparisonCityId = null
         neighborPreloadJob?.cancel()

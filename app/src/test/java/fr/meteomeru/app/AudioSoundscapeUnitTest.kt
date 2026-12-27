@@ -698,9 +698,19 @@ class AudioSoundscapeUnitTest {
       val prof = fr.meteomeru.app.util.SoundscapeMixProfile.fromWeather(
         weatherCode = 2, isDay = true, temperatureC = 16.0,
         windSpeedKmh = windKmh, windGustsKmh = gustKmh, precipitationMm = 0.0
-      ).copy(bedGain = 0f, precipGain = 0f, birdsEnabled = false, windGain = 0.5f)
+      ).copy(bedGain = 0f, precipGain = 0f, birdsEnabled = false, windGain = 0.5f, gustIntensity = 0f)
       repeat(90) { dsp.renderBlock(pcm, frames, prof, targetMasterGain = 0.6f) }
-      return kotlin.math.sqrt(pcm.map { it.toDouble() * it.toDouble() }.average())
+      var sumSq = 0.0
+      var count = 0L
+      repeat(80) {
+        dsp.renderBlock(pcm, frames, prof, targetMasterGain = 0.6f)
+        for (s in pcm) {
+          val d = s.toDouble()
+          sumSq += d * d
+        }
+        count += pcm.size
+      }
+      return kotlin.math.sqrt(sumSq / count)
     }
     val breezeHfRms = measureWindHfRms(14.0, 18.0)
     val galeHfRms = measureWindHfRms(50.0, 68.0)

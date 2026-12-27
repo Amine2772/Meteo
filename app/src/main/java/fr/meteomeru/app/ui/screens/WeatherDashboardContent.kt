@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.ModelConsensusSummary
 import fr.meteomeru.app.data.model.WeatherSource
@@ -102,8 +103,11 @@ internal fun LazyListScope.weatherDashboardItems(
     isFrenchCityPrecomputed: Boolean? = null,
     isGpsPermissionGranted: Boolean = true,
     timeTravelHourIndex: Int? = null,
+    previewDailyLabel: String? = null,
     projectedHeroConditionsPrecomputed: fr.meteomeru.app.data.model.CurrentConditions? = null,
     onSelectTimeTravelIndex: (Int?) -> Unit = {},
+    onPreviewDayIn3D: ((DailyForecast, Int) -> Unit)? = null,
+    onExitTimeTravelPreview: (() -> Unit)? = null,
     isPageSettledProvider: () -> Boolean = { true },
     selectedSource: WeatherSource,
     effects3DEnabled: Boolean,
@@ -195,13 +199,16 @@ internal fun LazyListScope.weatherDashboardItems(
     } else {
         report.current
     }
-    val exitTimeTravel: (() -> Unit)? = if (previewSlot != null) {
-        { onSelectTimeTravelIndex(null) }
+    val hasActivePreview = previewSlot != null || previewDailyLabel != null
+    val exitTimeTravel: (() -> Unit)? = if (hasActivePreview) {
+        onExitTimeTravelPreview ?: { onSelectTimeTravelIndex(null) }
     } else {
         null
     }
 
-    val timeTravelLabel = previewSlot?.let {
+    val timeTravelLabel = previewDailyLabel?.takeIf { it.isNotBlank() }?.let {
+        fr.meteomeru.app.util.AppStrings.tr("Aperçu $it", "Preview $it")
+    } ?: previewSlot?.let {
         val localizedHour = fr.meteomeru.app.ui.util.WeatherFormatters.formatLocalizedHour(it.hourLabel)
         fr.meteomeru.app.util.AppStrings.tr("Prévision $localizedHour", "Preview $localizedHour")
     }
@@ -371,7 +378,10 @@ internal fun LazyListScope.weatherDashboardItems(
                 hourly = report.hourly,
                 activeSource = report.activeSource,
                 timeTravelHourIndex = timeTravelHourIndex,
-                onInteractionActiveChange = onNestedGestureActiveChange
+                onInteractionActiveChange = onNestedGestureActiveChange,
+                modelComparison = modelComparison,
+                isLoadingComparison = isLoadingComparison,
+                onRequestCompare = onRequestCompare
             )
         }
     }
@@ -395,7 +405,10 @@ internal fun LazyListScope.weatherDashboardItems(
         Box(modifier = Modifier.fillMaxWidth().weatherCardPhysicsOverlay(cornerRadius = 22.dp)) {
             DailyForecastSection(
                 daily = report.daily,
-                cityName = report.cityName
+                cityName = report.cityName,
+                city = city,
+                timezoneId = report.timezoneId,
+                onPreviewDayIn3D = onPreviewDayIn3D
             )
         }
     }

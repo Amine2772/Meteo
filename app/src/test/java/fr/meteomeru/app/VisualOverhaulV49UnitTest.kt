@@ -131,7 +131,7 @@ class VisualOverhaulV49UnitTest {
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("henyeyGreenstein"))
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("evaluateCloudDensity"))
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("sampleNoise3D"))
-        assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("int steps = (volCover < 0.45) ? 8 : 10;"))
+        assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("int steps = (volCover < 0.45) ? 7 : 8;"))
         assertTrue(WeatherGlShaders.SKY_CLOUD_FS.contains("uniform sampler2D uNoiseTex"))
 
         // Pass 2C 3D perspective rain, hail & hexagonal dendritic snow
@@ -294,8 +294,8 @@ class VisualOverhaulV49UnitTest {
     fun weatherGlShaders_skyCloudFsUsesFastShadowDensityAndAdaptiveSteps() {
         val fs = WeatherGlShaders.SKY_CLOUD_FS
         assertTrue(fs.contains("evaluateCloudDensityFast("))
-        assertTrue(fs.contains("int steps = (volCover < 0.45) ? 8 : 10;"))
-        assertTrue(fs.contains("for (int i = 0; i < 10; i++)"))
+        assertTrue(fs.contains("int steps = (volCover < 0.45) ? 7 : 8;"))
+        assertTrue(fs.contains("for (int i = 0; i < 8; i++)"))
         assertTrue("Expected contrasted Perlin remap", fs.contains("smoothstep(0.18, 0.82, baseTex.r)"))
         assertTrue("Expected post-threshold vertical profile", fs.contains("baseDensity *= verticalProfile;"))
         assertTrue("COMPOSITE_FS must declare native GPU blur uniform", WeatherGlShaders.COMPOSITE_FS.contains("uniform float uBlurAmount;"))
@@ -378,9 +378,9 @@ class VisualOverhaulV49UnitTest {
     }
 
     @Test
-    fun weatherScenePreviewPresets_resolveAll10ScenesCleanlyWithoutGoldenHourLeak() {
+    fun weatherScenePreviewPresets_resolveAll11ScenesCleanlyWithoutGoldenHourLeak() {
         val presets = WeatherScenePreviewPreset.entries
-        assertEquals("Expected 10 3D preview presets", 10, presets.size)
+        assertEquals("Expected 11 3D preview presets", 11, presets.size)
 
         // NIGHT preset must be 100% cloudless starry sky
         assertEquals(0, WeatherScenePreviewPreset.NIGHT.cloudCoverLow)
@@ -412,6 +412,8 @@ class VisualOverhaulV49UnitTest {
         assertEquals(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.MIST_FOG, resolvePreset(WeatherScenePreviewPreset.FOG))
         assertEquals(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.FREEZING_RAIN_HAIL, resolvePreset(WeatherScenePreviewPreset.HAIL))
         assertEquals(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.CLEAR_NIGHT, resolvePreset(WeatherScenePreviewPreset.NIGHT))
+        assertEquals(fr.meteomeru.app.ui.components.WeatherAtmosphereScene.CLEAR_NIGHT, resolvePreset(WeatherScenePreviewPreset.AURORA))
+        assertEquals(1.0f, WeatherScenePreviewPreset.AURORA.auroraIntensityOverride, 0.0001f)
     }
 
     @Test

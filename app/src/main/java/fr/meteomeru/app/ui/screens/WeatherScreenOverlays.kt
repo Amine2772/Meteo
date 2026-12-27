@@ -62,6 +62,7 @@ import fr.meteomeru.app.ui.components.CityFavoritesDialog
 import fr.meteomeru.app.ui.components.CityTabBar
 import fr.meteomeru.app.ui.components.SettingsDialog
 import fr.meteomeru.app.ui.components.WeatherScenePreviewPreset
+import fr.meteomeru.app.ui.components.WeatherShareStudioDialog
 import fr.meteomeru.app.ui.components.WelcomeOnboardingDialog
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.CardWeatherSurfaceMode
@@ -74,6 +75,7 @@ import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.util.AppLanguage
+import fr.meteomeru.app.util.ShareCardTemplate
 import fr.meteomeru.app.util.WeatherTerminologyMode
 import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.tr
@@ -227,7 +229,8 @@ internal fun TimeTravelResetPill(
     visible: Boolean,
     slot: HourlyForecast?,
     onReset: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    customLabel: String? = null
 ) {
     val ext = LocalExtendedColors.current
     val view = LocalView.current
@@ -242,7 +245,8 @@ internal fun TimeTravelResetPill(
         modifier = modifier
     ) {
         val isLargeFont = LocalDensity.current.fontScale >= 1.3f
-        val slotLabel = slot?.hourLabel?.let { WeatherFormatters.formatLocalizedHour(it) }.orEmpty()
+        val slotLabel = customLabel?.takeIf { it.isNotBlank() }
+            ?: slot?.hourLabel?.let { WeatherFormatters.formatLocalizedHour(it) }.orEmpty()
         val pillLabel = if (isLargeFont) {
             "⏱ $slotLabel  •  ↺ ${tr("Maintenant", "Now")}"
         } else {
@@ -372,6 +376,10 @@ internal fun WeatherScreenDialogs(
     activeCity: CityLocation,
     aqiMorphOrigin: TransformOrigin,
     onDismissAirQuality: () -> Unit,
+    showShareStudioDialog: Boolean = false,
+    shareStudioMorphOrigin: TransformOrigin = TransformOrigin.Center,
+    onDismissShareStudio: () -> Unit = {},
+    onShareWithTemplate: (ShareCardTemplate) -> Unit = {},
     showSettingsDialog: Boolean,
     settingsMorphOrigin: TransformOrigin,
     onDismissSettings: () -> Unit,
@@ -413,12 +421,30 @@ internal fun WeatherScreenDialogs(
         }
     }
 
+    LaunchedEffect(showShareStudioDialog, currentReport) {
+        if (showShareStudioDialog && currentReport == null) {
+            onDismissShareStudio()
+        }
+    }
+
     if (showAirQualityDetails && currentReport != null) {
         AirQualityDetailDialog(
             airQuality = currentReport.airQuality,
             cityName = activeCity.localizedDisplayName(),
             onDismiss = onDismissAirQuality,
             morphOrigin = aqiMorphOrigin
+        )
+    }
+
+    if (showShareStudioDialog && currentReport != null) {
+        WeatherShareStudioDialog(
+            city = activeCity,
+            report = currentReport,
+            units = units,
+            onDismiss = onDismissShareStudio,
+            onShare = onShareWithTemplate,
+            terminologyMode = terminologyMode,
+            morphOrigin = shareStudioMorphOrigin
         )
     }
 

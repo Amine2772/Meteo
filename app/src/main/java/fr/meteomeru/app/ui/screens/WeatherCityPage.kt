@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import fr.meteomeru.app.data.api.MeteoFranceVigilanceService
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.CurrentConditions
+import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.ModelConsensusSummary
 import fr.meteomeru.app.data.model.WeatherSource
@@ -70,6 +71,7 @@ internal fun WeatherCityPage(
     isAnyOverlayOpen: Boolean,
     isActivePage: Boolean,
     timeTravelHourIndex: Int?,
+    previewDailyLabel: String? = null,
     effectiveBackgroundCurrent: CurrentConditions?,
     pagerState: PagerState,
     pendingSectionJump: Pair<String, Int>? = null,
@@ -81,6 +83,8 @@ internal fun WeatherCityPage(
     onCityBarVisibilityChanged: (Boolean) -> Unit = {},
     onRequestLocationPermission: () -> Unit,
     onSelectTimeTravelIndex: (Int?) -> Unit,
+    onPreviewDayIn3D: ((DailyForecast, Int) -> Unit)? = null,
+    onExitTimeTravelPreview: (() -> Unit)? = null,
     onRequestCompare: () -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
@@ -331,8 +335,11 @@ internal fun WeatherCityPage(
                 isFrenchCityPrecomputed = pageIsFrenchCity,
                 isGpsPermissionGranted = isGpsPermissionGranted,
                 timeTravelHourIndex = if (isActivePage) timeTravelHourIndex else null,
-                projectedHeroConditionsPrecomputed = if (isActivePage && timeTravelHourIndex != null) effectiveBackgroundCurrent else null,
+                previewDailyLabel = if (isActivePage) previewDailyLabel else null,
+                projectedHeroConditionsPrecomputed = if (isActivePage && (timeTravelHourIndex != null || previewDailyLabel != null)) effectiveBackgroundCurrent else null,
                 onSelectTimeTravelIndex = onSelectTimeTravelIndex,
+                onPreviewDayIn3D = onPreviewDayIn3D,
+                onExitTimeTravelPreview = onExitTimeTravelPreview,
                 isPageSettledProvider = pageSettledProvider,
                 selectedSource = selectedSource,
                 effects3DEnabled = pageEffects3D,

@@ -85,6 +85,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -103,6 +105,9 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.CurrentConditions
+import fr.meteomeru.app.data.model.DailyForecast
+import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.WeatherSource
 import fr.meteomeru.app.ui.components.AirQualityDetailDialog
@@ -111,6 +116,8 @@ import fr.meteomeru.app.ui.components.CityTabBar
 import fr.meteomeru.app.ui.components.GpsPermissionCard
 import fr.meteomeru.app.ui.components.RainNextHourAnalyzer
 import fr.meteomeru.app.ui.components.SettingsDialog
+import fr.meteomeru.app.ui.components.WeatherAtmosphereScene
+import fr.meteomeru.app.ui.components.WeatherGlassWipeBus
 import fr.meteomeru.app.ui.components.WeatherScenePreviewController
 import fr.meteomeru.app.ui.components.WeatherScenePreviewPreset
 import fr.meteomeru.app.ui.components.WelcomeOnboardingDialog
@@ -183,6 +190,7 @@ fun WeatherScreen(
     val coroutineScope = rememberCoroutineScope()
 
     var showAirQualityDetails by rememberSaveable { mutableStateOf(false) }
+    var showShareStudioDialog by rememberSaveable { mutableStateOf(false) }
     var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
     var showCityFavoritesDialog by rememberSaveable { mutableStateOf(false) }
     var forceShowOnboarding by rememberSaveable { mutableStateOf(false) }
@@ -500,37 +508,73 @@ fun WeatherScreen(
     // never rebuild sky shaders/gradients mid-swipe.
     val settledBackgroundReport = settledReport?.also { lastValidReportRef[0] = it } ?: backgroundReport
 
-    // Live "Voyage dans le Temps" preview index (auto-resets to null/live on city change)
+    // Live "Voyage dans le Temps" preview index & J..J+6 daily 3D preview (auto-reset on city change)
     var timeTravelHourIndex by rememberSaveable(settledCity.id) { mutableStateOf<Int?>(null) }
+    var previewDailyIndex by rememberSaveable(settledCity.id) { mutableStateOf<Int?>(null) }
+
+    // Close Share Studio cleanly if active city switches
+    LaunchedEffect(activeCity.id) {
+        showShareStudioDialog = false
+    }
+
+    // Trigger lightweight background multi-model comparison once settled & online (debounced, rate-limited)
+    LaunchedEffect(isFirstFrameSettled, isOnline, settledCity.id, settledReport != null, isPagerScrolling) {
+        if (isFirstFrameSettled && isOnline && settledReport != null && !isPagerScrolling) {
+            viewModel.requestAutoModelComparisonIfNeeded(settledCity)
+        }
+    }
+
+    val activeTimeTravelSlot = remember(settledBackgroundReport, timeTravelHourIndex) {
+        val idx = timeTravelHourIndex ?: return@remember null
+        settledBackgroundReport?.hourly?.getOrNull(idx)
+    }
+    val activePreviewDaily = remember(settledBackgroundReport, previewDailyIndex) {
+        val idx = previewDailyIndex ?: return@remember null
+        settledBackgroundReport?.daily?.getOrNull(idx)
+    }
+    val activePreviewDailyLabel = remember(activePreviewDaily) {
+        activePreviewDaily?.let { day ->
+            listOf(day.dayOfWeek.trim(), day.dateLabel.trim())
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+        }
+    }
+    val isTimeTravelActive = activeTimeTravelSlot != null || activePreviewDaily != null
 
     // Predictive Back navigation (compatible enableOnBackInvokedCallback="true"):
     // (1) Close Time-Travel preview, (2) Return to Synthèse tab, (3) Let Android handle back.
     val hasActiveOverlay = showSettingsDialog ||
         showCityFavoritesDialog ||
         showAirQualityDetails ||
+        showShareStudioDialog ||
         showOnboarding
-    BackHandler(enabled = !hasActiveOverlay && (timeTravelHourIndex != null || activePageSectionIndex != 0)) {
-        if (timeTravelHourIndex != null) {
+    BackHandler(enabled = !hasActiveOverlay && (isTimeTravelActive || activePageSectionIndex != 0)) {
+        if (isTimeTravelActive) {
             timeTravelHourIndex = null
+            previewDailyIndex = null
         } else if (activePageSectionIndex != 0) {
             activePageSelectSectionRef[0](0)
         }
     }
-    val activeTimeTravelSlot = remember(settledBackgroundReport, timeTravelHourIndex) {
-        val idx = timeTravelHourIndex ?: return@remember null
-        settledBackgroundReport?.hourly?.getOrNull(idx)
+    val activePreviewDailyRepSlot = remember(activePreviewDaily) {
+        activePreviewDaily?.let { selectRepresentativeDailySlot(it) }
     }
-    val effectiveBackgroundReport = remember(settledBackgroundReport, activeTimeTravelSlot) {
+    val effectiveBackgroundReport = remember(settledBackgroundReport, activeTimeTravelSlot, activePreviewDaily, activePreviewDailyRepSlot) {
         val base = settledBackgroundReport ?: return@remember null
-        val slot = activeTimeTravelSlot ?: return@remember base
-        base.copy(
-            current = fr.meteomeru.app.ui.components.TimeTravelWeatherHelper.projectConditions(base.current, slot)
-        )
+        when {
+            activeTimeTravelSlot != null -> base.copy(
+                current = fr.meteomeru.app.ui.components.TimeTravelWeatherHelper.projectConditions(base.current, activeTimeTravelSlot)
+            )
+            activePreviewDaily != null -> base.copy(
+                current = projectDailyPreviewConditions(base.current, activePreviewDaily, activePreviewDailyRepSlot)
+            )
+            else -> base
+        }
     }
 
     // Sync weather soundscape strictly AFTER pager has settled (never mid-swipe, never on vertical scroll).
     // When Time-Travel preview is active and sound is enabled, gently preview the scrubbed hour's DSP ambiance.
-    val soundscapeSourceReport = if (isSoundEnabled && activeTimeTravelSlot != null) {
+    val soundscapeSourceReport = if (isSoundEnabled && isTimeTravelActive) {
         effectiveBackgroundReport ?: settledReport
     } else {
         settledReport
@@ -566,6 +610,7 @@ fun WeatherScreen(
             showSettingsDialog = false
             showCityFavoritesDialog = false
             showAirQualityDetails = false
+            showShareStudioDialog = false
         },
         onSelectCityAction = onSelectCityAction,
         onScheduleSectionJump = { cityId, sectionIdx ->
@@ -599,6 +644,83 @@ fun WeatherScreen(
             containerSizePx = rootContainerSizePx
         )
     }
+    val shareStudioMorphOrigin = remember(rootContainerSizePx) {
+        val w = rootContainerSizePx.width.toFloat()
+        val h = rootContainerSizePx.height.toFloat()
+        SpatialMorphMath.computeTransformOrigin(
+            sourceBoundsPx = if (w > 0f && h > 0f) Rect(w * 0.72f, h * 0.04f, w * 0.84f, h * 0.10f) else null,
+            containerSizePx = rootContainerSizePx
+        )
+    }
+
+    val activeCloudSlot = activeTimeTravelSlot
+        ?: activePreviewDailyRepSlot
+        ?: if (activePreviewDaily == null) settledBackgroundReport?.hourly?.firstOrNull() else null
+    val isAtmospherePaused = hasActiveOverlay || pagerState.isScrollInProgress
+    val cardAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
+    val effectiveWeatherCode = if (isScenePreviewActive) activePreviewPreset.weatherCode else effectiveBackgroundReport?.current?.weatherCode
+    val effectiveIsDay = if (isScenePreviewActive) activePreviewPreset.isDay else effectiveBackgroundReport?.current?.isDay
+    val effectiveWindSpeed = if (isScenePreviewActive) activePreviewPreset.windSpeedKmh else effectiveBackgroundReport?.current?.windSpeed
+    val effectiveWindDir = if (isScenePreviewActive) activePreviewPreset.windDirectionDegrees else effectiveBackgroundReport?.current?.windDirection
+    val effectivePrecipitation = if (isScenePreviewActive) {
+        activePreviewPreset.precipitationMm
+    } else if (activePreviewDaily != null) {
+        effectiveBackgroundReport?.current?.precipitation
+    } else {
+        effectiveBackgroundReport?.current?.let { cur ->
+            resolveSoundscapeWeatherInputs(
+                current = cur,
+                activeTimeTravelSlot = activeTimeTravelSlot,
+                firstHourlySlot = settledBackgroundReport?.hourly?.firstOrNull()
+            ).first
+        }
+    }
+    val effectiveSunrise = when {
+        isScenePreviewActive -> activePreviewPreset.previewSunrise
+        activePreviewDaily != null -> activePreviewDaily.sunrise
+        else -> effectiveBackgroundReport?.daily?.firstOrNull()?.sunrise
+    }
+    val effectiveSunset = when {
+        isScenePreviewActive -> activePreviewPreset.previewSunset
+        activePreviewDaily != null -> activePreviewDaily.sunset
+        else -> effectiveBackgroundReport?.daily?.firstOrNull()?.sunset
+    }
+    val effectiveTimeFormatted = if (isScenePreviewActive) activePreviewPreset.timeFormatted else effectiveBackgroundReport?.current?.timeFormatted
+    val effectiveVisibility = if (isScenePreviewActive) activePreviewPreset.visibilityMeters else effectiveBackgroundReport?.current?.visibilityMeters
+    val effectiveCloudLow = if (isScenePreviewActive) activePreviewPreset.cloudCoverLow else activeCloudSlot?.cloudCoverLowPercent
+    val effectiveCloudMid = if (isScenePreviewActive) activePreviewPreset.cloudCoverMid else activeCloudSlot?.cloudCoverMidPercent
+    val effectiveCloudHigh = if (isScenePreviewActive) activePreviewPreset.cloudCoverHigh else activeCloudSlot?.cloudCoverHighPercent
+    val effectiveKpIndex = if (isScenePreviewActive) 0.0 else (effectiveBackgroundReport?.spaceWeather?.kpIndex ?: 0.0)
+    val effectiveAuroraBortle4Alert = if (isScenePreviewActive) false else (effectiveBackgroundReport?.spaceWeather?.auroraBortle4Alert == true)
+    val effectiveSpaceWeatherLive = if (isScenePreviewActive) false else (effectiveBackgroundReport?.spaceWeather?.isLiveData == true)
+    val effectiveAuroraIntensityOverride = if (isScenePreviewActive) activePreviewPreset.auroraIntensityOverride else 0f
+
+    val activeResolvedScene = remember(
+        effectiveWeatherCode,
+        effectiveIsDay,
+        effectivePrecipitation,
+        effectiveTimeFormatted,
+        effectiveSunrise,
+        effectiveSunset,
+        effectiveVisibility
+    ) {
+        val code = effectiveWeatherCode ?: return@remember null
+        WeatherAtmosphereScene.resolve(
+            weatherCode = code,
+            isDay = effectiveIsDay ?: true,
+            precipitationMm = effectivePrecipitation ?: 0.0,
+            currentTimeFormatted = effectiveTimeFormatted,
+            sunrise = effectiveSunrise,
+            sunset = effectiveSunset,
+            visibilityMeters = effectiveVisibility ?: 10000.0
+        )
+    }
+    val isGlassWipeScene = activeResolvedScene == WeatherAtmosphereScene.RAIN_3D ||
+        activeResolvedScene == WeatherAtmosphereScene.FREEZING_RAIN_HAIL ||
+        activeResolvedScene == WeatherAtmosphereScene.THUNDERSTORM_3D
+    val isGlassWipeEnabledState by rememberUpdatedState(
+        isGlassWipeScene && effects3DEnabled && isFirstFrameSettled && !hasActiveOverlay
+    )
 
     Box(
         modifier = modifier
@@ -608,40 +730,30 @@ fun WeatherScreen(
                     rootContainerSizePx = coords.size
                 }
             }
-    ) {
-        val activeCloudSlot = activeTimeTravelSlot ?: settledBackgroundReport?.hourly?.firstOrNull()
-        val isAtmospherePaused = hasActiveOverlay || pagerState.isScrollInProgress
-        val cardAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
-        val effectiveWeatherCode = if (isScenePreviewActive) activePreviewPreset.weatherCode else effectiveBackgroundReport?.current?.weatherCode
-        val effectiveIsDay = if (isScenePreviewActive) activePreviewPreset.isDay else effectiveBackgroundReport?.current?.isDay
-        val effectiveWindSpeed = if (isScenePreviewActive) activePreviewPreset.windSpeedKmh else effectiveBackgroundReport?.current?.windSpeed
-        val effectiveWindDir = if (isScenePreviewActive) activePreviewPreset.windDirectionDegrees else effectiveBackgroundReport?.current?.windDirection
-        val effectivePrecipitation = if (isScenePreviewActive) {
-            activePreviewPreset.precipitationMm
-        } else {
-            effectiveBackgroundReport?.current?.let { cur ->
-                resolveSoundscapeWeatherInputs(
-                    current = cur,
-                    activeTimeTravelSlot = activeTimeTravelSlot,
-                    firstHourlySlot = settledBackgroundReport?.hourly?.firstOrNull()
-                ).first
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (isGlassWipeEnabledState) {
+                            val w = size.width.toFloat()
+                            val h = size.height.toFloat()
+                            if (w > 0f && h > 0f) {
+                                val changes = event.changes
+                                for (i in changes.indices) {
+                                    val c = changes[i]
+                                    if (c.pressed) {
+                                        WeatherGlassWipeBus.emitWipe(
+                                            normX = c.position.x / w,
+                                            normY = c.position.y / h
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
-        }
-        val effectiveSunrise = if (isScenePreviewActive) {
-            activePreviewPreset.previewSunrise
-        } else {
-            effectiveBackgroundReport?.daily?.firstOrNull()?.sunrise
-        }
-        val effectiveSunset = if (isScenePreviewActive) {
-            activePreviewPreset.previewSunset
-        } else {
-            effectiveBackgroundReport?.daily?.firstOrNull()?.sunset
-        }
-        val effectiveTimeFormatted = if (isScenePreviewActive) activePreviewPreset.timeFormatted else effectiveBackgroundReport?.current?.timeFormatted
-        val effectiveVisibility = if (isScenePreviewActive) activePreviewPreset.visibilityMeters else effectiveBackgroundReport?.current?.visibilityMeters
-        val effectiveCloudLow = if (isScenePreviewActive) activePreviewPreset.cloudCoverLow else activeCloudSlot?.cloudCoverLowPercent
-        val effectiveCloudMid = if (isScenePreviewActive) activePreviewPreset.cloudCoverMid else activeCloudSlot?.cloudCoverMidPercent
-        val effectiveCloudHigh = if (isScenePreviewActive) activePreviewPreset.cloudCoverHigh else activeCloudSlot?.cloudCoverHighPercent
+    ) {
         val isFrostOrFogScene = effectiveWeatherCode == 45 || effectiveWeatherCode == 48 ||
             effectiveWeatherCode == 71 || effectiveWeatherCode == 73 || effectiveWeatherCode == 75 ||
             effectiveWeatherCode == 77 || effectiveWeatherCode == 85 || effectiveWeatherCode == 86
@@ -698,7 +810,11 @@ fun WeatherScreen(
                 visibilityMeters = effectiveVisibility ?: effectiveBackgroundReport.current.visibilityMeters,
                 cloudCoverLow = effectiveCloudLow,
                 cloudCoverMid = effectiveCloudMid,
-                cloudCoverHigh = effectiveCloudHigh
+                cloudCoverHigh = effectiveCloudHigh,
+                kpIndex = effectiveKpIndex,
+                auroraBortle4Alert = effectiveAuroraBortle4Alert,
+                isSpaceWeatherLive = effectiveSpaceWeatherLive,
+                auroraIntensityOverride = effectiveAuroraIntensityOverride
             )
         } else {
             AtmosphereBackgroundLayer(
@@ -712,6 +828,7 @@ fun WeatherScreen(
             !showSettingsDialog &&
             !showCityFavoritesDialog &&
             !showAirQualityDetails &&
+            !showShareStudioDialog &&
             !showOnboarding
         ScenePreviewResetPill(
             visible = isScenePreviewActive && !hasActiveOverlay,
@@ -722,8 +839,8 @@ fun WeatherScreen(
                 .navigationBarsPadding()
                 .padding(
                     bottom = when {
-                        activeTimeTravelSlot != null && showBackToTop -> 128.dp
-                        activeTimeTravelSlot != null || showBackToTop -> 74.dp
+                        isTimeTravelActive && showBackToTop -> 128.dp
+                        isTimeTravelActive || showBackToTop -> 74.dp
                         else -> 18.dp
                     },
                     start = 16.dp,
@@ -733,9 +850,13 @@ fun WeatherScreen(
         )
 
         TimeTravelResetPill(
-            visible = activeTimeTravelSlot != null && !hasActiveOverlay,
+            visible = isTimeTravelActive && !hasActiveOverlay,
             slot = activeTimeTravelSlot,
-            onReset = { timeTravelHourIndex = null },
+            customLabel = activePreviewDailyLabel,
+            onReset = {
+                timeTravelHourIndex = null
+                previewDailyIndex = null
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -794,9 +915,24 @@ fun WeatherScreen(
             }
         }
         val terminologyMode = fr.meteomeru.app.ui.theme.LocalTerminologyMode.current
-        val onShareWeatherCallback: () -> Unit = remember(activeCity, currentReport, units, context, coroutineScope, isEnNow, terminologyMode) {
+        val onShareWeatherCallback: () -> Unit = remember(activeCity, currentReport, isEnNow) {
             {
+                if (currentReport != null) {
+                    showShareStudioDialog = true
+                } else {
+                    easterEggToast = AppStrings.tr(
+                        "Chargement de la météo de ${activeCity.localizedDisplayName()} en cours…",
+                        "Loading weather for ${activeCity.localizedDisplayName()}…"
+                    )
+                }
+            }
+        }
+        val onShareWithTemplateCallback: (fr.meteomeru.app.util.ShareCardTemplate) -> Unit = remember(
+            activeCity, currentReport, units, context, coroutineScope, isEnNow, terminologyMode
+        ) {
+            { template ->
                 val reportToShare = currentReport
+                showShareStudioDialog = false
                 if (reportToShare != null) {
                     coroutineScope.launch {
                         val ok = WeatherShareHelper.shareWeatherCard(
@@ -804,7 +940,8 @@ fun WeatherScreen(
                             city = activeCity,
                             report = reportToShare,
                             units = units,
-                            terminologyMode = terminologyMode
+                            terminologyMode = terminologyMode,
+                            template = template
                         )
                         if (!ok) {
                             easterEggToast = AppStrings.tr(
@@ -813,11 +950,6 @@ fun WeatherScreen(
                             )
                         }
                     }
-                } else {
-                    easterEggToast = AppStrings.tr(
-                        "Chargement de la météo de ${activeCity.localizedDisplayName()} en cours…",
-                        "Loading weather for ${activeCity.localizedDisplayName()}…"
-                    )
                 }
             }
         }
@@ -937,6 +1069,7 @@ fun WeatherScreen(
                             val isAnyOverlayOpen = showSettingsDialog ||
                                 showCityFavoritesDialog ||
                                 showAirQualityDetails ||
+                                showShareStudioDialog ||
                                 showOnboarding
                             val onPageRequestCompare = remember(viewModel, pageCity) {
                                 { viewModel.loadModelComparison(pageCity) }
@@ -950,7 +1083,36 @@ fun WeatherScreen(
                             val onSelectTimeTravelCallback = remember(pageCity.id, isActivePage) {
                                 { idx: Int? ->
                                     if (isActivePage) {
+                                        previewDailyIndex = null
                                         timeTravelHourIndex = idx
+                                    }
+                                }
+                            }
+                            val onPreviewDayIn3DCallback = remember(pageCity.id, isActivePage, pageReport) {
+                                { day: DailyForecast, dayIdx: Int ->
+                                    if (isActivePage) {
+                                        val repSlot = selectRepresentativeDailySlot(day)
+                                        val matchedHourIdx = if (repSlot != null && pageReport != null) {
+                                            pageReport.hourly.indexOfFirst { it.timeFormatted == repSlot.timeFormatted }
+                                                .takeIf { it in 1 until pageReport.hourly.size }
+                                        } else {
+                                            null
+                                        }
+                                        if (matchedHourIdx != null) {
+                                            previewDailyIndex = null
+                                            timeTravelHourIndex = matchedHourIdx
+                                        } else {
+                                            timeTravelHourIndex = null
+                                            previewDailyIndex = dayIdx
+                                        }
+                                    }
+                                }
+                            }
+                            val onExitTimeTravelPreviewCallback = remember(isActivePage) {
+                                {
+                                    if (isActivePage) {
+                                        timeTravelHourIndex = null
+                                        previewDailyIndex = null
                                     }
                                 }
                             }
@@ -1002,7 +1164,8 @@ fun WeatherScreen(
                                 isAnyOverlayOpen = isAnyOverlayOpen,
                                 isActivePage = isActivePage,
                                 timeTravelHourIndex = timeTravelHourIndex,
-                                effectiveBackgroundCurrent = if (isActivePage && timeTravelHourIndex != null) effectiveBackgroundReport?.current else null,
+                                previewDailyLabel = activePreviewDailyLabel,
+                                effectiveBackgroundCurrent = if (isActivePage && isTimeTravelActive) effectiveBackgroundReport?.current else null,
                                 pagerState = pagerState,
                                 pendingSectionJump = pendingSectionJump,
                                 onConsumePendingSectionJump = { pendingSectionJump = null },
@@ -1013,6 +1176,8 @@ fun WeatherScreen(
                                 onCityBarVisibilityChanged = onCityBarVisibilityChangedCallback,
                                 onRequestLocationPermission = onRequestLocationPermissionCallback,
                                 onSelectTimeTravelIndex = onSelectTimeTravelCallback,
+                                onPreviewDayIn3D = onPreviewDayIn3DCallback,
+                                onExitTimeTravelPreview = onExitTimeTravelPreviewCallback,
                                 onRequestCompare = onPageRequestCompare,
                                 onRefresh = onPageRefresh,
                                 onRetry = onPageRetry,
@@ -1047,6 +1212,7 @@ fun WeatherScreen(
                             !showSettingsDialog &&
                             !showCityFavoritesDialog &&
                             !showAirQualityDetails &&
+                            !showShareStudioDialog &&
                             !showOnboarding
                     },
                     onClick = onScrollToTopCallback,
@@ -1068,6 +1234,10 @@ fun WeatherScreen(
                 activeCity = activeCity,
                 aqiMorphOrigin = aqiMorphOrigin,
                 onDismissAirQuality = { showAirQualityDetails = false },
+                showShareStudioDialog = showShareStudioDialog,
+                shareStudioMorphOrigin = shareStudioMorphOrigin,
+                onDismissShareStudio = { showShareStudioDialog = false },
+                onShareWithTemplate = onShareWithTemplateCallback,
                 showSettingsDialog = showSettingsDialog,
                 settingsMorphOrigin = settingsMorphOrigin,
                 onDismissSettings = { showSettingsDialog = false },
@@ -1148,7 +1318,11 @@ private fun WeatherAtmosphereBackdropLayer(
     visibilityMeters: Double,
     cloudCoverLow: Int?,
     cloudCoverMid: Int?,
-    cloudCoverHigh: Int?
+    cloudCoverHigh: Int?,
+    kpIndex: Double = 0.0,
+    auroraBortle4Alert: Boolean = false,
+    isSpaceWeatherLive: Boolean = false,
+    auroraIntensityOverride: Float = 0f
 ) {
     val backdropBlurDpState = animateDpAsState(
         targetValue = if (backdropAnimationsAllowed) targetBackdropBlurDp else 0.dp,
@@ -1174,6 +1348,48 @@ private fun WeatherAtmosphereBackdropLayer(
         visibilityMeters = visibilityMeters,
         cloudCoverLow = cloudCoverLow,
         cloudCoverMid = cloudCoverMid,
-        cloudCoverHigh = cloudCoverHigh
+        cloudCoverHigh = cloudCoverHigh,
+        kpIndex = kpIndex,
+        auroraBortle4Alert = auroraBortle4Alert,
+        isSpaceWeatherLive = isSpaceWeatherLive,
+        auroraIntensityOverride = auroraIntensityOverride
+    )
+}
+
+private fun selectRepresentativeDailySlot(day: DailyForecast): HourlyForecast? {
+    val slots = day.hourlyBreakdown
+    if (slots.isEmpty()) return null
+    val preferredHours = listOf("14h", "15h", "13h", "12h", "14:00", "15:00", "13:00", "12:00")
+    for (label in preferredHours) {
+        slots.firstOrNull { it.hourLabel.equals(label, ignoreCase = true) }?.let { return it }
+    }
+    return slots.firstOrNull { it.isDay } ?: slots[slots.size / 2]
+}
+
+private fun projectDailyPreviewConditions(
+    base: CurrentConditions,
+    day: DailyForecast,
+    repSlot: HourlyForecast?
+): CurrentConditions {
+    if (repSlot != null) {
+        return fr.meteomeru.app.ui.components.TimeTravelWeatherHelper.projectConditions(base, repSlot)
+    }
+    val syntheticPrecip = if (day.precipitationSum > 0.0) {
+        (day.precipitationSum / 6.0).coerceAtLeast(0.4)
+    } else {
+        0.0
+    }
+    return base.copy(
+        temperature = day.afternoonTemp,
+        apparentTemperature = day.afternoonTemp,
+        plateauTemperature = day.afternoonTemp,
+        hasLivePlateauProbe = false,
+        windSpeed = day.windSpeedMax * 0.7,
+        windGusts = maxOf(day.windSpeedMax, day.windGustsMax),
+        precipitation = syntheticPrecip,
+        weatherCode = day.afternoonCode,
+        isDay = true,
+        timeFormatted = "2026-06-21T14:00",
+        dewPoint = minOf(base.dewPoint, day.afternoonTemp)
     )
 }
