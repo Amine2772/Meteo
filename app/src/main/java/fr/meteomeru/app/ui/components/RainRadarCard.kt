@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -405,16 +406,8 @@ fun RainRadarCard(
                 val isNowcast = activeFrame?.isNowcast == true
                 Box(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (isNowcast) accentAmber.copy(alpha = 0.20f)
-                            else accentCyan.copy(alpha = 0.18f)
-                        )
-                        .border(
-                            1.dp,
-                            if (isNowcast) accentAmber.copy(alpha = 0.55f) else accentCyan.copy(alpha = 0.45f),
-                            RoundedCornerShape(10.dp)
-                        )
                         .bounceClick(pressedScale = 0.95f) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
@@ -425,19 +418,34 @@ fun RainRadarCard(
                                 }
                             }
                         }
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                        .testTag("radar_live_badge")
+                        .testTag("radar_live_badge"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = frameTimeLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.5.sp
-                        ),
-                        color = if (isNowcast) accentAmber else accentCyan,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isNowcast) accentAmber.copy(alpha = 0.20f)
+                                else accentCyan.copy(alpha = 0.18f)
+                            )
+                            .border(
+                                1.dp,
+                                if (isNowcast) accentAmber.copy(alpha = 0.55f) else accentCyan.copy(alpha = 0.45f),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = frameTimeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp
+                            ),
+                            color = if (isNowcast) accentAmber else accentCyan,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
 
@@ -677,31 +685,38 @@ fun RainRadarCard(
                 ) {
                     Box(
                         modifier = Modifier
+                            .then(if (isPanned) Modifier.heightIn(min = 44.dp) else Modifier)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xB8091426))
-                            .border(
-                                0.8.dp,
-                                if (isPanned) accentAmber.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
-                                RoundedCornerShape(8.dp)
-                            )
                             .clickable(enabled = isPanned) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 panOffsetX = 0f
                                 panOffsetY = 0f
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (isPanned) {
-                                tr("${city.localizedDisplayName()} • Zoom $zoom • Recentrer", "${city.localizedDisplayName()} • Zoom $zoom • Recenter")
-                            } else {
-                                "${city.localizedDisplayName()} • Zoom $zoom"
                             },
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (isPanned) Color(0xFFFDE68A) else Color.White
-                        )
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xB8091426))
+                                .border(
+                                    0.8.dp,
+                                    if (isPanned) accentAmber.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (isPanned) {
+                                    tr("${city.localizedDisplayName()} • Zoom $zoom • Recentrer", "${city.localizedDisplayName()} • Zoom $zoom • Recenter")
+                                } else {
+                                    "${city.localizedDisplayName()} • Zoom $zoom"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (isPanned) Color(0xFFFDE68A) else Color.White
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier

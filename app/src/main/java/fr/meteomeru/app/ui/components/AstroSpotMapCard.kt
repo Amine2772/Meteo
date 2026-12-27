@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.api.LightPollutionAtlasService
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.tr
@@ -111,6 +113,7 @@ internal fun AstroSpotMapCard(
     val appContext = context.applicationContext
     val ext = LocalExtendedColors.current
     val haptic = LocalHapticFeedback.current
+    val isExpert = isExpertTerminology()
 
     var radiusKm by rememberSaveable(city.id) { mutableIntStateOf(30) }
     var retryCounter by remember(city.id) { mutableIntStateOf(0) }
@@ -178,7 +181,11 @@ internal fun AstroSpotMapCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     AutoResizedText(
-                        text = tr("Carte « Spot Astro » (VIIRS)", "Astro Spot Map (VIIRS)"),
+                        text = if (isExpert) {
+                            tr("Carte « Spot Astro » (VIIRS)", "Astro Spot Map (VIIRS)")
+                        } else {
+                            tr("Carte « Spot Astro » • Pollution lumineuse", "Astro Spot Map • Light pollution")
+                        },
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.5.sp
@@ -207,16 +214,8 @@ internal fun AstroSpotMapCard(
                     val isSelectedRadius = radiusKm == optionKm
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isSelectedRadius) ext.accentCyan.copy(alpha = 0.22f)
-                                else ext.pillBackground
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (isSelectedRadius) ext.accentCyan.copy(alpha = 0.55f) else ext.cardBorder,
-                                shape = RoundedCornerShape(8.dp)
-                            )
                             .semantics {
                                 role = Role.Tab
                                 selected = isSelectedRadius
@@ -228,20 +227,35 @@ internal fun AstroSpotMapCard(
                                     tappedSpot = null
                                 }
                             }
-                            .padding(horizontal = 9.dp, vertical = 7.dp)
                             .testTag("astro_map_radius_$optionKm"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "${optionKm}km",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (isSelectedRadius) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 10.sp
-                            ),
-                            color = if (isSelectedRadius) ext.accentCyan else ext.textSecondary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isSelectedRadius) ext.accentCyan.copy(alpha = 0.22f)
+                                    else ext.pillBackground
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isSelectedRadius) ext.accentCyan.copy(alpha = 0.55f) else ext.cardBorder,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 9.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${optionKm}km",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isSelectedRadius) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 10.sp
+                                ),
+                                color = if (isSelectedRadius) ext.accentCyan else ext.textSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -250,10 +264,17 @@ internal fun AstroSpotMapCard(
         when {
             !isWithinCoverage -> {
                 Text(
-                    text = tr(
-                        "L'atlas satellite VIIRS couvre les latitudes 65°S à 75°N (zone polaire hors grille pour ${city.localizedDisplayName()}).",
-                        "The VIIRS satellite atlas covers latitudes 65°S to 75°N (polar zone out of grid for ${city.localizedDisplayName()})."
-                    ),
+                    text = if (isExpert) {
+                        tr(
+                            "L'atlas satellite VIIRS couvre les latitudes 65°S à 75°N (zone polaire hors grille pour ${city.localizedDisplayName()}).",
+                            "The VIIRS satellite atlas covers latitudes 65°S to 75°N (polar zone out of grid for ${city.localizedDisplayName()})."
+                        )
+                    } else {
+                        tr(
+                            "La carte de pollution lumineuse couvre les latitudes 65°S à 75°N (zone polaire hors grille pour ${city.localizedDisplayName()}).",
+                            "The light pollution map covers latitudes 65°S to 75°N (polar zone out of grid for ${city.localizedDisplayName()})."
+                        )
+                    },
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
                     color = ext.textSecondary
                 )
@@ -279,7 +300,11 @@ internal fun AstroSpotMapCard(
                             color = ext.accentCyan
                         )
                         Text(
-                            text = tr("Chargement de la carte VIIRS ($radiusKm km)…", "Loading VIIRS map ($radiusKm km)…"),
+                            text = if (isExpert) {
+                                tr("Chargement de la carte VIIRS ($radiusKm km)…", "Loading VIIRS map ($radiusKm km)…")
+                            } else {
+                                tr("Chargement de la pollution lumineuse ($radiusKm km)…", "Loading light pollution map ($radiusKm km)…")
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = Color(0xFFCBD5E1)
                         )
@@ -309,7 +334,11 @@ internal fun AstroSpotMapCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = tr("Réessayer le chargement VIIRS", "Retry loading VIIRS"),
+                            contentDescription = if (isExpert) {
+                                tr("Réessayer le chargement VIIRS", "Retry loading VIIRS")
+                            } else {
+                                tr("Réessayer le chargement de la carte", "Retry loading map")
+                            },
                             tint = ext.accentCyan,
                             modifier = Modifier.size(16.dp)
                         )
@@ -349,34 +378,69 @@ internal fun AstroSpotMapCard(
                             .border(1.dp, ext.cardBorder, RoundedCornerShape(12.dp))
                             .testTag("astro_spot_map_canvas")
                     ) {
-                        val mapSemanticsDesc = tr(
-                            "Carte de pollution lumineuse VIIRS autour de ${city.localizedDisplayName()}, rayon $radiusKm km",
-                            "VIIRS light pollution map around ${city.localizedDisplayName()}, radius $radiusKm km"
-                        )
+                        val mapSemanticsDesc = if (isExpert) {
+                            tr(
+                                "Carte de pollution lumineuse VIIRS autour de ${city.localizedDisplayName()}, rayon $radiusKm km",
+                                "VIIRS light pollution map around ${city.localizedDisplayName()}, radius $radiusKm km"
+                            )
+                        } else {
+                            tr(
+                                "Carte de pollution lumineuse autour de ${city.localizedDisplayName()}, rayon $radiusKm km",
+                                "Light pollution map around ${city.localizedDisplayName()}, radius $radiusKm km"
+                            )
+                        }
                         val mapSemanticsState = activeSpot?.let { spot ->
                             val dir = spot.localizedCompassDirection()
                             val distKm = String.format(AppStrings.locale, "%.1f km", spot.distanceKm)
                             val sqm = String.format(AppStrings.locale, "%.2f", spot.sqm)
                             if (tappedSpot != null) {
-                                tr(
-                                    "Point sondé $dir à $distKm, Bortle ${spot.bortleClass}, SQM $sqm",
-                                    "Sampled point $dir at $distKm, Bortle ${spot.bortleClass}, SQM $sqm"
-                                )
+                                if (isExpert) {
+                                    tr(
+                                        "Point sondé $dir à $distKm, Bortle ${spot.bortleClass}, SQM $sqm",
+                                        "Sampled point $dir at $distKm, Bortle ${spot.bortleClass}, SQM $sqm"
+                                    )
+                                } else {
+                                    tr(
+                                        "Point sondé $dir à $distKm, qualité du ciel ${spot.bortleClass}/9, noirceur du ciel $sqm",
+                                        "Sampled point $dir at $distKm, sky quality ${spot.bortleClass}/9, sky darkness $sqm"
+                                    )
+                                }
                             } else {
-                                tr(
-                                    "Meilleur spot $dir à $distKm, Bortle ${spot.bortleClass}, SQM $sqm",
-                                    "Best spot $dir at $distKm, Bortle ${spot.bortleClass}, SQM $sqm"
-                                )
+                                if (isExpert) {
+                                    tr(
+                                        "Meilleur spot $dir à $distKm, Bortle ${spot.bortleClass}, SQM $sqm",
+                                        "Best spot $dir at $distKm, Bortle ${spot.bortleClass}, SQM $sqm"
+                                    )
+                                } else {
+                                    tr(
+                                        "Meilleur spot $dir à $distKm, qualité du ciel ${spot.bortleClass}/9, noirceur du ciel $sqm",
+                                        "Best spot $dir at $distKm, sky quality ${spot.bortleClass}/9, sky darkness $sqm"
+                                    )
+                                }
                             }
-                        } ?: tr("Bortle ${map.centerSample.bortleClass} au centre", "Bortle ${map.centerSample.bortleClass} at center")
+                        } ?: if (isExpert) {
+                            tr("Bortle ${map.centerSample.bortleClass} au centre", "Bortle ${map.centerSample.bortleClass} at center")
+                        } else {
+                            tr(
+                                "Qualité du ciel ${map.centerSample.bortleClass}/9 au centre",
+                                "Sky quality ${map.centerSample.bortleClass}/9 at center"
+                            )
+                        }
                         val mapActions = buildList {
                             candidateSpots.forEachIndexed { idx, spot ->
                                 val dir = spot.localizedCompassDirection()
                                 val distStr = String.format(AppStrings.locale, "%.1f km", spot.distanceKm)
-                                val label = tr(
-                                    "Sélectionner le spot ${idx + 1} ($dir, $distStr, Bortle ${spot.bortleClass})",
-                                    "Select spot ${idx + 1} ($dir, $distStr, Bortle ${spot.bortleClass})"
-                                )
+                                val label = if (isExpert) {
+                                    tr(
+                                        "Sélectionner le spot ${idx + 1} ($dir, $distStr, Bortle ${spot.bortleClass})",
+                                        "Select spot ${idx + 1} ($dir, $distStr, Bortle ${spot.bortleClass})"
+                                    )
+                                } else {
+                                    tr(
+                                        "Sélectionner le spot ${idx + 1} ($dir, $distStr, qualité du ciel ${spot.bortleClass}/9)",
+                                        "Select spot ${idx + 1} ($dir, $distStr, sky quality ${spot.bortleClass}/9)"
+                                    )
+                                }
                                 add(
                                     CustomAccessibilityAction(label) {
                                         tappedSpot = spot
@@ -709,7 +773,13 @@ internal fun AstroSpotMapCard(
                                     "~${activeSpot.estimatedDriveMin} min • "
                                 } else ""
                                 Text(
-                                    text = "${drivePart}Bortle $centerBortle → Bortle ${activeSpot.bortleClass} (SQM $sqmStr, $deltaStr)$cautionNote",
+                                    text = if (isExpert) {
+                                        "${drivePart}Bortle $centerBortle → Bortle ${activeSpot.bortleClass} (SQM $sqmStr, $deltaStr)$cautionNote"
+                                    } else {
+                                        val skyQualityLabel = tr("Qualité du ciel", "Sky quality")
+                                        val skyDarknessLabel = tr("Noirceur du ciel", "Sky darkness")
+                                        "${drivePart}$skyQualityLabel $centerBortle/9 → ${activeSpot.bortleClass}/9 ($skyDarknessLabel $sqmStr, $deltaStr)$cautionNote"
+                                    },
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 10.5.sp,
                                         lineHeight = 14.sp
@@ -791,11 +861,19 @@ internal fun AstroSpotMapCard(
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        val centerSqmStr = String.format(AppStrings.locale, "%.2f", map.centerSample.sqm)
                         Text(
-                            text = tr(
-                                "Ciel déjà très sombre sur place à ${city.localizedDisplayName()} (Bortle $centerBortle • SQM ${String.format(AppStrings.locale, "%.2f", map.centerSample.sqm)}) — inutile de vous déplacer !",
-                                "Already very dark on site in ${city.localizedDisplayName()} (Bortle $centerBortle • SQM ${String.format(AppStrings.locale, "%.2f", map.centerSample.sqm)}) — no need to travel!"
-                            ),
+                            text = if (isExpert) {
+                                tr(
+                                    "Ciel déjà très sombre sur place à ${city.localizedDisplayName()} (Bortle $centerBortle • SQM $centerSqmStr) — inutile de vous déplacer !",
+                                    "Already very dark on site in ${city.localizedDisplayName()} (Bortle $centerBortle • SQM $centerSqmStr) — no need to travel!"
+                                )
+                            } else {
+                                tr(
+                                    "Ciel déjà très sombre sur place à ${city.localizedDisplayName()} (Qualité du ciel $centerBortle/9 • Noirceur du ciel $centerSqmStr) — inutile de vous déplacer !",
+                                    "Already very dark on site in ${city.localizedDisplayName()} (Sky quality $centerBortle/9 • Sky darkness $centerSqmStr) — no need to travel!"
+                                )
+                            },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontSize = 10.5.sp,
                                 lineHeight = 14.sp
@@ -812,11 +890,11 @@ internal fun AstroSpotMapCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    SpotLegendChip(color = Color(0xFF1D4ED8), label = tr("B1–3 Noir", "B1–3 Dark"))
-                    SpotLegendChip(color = Color(0xFF10B981), label = tr("B4 Rural", "B4 Rural"))
-                    SpotLegendChip(color = Color(0xFFEAB308), label = tr("B5 Périurb.", "B5 Suburb"))
-                    SpotLegendChip(color = Color(0xFFEA580C), label = tr("B6 Banl.", "B6 Bright"))
-                    SpotLegendChip(color = Color(0xFFEF4444), label = tr("B7–9 Urbain", "B7–9 Urban"))
+                    SpotLegendChip(color = Color(0xFF1D4ED8), label = if (isExpert) tr("B1–3 Noir", "B1–3 Dark") else tr("1–3 Noir", "1–3 Dark"))
+                    SpotLegendChip(color = Color(0xFF10B981), label = if (isExpert) tr("B4 Rural", "B4 Rural") else tr("4 Rural", "4 Rural"))
+                    SpotLegendChip(color = Color(0xFFEAB308), label = if (isExpert) tr("B5 Périurb.", "B5 Suburb") else tr("5 Périurb.", "5 Suburb"))
+                    SpotLegendChip(color = Color(0xFFEA580C), label = if (isExpert) tr("B6 Banl.", "B6 Bright") else tr("6 Banl.", "6 Bright"))
+                    SpotLegendChip(color = Color(0xFFEF4444), label = if (isExpert) tr("B7–9 Urbain", "B7–9 Urban") else tr("7–9 Urbain", "7–9 Urban"))
                 }
             }
         }

@@ -817,7 +817,10 @@ fun OutdoorActivityPlannerCard(
                         val hs = sw / 2f
                         val stroke = Stroke(width = sw)
                         val bTopLeft = Offset(hs, hs)
-                        val bSize = Size(size.width - sw, size.height - sw)
+                        val bSize = Size(
+                            (size.width - sw).coerceAtLeast(0f),
+                            (size.height - sw).coerceAtLeast(0f)
+                        )
                         onDrawBehind {
                             drawRoundRect(color = subtleBg, cornerRadius = cr)
                             drawRoundRect(
@@ -1057,7 +1060,10 @@ private fun ActivityScoreRing(
                     val sw = 5.5.dp.toPx()
                     val inset = sw / 2f
                     val topLeft = Offset(inset, inset)
-                    val arcSize = Size(size.width - sw, size.height - sw)
+                    val arcSize = Size(
+                        (size.width - sw).coerceAtLeast(0f),
+                        (size.height - sw).coerceAtLeast(0f)
+                    )
                     val ringStroke = Stroke(width = sw, cap = StrokeCap.Round)
                     onDrawBehind {
                         drawArc(

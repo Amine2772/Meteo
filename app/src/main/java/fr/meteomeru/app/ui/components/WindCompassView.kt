@@ -461,7 +461,10 @@ fun WindCompassView(
                     val hs = sw / 2f
                     val stroke = Stroke(width = sw)
                     val tl = Offset(hs, hs)
-                    val sz = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                    val sz = androidx.compose.ui.geometry.Size(
+                        (size.width - sw).coerceAtLeast(0f),
+                        (size.height - sw).coerceAtLeast(0f)
+                    )
                     onDrawBehind {
                         drawRoundRect(color = mobilityBgColorState.value, cornerRadius = cr)
                         drawRoundRect(

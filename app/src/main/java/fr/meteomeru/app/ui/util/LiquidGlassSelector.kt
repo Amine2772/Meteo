@@ -232,6 +232,18 @@ fun <T> LiquidGlassSegmentedBar(
     val padPx = with(density) { trackPadding.toPx() }
     val gapPx = with(density) { itemSpacing.toPx() }
 
+    val liftProvider: () -> Float = remember(lensLift) {
+        { lensLift.value }
+    }
+    val velocityProvider: () -> Float = remember(lensPos) {
+        {
+            val pos = if (isScrubbing) liveDragFrac else lensPos.value
+            val target = if (isScrubbing) hoveredIndex.toFloat() else latestSelectedIndex.toFloat()
+            val slideSpeed = abs(pos - target) * 6f
+            maxOf(abs(dragVelocity), slideSpeed)
+        }
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -259,13 +271,8 @@ fun <T> LiquidGlassSegmentedBar(
                     )
                 },
                 cornerRadius = innerCornerRadius,
-                lift = { lensLift.value },
-                velocitySlotsPerSec = {
-                    val pos = if (isScrubbing) liveDragFrac else lensPos.value
-                    val target = if (isScrubbing) hoveredIndex.toFloat() else safeSelectedIndex.toFloat()
-                    val slideSpeed = abs(pos - target) * 6f
-                    maxOf(abs(dragVelocity), slideSpeed)
-                },
+                lift = liftProvider,
+                velocitySlotsPerSec = velocityProvider,
                 isDark = isDark,
                 animationsAllowed = animationsAllowed
             )

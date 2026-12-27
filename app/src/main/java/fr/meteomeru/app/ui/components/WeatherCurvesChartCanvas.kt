@@ -98,6 +98,7 @@ internal fun WeatherCurvesChartCanvas(
     val tickLineColor = ext.textTertiary.copy(alpha = 0.45f)
     val cursorLineColor = ext.textPrimary.copy(alpha = 0.55f)
     val dotHaloBg = if (ext.isDark) Color.White else Color(0xFF0F172A)
+    val sidePadDp = if (isLargeFont) 52.dp else 44.dp
 
     val minTempFmt = WeatherFormatters.formatTemperature(minTemp, units.temperature)
     val maxTempFmt = WeatherFormatters.formatTemperature(maxTemp, units.temperature)
@@ -114,15 +115,16 @@ internal fun WeatherCurvesChartCanvas(
                 contentDescription = chartSummaryDesc
             }
             .onSizeChanged { chartSize = it }
-            .pointerInput(Unit) {
+            .pointerInput(sidePadDp) {
                 detectTapGestures { offset ->
                     val points = latestData24h
                     if (points.isNotEmpty()) {
+                        val sidePadPx = sidePadDp.toPx()
                         val idx = WeatherCurvesMath.resolveIndexFromX(
                             x = offset.x,
                             canvasWidth = size.width.toFloat(),
-                            padLeft = 44.dp.toPx(),
-                            padRight = 44.dp.toPx(),
+                            padLeft = sidePadPx,
+                            padRight = sidePadPx,
                             pointCount = points.size
                         )
                         onSelectedIndexChange(if (latestSelectedIndex == idx) null else idx)
@@ -130,18 +132,19 @@ internal fun WeatherCurvesChartCanvas(
                     }
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(sidePadDp) {
                 try {
                     detectHorizontalDragGestures(
                         onDragStart = { startOffset ->
                             val points = latestData24h
                             if (points.isNotEmpty()) {
                                 latestOnInteractionChange(true)
+                                val sidePadPx = sidePadDp.toPx()
                                 val idx = WeatherCurvesMath.resolveIndexFromX(
                                     x = startOffset.x,
                                     canvasWidth = size.width.toFloat(),
-                                    padLeft = 44.dp.toPx(),
-                                    padRight = 44.dp.toPx(),
+                                    padLeft = sidePadPx,
+                                    padRight = sidePadPx,
                                     pointCount = points.size
                                 )
                                 if (latestSelectedIndex != idx) {
@@ -156,11 +159,12 @@ internal fun WeatherCurvesChartCanvas(
                             val points = latestData24h
                             if (points.isNotEmpty()) {
                                 change.consume()
+                                val sidePadPx = sidePadDp.toPx()
                                 val idx = WeatherCurvesMath.resolveIndexFromX(
                                     x = change.position.x,
                                     canvasWidth = size.width.toFloat(),
-                                    padLeft = 44.dp.toPx(),
-                                    padRight = 44.dp.toPx(),
+                                    padLeft = sidePadPx,
+                                    padRight = sidePadPx,
                                     pointCount = points.size
                                 )
                                 if (latestSelectedIndex != idx) {
@@ -187,8 +191,8 @@ internal fun WeatherCurvesChartCanvas(
                     val h = size.height - 24.dp.toPx()
                     val count = data24h.size
 
-                    val padLeft = 44.dp.toPx()
-                    val padRight = 44.dp.toPx()
+                    val padLeft = sidePadDp.toPx()
+                    val padRight = sidePadDp.toPx()
                     val padTop = 20.dp.toPx()
                     val padBottom = 20.dp.toPx()
 
@@ -373,8 +377,8 @@ internal fun WeatherCurvesChartCanvas(
                     val w = size.width
                     val h = size.height - 24.dp.toPx()
                     val count = data24h.size
-                    val padLeft = 44.dp.toPx()
-                    val padRight = 44.dp.toPx()
+                    val padLeft = sidePadDp.toPx()
+                    val padRight = sidePadDp.toPx()
                     val padTop = 20.dp.toPx()
                     val padBottom = 20.dp.toPx()
                     val innerW = (w - padLeft - padRight).coerceAtLeast(1f)
@@ -433,8 +437,8 @@ internal fun WeatherCurvesChartCanvas(
         val magnetItem = if (magnetIdx != null) data24h.getOrNull(magnetIdx) else null
         if (magnetItem != null && magnetIdx != null) {
             val tempMagnetStr = WeatherFormatters.formatTemperature(magnetItem.temperature, units.temperature)
-            val padLeftPx = with(density) { 44.dp.toPx() }
-            val padRightPx = with(density) { 44.dp.toPx() }
+            val padLeftPx = with(density) { sidePadDp.toPx() }
+            val padRightPx = with(density) { sidePadDp.toPx() }
             val edgePadPx = with(density) { 4.dp.toPx() }
             val count = data24h.size
             Row(
@@ -491,7 +495,7 @@ internal fun WeatherCurvesChartCanvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .padding(start = 44.dp, end = 44.dp, bottom = 2.dp),
+                .padding(start = sidePadDp, end = sidePadDp, bottom = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             xLabelIndices.forEach { idx ->
@@ -516,17 +520,23 @@ internal fun WeatherCurvesChartCanvas(
             Text(
                 text = WeatherFormatters.formatTemperature(axis.axisMaxTemp, units.temperature),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
-                color = ext.accentAmber
+                color = ext.accentAmber,
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = WeatherFormatters.formatTemperature(axis.axisCenterTemp, units.temperature),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal, fontSize = 8.5.sp),
-                color = ext.accentAmber.copy(alpha = 0.85f)
+                color = ext.accentAmber.copy(alpha = 0.85f),
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = WeatherFormatters.formatTemperature(axis.axisMinTemp, units.temperature),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
-                color = ext.accentAmber
+                color = ext.accentAmber,
+                maxLines = 1,
+                softWrap = false
             )
         }
 
@@ -542,17 +552,23 @@ internal fun WeatherCurvesChartCanvas(
             Text(
                 text = "100%",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
-                color = ext.accentCyan
+                color = ext.accentCyan,
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = "50%",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal, fontSize = 8.5.sp),
-                color = ext.accentCyan.copy(alpha = 0.85f)
+                color = ext.accentCyan.copy(alpha = 0.85f),
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = "0%",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
-                color = ext.accentCyan
+                color = ext.accentCyan,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

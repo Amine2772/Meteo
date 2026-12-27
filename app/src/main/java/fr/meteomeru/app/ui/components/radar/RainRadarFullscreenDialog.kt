@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -189,7 +190,7 @@ internal fun FullscreenRainRadarDialog(
     }
 
     // Dynamic 5x5 radar precipitation loading (RAIN_RADAR & HYBRID)
-    LaunchedEffect(timeline, frameIndex, viewCenterX, viewCenterY, fsZoom, wantsRadar) {
+    LaunchedEffect(timeline, frameIndex, viewCenterX, viewCenterY, fsZoom, wantsRadar, selectedLayer) {
         RainRadarTileController.loadRadarTiles(
             targetTiles = fsTiles,
             timeline = timeline,
@@ -199,12 +200,13 @@ internal fun FullscreenRainRadarDialog(
             zoom = fsZoom,
             gridRadius = 2,
             wantsRadar = wantsRadar,
-            noStore = city.isGps
+            noStore = city.isGps,
+            retainPreviousFrame = selectedLayer != RadarMapLayer.HYBRID
         )
     }
 
     // Dynamic 5x5 Satellite IR loading (SATELLITE_IR & HYBRID) with 6-step EUMETSAT timeline
-    LaunchedEffect(viewCenterX, viewCenterY, fsZoom, wantsSatellite, viewCenterLatLon, satFrameIndex, activeSatTimeline, fsIsEumetsat) {
+    LaunchedEffect(viewCenterX, viewCenterY, fsZoom, wantsSatellite, selectedLayer, viewCenterLatLon, satFrameIndex, activeSatTimeline, fsIsEumetsat) {
         RainRadarTileController.loadSatelliteTiles(
             targetTiles = fsTiles,
             satelliteTimeline = activeSatTimeline,
@@ -217,7 +219,8 @@ internal fun FullscreenRainRadarDialog(
             longitude = viewCenterLatLon.second,
             gridRadius = 2,
             wantsSatellite = wantsSatellite,
-            noStore = city.isGps
+            noStore = city.isGps,
+            retainPreviousFrame = selectedLayer != RadarMapLayer.HYBRID
         )
     }
 
@@ -262,13 +265,7 @@ internal fun FullscreenRainRadarDialog(
                     val nextShiftX = round(deltaX).toInt()
                     val nextShiftY = round(deltaY).toInt().coerceIn(-newCty, maxTileY - newCty)
                     val nextPanX = ((nextShiftX - deltaX) * tilePx).toFloat()
-                    var nextPanY = ((nextShiftY - deltaY) * tilePx).toFloat().coerceIn(-tilePx * 0.5f, tilePx * 0.5f)
-                    if (!RainViewerService.isValidTileY(newCty + nextShiftY - 1, clampedNew) && nextPanY > tilePx * 0.5f) {
-                        nextPanY = tilePx * 0.5f
-                    }
-                    if (!RainViewerService.isValidTileY(newCty + nextShiftY + 1, clampedNew) && nextPanY < -tilePx * 0.5f) {
-                        nextPanY = -tilePx * 0.5f
-                    }
+                    val nextPanY = ((nextShiftY - deltaY) * tilePx).toFloat().coerceIn(-tilePx * 0.5f, tilePx * 0.5f)
                     fsZoom = clampedNew
                     tileShiftX = nextShiftX
                     tileShiftY = nextShiftY
@@ -520,22 +517,29 @@ internal fun FullscreenRainRadarDialog(
                     ) {
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xCC091426))
-                                .border(1.dp, WeatherCyan.copy(alpha = 0.50f), RoundedCornerShape(12.dp))
                                 .bounceClick(pressedScale = 0.95f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onJumpLive()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = frameTimeLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
-                                color = WeatherCyan,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xCC091426))
+                                    .border(1.dp, WeatherCyan.copy(alpha = 0.50f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = frameTimeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                                    color = WeatherCyan,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
 
                         Box(

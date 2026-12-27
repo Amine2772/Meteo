@@ -471,6 +471,12 @@ fun Modifier.bounceClick(
 val LocalModalMorphOrigin = compositionLocalOf { TransformOrigin.Center }
 
 /**
+ * Exposes the active [IosLiquidModal]'s exit-morph dismiss callback so nested action buttons
+ * can play the 165 ms spring/fade exit transition instead of hard-unmounting.
+ */
+val LocalModalRequestDismiss = compositionLocalOf<(() -> Unit)?> { null }
+
+/**
  * Universal iOS 26 Liquid Glass modal presentation wrapper.
  * Drives an animated scrim fade + GPU-only spring bloom (`scale -> 1.0`, gentle upward slide,
  * alpha fade) anchored at [morphOrigin] on enter and a crisp smooth exit back toward
@@ -573,7 +579,11 @@ fun IosLiquidModal(
                 },
                 contentAlignment = Alignment.Center
             ) {
-                content(requestDismiss)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalModalRequestDismiss provides requestDismiss
+                ) {
+                    content(requestDismiss)
+                }
             }
         }
     }
@@ -588,19 +598,21 @@ fun IosLiquidAlertDialog(
     onDismissRequest: () -> Unit,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    confirmButton: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit = {},
     dismissButton: (@Composable () -> Unit)? = null,
     containerColor: Color,
     shape: Shape = RoundedCornerShape(24.dp),
     borderColor: Color = fr.meteomeru.app.ui.theme.LocalExtendedColors.current.cardBorder,
-    morphOrigin: TransformOrigin = LocalModalMorphOrigin.current
+    morphOrigin: TransformOrigin = LocalModalMorphOrigin.current,
+    confirmButtonWithDismiss: (@Composable (requestDismiss: () -> Unit) -> Unit)? = null,
+    dismissButtonWithDismiss: (@Composable (requestDismiss: () -> Unit) -> Unit)? = null
 ) {
     IosLiquidModal(
         onDismissRequest = onDismissRequest,
         dismissOnBackPress = true,
         dismissOnClickOutside = true,
         morphOrigin = morphOrigin
-    ) { _ ->
+    ) { requestDismiss ->
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
@@ -637,11 +649,18 @@ fun IosLiquidAlertDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (dismissButton != null) {
+                    if (dismissButtonWithDismiss != null) {
+                        dismissButtonWithDismiss(requestDismiss)
+                        Spacer(modifier = Modifier.width(8.dp))
+                    } else if (dismissButton != null) {
                         dismissButton()
                         Spacer(modifier = Modifier.width(8.dp))
                     }
-                    confirmButton()
+                    if (confirmButtonWithDismiss != null) {
+                        confirmButtonWithDismiss(requestDismiss)
+                    } else {
+                        confirmButton()
+                    }
                 }
             }
         }

@@ -2,6 +2,7 @@ package fr.meteomeru.app.ui.components.radar
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
@@ -71,9 +72,9 @@ internal object RainRadarTileController {
                 targetTiles.putAll(updates.toMap())
             }
         } finally {
-            targetTiles.keys.toList().forEach { key ->
-                if (RainViewerService.isBasemapTileUrl(key) && key !in keepBasemap) {
-                    targetTiles.remove(key)
+            Snapshot.withMutableSnapshot {
+                targetTiles.entries.removeAll { (key, _) ->
+                    RainViewerService.isBasemapTileUrl(key) && key !in keepBasemap
                 }
             }
         }
@@ -88,12 +89,13 @@ internal object RainRadarTileController {
         zoom: Int,
         gridRadius: Int,
         wantsRadar: Boolean,
-        noStore: Boolean
+        noStore: Boolean,
+        retainPreviousFrame: Boolean = true
     ) {
         if (!wantsRadar) {
-            targetTiles.keys.toList().forEach { key ->
-                if (!RainViewerService.isBasemapTileUrl(key) && !RainViewerService.isSatelliteTileUrl(key)) {
-                    targetTiles.remove(key)
+            Snapshot.withMutableSnapshot {
+                targetTiles.entries.removeAll { (key, _) ->
+                    !RainViewerService.isBasemapTileUrl(key) && !RainViewerService.isSatelliteTileUrl(key)
                 }
             }
             return
@@ -129,11 +131,13 @@ internal object RainRadarTileController {
             currFrame?.let { add(it) }
             if (tl.frames.size > 1) {
                 add(tl.frames[(frameIndex + 1) % tl.frames.size])
-                add(tl.frames[(frameIndex - 1 + tl.frames.size) % tl.frames.size])
+                if (retainPreviousFrame) {
+                    add(tl.frames[(frameIndex - 1 + tl.frames.size) % tl.frames.size])
+                }
             }
         }
         val side = gridRadius * 2 + 1
-        val keepRadar = HashSet<String>(side * side * 3)
+        val keepRadar = HashSet<String>(side * side * if (retainPreviousFrame) 3 else 2)
         for (frame in retainFrames) {
             for (dy in -gridRadius..gridRadius) {
                 for (dx in -gridRadius..gridRadius) {
@@ -174,12 +178,11 @@ internal object RainRadarTileController {
                 targetTiles.putAll(updates.toMap())
             }
         } finally {
-            targetTiles.keys.toList().forEach { key ->
-                if (!RainViewerService.isBasemapTileUrl(key) &&
-                    !RainViewerService.isSatelliteTileUrl(key) &&
-                    key !in keepRadar
-                ) {
-                    targetTiles.remove(key)
+            Snapshot.withMutableSnapshot {
+                targetTiles.entries.removeAll { (key, _) ->
+                    !RainViewerService.isBasemapTileUrl(key) &&
+                        !RainViewerService.isSatelliteTileUrl(key) &&
+                        key !in keepRadar
                 }
             }
         }
@@ -197,12 +200,13 @@ internal object RainRadarTileController {
         longitude: Double,
         gridRadius: Int,
         wantsSatellite: Boolean,
-        noStore: Boolean
+        noStore: Boolean,
+        retainPreviousFrame: Boolean = true
     ) {
         if (!wantsSatellite) {
-            targetTiles.keys.toList().forEach { key ->
-                if (RainViewerService.isSatelliteTileUrl(key)) {
-                    targetTiles.remove(key)
+            Snapshot.withMutableSnapshot {
+                targetTiles.entries.removeAll { (key, _) ->
+                    RainViewerService.isSatelliteTileUrl(key)
                 }
             }
             return
@@ -251,14 +255,16 @@ internal object RainRadarTileController {
                 satelliteTimeline.getOrNull(safeIdx)?.isoUtc?.let { add(it) }
                 if (satelliteTimeline.size > 1) {
                     add(satelliteTimeline[(safeIdx + 1) % satelliteTimeline.size].isoUtc)
-                    add(satelliteTimeline[(safeIdx - 1 + satelliteTimeline.size) % satelliteTimeline.size].isoUtc)
+                    if (retainPreviousFrame) {
+                        add(satelliteTimeline[(safeIdx - 1 + satelliteTimeline.size) % satelliteTimeline.size].isoUtc)
+                    }
                 }
             }
         } else {
             listOf(null)
         }
         val side = gridRadius * 2 + 1
-        val keepSat = HashSet<String>(side * side * 3)
+        val keepSat = HashSet<String>(side * side * if (retainPreviousFrame) 3 else 2)
         for (iso in retainTimes) {
             for (dy in -gridRadius..gridRadius) {
                 for (dx in -gridRadius..gridRadius) {
@@ -304,9 +310,9 @@ internal object RainRadarTileController {
                 targetTiles.putAll(updates.toMap())
             }
         } finally {
-            targetTiles.keys.toList().forEach { key ->
-                if (RainViewerService.isSatelliteTileUrl(key) && key !in keepSat) {
-                    targetTiles.remove(key)
+            Snapshot.withMutableSnapshot {
+                targetTiles.entries.removeAll { (key, _) ->
+                    RainViewerService.isSatelliteTileUrl(key) && key !in keepSat
                 }
             }
         }

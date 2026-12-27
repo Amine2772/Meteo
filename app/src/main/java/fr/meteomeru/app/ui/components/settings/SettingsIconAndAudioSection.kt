@@ -216,7 +216,7 @@ internal fun SettingsDynamicIconCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(WeatherIconType.entries) { iconType ->
+                items(WeatherIconType.entries, key = { it.name }) { iconType ->
                     val isSelected = !isAutoSync && dynamicIcon == iconType
                     val (chipCode, chipIsDay) = iconType.toPreviewWeather(
                         fallbackCode = 1,
@@ -860,7 +860,7 @@ internal fun SettingsSoundscapeCard() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(WeatherAmbianceType.entries) { ambType ->
+                items(WeatherAmbianceType.entries, key = { it.name }) { ambType ->
                     val isSelected = activeAmbiance == ambType && (!isSoundAutoSync || isSoundEnabled)
                     Box(
                         modifier = Modifier
