@@ -368,8 +368,13 @@ internal fun SettingsSoundscapeCard() {
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        val statusSubtitle = if (isSoundEnabled && soundVolume <= 0.005f) {
+                            tr("Volume à 0 % (muet)", "Volume at 0% (muted)")
+                        } else {
+                            playbackStatus.localizedLabel()
+                        }
                         Text(
-                            text = "${activeAmbiance.emoji} ${playbackStatus.localizedLabel()}",
+                            text = "${activeAmbiance.emoji} $statusSubtitle",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = if (isSoundEnabled) accentAmber else accentCyan
                         )
@@ -806,7 +811,7 @@ internal fun SettingsSoundscapeCard() {
                             accentColor = accentCyan,
                             trackColor = ext.trackBackground,
                             testTag = "mixer_slider_precip",
-                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(layerMix.copy(precipLevel = it)) },
+                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(WeatherSoundscapeManager.layerMixFlow.value.copy(precipLevel = it)) },
                             onFinishChange = { WeatherSoundscapeManager.setLayerMix(context, WeatherSoundscapeManager.layerMixFlow.value) }
                         )
                         MixerLayerSlider(
@@ -815,7 +820,7 @@ internal fun SettingsSoundscapeCard() {
                             accentColor = accentCyan,
                             trackColor = ext.trackBackground,
                             testTag = "mixer_slider_wind",
-                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(layerMix.copy(windLevel = it)) },
+                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(WeatherSoundscapeManager.layerMixFlow.value.copy(windLevel = it)) },
                             onFinishChange = { WeatherSoundscapeManager.setLayerMix(context, WeatherSoundscapeManager.layerMixFlow.value) }
                         )
                         MixerLayerSlider(
@@ -824,7 +829,7 @@ internal fun SettingsSoundscapeCard() {
                             accentColor = accentAmber,
                             trackColor = ext.trackBackground,
                             testTag = "mixer_slider_bed",
-                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(layerMix.copy(bedLevel = it)) },
+                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(WeatherSoundscapeManager.layerMixFlow.value.copy(bedLevel = it)) },
                             onFinishChange = { WeatherSoundscapeManager.setLayerMix(context, WeatherSoundscapeManager.layerMixFlow.value) }
                         )
                         MixerLayerSlider(
@@ -833,7 +838,7 @@ internal fun SettingsSoundscapeCard() {
                             accentColor = accentAmber,
                             trackColor = ext.trackBackground,
                             testTag = "mixer_slider_events",
-                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(layerMix.copy(eventsLevel = it)) },
+                            onLiveChange = { WeatherSoundscapeManager.setLayerMixLive(WeatherSoundscapeManager.layerMixFlow.value.copy(eventsLevel = it)) },
                             onFinishChange = { WeatherSoundscapeManager.setLayerMix(context, WeatherSoundscapeManager.layerMixFlow.value) }
                         )
                     }

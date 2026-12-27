@@ -6,11 +6,15 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import fr.meteomeru.app.R
 import java.nio.ByteOrder
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Immutable bank of decoded 32 kHz mono PCM-16 field recordings used by [FourLayerWeatherDsp]
+ * Immutable bank of decoded 32 kHz PCM-16 field recordings used by [FourLayerWeatherDsp]
  * for hybrid real-sample + procedural synthesis. All buffers are read-only at render time
  * (zero heap allocations in `renderBlock`).
  */
@@ -22,7 +26,9 @@ internal class WeatherAudioSampleBank(
     val birdsLoop: ShortArray? = null,
     val cricketsLoop: ShortArray? = null,
     val windLoopRight: ShortArray? = null,
-    val hailLoop: ShortArray? = null
+    val hailLoop: ShortArray? = null,
+    val birdsLoopRight: ShortArray? = null,
+    val cricketsLoopRight: ShortArray? = null
 ) {
     val isLoaded: Boolean =
         thunderClips.isNotEmpty() ||
@@ -40,15 +46,23 @@ internal class WeatherAudioSampleBank(
 
 /**
  * Off-main-thread decoder converting bundled OGG Vorbis resources (`res/raw/sfx_*.ogg`) into
- * compact 32 kHz mono [ShortArray] buffers via Android's [MediaExtractor] + [MediaCodec].
+ * compact 32 kHz [ShortArray] buffers via Android's [MediaExtractor] + [MediaCodec].
  * Falls back gracefully to [WeatherAudioSampleBank.EMPTY] when decoding is unavailable
  * (e.g., JVM / Robolectric unit tests).
  */
 internal object WeatherAudioSampleLoader {
-    private const val MAX_THUNDER_SEC = 14
-    private const val MAX_LOOP_SEC = 12
+    private const val MAX_THUNDER_SEC = 20
+    private const val MAX_LOOP_SEC = 18
     private const val LOOP_CROSSFADE_MS = 450
     private const val MAX_EMPTY_POLLS = 500
+    private const val PEAK_CAP_TARGET = 30_146f
+
+    private class DecodedRawPcm(
+        val interleaved: ShortArray,
+        val frameCount: Int,
+        val channels: Int,
+        val sourceSampleRate: Int
+    )
 
     fun loadFromResources(
         context: Context,
@@ -76,27 +90,36 @@ internal object WeatherAudioSampleLoader {
                 }
             val hail = decodeRawOggToMonoPcm16(context, R.raw.sfx_hail, safeRate, loopMax)
                 ?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
-            val birds = decodeRawOggToMonoPcm16(context, R.raw.sfx_birds, safeRate, loopMax)
-                ?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
-            val crickets = decodeRawOggToMonoPcm16(context, R.raw.sfx_crickets, safeRate, loopMax)
-                ?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
+            val birdsStereo = decodeRawOggToStereoPcm16(context, R.raw.sfx_birds, safeRate, loopMax)
+                ?.let { (left, right) ->
+                    applySeamlessLoopCrossfade(left, crossfadeSamples) to
+                        applySeamlessLoopCrossfade(right, crossfadeSamples)
+                }
+            val cricketsStereo = decodeRawOggToStereoPcm16(context, R.raw.sfx_crickets, safeRate, loopMax)
+                ?.let { (left, right) ->
+                    applySeamlessLoopCrossfade(left, crossfadeSamples) to
+                        applySeamlessLoopCrossfade(right, crossfadeSamples)
+                }
 
             WeatherAudioSampleBank(
                 thunderClips = thunder,
                 rainSoftLoop = rainSoft,
                 rainSteadyLoop = rainSteady,
                 windLoop = windStereo?.first,
-                birdsLoop = birds,
-                cricketsLoop = crickets,
+                birdsLoop = birdsStereo?.first,
+                cricketsLoop = cricketsStereo?.first,
                 windLoopRight = windStereo?.second,
-                hailLoop = hail
+                hailLoop = hail,
+                birdsLoopRight = birdsStereo?.second,
+                cricketsLoopRight = cricketsStereo?.second
             )
         }
     }
 
     /**
      * Downmixes interleaved PCM-16 samples to mono and linearly resamples from [sourceSampleRate]
-     * to [targetSampleRate], capped at [maxOutputSamples].
+     * to [targetSampleRate], capped at [maxOutputSamples]. Applies a 2nd-order Butterworth
+     * anti-aliasing low-pass filter before decimation when [sourceSampleRate] > [targetSampleRate].
      */
     internal fun resampleAndDownmixToMonoPcm16(
         interleaved: ShortArray,
@@ -121,6 +144,14 @@ internal object WeatherAudioSampleLoader {
                 sum += interleaved[base + c].toFloat()
             }
             monoSrc[i] = sum * invCh
+        }
+
+        if (sourceSampleRate > targetSampleRate) {
+            applyButterworthLowPassInPlace(
+                samples = monoSrc,
+                sampleRate = sourceSampleRate.toDouble(),
+                cutoffHz = (targetSampleRate * 0.45).coerceIn(100.0, sourceSampleRate * 0.48)
+            )
         }
 
         val outCount = if (sourceSampleRate == targetSampleRate) {
@@ -152,8 +183,46 @@ internal object WeatherAudioSampleLoader {
     }
 
     /**
-     * Folds the last [fadeSamples] into the head of the loop using a linear equal-fade window,
-     * trimming the tail so wrapping from `out.lastIndex` back to `0` is click-free.
+     * In-place 2nd-order Butterworth low-pass biquad (Q = 1/sqrt(2)) for anti-aliasing before
+     * decimation. Delay states are initialized to `samples[0]` so DC/constant signals show
+     * zero startup transient.
+     */
+    private fun applyButterworthLowPassInPlace(
+        samples: FloatArray,
+        sampleRate: Double,
+        cutoffHz: Double
+    ) {
+        if (samples.isEmpty() || sampleRate <= 0.0 || cutoffHz <= 0.0) return
+        val omega = 2.0 * PI * cutoffHz / sampleRate
+        val sinW = sin(omega)
+        val cosW = cos(omega)
+        val alpha = sinW / (2.0 * (1.0 / sqrt(2.0)))
+        val a0 = 1.0 + alpha
+        val b0 = ((1.0 - cosW) * 0.5 / a0).toFloat()
+        val b1 = ((1.0 - cosW) / a0).toFloat()
+        val b2 = b0
+        val a1 = (-2.0 * cosW / a0).toFloat()
+        val a2 = ((1.0 - alpha) / a0).toFloat()
+
+        var x1 = samples[0]
+        var x2 = samples[0]
+        var y1 = samples[0]
+        var y2 = samples[0]
+        for (i in samples.indices) {
+            val x0 = samples[i]
+            val y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            samples[i] = y0
+            x2 = x1
+            x1 = x0
+            y2 = y1
+            y1 = y0
+        }
+    }
+
+    /**
+     * Folds the last [fadeSamples] into the head of the loop using an equal-power
+     * (`cos`/`sin`) crossfade window, trimming the tail so wrapping from `out.lastIndex`
+     * back to `0` is click-free with constant RMS energy on uncorrelated textures.
      */
     internal fun applySeamlessLoopCrossfade(samples: ShortArray, fadeSamples: Int): ShortArray {
         val maxFade = samples.size / 4
@@ -163,14 +232,47 @@ internal object WeatherAudioSampleLoader {
         val bodyLen = samples.size - fade
         val out = ShortArray(bodyLen)
         System.arraycopy(samples, 0, out, 0, bodyLen)
+        val halfPi = PI * 0.5
         for (i in 0 until fade) {
-            val t = i.toFloat() / fade.toFloat()
+            val angle = (i.toDouble() / fade.toDouble()) * halfPi
+            val tailGain = cos(angle).toFloat()
+            val headGain = sin(angle).toFloat()
             val head = samples[i].toFloat()
             val tail = samples[bodyLen + i].toFloat()
-            val blended = tail * (1f - t) + head * t
+            val blended = tail * tailGain + head * headGain
             out[i] = blended.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
         return out
+    }
+
+    /**
+     * Applies a shared peak cap to both stereo channels so stereo balance is preserved.
+     */
+    internal fun normalizeStereoPeakSafety(
+        left: ShortArray,
+        right: ShortArray
+    ): Pair<ShortArray, ShortArray>? {
+        if (left.isEmpty() || right.isEmpty()) return null
+        var peak = 0
+        for (s in left) {
+            val a = abs(s.toInt())
+            if (a > peak) peak = a
+        }
+        for (s in right) {
+            val a = abs(s.toInt())
+            if (a > peak) peak = a
+        }
+        if (peak <= 0) return null
+        if (peak > PEAK_CAP_TARGET) {
+            val scale = PEAK_CAP_TARGET / peak.toFloat()
+            for (i in left.indices) {
+                left[i] = (left[i] * scale).roundToInt().toShort()
+            }
+            for (i in right.indices) {
+                right[i] = (right[i] * scale).roundToInt().toShort()
+            }
+        }
+        return left to right
     }
 
     private fun decodeRawOggToStereoPcm16(
@@ -179,146 +281,44 @@ internal object WeatherAudioSampleLoader {
         targetSampleRate: Int,
         maxOutputSamples: Int
     ): Pair<ShortArray, ShortArray>? {
-        var afd: android.content.res.AssetFileDescriptor? = null
-        var extractor: MediaExtractor? = null
-        var codec: MediaCodec? = null
-        return try {
-            afd = context.resources.openRawResourceFd(rawResId) ?: return null
-            extractor = MediaExtractor()
-            extractor.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-
-            var audioTrackIndex = -1
-            var format: MediaFormat? = null
-            for (i in 0 until extractor.trackCount) {
-                val trackFormat = extractor.getTrackFormat(i)
-                val mime = trackFormat.getString(MediaFormat.KEY_MIME) ?: continue
-                if (mime.startsWith("audio/")) {
-                    audioTrackIndex = i
-                    format = trackFormat
-                    break
-                }
-            }
-            if (audioTrackIndex < 0 || format == null) return null
-
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
-            var sourceSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
-            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
-            var maxSourceSamples = ((maxOutputSamples.toLong() * sourceSampleRate.toLong()) / targetSampleRate.toLong())
-                .toInt()
-                .coerceAtLeast(targetSampleRate)
-
-            extractor.selectTrack(audioTrackIndex)
-            codec = MediaCodec.createDecoderByType(mime)
-            codec.configure(format, null, null, 0)
-            codec.start()
-
-            val bufferInfo = MediaCodec.BufferInfo()
-            var maxInterleaved = maxSourceSamples * channels
-            var collected = ShortArray((sourceSampleRate * channels * 2).coerceAtMost(maxInterleaved))
-            var collectedCount = 0
-            var inputDone = false
-            var outputDone = false
-            var emptyPolls = 0
-            val timeoutUs = 10_000L
-
-            while (!outputDone && collectedCount < maxInterleaved && emptyPolls < MAX_EMPTY_POLLS) {
-                var madeProgress = false
-                if (!inputDone) {
-                    val inIndex = codec.dequeueInputBuffer(timeoutUs)
-                    if (inIndex >= 0) {
-                        val inBuf = codec.getInputBuffer(inIndex)
-                        if (inBuf != null) {
-                            val sampleSize = extractor.readSampleData(inBuf, 0)
-                            if (sampleSize < 0) {
-                                codec.queueInputBuffer(inIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                                inputDone = true
-                            } else {
-                                codec.queueInputBuffer(inIndex, 0, sampleSize, extractor.sampleTime, 0)
-                                extractor.advance()
-                            }
-                            madeProgress = true
-                        }
-                    }
-                }
-
-                val outIndex = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
-                when {
-                    outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val outFmt = codec.outputFormat
-                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                            sourceSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
-                        }
-                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                            channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
-                        }
-                        maxSourceSamples = ((maxOutputSamples.toLong() * sourceSampleRate.toLong()) / targetSampleRate.toLong())
-                            .toInt()
-                            .coerceAtLeast(targetSampleRate)
-                        maxInterleaved = maxSourceSamples * channels
-                        madeProgress = true
-                    }
-                    outIndex >= 0 -> {
-                        val outBuf = codec.getOutputBuffer(outIndex)
-                        if (outBuf != null && bufferInfo.size > 0) {
-                            outBuf.position(bufferInfo.offset)
-                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                            val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                            val chunkSize = shortBuf.remaining().coerceAtMost(maxInterleaved - collectedCount)
-                            if (chunkSize > 0) {
-                                val needed = collectedCount + chunkSize
-                                if (needed > collected.size) {
-                                    val newSize = maxOf(needed, (collected.size * 2).coerceAtMost(maxInterleaved))
-                                    collected = collected.copyOf(newSize)
-                                }
-                                shortBuf.get(collected, collectedCount, chunkSize)
-                                collectedCount += chunkSize
-                                madeProgress = true
-                            }
-                        }
-                        codec.releaseOutputBuffer(outIndex, false)
-                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
-                            madeProgress = true
-                        }
-                    }
-                }
-                if (madeProgress) emptyPolls = 0 else emptyPolls++
-            }
-
-            if (collectedCount <= 0) return null
-            val frameCount = collectedCount / channels
-            if (channels < 2) {
-                val mono = resampleAndDownmixToMonoPcm16(
-                    interleaved = collected,
-                    frameCount = frameCount,
-                    channels = channels,
-                    sourceSampleRate = sourceSampleRate,
-                    targetSampleRate = targetSampleRate,
-                    maxOutputSamples = maxOutputSamples
-                )
-                val safe = normalizePeakSafety(mono) ?: return null
-                return safe to safe
-            }
-            val leftSrc = ShortArray(frameCount)
-            val rightSrc = ShortArray(frameCount)
-            for (i in 0 until frameCount) {
-                val base = i * channels
-                leftSrc[i] = collected[base]
-                rightSrc[i] = collected[base + 1]
-            }
-            val leftRes = resampleAndDownmixToMonoPcm16(leftSrc, frameCount, 1, sourceSampleRate, targetSampleRate, maxOutputSamples)
-            val rightRes = resampleAndDownmixToMonoPcm16(rightSrc, frameCount, 1, sourceSampleRate, targetSampleRate, maxOutputSamples)
-            val leftSafe = normalizePeakSafety(leftRes) ?: return null
-            val rightSafe = normalizePeakSafety(rightRes) ?: return null
-            leftSafe to rightSafe
-        } catch (_: Throwable) {
-            null
-        } finally {
-            runQuietlyOrDefault(Unit) { codec?.stop() }
-            runQuietlyOrDefault(Unit) { codec?.release() }
-            runQuietlyOrDefault(Unit) { extractor?.release() }
-            runQuietlyOrDefault(Unit) { afd?.close() }
+        val decoded = decodeRawOggInterleaved(context, rawResId, targetSampleRate, maxOutputSamples)
+            ?: return null
+        if (decoded.channels < 2) {
+            val mono = resampleAndDownmixToMonoPcm16(
+                interleaved = decoded.interleaved,
+                frameCount = decoded.frameCount,
+                channels = decoded.channels,
+                sourceSampleRate = decoded.sourceSampleRate,
+                targetSampleRate = targetSampleRate,
+                maxOutputSamples = maxOutputSamples
+            )
+            val safe = normalizePeakSafety(mono) ?: return null
+            return safe to safe
         }
+        val leftSrc = ShortArray(decoded.frameCount)
+        val rightSrc = ShortArray(decoded.frameCount)
+        for (i in 0 until decoded.frameCount) {
+            val base = i * decoded.channels
+            leftSrc[i] = decoded.interleaved[base]
+            rightSrc[i] = decoded.interleaved[base + 1]
+        }
+        val leftRes = resampleAndDownmixToMonoPcm16(
+            interleaved = leftSrc,
+            frameCount = decoded.frameCount,
+            channels = 1,
+            sourceSampleRate = decoded.sourceSampleRate,
+            targetSampleRate = targetSampleRate,
+            maxOutputSamples = maxOutputSamples
+        )
+        val rightRes = resampleAndDownmixToMonoPcm16(
+            interleaved = rightSrc,
+            frameCount = decoded.frameCount,
+            channels = 1,
+            sourceSampleRate = decoded.sourceSampleRate,
+            targetSampleRate = targetSampleRate,
+            maxOutputSamples = maxOutputSamples
+        )
+        return normalizeStereoPeakSafety(leftRes, rightRes)
     }
 
     private fun decodeRawOggToMonoPcm16(
@@ -327,6 +327,25 @@ internal object WeatherAudioSampleLoader {
         targetSampleRate: Int,
         maxOutputSamples: Int
     ): ShortArray? {
+        val decoded = decodeRawOggInterleaved(context, rawResId, targetSampleRate, maxOutputSamples)
+            ?: return null
+        val resampled = resampleAndDownmixToMonoPcm16(
+            interleaved = decoded.interleaved,
+            frameCount = decoded.frameCount,
+            channels = decoded.channels,
+            sourceSampleRate = decoded.sourceSampleRate,
+            targetSampleRate = targetSampleRate,
+            maxOutputSamples = maxOutputSamples
+        )
+        return normalizePeakSafety(resampled)
+    }
+
+    private fun decodeRawOggInterleaved(
+        context: Context,
+        rawResId: Int,
+        targetSampleRate: Int,
+        maxOutputSamples: Int
+    ): DecodedRawPcm? {
         var afd: android.content.res.AssetFileDescriptor? = null
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
@@ -439,15 +458,13 @@ internal object WeatherAudioSampleLoader {
 
             if (collectedCount <= 0) return null
             val frameCount = collectedCount / channels
-            val resampled = resampleAndDownmixToMonoPcm16(
+            if (frameCount <= 0) return null
+            DecodedRawPcm(
                 interleaved = collected,
                 frameCount = frameCount,
                 channels = channels,
-                sourceSampleRate = sourceSampleRate,
-                targetSampleRate = targetSampleRate,
-                maxOutputSamples = maxOutputSamples
+                sourceSampleRate = sourceSampleRate
             )
-            normalizePeakSafety(resampled)
         } catch (_: Throwable) {
             null
         } finally {
@@ -466,10 +483,8 @@ internal object WeatherAudioSampleLoader {
             if (a > peak) peak = a
         }
         if (peak <= 0) return null
-        // Gentle cap at 0.92 full-scale to prevent clipping when mixed with DSP layers
-        val targetPeak = 30_146f
-        if (peak > targetPeak) {
-            val scale = targetPeak / peak.toFloat()
+        if (peak > PEAK_CAP_TARGET) {
+            val scale = PEAK_CAP_TARGET / peak.toFloat()
             for (i in samples.indices) {
                 samples[i] = (samples[i] * scale).roundToInt().toShort()
             }

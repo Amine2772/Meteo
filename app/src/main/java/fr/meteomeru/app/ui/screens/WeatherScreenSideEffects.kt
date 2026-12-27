@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.ui.util.PremiumHaptics
@@ -82,6 +83,10 @@ internal fun WeatherScreenSystemSyncEffects(
         isPagerScrolling,
         isSoundEnabled,
         activeTimeTravelSlot?.timeFormatted,
+        activeTimeTravelSlot?.precipitationAmount,
+        activeTimeTravelSlot?.cloudCoverPercent,
+        settledReport?.hourly?.firstOrNull()?.precipitationAmount,
+        settledReport?.hourly?.firstOrNull()?.cloudCoverPercent,
         soundscapeSourceReport?.current?.weatherCode,
         soundscapeSourceReport?.current?.isDay,
         soundscapeSourceReport?.current?.temperature,
@@ -92,9 +97,11 @@ internal fun WeatherScreenSystemSyncEffects(
     ) {
         if (!isFirstFrameSettled || isPagerScrolling) return@LaunchedEffect
         val current = soundscapeSourceReport?.current ?: return@LaunchedEffect
-        val precipMm = activeTimeTravelSlot?.precipitationAmount
-            ?: settledReport?.hourly?.firstOrNull()?.precipitationAmount
-            ?: (current.precipitation * 4.0)
+        val (precipMm, cloudCover) = resolveSoundscapeWeatherInputs(
+            current = current,
+            activeTimeTravelSlot = activeTimeTravelSlot,
+            firstHourlySlot = settledReport?.hourly?.firstOrNull()
+        )
         WeatherSoundscapeManager.updateWeatherContext(
             context = context,
             weatherCode = current.weatherCode,
@@ -104,7 +111,7 @@ internal fun WeatherScreenSystemSyncEffects(
             windSpeedKmh = current.windSpeed,
             windGustsKmh = current.windGusts,
             humidity = current.humidity,
-            cloudCover = activeTimeTravelSlot?.cloudCoverPercent
+            cloudCover = cloudCover
         )
     }
 
@@ -177,4 +184,28 @@ internal fun WeatherScreenSystemSyncEffects(
         }
         AppNavigationBus.consume(req.seq)
     }
+}
+
+/**
+ * Resolves `(precipitationMm, cloudCoverPercent)` fed into [WeatherSoundscapeManager.updateWeatherContext]:
+ * - Time-travel mode uses the selected hourly slot directly.
+ * - Live mode prioritizes observed `current.precipitation` (15-min × 4) over hourly forecast,
+ *   falls back to hourly accumulation only for active precipitation WMO codes (>= 51),
+ *   and suppresses stray rain under clear/dry weather codes (< 51).
+ */
+internal fun resolveSoundscapeWeatherInputs(
+    current: CurrentConditions,
+    activeTimeTravelSlot: HourlyForecast?,
+    firstHourlySlot: HourlyForecast?
+): Pair<Double, Int?> {
+    if (activeTimeTravelSlot != null) {
+        return activeTimeTravelSlot.precipitationAmount to activeTimeTravelSlot.cloudCoverPercent
+    }
+    val hourlyPrecip = firstHourlySlot?.precipitationAmount ?: 0.0
+    val precipMm = when {
+        current.precipitation > 0.0 -> maxOf(current.precipitation * 4.0, hourlyPrecip)
+        current.weatherCode >= 51 -> hourlyPrecip
+        else -> 0.0
+    }
+    return precipMm to firstHourlySlot?.cloudCoverPercent
 }

@@ -356,12 +356,220 @@ class AudioSoundscapeUnitTest {
     assertEquals(3200, mono.size)
     assertEquals(4000, mono[100].toInt())
 
-    // Seamless loop crossfade trims tail by fadeSamples and blends smoothly
+    // Equal-power loop crossfade trims tail by fadeSamples and maintains constant energy (cos/sin)
     val loopSrc = ShortArray(1000) { i -> if (i < 900) 0 else 10000 }
     val faded = fr.meteomeru.app.util.WeatherAudioSampleLoader.applySeamlessLoopCrossfade(loopSrc, fadeSamples = 100)
     assertEquals(900, faded.size)
     assertEquals(10000, faded[0].toInt())
-    assertTrue("Mid-crossfade should blend smoothly", faded[50].toInt() in 4500..5500)
+    assertTrue("Mid equal-power crossfade should be ~7071, got ${faded[50]}", faded[50].toInt() in 6800..7350)
+
+    // Verify equal-power gain squared sum (cos^2 + sin^2 == 1) on constant equal head & tail
+    val flatLoop = ShortArray(1000) { 10000 }
+    val flatFaded = fr.meteomeru.app.util.WeatherAudioSampleLoader.applySeamlessLoopCrossfade(flatLoop, fadeSamples = 100)
+    val midAngle = 50.0 / 100.0 * (kotlin.math.PI / 2.0)
+    val c = kotlin.math.cos(midAngle)
+    val s = kotlin.math.sin(midAngle)
+    assertEquals(1.0, c * c + s * s, 0.0001)
+    assertTrue("Equal-power flat sum should stay smooth above linear level", flatFaded[50].toInt() > 13_500)
+  }
+
+  @Test
+  fun downsampleAntiAliasing_attenuates19kHzAndPreserves1kHz() {
+    val srcRate = 44_100
+    val dstRate = 32_000
+    val srcFrames = 4410 // 100 ms
+    val highFreq = ShortArray(srcFrames) { i ->
+      (kotlin.math.sin(2.0 * kotlin.math.PI * 19_000.0 * i / srcRate) * 20_000.0).toInt().toShort()
+    }
+    val lowFreq = ShortArray(srcFrames) { i ->
+      (kotlin.math.sin(2.0 * kotlin.math.PI * 1_000.0 * i / srcRate) * 20_000.0).toInt().toShort()
+    }
+    val highOut = fr.meteomeru.app.util.WeatherAudioSampleLoader.resampleAndDownmixToMonoPcm16(
+      interleaved = highFreq,
+      frameCount = srcFrames,
+      channels = 1,
+      sourceSampleRate = srcRate,
+      targetSampleRate = dstRate,
+      maxOutputSamples = dstRate
+    )
+    val lowOut = fr.meteomeru.app.util.WeatherAudioSampleLoader.resampleAndDownmixToMonoPcm16(
+      interleaved = lowFreq,
+      frameCount = srcFrames,
+      channels = 1,
+      sourceSampleRate = srcRate,
+      targetSampleRate = dstRate,
+      maxOutputSamples = dstRate
+    )
+    val highRms = kotlin.math.sqrt(highOut.drop(400).map { it.toDouble() * it.toDouble() }.average())
+    val lowRms = kotlin.math.sqrt(lowOut.drop(400).map { it.toDouble() * it.toDouble() }.average())
+    assertTrue("1 kHz tone must remain strong after anti-alias LPF (rms=$lowRms)", lowRms > 11_000.0)
+    assertTrue("19 kHz tone must be strongly attenuated before decimation (rms=$highRms)", highRms < lowRms * 0.45)
+  }
+
+  @Test
+  fun normalizeStereoPeakSafety_preservesExactLeftRightRatio() {
+    val left = ShortArray(100) { 32_000 }
+    val right = ShortArray(100) { 16_000 }
+    val normalized = fr.meteomeru.app.util.WeatherAudioSampleLoader.normalizeStereoPeakSafety(left, right)
+    assertNotNull(normalized)
+    val (nL, nR) = normalized!!
+    assertTrue("Left peak must be capped below 30200", nL[50].toInt() in 30_000..30_200)
+    val ratio = nR[50].toDouble() / nL[50].toDouble()
+    assertEquals("Stereo L/R balance must be preserved exactly", 0.5, ratio, 0.002)
+  }
+
+  @Test
+  fun dspAudioRemediation_nativeStereoBirdsCrickets_antiClickThunder_andErPurge() {
+    val sampleRate = 32_000
+    val frames = 1024
+    val pcm = ShortArray(frames * 2)
+
+    // 1. Native stereo crickets: left = +12000, right = -12000 -> output L and R must have opposite sign
+    val crickL = ShortArray(sampleRate * 2) { 12_000 }
+    val crickR = ShortArray(sampleRate * 2) { -12_000 }
+    val birdsL = ShortArray(sampleRate * 3) { 10_000 }
+    val birdsR = ShortArray(sampleRate * 3) { -10_000 }
+    val stereoDsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+    stereoDsp.sampleBank = fr.meteomeru.app.util.WeatherAudioSampleBank(
+      cricketsLoop = crickL,
+      cricketsLoopRight = crickR,
+      birdsLoop = birdsL,
+      birdsLoopRight = birdsR
+    )
+    val cricketOnly = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.QUIET_NIGHT_ASTRO,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    ).copy(bedGain = 0f, windGain = 0f, precipGain = 0f, cricketGain = 0.8f, birdsEnabled = false)
+    repeat(10) {
+      stereoDsp.renderBlock(pcm, frames, cricketOnly, targetMasterGain = 0.8f)
+    }
+    val avgL = pcm.filterIndexed { idx, _ -> idx % 2 == 0 }.map { it.toDouble() }.average()
+    val avgR = pcm.filterIndexed { idx, _ -> idx % 2 == 1 }.map { it.toDouble() }.average()
+    assertTrue("Left cricket channel must be positive (got $avgL)", avgL > 500.0)
+    assertTrue("Right cricket channel must be negative (got $avgR)", avgR < -500.0)
+
+    // 2. Native stereo birds preserve distinct L/R polarity
+    val birdsDsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+    birdsDsp.sampleBank = fr.meteomeru.app.util.WeatherAudioSampleBank(
+      birdsLoop = birdsL,
+      birdsLoopRight = birdsR
+    )
+    val birdsOnly = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.SUNNY_MEADOW_BIRDS,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    ).copy(bedGain = 0f, windGain = 0f, precipGain = 0f, cricketGain = 0f, birdsEnabled = true)
+    var foundStereoBirds = false
+    repeat(120) {
+      birdsDsp.renderBlock(pcm, frames, birdsOnly, targetMasterGain = 0.8f)
+      val bAvgL = pcm.filterIndexed { idx, _ -> idx % 2 == 0 }.map { it.toDouble() }.average()
+      val bAvgR = pcm.filterIndexed { idx, _ -> idx % 2 == 1 }.map { it.toDouble() }.average()
+      if (bAvgL > 500.0 && bAvgR < -500.0) foundStereoBirds = true
+    }
+    assertTrue("Expected native stereo birds L/R separation", foundStereoBirds)
+
+    // 3. Anti-click fade-out when disabling thunderEnabled mid-clip
+    val thunderClip = ShortArray(sampleRate * 3) { 20_000 }
+    val thunderDsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+    thunderDsp.sampleBank = fr.meteomeru.app.util.WeatherAudioSampleBank(thunderClips = listOf(thunderClip))
+    val thunderOnly = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.DISTANT_THUNDER,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    ).copy(bedGain = 0f, windGain = 0f, precipGain = 0f, thunderEnabled = true)
+    repeat(90) {
+      thunderDsp.renderBlock(pcm, frames, thunderOnly, targetMasterGain = 0.6f)
+    }
+    assertTrue(thunderDsp.thunderTriggerCount >= 1L)
+    val lastActiveSampleL = pcm[pcm.size - 2].toInt()
+    val thunderOff = thunderOnly.copy(thunderEnabled = false)
+    thunderDsp.renderBlock(pcm, frames, thunderOff, targetMasterGain = 0.6f)
+    val firstStoppedSampleL = pcm[0].toInt()
+    val stepJump = kotlin.math.abs(firstStoppedSampleL - lastActiveSampleL)
+    assertTrue(
+      "Disabling thunder mid-clip must ramp smoothly instead of popping (jump=$stepJump, prev=$lastActiveSampleL, next=$firstStoppedSampleL)",
+      stepJump < 2_500
+    )
+
+    // 4. Precipitation type switch crossfades smoothly with bounded samples
+    val rainDsp = fr.meteomeru.app.util.FourLayerWeatherDsp(sampleRate = sampleRate)
+    val rainProfile = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.HEAVY_RAIN_ROOF,
+      fr.meteomeru.app.util.AudioAcousticsMode.SHELTERED
+    )
+    repeat(8) { rainDsp.renderBlock(pcm, frames, rainProfile, targetMasterGain = 0.6f) }
+    val hailProfile = fr.meteomeru.app.util.SoundscapeMixProfile.fromPreset(
+      fr.meteomeru.app.util.WeatherAmbianceType.HAIL_SLEET_ICE,
+      fr.meteomeru.app.util.AudioAcousticsMode.EXTERIOR
+    )
+    repeat(10) {
+      rainDsp.renderBlock(pcm, frames, hailProfile, targetMasterGain = 0.6f)
+      for (s in pcm) {
+        assertTrue(s.toInt() in Short.MIN_VALUE..Short.MAX_VALUE)
+      }
+    }
+    // Switching back after full exponential decay (~13 s) must emit zero ghost early reflections
+    val silentExterior = hailProfile.copy(bedGain = 0f, windGain = 0f, precipGain = 0f, thunderEnabled = false, birdsEnabled = false)
+    repeat(420) { rainDsp.renderBlock(pcm, frames, silentExterior, targetMasterGain = 0.6f) }
+    val silentSheltered = silentExterior.copy(acousticsMode = fr.meteomeru.app.util.AudioAcousticsMode.SHELTERED)
+    rainDsp.renderBlock(pcm, frames, silentSheltered, targetMasterGain = 0.6f)
+    val ghostPeak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
+    assertTrue("Early Reflections buffer must be purged to avoid ghost echoes (peak=$ghostPeak)", ghostPeak < 10)
+  }
+
+  @Test
+  fun resolveSoundscapeWeatherInputs_preventsClearSkyRainAndForwardsCloudCover() {
+    val dryClear = fr.meteomeru.app.data.model.CurrentConditions(
+      temperature = 21.0,
+      apparentTemperature = 21.0,
+      humidity = 50,
+      windSpeed = 8.0,
+      windGusts = 12.0,
+      windDirection = 180,
+      precipitation = 0.0,
+      weatherCode = 0,
+      surfacePressure = 1018.0,
+      isDay = true,
+      timeFormatted = "12:00"
+    )
+    val hourlyWet = fr.meteomeru.app.data.model.HourlyForecast(
+      timeFormatted = "12:00",
+      hourLabel = "12h",
+      temperature = 21.0,
+      humidity = 50,
+      precipitationProbability = 20,
+      precipitationAmount = 0.3,
+      weatherCode = 61,
+      windSpeed = 8.0,
+      windGusts = 12.0,
+      isDay = true,
+      cloudCoverPercent = 35
+    )
+    // Clear sky (code 0, current.precipitation = 0.0) must NOT trigger drizzle from hourly forecast
+    val (clearPrecip, clearClouds) = fr.meteomeru.app.ui.screens.resolveSoundscapeWeatherInputs(
+      current = dryClear,
+      activeTimeTravelSlot = null,
+      firstHourlySlot = hourlyWet
+    )
+    assertEquals(0.0, clearPrecip, 0.0001)
+    assertEquals(35, clearClouds)
+
+    // Active observed rain (current.precipitation = 0.2 -> 0.8 mm/h) wins over hourly 0.3 mm
+    val liveRain = dryClear.copy(weatherCode = 61, precipitation = 0.2)
+    val (rainPrecip, rainClouds) = fr.meteomeru.app.ui.screens.resolveSoundscapeWeatherInputs(
+      current = liveRain,
+      activeTimeTravelSlot = null,
+      firstHourlySlot = hourlyWet
+    )
+    assertEquals(0.8, rainPrecip, 0.0001)
+    assertEquals(35, rainClouds)
+
+    // Rainy WMO code with 0.0 current instantaneous rain falls back to hourly forecast
+    val rainyCodeZeroInst = dryClear.copy(weatherCode = 61, precipitation = 0.0)
+    val (fallbackPrecip, _) = fr.meteomeru.app.ui.screens.resolveSoundscapeWeatherInputs(
+      current = rainyCodeZeroInst,
+      activeTimeTravelSlot = null,
+      firstHourlySlot = hourlyWet
+    )
+    assertEquals(0.3, fallbackPrecip, 0.0001)
   }
 
   @Test

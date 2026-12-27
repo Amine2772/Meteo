@@ -199,15 +199,27 @@ class V42NativeUxAndMediaUnitTest {
         }
         service.onStartCommand(startIntent, 0, 1)
 
-        // ACTION_CYCLE_MODE: EXTERIOR -> WINDOW -> SHELTERED
+        // ACTION_CYCLE_MODE: EXTERIOR -> WINDOW -> SHELTERED (must keep full activeLayersSummary in subtitle)
         val cycleIntent = Intent(context, WeatherSoundscapeService::class.java).apply {
             action = WeatherSoundscapeService.ACTION_CYCLE_MODE
         }
         service.onStartCommand(cycleIntent, 0, 2)
         assertEquals(AudioAcousticsMode.WINDOW, WeatherSoundscapeManager.acousticsModeFlow.value)
+        val subtitleField = WeatherSoundscapeService::class.java.getDeclaredField("currentSubtitle").apply {
+            isAccessible = true
+        }
+        val windowSubtitle = subtitleField.get(service) as String
+        assertEquals(
+            WeatherSoundscapeManager.mixProfileFlow.value.activeLayersSummary(),
+            windowSubtitle
+        )
 
         service.onStartCommand(cycleIntent, 0, 3)
         assertEquals(AudioAcousticsMode.SHELTERED, WeatherSoundscapeManager.acousticsModeFlow.value)
+        assertEquals(
+            WeatherSoundscapeManager.mixProfileFlow.value.activeLayersSummary(),
+            subtitleField.get(service) as String
+        )
 
         // ACTION_TOGGLE_PAUSE must run cleanly without throwing
         val toggleIntent = Intent(context, WeatherSoundscapeService::class.java).apply {

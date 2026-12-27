@@ -171,10 +171,9 @@ class WeatherSoundscapeService : Service() {
         val nextMode = nextAcousticsMode(currentMode)
         WeatherSoundscapeManager.setAcousticsMode(appCtx, nextMode)
 
-        val baseSubtitle = currentSubtitle.substringBefore(" • ").ifBlank {
+        currentSubtitle = WeatherSoundscapeManager.mixProfileFlow.value.activeLayersSummary().ifBlank {
             AppStrings.tr("Lecture audio météo en direct", "Live weather audio playback")
         }
-        currentSubtitle = "$baseSubtitle • ${nextMode.localizedLabel()}"
 
         updateMediaSessionState(isPlaying = isPlayingState)
         val notification = buildNotification(appCtx, currentTitle, currentSubtitle, isPlaying = isPlayingState)
