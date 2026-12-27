@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
@@ -48,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -56,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import androidx.compose.ui.graphics.graphicsLayer
@@ -87,7 +91,10 @@ private fun formatShortModelBadge(modelName: String): String {
 fun DailyForecastSection(
     daily: List<DailyForecast>,
     cityName: String = "Méru",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    city: CityLocation? = null,
+    timezoneId: String = "Europe/Paris",
+    onPreviewDayIn3D: ((DailyForecast, Int) -> Unit)? = null
 ) {
     val dailyItems = remember(daily) {
         if (daily.size <= 7) daily else daily.take(7)
@@ -106,6 +113,7 @@ fun DailyForecastSection(
     }
 
     var expandedDayIndex by androidx.compose.runtime.saveable.rememberSaveable(cityName) { mutableStateOf<Int?>(null) }
+    var detailModalDayIndex by androidx.compose.runtime.saveable.rememberSaveable(cityName) { mutableStateOf<Int?>(null) }
     val haptic = LocalHapticFeedback.current
 
     Column(
@@ -171,6 +179,11 @@ fun DailyForecastSection(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             expandedDayIndex = if (isExpanded) null else index
                         },
+                        onOpenFullDetail = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            detailModalDayIndex = index
+                        },
+                        dayIndex = index,
                         globalMin = globalMin,
                         globalMax = globalMax,
                         range = range,
@@ -179,6 +192,19 @@ fun DailyForecastSection(
                     )
                 }
             }
+        }
+
+        val modalIdx = detailModalDayIndex
+        val modalForecast = modalIdx?.let { dailyItems.getOrNull(it) }
+        if (modalIdx != null && modalForecast != null) {
+            DailyDetailModal(
+                forecast = modalForecast,
+                dayIndex = modalIdx,
+                city = city,
+                timezoneId = timezoneId,
+                onDismiss = { detailModalDayIndex = null },
+                onPreviewDayIn3D = onPreviewDayIn3D
+            )
         }
     }
 }
@@ -201,6 +227,8 @@ private fun DailyItemRow(
     isExpanded: Boolean,
     showBottomDivider: Boolean,
     onToggleExpand: () -> Unit,
+    onOpenFullDetail: () -> Unit,
+    dayIndex: Int,
     globalMin: Double,
     globalMax: Double,
     range: Double,
@@ -673,6 +701,65 @@ private fun DailyItemRow(
                     DayHourlyBreakdownStrip(
                         hourly = forecast.hourlyBreakdown,
                         dayLabel = if (isFirst) tr("Aujourd'hui", "Today") else forecast.dayOfWeek
+                    )
+                }
+
+                // Full detail Liquid Glass modal trigger (>= 44 dp touch target)
+                Spacer(modifier = Modifier.height(10.dp))
+                val fullDetailLabel = tr("Fiche complète", "Full details")
+                val fullDetailCd = tr(
+                    "Ouvrir la fiche détaillée de ${if (isFirst) "aujourd'hui" else forecast.dayOfWeek}",
+                    "Open full details for ${if (isFirst) "today" else forecast.dayOfWeek}"
+                )
+                val fullDetailBg = ext.accentCyan.copy(alpha = if (ext.isDark) 0.16f else 0.12f)
+                val fullDetailBorder = ext.accentCyan.copy(alpha = 0.42f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .drawWithCache {
+                            val corner = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+                            val strokeW = 1.dp.toPx()
+                            val halfStroke = strokeW / 2f
+                            val borderStroke = Stroke(width = strokeW)
+                            val topLeft = Offset(halfStroke, halfStroke)
+                            val bSize = Size(size.width - strokeW, size.height - strokeW)
+                            onDrawBehind {
+                                drawRoundRect(color = fullDetailBg, cornerRadius = corner)
+                                drawRoundRect(
+                                    color = fullDetailBorder,
+                                    topLeft = topLeft,
+                                    size = bSize,
+                                    cornerRadius = corner,
+                                    style = borderStroke
+                                )
+                            }
+                        }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = fullDetailCd
+                        }
+                        .clickable(onClick = onOpenFullDetail)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("daily_open_detail_$dayIndex"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInFull,
+                        contentDescription = null,
+                        tint = ext.accentCyan.readableOnSurface(ext.isDark),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = fullDetailLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = ext.accentCyan.readableOnSurface(ext.isDark)
                     )
                 }
             }
