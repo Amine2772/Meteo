@@ -1,6 +1,8 @@
 package fr.meteomeru.app.ui.components
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,8 +63,25 @@ import fr.meteomeru.app.util.WeatherShareHelper
 import fr.meteomeru.app.util.WeatherTerminologyMode
 import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.tr
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+
+private val shareStudioRecycleHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+
+/**
+ * Defers [Bitmap.recycle] past in-flight Compose recomposition and HWUI RenderThread frames
+ * so the GPU DisplayList never reads a recycled bitmap during template switch or dialog dismissal.
+ */
+private fun scheduleSafeBitmapRecycle(bitmap: Bitmap?) {
+    if (bitmap == null || bitmap.isRecycled) return
+    shareStudioRecycleHandler.postDelayed({
+        if (!bitmap.isRecycled) {
+            bitmap.recycle()
+        }
+    }, 180L)
+}
 
 /**
  * Interactive Liquid Glass Share Studio dialog allowing users to preview and pick among the
@@ -98,37 +117,58 @@ fun WeatherShareStudioDialog(
         "Preview of ${selectedTemplate.localizedLabel()} weather card for ${city.localizedDisplayName()}"
     )
 
-    // Render preview bitmap asynchronously off the Main Thread
+    // Render preview bitmap asynchronously off the Main Thread with leak-free cancellation
+    // and HWUI-safe deferred recycling of replaced bitmaps.
     LaunchedEffect(city, report, units, terminologyMode, selectedTemplate) {
         isRendering = true
         val oldBitmap = previewBitmap
-        val newBitmap = withContext(Dispatchers.Default) {
-            runCatching {
-                WeatherShareHelper.renderWeatherPreviewBitmap(
-                    city = city,
-                    report = report,
-                    units = units,
-                    terminologyMode = terminologyMode,
-                    template = selectedTemplate,
-                    previewScale = 0.42f
-                )
-            }.getOrNull()
-        }
-        previewBitmap = newBitmap
-        isRendering = false
-        if (oldBitmap != null && oldBitmap !== newBitmap && !oldBitmap.isRecycled) {
-            oldBitmap.recycle()
+        var createdBitmap: Bitmap? = null
+        var delivered = false
+        try {
+            val rendered = withContext(Dispatchers.Default) {
+                try {
+                    val bm = WeatherShareHelper.renderWeatherPreviewBitmap(
+                        city = city,
+                        report = report,
+                        units = units,
+                        terminologyMode = terminologyMode,
+                        template = selectedTemplate,
+                        previewScale = 0.42f
+                    )
+                    if (!coroutineContext.isActive) {
+                        if (!bm.isRecycled) bm.recycle()
+                        null
+                    } else {
+                        bm
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            createdBitmap = rendered
+            if (rendered != null) {
+                previewBitmap = rendered
+                delivered = true
+            }
+            isRendering = false
+            if (delivered && oldBitmap != null && oldBitmap !== rendered) {
+                scheduleSafeBitmapRecycle(oldBitmap)
+            }
+        } finally {
+            if (!delivered && createdBitmap != null && !createdBitmap.isRecycled) {
+                createdBitmap.recycle()
+            }
         }
     }
 
-    // Recycle active bitmap when dialog leaves composition
+    // Defer recycling of active bitmap past HWUI closing frames when dialog leaves composition
     DisposableEffect(Unit) {
         onDispose {
             val bm = previewBitmap
             previewBitmap = null
-            if (bm != null && !bm.isRecycled) {
-                bm.recycle()
-            }
+            scheduleSafeBitmapRecycle(bm)
         }
     }
 
@@ -211,9 +251,16 @@ fun WeatherShareStudioDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     val activeBitmap = previewBitmap
-                    if (activeBitmap != null && !activeBitmap.isRecycled) {
+                    val activeImageBitmap = remember(activeBitmap) {
+                        if (activeBitmap != null && !activeBitmap.isRecycled) {
+                            activeBitmap.asImageBitmap()
+                        } else {
+                            null
+                        }
+                    }
+                    if (activeImageBitmap != null && activeBitmap != null && !activeBitmap.isRecycled) {
                         Image(
-                            bitmap = activeBitmap.asImageBitmap(),
+                            bitmap = activeImageBitmap,
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
