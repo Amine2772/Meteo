@@ -1,5 +1,8 @@
 package fr.meteomeru.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
@@ -45,7 +49,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,7 +88,11 @@ import fr.meteomeru.app.ui.components.radar.FullscreenRainRadarDialog
 import fr.meteomeru.app.ui.components.radar.RADAR_INTENSITY_BRUSH
 import fr.meteomeru.app.ui.components.radar.RadarIntensityLegend
 import fr.meteomeru.app.ui.components.radar.RadarLayerSwitcher
+import fr.meteomeru.app.ui.components.radar.RadarTimelineTrackOverlay
+import fr.meteomeru.app.ui.components.radar.RadarWindFlowOverlay
 import fr.meteomeru.app.ui.components.radar.RainRadarTileController
+import fr.meteomeru.app.ui.components.radar.WIND_FLOW_DEFAULT_ON_KMH
+import fr.meteomeru.app.ui.components.radar.computeNextDoubleTapZoom
 import fr.meteomeru.app.ui.components.radar.drawRadarTileLayers
 import fr.meteomeru.app.ui.components.radar.formatRadarFrameTimeLabel
 import fr.meteomeru.app.ui.components.radar.rememberRadarCrossfade
@@ -138,8 +145,10 @@ fun RainRadarCard(
     var isPlaying by remember { mutableStateOf(true) }
     var isFastPlayback by remember { mutableStateOf(false) }
     var zoom by remember { mutableIntStateOf(RainViewerService.DEFAULT_MAP_ZOOM) }
-    var panOffsetX by remember(city.id) { mutableFloatStateOf(0f) }
-    var panOffsetY by remember(city.id) { mutableFloatStateOf(0f) }
+    val panOffsetX = remember(city.id) { Animatable(0f) }
+    val panOffsetY = remember(city.id) { Animatable(0f) }
+    val panSpring = remember { spring<Float>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow) }
+    var showWindFlow by remember(city.id) { mutableStateOf(windSpeedKmh >= WIND_FLOW_DEFAULT_ON_KMH) }
     var showFullscreen by remember(city.id) { mutableStateOf(false) }
     val radarCardBoundsRef = remember(city.id) { arrayOfNulls<Rect>(1) }
     val radarContainerSizeRef = remember(city.id) { arrayOf(IntSize.Zero) }
@@ -186,6 +195,30 @@ fun RainRadarCard(
 
     // Pause animation automatically when backgrounded, in Power Save Mode, or with animations disabled
     val areAnimationsAllowed = rememberAreAnimationsAllowed()
+
+    val activeFrameTimestampSec = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+        activeSatFrame?.timestampSec
+    } else {
+        activeFrame?.timestampSec
+    }
+    val timelineNowSec = remember(currentTimeline?.fetchedAtMs, activeFrameTimestampSec) {
+        System.currentTimeMillis() / 1000L
+    }
+    val timelineSyncState = remember(activeFrameTimestampSec, timelineNowSec, minutely15Rain, currentPrecipMm, isEn) {
+        computeRadarTimelineSyncState(
+            activeFrameTimestampSec = activeFrameTimestampSec,
+            nowSec = timelineNowSec,
+            minutely15Rain = minutely15Rain,
+            currentPrecipMm = currentPrecipMm
+        )
+    }
+    val activeFrameTimestamps = remember(selectedLayer, satelliteTimeline, currentTimeline) {
+        if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
+            satelliteTimeline.map { it.timestampSec }
+        } else {
+            currentTimeline?.frames?.map { it.timestampSec }.orEmpty()
+        }
+    }
 
     val radarCrossfade = rememberRadarCrossfade(
         targetKey = if (wantsRadar) activeFrame?.path else null,
@@ -452,7 +485,7 @@ fun RainRadarCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Interactive Slippy Map Viewport
-            val isPanned = abs(panOffsetX) > 4f || abs(panOffsetY) > 4f
+            val isPanned = abs(panOffsetX.value) > 4f || abs(panOffsetY.value) > 4f
             val radarViewportDesc = when (selectedLayer) {
                 RadarMapLayer.HYBRID -> tr(
                     "Carte radar pluie et nuages pour ${city.localizedDisplayName()}, zoom $zoom. Glisser pour déplacer, double-toucher pour zoomer.",
@@ -479,11 +512,31 @@ fun RainRadarCard(
                     }
                     .pointerInput(city.id) {
                         detectTapGestures(
-                            onDoubleTap = {
+                            onDoubleTap = { tapOffset ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                zoom = RainViewerService.nextDoubleTapZoom(zoom)
-                                panOffsetX = 0f
-                                panOffsetY = 0f
+                                val nextZoom = computeNextDoubleTapZoom(
+                                    currentZoom = zoom,
+                                    defaultZoom = RainViewerService.DEFAULT_MAP_ZOOM,
+                                    minZoom = RainViewerService.MIN_RADAR_ZOOM,
+                                    maxZoom = RainViewerService.MAX_MAP_ZOOM
+                                )
+                                val maxPan = 220.dp.toPx()
+                                val isZoomingIn = nextZoom > zoom
+                                val targetPanX = if (isZoomingIn) {
+                                    ((panOffsetX.value - (tapOffset.x - size.width / 2f)) * 1.35f).coerceIn(-maxPan, maxPan)
+                                } else {
+                                    0f
+                                }
+                                val targetPanY = if (isZoomingIn) {
+                                    ((panOffsetY.value - (tapOffset.y - size.height / 2f)) * 1.35f).coerceIn(-maxPan, maxPan)
+                                } else {
+                                    0f
+                                }
+                                zoom = nextZoom
+                                scope.launch {
+                                    launch { panOffsetX.animateTo(targetPanX, panSpring) }
+                                    launch { panOffsetY.animateTo(targetPanY, panSpring) }
+                                }
                             }
                         )
                     }
@@ -515,20 +568,32 @@ fun RainRadarCard(
                                             if (cumulativeZoom >= 1.30f && zoom < RainViewerService.MAX_MAP_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 zoom++
-                                                panOffsetX = (panOffsetX * 2.0f).coerceIn(-maxPan, maxPan)
-                                                panOffsetY = (panOffsetY * 2.0f).coerceIn(-maxPan, maxPan)
+                                                val nx = (panOffsetX.value * 2.0f).coerceIn(-maxPan, maxPan)
+                                                val ny = (panOffsetY.value * 2.0f).coerceIn(-maxPan, maxPan)
+                                                scope.launch {
+                                                    panOffsetX.snapTo(nx)
+                                                    panOffsetY.snapTo(ny)
+                                                }
                                                 cumulativeZoom = 1f
                                             } else if (cumulativeZoom <= 0.76f && zoom > RainViewerService.MIN_RADAR_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 zoom--
-                                                panOffsetX = (panOffsetX * 0.5f).coerceIn(-maxPan, maxPan)
-                                                panOffsetY = (panOffsetY * 0.5f).coerceIn(-maxPan, maxPan)
+                                                val nx = (panOffsetX.value * 0.5f).coerceIn(-maxPan, maxPan)
+                                                val ny = (panOffsetY.value * 0.5f).coerceIn(-maxPan, maxPan)
+                                                scope.launch {
+                                                    panOffsetX.snapTo(nx)
+                                                    panOffsetY.snapTo(ny)
+                                                }
                                                 cumulativeZoom = 1f
                                             }
                                         }
                                         if (panChange != Offset.Zero) {
-                                            panOffsetX = (panOffsetX + panChange.x).coerceIn(-maxPan, maxPan)
-                                            panOffsetY = (panOffsetY + panChange.y).coerceIn(-maxPan, maxPan)
+                                            val nx = (panOffsetX.value + panChange.x).coerceIn(-maxPan, maxPan)
+                                            val ny = (panOffsetY.value + panChange.y).coerceIn(-maxPan, maxPan)
+                                            scope.launch {
+                                                panOffsetX.snapTo(nx)
+                                                panOffsetY.snapTo(ny)
+                                            }
                                         }
                                         pressedChanges.forEach { it.consume() }
                                     } else {
@@ -541,8 +606,12 @@ fun RainRadarCard(
                                             latestOnInteractionChange(true)
                                         }
                                         if (isInteracting && delta != Offset.Zero) {
-                                            panOffsetX = (panOffsetX + delta.x).coerceIn(-maxPan, maxPan)
-                                            panOffsetY = (panOffsetY + delta.y).coerceIn(-maxPan, maxPan)
+                                            val nx = (panOffsetX.value + delta.x).coerceIn(-maxPan, maxPan)
+                                            val ny = (panOffsetY.value + delta.y).coerceIn(-maxPan, maxPan)
+                                            scope.launch {
+                                                panOffsetX.snapTo(nx)
+                                                panOffsetY.snapTo(ny)
+                                            }
                                             change.consume()
                                         }
                                     }
@@ -586,8 +655,8 @@ fun RainRadarCard(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val tilePx = (size.width / 2.25f).coerceAtLeast(256f)
                     val tileIntSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1)
-                    val cityScreenX = size.width / 2f + panOffsetX
-                    val cityScreenY = size.height / 2f + panOffsetY
+                    val cityScreenX = size.width / 2f + panOffsetX.value
+                    val cityScreenY = size.height / 2f + panOffsetY.value
                     val centerTileLeft = cityScreenX - (fracX * tilePx).toFloat()
                     val centerTileTop = cityScreenY - (fracY * tilePx).toFloat()
 
@@ -616,6 +685,17 @@ fun RainRadarCard(
                     drawCircle(color = accentCyan.copy(alpha = 0.28f), radius = 15.dp.toPx(), center = pinCenter)
                     drawCircle(color = Color.White, radius = 6.5.dp.toPx(), center = pinCenter)
                     drawCircle(color = accentCyan, radius = 4.2.dp.toPx(), center = pinCenter)
+                }
+
+                // Animated wind streamlines overlay (zero API calls, LTPO-paced 32ms loop)
+                if (showWindFlow) {
+                    RadarWindFlowOverlay(
+                        windSpeedKmh = windSpeedKmh,
+                        windDirectionDeg = windDirectionDeg,
+                        isActive = isActivePage && !showFullscreen,
+                        animationsAllowed = areAnimationsAllowed,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
 
                 // Loading / Offline overlay (only when RainViewer is needed and absent)
@@ -689,8 +769,10 @@ fun RainRadarCard(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(enabled = isPanned) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                panOffsetX = 0f
-                                panOffsetY = 0f
+                                scope.launch {
+                                    launch { panOffsetX.animateTo(0f, panSpring) }
+                                    launch { panOffsetY.animateTo(0f, panSpring) }
+                                }
                             },
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -718,22 +800,33 @@ fun RainRadarCard(
                             )
                         }
                     }
+                    val isRainCursorActive = timelineSyncState.isInPredictedRainWindow
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xCC091426))
+                            .background(
+                                if (isRainCursorActive) Color(0xE60B2848) else Color(0xCC091426)
+                            )
                             .border(
-                                0.8.dp,
-                                if (arrivalBadge.isWet) WeatherCyan.copy(alpha = 0.72f) else Color(0xFF10B981).copy(alpha = 0.55f),
+                                if (isRainCursorActive) 1.3.dp else 0.8.dp,
+                                when {
+                                    isRainCursorActive -> WeatherCyan
+                                    arrivalBadge.isWet -> WeatherCyan.copy(alpha = 0.72f)
+                                    else -> Color(0xFF10B981).copy(alpha = 0.55f)
+                                },
                                 RoundedCornerShape(8.dp)
                             )
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                             .testTag("radar_arrival_badge")
                     ) {
                         Text(
-                            text = (if (arrivalBadge.isWet) "💧 " else "✓ ") + arrivalBadge.label,
+                            text = (if (isRainCursorActive || arrivalBadge.isWet) "💧 " else "✓ ") + timelineSyncState.syncedLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                            color = if (arrivalBadge.isWet) Color(0xFF7DD3FC) else Color(0xFF6EE7B7),
+                            color = when {
+                                isRainCursorActive -> Color(0xFFBAE6FD)
+                                arrivalBadge.isWet -> Color(0xFF7DD3FC)
+                                else -> Color(0xFF6EE7B7)
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -771,6 +864,59 @@ fun RainRadarCard(
                     }
                 }
 
+                // Bottom-right Wind Flow toggle button (>= 44dp touch target)
+                val windToggleLabel = tr("Vent", "Wind")
+                val windToggleDesc = if (showWindFlow) {
+                    tr("Masquer les lignes de flux de vent", "Hide wind flow lines")
+                } else {
+                    tr("Afficher les lignes de flux de vent", "Show wind flow lines")
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .semantics { contentDescription = windToggleDesc }
+                        .bounceClick(pressedScale = 0.94f, role = Role.Button) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showWindFlow = !showWindFlow
+                        }
+                        .testTag("radar_wind_toggle_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (showWindFlow) Color(0xD90E3A5F) else Color(0xC2091426))
+                            .border(
+                                1.dp,
+                                if (showWindFlow) WeatherCyan.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Air,
+                            contentDescription = null,
+                            tint = if (showWindFlow) WeatherCyan else Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = windToggleLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (showWindFlow) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (showWindFlow) Color(0xFFE0F2FE) else Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
                 // Right-side Map Controls (Zoom + / - / Recenter)
                 Column(
                     modifier = Modifier
@@ -786,8 +932,10 @@ fun RainRadarCard(
                             if (zoom < RainViewerService.MAX_MAP_ZOOM) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 zoom++
-                                panOffsetX = 0f
-                                panOffsetY = 0f
+                                scope.launch {
+                                    launch { panOffsetX.animateTo(0f, panSpring) }
+                                    launch { panOffsetY.animateTo(0f, panSpring) }
+                                }
                             }
                         },
                         enabled = zoom < RainViewerService.MAX_MAP_ZOOM,
@@ -807,8 +955,10 @@ fun RainRadarCard(
                             if (zoom > RainViewerService.MIN_RADAR_ZOOM) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 zoom--
-                                panOffsetX = 0f
-                                panOffsetY = 0f
+                                scope.launch {
+                                    launch { panOffsetX.animateTo(0f, panSpring) }
+                                    launch { panOffsetY.animateTo(0f, panSpring) }
+                                }
                             }
                         },
                         enabled = zoom > RainViewerService.MIN_RADAR_ZOOM,
@@ -826,8 +976,10 @@ fun RainRadarCard(
                     IconButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            panOffsetX = 0f
-                            panOffsetY = 0f
+                            scope.launch {
+                                launch { panOffsetX.animateTo(0f, panSpring) }
+                                launch { panOffsetY.animateTo(0f, panSpring) }
+                            }
                         },
                         modifier = Modifier
                             .size(44.dp)
@@ -906,33 +1058,49 @@ fun RainRadarCard(
                     onDispose { latestOnInteractionChange(false) }
                 }
 
-                // Keep value-driven Slider overload for smooth external playback-timer synchronization.
-                @Suppress("DEPRECATION")
-                Slider(
-                    value = activeSliderIndex.toFloat().coerceIn(0f, (frameCount - 1).coerceAtLeast(0).toFloat()),
-                    onValueChange = { newVal ->
-                        latestOnInteractionChange(true)
-                        isPlaying = false
-                        val idx = newVal.roundToInt().coerceIn(0, (frameCount - 1).coerceAtLeast(0))
-                        if (isSatOnly) satFrameIndex = idx else frameIndex = idx
-                    },
-                    onValueChangeFinished = {
-                        latestOnInteractionChange(false)
-                    },
-                    enabled = frameCount > 1,
-                    interactionSource = sliderInteractionSource,
-                    valueRange = 0f..(frameCount - 1).coerceAtLeast(1).toFloat(),
-                    steps = (frameCount - 2).coerceAtLeast(0),
-                    colors = SliderDefaults.colors(
-                        thumbColor = accentCyan,
-                        activeTrackColor = accentCyan,
-                        inactiveTrackColor = ext.trackBackground
-                    ),
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp)
-                        .testTag("radar_timeline_slider")
-                )
+                        .height(34.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    RadarTimelineTrackOverlay(
+                        frameTimestampsSec = activeFrameTimestamps,
+                        nowSec = timelineNowSec,
+                        minutely15Rain = minutely15Rain,
+                        currentPrecipMm = currentPrecipMm,
+                        wetColor = WeatherCyan,
+                        nowMarkerColor = accentAmber,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // Keep value-driven Slider overload for smooth external playback-timer synchronization.
+                    @Suppress("DEPRECATION")
+                    Slider(
+                        value = activeSliderIndex.toFloat().coerceIn(0f, (frameCount - 1).coerceAtLeast(0).toFloat()),
+                        onValueChange = { newVal ->
+                            latestOnInteractionChange(true)
+                            isPlaying = false
+                            val idx = newVal.roundToInt().coerceIn(0, (frameCount - 1).coerceAtLeast(0))
+                            if (isSatOnly) satFrameIndex = idx else frameIndex = idx
+                        },
+                        onValueChangeFinished = {
+                            latestOnInteractionChange(false)
+                        },
+                        enabled = frameCount > 1,
+                        interactionSource = sliderInteractionSource,
+                        valueRange = 0f..(frameCount - 1).coerceAtLeast(1).toFloat(),
+                        steps = (frameCount - 2).coerceAtLeast(0),
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (timelineSyncState.isInPredictedRainWindow) WeatherCyan else accentCyan,
+                            activeTrackColor = accentCyan,
+                            inactiveTrackColor = ext.trackBackground
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .testTag("radar_timeline_slider")
+                    )
+                }
 
                 Spacer(modifier = Modifier.width(6.dp))
 
@@ -1066,6 +1234,8 @@ fun RainRadarCard(
             initialZoom = zoom,
             selectedLayer = selectedLayer,
             arrivalBadge = arrivalBadge,
+            minutely15Rain = minutely15Rain,
+            currentPrecipMm = currentPrecipMm,
             windSpeedKmh = windSpeedKmh,
             windDirectionDeg = windDirectionDeg,
             onSelectLayer = { selectedLayer = it },

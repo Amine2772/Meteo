@@ -1,5 +1,8 @@
 package fr.meteomeru.app.ui.components.radar
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
@@ -44,10 +48,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,7 +80,10 @@ import fr.meteomeru.app.data.api.RainRadarTimeline
 import fr.meteomeru.app.data.api.RainViewerService
 import fr.meteomeru.app.data.api.SatelliteTimelineFrame
 import fr.meteomeru.app.data.model.CityLocation
+import fr.meteomeru.app.data.model.MinutelyRainSlot
 import fr.meteomeru.app.ui.components.RadarArrivalBadge
+import fr.meteomeru.app.ui.components.computeRadarTimelineSyncState
+import kotlinx.coroutines.launch
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherCyan
@@ -111,6 +119,8 @@ internal fun FullscreenRainRadarDialog(
     arrivalBadge: RadarArrivalBadge,
     windSpeedKmh: Double,
     windDirectionDeg: Int,
+    minutely15Rain: List<MinutelyRainSlot> = emptyList(),
+    currentPrecipMm: Double = 0.0,
     onSelectLayer: (RadarMapLayer) -> Unit,
     onFrameIndexChange: (Int) -> Unit,
     onSatFrameIndexChange: (Int) -> Unit,
@@ -123,13 +133,16 @@ internal fun FullscreenRainRadarDialog(
     val ext = LocalExtendedColors.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val accentCyan = ext.accentCyan
 
     var fsZoom by remember { mutableIntStateOf(initialZoom) }
     var tileShiftX by remember(city.id) { mutableIntStateOf(0) }
     var tileShiftY by remember(city.id) { mutableIntStateOf(0) }
-    var fsPanX by remember(city.id) { mutableFloatStateOf(0f) }
-    var fsPanY by remember(city.id) { mutableFloatStateOf(0f) }
+    val fsPanX = remember(city.id) { Animatable(0f) }
+    val fsPanY = remember(city.id) { Animatable(0f) }
+    val panSpring = remember { spring<Float>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow) }
+    var showWindFlow by remember(city.id) { mutableStateOf(windSpeedKmh >= WIND_FLOW_DEFAULT_ON_KMH) }
 
     val fsTiles = remember(city.id) { mutableStateMapOf<String, ImageBitmap>() }
     DisposableEffect(city.id) {
@@ -158,6 +171,20 @@ internal fun FullscreenRainRadarDialog(
 
     val activeFrame = timeline?.frames?.getOrNull(frameIndex)
     val activeSatFrame = if (fsIsEumetsat) activeSatTimeline.getOrNull(satFrameIndex.coerceIn(0, (activeSatTimeline.size - 1).coerceAtLeast(0))) else null
+    val activeTimestampSec = if (selectedLayer == RadarMapLayer.SATELLITE_IR) activeSatFrame?.timestampSec else activeFrame?.timestampSec
+    val timelineNowSec = remember(timeline?.fetchedAtMs, activeTimestampSec) { System.currentTimeMillis() / 1000L }
+    val timelineSyncState = remember(activeTimestampSec, timelineNowSec, minutely15Rain, currentPrecipMm) {
+        computeRadarTimelineSyncState(
+            activeFrameTimestampSec = activeTimestampSec,
+            nowSec = timelineNowSec,
+            minutely15Rain = minutely15Rain,
+            currentPrecipMm = currentPrecipMm
+        )
+    }
+    val activeFrameTimestamps = remember(selectedLayer, activeSatTimeline, timeline) {
+        if (selectedLayer == RadarMapLayer.SATELLITE_IR) activeSatTimeline.map { it.timestampSec }
+        else timeline?.frames?.map { it.timestampSec }.orEmpty()
+    }
 
     // Smooth GPU crossfade states
     val radarCrossfade = rememberRadarCrossfade(
@@ -240,21 +267,19 @@ internal fun FullscreenRainRadarDialog(
                 val viewportWidthPx = with(density) { maxWidth.toPx() }
                 val viewportHeightPx = with(density) { maxHeight.toPx() }
                 val tilePx = maxOf(viewportWidthPx / 2.25f, viewportHeightPx / 4.2f, 256f)
-                val isPanned = tileShiftX != 0 || tileShiftY != 0 || abs(fsPanX) > 4f || abs(fsPanY) > 4f
+                val isPanned = tileShiftX != 0 || tileShiftY != 0 || abs(fsPanX.value) > 4f || abs(fsPanY.value) > 4f
                 val latestFsZoom by rememberUpdatedState(fsZoom)
                 val latestCityTileY by rememberUpdatedState(cityTileY)
                 val latestTileShiftX by rememberUpdatedState(tileShiftX)
                 val latestTileShiftY by rememberUpdatedState(tileShiftY)
-                val latestFsPanX by rememberUpdatedState(fsPanX)
-                val latestFsPanY by rememberUpdatedState(fsPanY)
 
-                fun updateZoomPreservingCenter(newZoom: Int) {
+                fun updateZoomPreservingCenter(newZoom: Int, focusOffsetFromCenter: Offset = Offset.Zero, animatePan: Boolean = false) {
                     val clampedNew = newZoom.coerceIn(RainViewerService.MIN_RADAR_ZOOM, RainViewerService.MAX_MAP_ZOOM)
                     val oldZoom = latestFsZoom
                     if (clampedNew == oldZoom) return
                     val (oldCtx, oldCty, oldFrac) = RainViewerService.tileCenterAndFraction(city.latitude, city.longitude, oldZoom)
-                    val oldGlobalX = oldCtx + oldFrac.first + latestTileShiftX - (latestFsPanX / tilePx).toDouble()
-                    val oldGlobalY = oldCty + oldFrac.second + latestTileShiftY - (latestFsPanY / tilePx).toDouble()
+                    val oldGlobalX = oldCtx + oldFrac.first + latestTileShiftX - ((fsPanX.value - focusOffsetFromCenter.x) / tilePx).toDouble()
+                    val oldGlobalY = oldCty + oldFrac.second + latestTileShiftY - ((fsPanY.value - focusOffsetFromCenter.y) / tilePx).toDouble()
                     val scale = 2.0.pow((clampedNew - oldZoom).toDouble())
                     val newGlobalX = oldGlobalX * scale
                     val newGlobalY = oldGlobalY * scale
@@ -269,15 +294,22 @@ internal fun FullscreenRainRadarDialog(
                     fsZoom = clampedNew
                     tileShiftX = nextShiftX
                     tileShiftY = nextShiftY
-                    fsPanX = nextPanX
-                    fsPanY = nextPanY
+                    scope.launch {
+                        if (animatePan) {
+                            launch { fsPanX.animateTo(nextPanX, panSpring) }
+                            launch { fsPanY.animateTo(nextPanY, panSpring) }
+                        } else {
+                            fsPanX.snapTo(nextPanX)
+                            fsPanY.snapTo(nextPanY)
+                        }
+                    }
                 }
 
                 fun applyFreePan(dx: Float, dy: Float) {
                     val activeZoom = latestFsZoom
                     val baseTileY = latestCityTileY
-                    var nextPanX = fsPanX + dx
-                    var nextPanY = fsPanY + dy
+                    var nextPanX = fsPanX.value + dx
+                    var nextPanY = fsPanY.value + dy
                     var nextShiftX = tileShiftX
                     var nextShiftY = tileShiftY
                     val shiftThreshold = tilePx * 0.5f
@@ -303,10 +335,12 @@ internal fun FullscreenRainRadarDialog(
                     if (!RainViewerService.isValidTileY(baseTileY + nextShiftY + 1, activeZoom) && nextPanY < -tilePx * 0.5f) {
                         nextPanY = -tilePx * 0.5f
                     }
-                    fsPanX = nextPanX
-                    fsPanY = nextPanY
                     tileShiftX = nextShiftX
                     tileShiftY = nextShiftY
+                    scope.launch {
+                        fsPanX.snapTo(nextPanX)
+                        fsPanY.snapTo(nextPanY)
+                    }
                 }
 
                 // Fullscreen Slippy Map Canvas with unlimited pan, double-tap & continuous pinch zoom
@@ -332,9 +366,33 @@ internal fun FullscreenRainRadarDialog(
                         }
                         .pointerInput(city.id, tilePx) {
                             detectTapGestures(
-                                onDoubleTap = {
+                                onDoubleTap = { tapOffset ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    updateZoomPreservingCenter(RainViewerService.nextDoubleTapZoom(latestFsZoom))
+                                    val nextZoom = computeNextDoubleTapZoom(
+                                        currentZoom = latestFsZoom,
+                                        defaultZoom = RainViewerService.DEFAULT_MAP_ZOOM,
+                                        minZoom = RainViewerService.MIN_RADAR_ZOOM,
+                                        maxZoom = RainViewerService.MAX_MAP_ZOOM
+                                    )
+                                    if (nextZoom > latestFsZoom) {
+                                        val focusOffset = Offset(
+                                            x = tapOffset.x - size.width / 2f,
+                                            y = tapOffset.y - size.height / 2f
+                                        )
+                                        updateZoomPreservingCenter(
+                                            newZoom = nextZoom,
+                                            focusOffsetFromCenter = focusOffset,
+                                            animatePan = true
+                                        )
+                                    } else {
+                                        fsZoom = nextZoom
+                                        tileShiftX = 0
+                                        tileShiftY = 0
+                                        scope.launch {
+                                            launch { fsPanX.animateTo(0f, panSpring) }
+                                            launch { fsPanY.animateTo(0f, panSpring) }
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -416,8 +474,8 @@ internal fun FullscreenRainRadarDialog(
 
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val tileIntSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1)
-                        val anchorX = size.width / 2f + fsPanX
-                        val anchorY = size.height / 2f + fsPanY
+                        val anchorX = size.width / 2f + fsPanX.value
+                        val anchorY = size.height / 2f + fsPanY.value
                         val viewTileLeft = anchorX - (fracX * tilePx).toFloat()
                         val viewTileTop = anchorY - (fracY * tilePx).toFloat()
 
@@ -463,6 +521,17 @@ internal fun FullscreenRainRadarDialog(
                             drawCircle(color = Color.White, radius = 7.dp.toPx(), center = pinCenter)
                             drawCircle(color = accentCyan, radius = 4.5.dp.toPx(), center = pinCenter)
                         }
+                    }
+
+                    // Animated wind streamlines overlay (zero API calls, LTPO-paced 32ms loop)
+                    if (showWindFlow) {
+                        RadarWindFlowOverlay(
+                            windSpeedKmh = windSpeedKmh,
+                            windDirectionDeg = windDirectionDeg,
+                            isActive = true,
+                            animationsAllowed = areAnimationsAllowed,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
 
@@ -611,19 +680,43 @@ internal fun FullscreenRainRadarDialog(
                             tint = if (fsZoom > RainViewerService.MIN_RADAR_ZOOM) Color.White else Color.White.copy(alpha = 0.35f)
                         )
                     }
+                    val fsWindToggleDesc = if (showWindFlow) {
+                        tr("Masquer les lignes de flux de vent", "Hide wind flow lines")
+                    } else {
+                        tr("Afficher les lignes de flux de vent", "Show wind flow lines")
+                    }
                     IconButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             tileShiftX = 0
                             tileShiftY = 0
-                            fsPanX = 0f
-                            fsPanY = 0f
-                        }
+                            scope.launch {
+                                launch { fsPanX.animateTo(0f, panSpring) }
+                                launch { fsPanY.animateTo(0f, panSpring) }
+                            }
+                        },
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MyLocation,
                             contentDescription = tr("Recentrer sur ${city.localizedDisplayName()}", "Recenter on ${city.localizedDisplayName()}"),
                             tint = if (isPanned) Color(0xFFFBBF24) else WeatherCyan
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showWindFlow = !showWindFlow
+                        },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .semantics { contentDescription = fsWindToggleDesc }
+                            .testTag("radar_fullscreen_wind_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Air,
+                            contentDescription = tr("Vent", "Wind"),
+                            tint = if (showWindFlow) WeatherCyan else Color.White.copy(alpha = 0.72f)
                         )
                     }
                 }
@@ -686,24 +779,40 @@ internal fun FullscreenRainRadarDialog(
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        // Keep value-driven Slider overload for smooth external playback-timer synchronization.
-                        @Suppress("DEPRECATION")
-                        Slider(
-                            value = activeIdx.toFloat().coerceIn(0f, (activeCount - 1).coerceAtLeast(0).toFloat()),
-                            onValueChange = { newVal ->
-                                val idx = newVal.roundToInt().coerceIn(0, (activeCount - 1).coerceAtLeast(0))
-                                if (isSatOnly) onSatFrameIndexChange(idx) else onFrameIndexChange(idx)
-                            },
-                            enabled = canScrub,
-                            valueRange = 0f..(activeCount - 1).coerceAtLeast(1).toFloat(),
-                            steps = (activeCount - 2).coerceAtLeast(0),
-                            colors = SliderDefaults.colors(
-                                thumbColor = WeatherCyan,
-                                activeTrackColor = WeatherCyan,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
-                            ),
-                            modifier = Modifier.weight(1f).height(34.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            RadarTimelineTrackOverlay(
+                                frameTimestampsSec = activeFrameTimestamps,
+                                nowSec = timelineNowSec,
+                                minutely15Rain = minutely15Rain,
+                                currentPrecipMm = currentPrecipMm,
+                                wetColor = WeatherCyan,
+                                nowMarkerColor = Color(0xFFFBBF24),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            // Keep value-driven Slider overload for smooth external playback-timer synchronization.
+                            @Suppress("DEPRECATION")
+                            Slider(
+                                value = activeIdx.toFloat().coerceIn(0f, (activeCount - 1).coerceAtLeast(0).toFloat()),
+                                onValueChange = { newVal ->
+                                    val idx = newVal.roundToInt().coerceIn(0, (activeCount - 1).coerceAtLeast(0))
+                                    if (isSatOnly) onSatFrameIndexChange(idx) else onFrameIndexChange(idx)
+                                },
+                                enabled = canScrub,
+                                valueRange = 0f..(activeCount - 1).coerceAtLeast(1).toFloat(),
+                                steps = (activeCount - 2).coerceAtLeast(0),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = WeatherCyan,
+                                    activeTrackColor = WeatherCyan,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                                ),
+                                modifier = Modifier.fillMaxWidth().height(34.dp)
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         val fsSpeedDesc = if (isFastPlayback) {
                             tr("Vitesse de lecture 2 fois, toucher pour passer à 1 fois", "Playback speed 2x, tap to switch to 1x")
@@ -754,14 +863,33 @@ internal fun FullscreenRainRadarDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = (if (arrivalBadge.isWet) "💧 " else "✓ ") + arrivalBadge.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                            color = if (arrivalBadge.isWet) Color(0xFF7DD3FC) else Color(0xFF6EE7B7),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        val isRainCursorActive = timelineSyncState.isInPredictedRainWindow
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isRainCursorActive) WeatherCyan.copy(alpha = 0.18f) else Color.Transparent
+                                )
+                                .border(
+                                    width = if (isRainCursorActive) 1.dp else 0.dp,
+                                    color = if (isRainCursorActive) WeatherCyan.copy(alpha = 0.72f) else Color.Transparent,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = if (isRainCursorActive) 6.dp else 0.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = (if (isRainCursorActive || arrivalBadge.isWet) "💧 " else "✓ ") + timelineSyncState.syncedLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = when {
+                                    isRainCursorActive -> Color(0xFFBAE6FD)
+                                    arrivalBadge.isWet -> Color(0xFF7DD3FC)
+                                    else -> Color(0xFF6EE7B7)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
                             Text(

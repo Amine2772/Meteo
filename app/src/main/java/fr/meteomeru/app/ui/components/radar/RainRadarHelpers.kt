@@ -5,6 +5,7 @@ import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -44,6 +47,8 @@ import fr.meteomeru.app.data.api.RainRadarFrame
 import fr.meteomeru.app.data.api.RainRadarTimeline
 import fr.meteomeru.app.data.api.RainViewerService
 import fr.meteomeru.app.data.api.SatelliteTimelineFrame
+import fr.meteomeru.app.data.model.MinutelyRainSlot
+import fr.meteomeru.app.ui.components.isOffsetInPredictedRainWindow
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.tr
@@ -615,6 +620,96 @@ internal fun RadarLayerSwitcher(
             color = if (isHighlighted) accentColor else inactiveTextColor,
             maxLines = 1,
             softWrap = false
+        )
+    }
+}
+
+/**
+ * Pure double-tap zoom cycle helper: steps up by +1 until [maxZoom], then returns smoothly to
+ * [defaultZoom]. Always clamps bounds safely even if callers pass inverted or out-of-range values.
+ */
+internal fun computeNextDoubleTapZoom(
+    currentZoom: Int,
+    defaultZoom: Int = RainViewerService.DEFAULT_MAP_ZOOM,
+    minZoom: Int = RainViewerService.MIN_RADAR_ZOOM,
+    maxZoom: Int = RainViewerService.MAX_MAP_ZOOM
+): Int {
+    val safeMin = minOf(minZoom, maxZoom)
+    val safeMax = maxOf(minZoom, maxZoom)
+    val safeDefault = defaultZoom.coerceIn(safeMin, safeMax)
+    val clamped = currentZoom.coerceIn(safeMin, safeMax)
+    return if (clamped < safeMax) clamped + 1 else safeDefault
+}
+
+/**
+ * Draws a visual track overlay behind the radar timeline [Slider] showing:
+ *  - colored segments for frames that fall inside the predicted rain window, and
+ *  - a crisp vertical "Now" marker tick aligned to [nowSec].
+ */
+@Composable
+internal fun RadarTimelineTrackOverlay(
+    frameTimestampsSec: List<Long>,
+    nowSec: Long,
+    minutely15Rain: List<MinutelyRainSlot>,
+    currentPrecipMm: Double,
+    wetColor: Color,
+    nowMarkerColor: Color,
+    modifier: Modifier = Modifier
+) {
+    if (frameTimestampsSec.size <= 1) return
+
+    Canvas(modifier = modifier) {
+        val horizPad = 10.dp.toPx()
+        val trackWidth = (size.width - horizPad * 2f).coerceAtLeast(1f)
+        val centerY = size.height / 2f
+        val maxIdx = (frameTimestampsSec.size - 1).coerceAtLeast(1)
+        val rainBandHeight = 8.dp.toPx()
+
+        for (i in frameTimestampsSec.indices) {
+            val offsetMin = ((frameTimestampsSec[i] - nowSec) / 60.0).roundToInt()
+            if (isOffsetInPredictedRainWindow(offsetMin, minutely15Rain, currentPrecipMm)) {
+                val fracStart = ((i - 0.5f) / maxIdx).coerceIn(0f, 1f)
+                val fracEnd = ((i + 0.5f) / maxIdx).coerceIn(0f, 1f)
+                val left = horizPad + fracStart * trackWidth
+                val segW = ((fracEnd - fracStart) * trackWidth).coerceAtLeast(4.dp.toPx())
+                drawRoundRect(
+                    color = wetColor.copy(alpha = 0.36f),
+                    topLeft = Offset(left, centerY - rainBandHeight / 2f),
+                    size = Size(segW, rainBandHeight),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                )
+            }
+        }
+
+        // Interpolated "Now" vertical tick across frame timestamps
+        val firstTs = frameTimestampsSec.first()
+        val lastTs = frameTimestampsSec.last()
+        val nowFrac = if (nowSec in firstTs..lastTs && lastTs > firstTs) {
+            var computed = 0f
+            for (i in 0 until maxIdx) {
+                val a = frameTimestampsSec[i]
+                val b = frameTimestampsSec[i + 1]
+                if (nowSec in a..b) {
+                    val segFrac = if (b > a) (nowSec - a).toFloat() / (b - a).toFloat() else 0f
+                    computed = (i + segFrac) / maxIdx
+                    break
+                }
+            }
+            computed.coerceIn(0f, 1f)
+        } else if (nowSec > lastTs) {
+            1f
+        } else {
+            0f
+        }
+
+        val nowX = horizPad + nowFrac * trackWidth
+        val tickHalfH = 7.dp.toPx()
+        drawLine(
+            color = nowMarkerColor.copy(alpha = 0.92f),
+            start = Offset(nowX, centerY - tickHalfH),
+            end = Offset(nowX, centerY + tickHalfH),
+            strokeWidth = 2.dp.toPx(),
+            cap = StrokeCap.Round
         )
     }
 }
