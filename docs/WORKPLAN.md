@@ -3,7 +3,12 @@
 Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque session significative** pour garder une continuité immédiate d'un chat à l'autre.
 
 ## État courant
-- **Dernière release publiée :** `v5.0.0` (Build `65`) — Ciel 3D fluide & seamless, Multi-Modèles, Fiche jour J, Radar Vent & Studio de Partage Liquid Glass.
+- **Dernière release publiée :** `v5.0.1` (Build `66`) — Audit complet P0/P1/P2 (Audio, GPU, Compose 120 Hz, Réseau & Hygiène — 0 modif esthétique/fonctionnelle).
+
+## Terminé (v5.0.1 — Build 66 : Audit Bugs, Perf & Code)
+- [x] **Audio & OpenGL ES 3.0 (`c8c643e`, `14e540f`)** : fix deadlock `silenceTrackImmediate` inline (`AudioWeatherManager`), sleep timer sans rebond, Dekker `activeDsp`, `serviceGeneration` synchronisé, `removeFrameCallback` avant `postFrameCallback`, handshake `SurfaceTexture`, `glDisable(GL_BLEND)` Pass 2A, `pass1IsStatic` sur `CLEAR_NIGHT`, `WeatherGlassWipeBus` `AtomicLongArray` 3×21 bits, `targetVsyncTick`, invariants GLSL & DSP.
+- [x] **Compose 120 Hz & UI (`2e81b1e`, `baa1caf`)** : `WeatherShareStudioDialog` sans `Handler` statique ni `recycle()` arbitraire, `isPanned` en `derivedStateOf` + drag `mutableFloatStateOf`, `BackHandler`/`TransformOrigin`/`FloatingCityTabBarOverlay` isolés, `glBlurFraction` préservé (`baa1caf`), `PointerEventPass.Initial` conditionnel, `drawWithCache` sur `DailyDetailModal`, cache crops radar & `HYBRID` crossfade, `withFrameNanos` dans `RadarWindFlowOverlay`, imports morts nettoyés.
+- [x] **ViewModel, Données, Réseau & Hygiène (`241d1c4`, `219329e`, `14e540f`)** : invalidation `_modelComparisons` (GPS, `forceRefresh`, FR↔EN), `CoroutineStart.LAZY`, 2 sources hors métropole (`-33 %` HTTP), `isFinite()` + alignement ISO dans `ModelConsensusSummary`, backoff ERA5, `public.opendatasoft.com`, `runSuspendQuietly` prefs, 10 HashMaps supprimées (`WeatherReportAssembler`), `globalInvalidationFloor` (`WeatherRepository`), `preflight.ps1 -ComposeMetrics --rerun`.
 
 ## Terminé (v5.0.0 — Build 65 : Ciel 3D Fluide, Multi-Modèles, Radar Vent & Studio Liquid Glass)
 - [x] **Ciel OpenGL ES 3.0 lisse, fluide & seamless (`a1f9bf3`)** : nuages sans grain (suppression `detailTex.a`, jitter IGN, filtre bilinéaire 4-taps FBO), FBO `340×760` (`-50 %` pixels), raymarch adaptatif 7–8 pas, VSync lock-free (`LockSupport.unpark`), horloge `SeamlessAtmosphereClock` en `Double` modulo `1.0`/`2π`, essuyage interactif des gouttes (`WeatherGlassWipeBus` + `PointerEventPass.Initial` non-bloquant), et aurore boréale 3D (auto Kp NOAA + preset `AURORA`).

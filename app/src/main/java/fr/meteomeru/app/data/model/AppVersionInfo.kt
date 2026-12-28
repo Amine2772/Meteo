@@ -28,6 +28,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "5.0.1",
+                buildNumber = 66,
+                releaseDate = "28 Décembre 2026",
+                releaseDateEn = "December 28, 2026",
+                title = "Audit & Optimisations Interne : Audio, GPU, Compose 120 Hz & Données v5.0.1",
+                titleEn = "Internal Audit & Optimizations: Audio, GPU, Compose 120 Hz & Data v5.0.1",
+                isMajor = false,
+                changes = listOf(
+                    "🛡️ [AUDIO & CONCURRENCE] Correction d'un blocage potentiel (deadlock) lors d'un arrêt/relance rapide du son météo, suppression du rebond sonore en fin de minuterie de sommeil, fix de la race Dekker sur le chargement des samples OGG, synchronisation de génération du service en arrière-plan et nettoyage du buffer d'écho tonnerre DSP.",
+                    "⚡ [OPENGL ES 3.0 & BATTERIE] Suppression d'une race double Choreographer, désactivation de GL_BLEND sur la passe opaque plein écran (gain GPU mobile TBDR), mise en cache statique correcte en nuit claire sans nuages, handshake sécurisé de propriété SurfaceTexture, bus d'essuyage vitre atomique 64 bits (AtomicLongArray), et micro-optimisations GLSL/capteur.",
+                    "🚀 [COMPOSE 120 HZ & MÉMOIRE] Cycle de vie Bitmap fiabilisé dans le Studio de Partage (zéro Handler statique), élimination des recompositions pendant le pan radar et le scroll racine, observateur tactile d'essuyage attaché uniquement par temps humide, migration drawWithCache sur la fiche jour J et cache de crops radar stabilisé (+ conservation frame pendant le fondu Hybride).",
+                    "📡 [DONNÉES, RÉSEAU & HYGIÈNE] Invalidation propre du consensus multi-modèles (dérive GPS, rafraîchissement manuel, changement FR/EN), -33 % d'appels HTTP hors France métropolitaine, gardes isFinite() et alignement horaire ISO, suppression des 10 HashMaps redondantes dans l'assembleur météo, garde monotone stale-generation Room/SWR, protections runSuspendQuietly sur les préférences et nettoyage général."
+                ),
+                changesEn = listOf(
+                    "🛡️ [AUDIO & CONCURRENCY] Fixed a potential deadlock on rapid soundscape stop/restart, eliminated the end-of-sleep-timer volume bounce, resolved a Dekker race on OGG sample loading, synchronized foreground service generation tracking, and cleared the DSP thunder delay buffer.",
+                    "⚡ [OPENGL ES 3.0 & BATTERY] Eliminated a double Choreographer callback race, disabled GL_BLEND on the opaque fullscreen pass (TBDR mobile GPU win), fixed static caching on clear cloudless nights, added safe SurfaceTexture ownership handshaking, switched the wipe bus to lock-free 64-bit AtomicLongArray packing, and tightened GLSL/sensor overhead.",
+                    "🚀 [COMPOSE 120 HZ & MEMORY] Hardened Share Studio bitmap lifecycle (no static Handler), eliminated recompositions during radar panning and root scrolling, attached the wipe pointer observer only in wet scenes, moved Day Detail charts to drawWithCache, and stabilized the radar crop cache (+ previous-frame retention during Hybrid crossfades).",
+                    "📡 [DATA, NETWORK & HYGIENE] Properly invalidated multi-model consensus (GPS drift, manual refresh, FR/EN switch), cut HTTP requests by 33% outside metropolitan France, added isFinite() guards and ISO hour alignment, removed 10 redundant HashMaps in the weather assembler, enforced monotonic SWR stale-generation floors, wrapped preference writes in runSuspendQuietly, and cleaned up dead code."
+                )
+            ),
+            VersionRelease(
                 version = "5.0.0",
                 buildNumber = 65,
                 releaseDate = "28 Décembre 2026",
