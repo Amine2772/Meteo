@@ -1,8 +1,6 @@
 package fr.meteomeru.app.ui.components
 
 import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,29 +63,16 @@ import fr.meteomeru.app.util.WeatherUnits
 import fr.meteomeru.app.util.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-
-private val shareStudioRecycleHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
-
-/**
- * Defers [Bitmap.recycle] past in-flight Compose recomposition and HWUI RenderThread frames
- * so the GPU DisplayList never reads a recycled bitmap during template switch or dialog dismissal.
- */
-private fun scheduleSafeBitmapRecycle(bitmap: Bitmap?) {
-    if (bitmap == null || bitmap.isRecycled) return
-    shareStudioRecycleHandler.postDelayed({
-        if (!bitmap.isRecycled) {
-            bitmap.recycle()
-        }
-    }, 180L)
-}
 
 /**
  * Interactive Liquid Glass Share Studio dialog allowing users to preview and pick among the
  * 3 postcard formats (Story 9:16, Compact Card, Night & Astro) before sharing.
  *
- * Previews are rendered asynchronously off the Main Thread and recycled safely to prevent leaks.
+ * Previews are rendered asynchronously off the Main Thread; unpublished bitmaps are recycled
+ * immediately, while bitmaps already handed off to Compose/HWUI are reclaimed safely by the GC.
  */
 @Composable
 fun WeatherShareStudioDialog(
@@ -117,17 +102,18 @@ fun WeatherShareStudioDialog(
         "Preview of ${selectedTemplate.localizedLabel()} weather card for ${city.localizedDisplayName()}"
     )
 
-    // Render preview bitmap asynchronously off the Main Thread with leak-free cancellation
-    // and HWUI-safe deferred recycling of replaced bitmaps.
+    // Render preview bitmap asynchronously off the Main Thread with leak-free cancellation.
+    // Only bitmaps never handed off to Compose/HWUI are recycled immediately; published bitmaps
+    // are left to GC/NativeAllocationRegistry so RenderThread never reads a recycled bitmap.
     LaunchedEffect(city, report, units, terminologyMode, selectedTemplate) {
         isRendering = true
-        val oldBitmap = previewBitmap
         var createdBitmap: Bitmap? = null
-        var delivered = false
+        var handedOff = false
         try {
             val rendered = withContext(Dispatchers.Default) {
+                var bm: Bitmap? = null
                 try {
-                    val bm = WeatherShareHelper.renderWeatherPreviewBitmap(
+                    bm = WeatherShareHelper.renderWeatherPreviewBitmap(
                         city = city,
                         report = report,
                         units = units,
@@ -137,38 +123,45 @@ fun WeatherShareStudioDialog(
                     )
                     if (!coroutineContext.isActive) {
                         if (!bm.isRecycled) bm.recycle()
+                        bm = null
                         null
                     } else {
-                        bm
+                        withContext(NonCancellable) {
+                            val result = bm
+                            bm = null
+                            result
+                        }
                     }
                 } catch (ce: CancellationException) {
+                    val stale = bm
+                    if (stale != null && !stale.isRecycled) stale.recycle()
                     throw ce
                 } catch (_: Throwable) {
+                    val stale = bm
+                    if (stale != null && !stale.isRecycled) stale.recycle()
                     null
                 }
             }
             createdBitmap = rendered
             if (rendered != null) {
                 previewBitmap = rendered
-                delivered = true
+                handedOff = true
+            } else {
+                previewBitmap = null
             }
             isRendering = false
-            if (delivered && oldBitmap != null && oldBitmap !== rendered) {
-                scheduleSafeBitmapRecycle(oldBitmap)
-            }
         } finally {
-            if (!delivered && createdBitmap != null && !createdBitmap.isRecycled) {
+            if (!handedOff && createdBitmap != null && !createdBitmap.isRecycled) {
                 createdBitmap.recycle()
             }
         }
     }
 
-    // Defer recycling of active bitmap past HWUI closing frames when dialog leaves composition
+    // Clear reference when dialog leaves composition; GC/NativeAllocationRegistry frees it
+    // safely after HWUI finishes any in-flight closing frames.
     DisposableEffect(Unit) {
         onDispose {
-            val bm = previewBitmap
             previewBitmap = null
-            scheduleSafeBitmapRecycle(bm)
         }
     }
 

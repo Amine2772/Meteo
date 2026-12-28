@@ -1,7 +1,7 @@
 package fr.meteomeru.app.ui.components
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,7 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +110,7 @@ import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import fr.meteomeru.app.util.DateFormatCache
@@ -145,9 +148,31 @@ fun RainRadarCard(
     var isPlaying by remember { mutableStateOf(true) }
     var isFastPlayback by remember { mutableStateOf(false) }
     var zoom by remember { mutableIntStateOf(RainViewerService.DEFAULT_MAP_ZOOM) }
-    val panOffsetX = remember(city.id) { Animatable(0f) }
-    val panOffsetY = remember(city.id) { Animatable(0f) }
+    val panOffsetX = remember(city.id) { mutableFloatStateOf(0f) }
+    val panOffsetY = remember(city.id) { mutableFloatStateOf(0f) }
+    val panSpringJobRef = remember(city.id) { arrayOfNulls<Job>(1) }
     val panSpring = remember { spring<Float>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow) }
+    fun cancelPanSpring() {
+        panSpringJobRef[0]?.cancel()
+        panSpringJobRef[0] = null
+    }
+    fun animatePanTo(targetX: Float, targetY: Float) {
+        panSpringJobRef[0]?.cancel()
+        val startX = panOffsetX.floatValue
+        val startY = panOffsetY.floatValue
+        panSpringJobRef[0] = scope.launch {
+            launch {
+                animate(initialValue = startX, targetValue = targetX, animationSpec = panSpring) { v, _ ->
+                    panOffsetX.floatValue = v
+                }
+            }
+            launch {
+                animate(initialValue = startY, targetValue = targetY, animationSpec = panSpring) { v, _ ->
+                    panOffsetY.floatValue = v
+                }
+            }
+        }
+    }
     var showWindFlow by remember(city.id) { mutableStateOf(windSpeedKmh >= WIND_FLOW_DEFAULT_ON_KMH) }
     var showFullscreen by remember(city.id) { mutableStateOf(false) }
     val radarCardBoundsRef = remember(city.id) { arrayOfNulls<Rect>(1) }
@@ -201,8 +226,9 @@ fun RainRadarCard(
     } else {
         activeFrame?.timestampSec
     }
-    val timelineNowSec = remember(currentTimeline?.fetchedAtMs, activeFrameTimestampSec) {
-        System.currentTimeMillis() / 1000L
+    val nowMinuteBucket = System.currentTimeMillis() / 60_000L
+    val timelineNowSec = remember(currentTimeline?.fetchedAtMs, nowMinuteBucket) {
+        nowMinuteBucket * 60L
     }
     val timelineSyncState = remember(activeFrameTimestampSec, timelineNowSec, minutely15Rain, currentPrecipMm, isEn) {
         computeRadarTimelineSyncState(
@@ -485,7 +511,9 @@ fun RainRadarCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Interactive Slippy Map Viewport
-            val isPanned = abs(panOffsetX.value) > 4f || abs(panOffsetY.value) > 4f
+            val isPanned by remember(city.id) {
+                derivedStateOf { abs(panOffsetX.floatValue) > 4f || abs(panOffsetY.floatValue) > 4f }
+            }
             val radarViewportDesc = when (selectedLayer) {
                 RadarMapLayer.HYBRID -> tr(
                     "Carte radar pluie et nuages pour ${city.localizedDisplayName()}, zoom $zoom. Glisser pour déplacer, double-toucher pour zoomer.",
@@ -523,20 +551,17 @@ fun RainRadarCard(
                                 val maxPan = 220.dp.toPx()
                                 val isZoomingIn = nextZoom > zoom
                                 val targetPanX = if (isZoomingIn) {
-                                    ((panOffsetX.value - (tapOffset.x - size.width / 2f)) * 1.35f).coerceIn(-maxPan, maxPan)
+                                    ((panOffsetX.floatValue - (tapOffset.x - size.width / 2f)) * 1.35f).coerceIn(-maxPan, maxPan)
                                 } else {
                                     0f
                                 }
                                 val targetPanY = if (isZoomingIn) {
-                                    ((panOffsetY.value - (tapOffset.y - size.height / 2f)) * 1.35f).coerceIn(-maxPan, maxPan)
+                                    ((panOffsetY.floatValue - (tapOffset.y - size.height / 2f)) * 1.35f).coerceIn(-maxPan, maxPan)
                                 } else {
                                     0f
                                 }
                                 zoom = nextZoom
-                                scope.launch {
-                                    launch { panOffsetX.animateTo(targetPanX, panSpring) }
-                                    launch { panOffsetY.animateTo(targetPanY, panSpring) }
-                                }
+                                animatePanTo(targetPanX, targetPanY)
                             }
                         )
                     }
@@ -568,32 +593,23 @@ fun RainRadarCard(
                                             if (cumulativeZoom >= 1.30f && zoom < RainViewerService.MAX_MAP_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 zoom++
-                                                val nx = (panOffsetX.value * 2.0f).coerceIn(-maxPan, maxPan)
-                                                val ny = (panOffsetY.value * 2.0f).coerceIn(-maxPan, maxPan)
-                                                scope.launch {
-                                                    panOffsetX.snapTo(nx)
-                                                    panOffsetY.snapTo(ny)
-                                                }
+                                                cancelPanSpring()
+                                                panOffsetX.floatValue = (panOffsetX.floatValue * 2.0f).coerceIn(-maxPan, maxPan)
+                                                panOffsetY.floatValue = (panOffsetY.floatValue * 2.0f).coerceIn(-maxPan, maxPan)
                                                 cumulativeZoom = 1f
                                             } else if (cumulativeZoom <= 0.76f && zoom > RainViewerService.MIN_RADAR_ZOOM) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 zoom--
-                                                val nx = (panOffsetX.value * 0.5f).coerceIn(-maxPan, maxPan)
-                                                val ny = (panOffsetY.value * 0.5f).coerceIn(-maxPan, maxPan)
-                                                scope.launch {
-                                                    panOffsetX.snapTo(nx)
-                                                    panOffsetY.snapTo(ny)
-                                                }
+                                                cancelPanSpring()
+                                                panOffsetX.floatValue = (panOffsetX.floatValue * 0.5f).coerceIn(-maxPan, maxPan)
+                                                panOffsetY.floatValue = (panOffsetY.floatValue * 0.5f).coerceIn(-maxPan, maxPan)
                                                 cumulativeZoom = 1f
                                             }
                                         }
                                         if (panChange != Offset.Zero) {
-                                            val nx = (panOffsetX.value + panChange.x).coerceIn(-maxPan, maxPan)
-                                            val ny = (panOffsetY.value + panChange.y).coerceIn(-maxPan, maxPan)
-                                            scope.launch {
-                                                panOffsetX.snapTo(nx)
-                                                panOffsetY.snapTo(ny)
-                                            }
+                                            cancelPanSpring()
+                                            panOffsetX.floatValue = (panOffsetX.floatValue + panChange.x).coerceIn(-maxPan, maxPan)
+                                            panOffsetY.floatValue = (panOffsetY.floatValue + panChange.y).coerceIn(-maxPan, maxPan)
                                         }
                                         pressedChanges.forEach { it.consume() }
                                     } else {
@@ -606,12 +622,9 @@ fun RainRadarCard(
                                             latestOnInteractionChange(true)
                                         }
                                         if (isInteracting && delta != Offset.Zero) {
-                                            val nx = (panOffsetX.value + delta.x).coerceIn(-maxPan, maxPan)
-                                            val ny = (panOffsetY.value + delta.y).coerceIn(-maxPan, maxPan)
-                                            scope.launch {
-                                                panOffsetX.snapTo(nx)
-                                                panOffsetY.snapTo(ny)
-                                            }
+                                            cancelPanSpring()
+                                            panOffsetX.floatValue = (panOffsetX.floatValue + delta.x).coerceIn(-maxPan, maxPan)
+                                            panOffsetY.floatValue = (panOffsetY.floatValue + delta.y).coerceIn(-maxPan, maxPan)
                                             change.consume()
                                         }
                                     }
@@ -629,11 +642,13 @@ fun RainRadarCard(
                 val prevRadarPath = radarCrossfade.previousKey
                 val prevSatIso = satCrossfade.previousKey
                 val inlineTileSpecs = remember(
+                    showFullscreen,
                     centerTileX, centerTileY, zoom, ext.isDark,
                     currentTimeline?.host, activeFrame?.path, prevRadarPath,
                     selectedLayer, isEumetsat, city.latitude, city.longitude, activeSatFrame?.isoUtc, prevSatIso
                 ) {
-                    RainRadarTileController.buildDrawSpecs(
+                    if (showFullscreen) emptyList()
+                    else RainRadarTileController.buildDrawSpecs(
                         centerTileX = centerTileX,
                         centerTileY = centerTileY,
                         zoom = zoom,
@@ -650,13 +665,13 @@ fun RainRadarCard(
                         prevSatIso = prevSatIso
                     )
                 }
-                val inlineCropCache = rememberRadarTileCropCache(inlineTileSpecs)
+                val inlineCropCache = rememberRadarTileCropCache(centerTileX, centerTileY, zoom, inlineTileSpecs.size)
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val tilePx = (size.width / 2.25f).coerceAtLeast(256f)
                     val tileIntSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1)
-                    val cityScreenX = size.width / 2f + panOffsetX.value
-                    val cityScreenY = size.height / 2f + panOffsetY.value
+                    val cityScreenX = size.width / 2f + panOffsetX.floatValue
+                    val cityScreenY = size.height / 2f + panOffsetY.floatValue
                     val centerTileLeft = cityScreenX - (fracX * tilePx).toFloat()
                     val centerTileTop = cityScreenY - (fracY * tilePx).toFloat()
 
@@ -769,10 +784,7 @@ fun RainRadarCard(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(enabled = isPanned) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch {
-                                    launch { panOffsetX.animateTo(0f, panSpring) }
-                                    launch { panOffsetY.animateTo(0f, panSpring) }
-                                }
+                                animatePanTo(0f, 0f)
                             },
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -932,10 +944,7 @@ fun RainRadarCard(
                             if (zoom < RainViewerService.MAX_MAP_ZOOM) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 zoom++
-                                scope.launch {
-                                    launch { panOffsetX.animateTo(0f, panSpring) }
-                                    launch { panOffsetY.animateTo(0f, panSpring) }
-                                }
+                                animatePanTo(0f, 0f)
                             }
                         },
                         enabled = zoom < RainViewerService.MAX_MAP_ZOOM,
@@ -955,10 +964,7 @@ fun RainRadarCard(
                             if (zoom > RainViewerService.MIN_RADAR_ZOOM) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 zoom--
-                                scope.launch {
-                                    launch { panOffsetX.animateTo(0f, panSpring) }
-                                    launch { panOffsetY.animateTo(0f, panSpring) }
-                                }
+                                animatePanTo(0f, 0f)
                             }
                         },
                         enabled = zoom > RainViewerService.MIN_RADAR_ZOOM,
@@ -976,10 +982,7 @@ fun RainRadarCard(
                     IconButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            scope.launch {
-                                launch { panOffsetX.animateTo(0f, panSpring) }
-                                launch { panOffsetY.animateTo(0f, panSpring) }
-                            }
+                            animatePanTo(0f, 0f)
                         },
                         modifier = Modifier
                             .size(44.dp)

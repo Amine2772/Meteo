@@ -158,14 +158,14 @@ internal fun WeatherCityPage(
             }
             val heroVis = pageReport == null || listState.firstVisibleItemIndex <= baseOffset
             val cityBarVis = pageReport == null || (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 36)
-            listOf(isCurrent, sec, heroVis, cityBarVis)
+            (sec shl 3) or (if (isCurrent) 4 else 0) or (if (heroVis) 2 else 0) or (if (cityBarVis) 1 else 0)
         }
             .distinctUntilChanged()
-            .collect { state ->
-                val isCurrent = state[0] as Boolean
-                val sec = state[1] as Int
-                val heroVis = state[2] as Boolean
-                val cityBarVis = state[3] as Boolean
+            .collect { packed ->
+                val isCurrent = (packed and 4) != 0
+                val sec = packed ushr 3
+                val heroVis = (packed and 2) != 0
+                val cityBarVis = (packed and 1) != 0
                 pageSectionIdx = sec
                 isPageHeroVisible = heroVis
                 if (isCurrent) {

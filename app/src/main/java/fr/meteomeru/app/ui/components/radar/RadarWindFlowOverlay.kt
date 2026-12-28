@@ -8,10 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import fr.meteomeru.app.ui.util.rememberIsPowerSaveMode
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -149,17 +151,20 @@ internal fun RadarWindFlowOverlay(
     val pool = remember { WindFlowParticlePool(WIND_STREAMLINE_COUNT) }
     var tick by remember { mutableIntStateOf(0) }
 
+    val isPowerSaveMode = rememberIsPowerSaveMode()
+    val frameDelayMs = if (isPowerSaveMode) 64L else 32L
+
     val canAnimate = isActive &&
         animationsAllowed &&
         windSpeedKmh.isFinite() &&
         windSpeedKmh >= WIND_FLOW_MIN_SPEED_KMH
 
-    LaunchedEffect(canAnimate, vector) {
+    LaunchedEffect(canAnimate, vector, frameDelayMs) {
         if (!canAnimate) return@LaunchedEffect
         var lastNs = System.nanoTime()
         while (true) {
-            delay(32L)
-            val nowNs = System.nanoTime()
+            delay(frameDelayMs)
+            val nowNs = withFrameNanos { it }
             val dtSec = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.01f, 0.08f)
             lastNs = nowNs
             pool.step(dtSec, vector)

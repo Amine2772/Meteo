@@ -1,40 +1,19 @@
 package fr.meteomeru.app.ui.screens
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -45,28 +24,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,27 +48,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -110,33 +68,20 @@ import fr.meteomeru.app.data.model.DailyForecast
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.WeatherSource
-import fr.meteomeru.app.ui.components.AirQualityDetailDialog
-import fr.meteomeru.app.ui.components.CityFavoritesDialog
 import fr.meteomeru.app.ui.components.CityTabBar
-import fr.meteomeru.app.ui.components.GpsPermissionCard
-import fr.meteomeru.app.ui.components.RainNextHourAnalyzer
-import fr.meteomeru.app.ui.components.SettingsDialog
 import fr.meteomeru.app.ui.components.WeatherAtmosphereScene
 import fr.meteomeru.app.ui.components.WeatherGlassWipeBus
 import fr.meteomeru.app.ui.components.WeatherScenePreviewController
 import fr.meteomeru.app.ui.components.WeatherScenePreviewPreset
-import fr.meteomeru.app.ui.components.WelcomeOnboardingDialog
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.CardWeatherPhysicsResolver
 import fr.meteomeru.app.ui.util.CardWeatherSurfaceMode
 import fr.meteomeru.app.ui.util.CardWeatherSurfaceState
 import fr.meteomeru.app.ui.util.IosMotion
-import fr.meteomeru.app.ui.util.LocalCardWeatherPhysicsPhaseState
-import fr.meteomeru.app.ui.util.LocalCardWeatherSurfaceState
-import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
-import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.SpatialMorphMath
-import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.ui.util.dynamicSkyBackdropBlur
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
-import fr.meteomeru.app.util.AppLanguage
-import fr.meteomeru.app.util.AppNavigationBus
-import fr.meteomeru.app.util.AppShortcutsHelper
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.LocationServiceHelper
@@ -548,14 +493,16 @@ fun WeatherScreen(
         showAirQualityDetails ||
         showShareStudioDialog ||
         showOnboarding
-    BackHandler(enabled = !hasActiveOverlay && (isTimeTravelActive || activePageSectionIndex != 0)) {
-        if (isTimeTravelActive) {
+    WeatherScreenBackHandler(
+        hasActiveOverlay = hasActiveOverlay,
+        isTimeTravelActive = isTimeTravelActive,
+        sectionIndexProvider = { activePageSectionIndex },
+        onExitTimeTravel = {
             timeTravelHourIndex = null
             previewDailyIndex = null
-        } else if (activePageSectionIndex != 0) {
-            activePageSelectSectionRef[0](0)
-        }
-    }
+        },
+        onReturnToSummary = { activePageSelectSectionRef[0](0) }
+    )
     val activePreviewDailyRepSlot = remember(activePreviewDaily) {
         activePreviewDaily?.let { selectRepresentativeDailySlot(it) }
     }
@@ -618,38 +565,42 @@ fun WeatherScreen(
         }
     )
 
-    var rootContainerSizePx by remember { mutableStateOf(IntSize.Zero) }
+    val rootContainerSizeRef = remember { arrayOf(IntSize.Zero) }
     val backdropAnimationsAllowed = rememberAreAnimationsAllowed() && effects3DEnabled && isFirstFrameSettled
-    val aqiMorphOrigin = remember(rootContainerSizePx) {
-        val w = rootContainerSizePx.width.toFloat()
-        val h = rootContainerSizePx.height.toFloat()
+    val aqiMorphOrigin = remember(showAirQualityDetails) {
+        val sz = rootContainerSizeRef[0]
+        val w = sz.width.toFloat()
+        val h = sz.height.toFloat()
         SpatialMorphMath.computeTransformOrigin(
             sourceBoundsPx = if (w > 0f && h > 0f) Rect(w * 0.18f, h * 0.56f, w * 0.82f, h * 0.72f) else null,
-            containerSizePx = rootContainerSizePx
+            containerSizePx = sz
         )
     }
-    val settingsMorphOrigin = remember(rootContainerSizePx) {
-        val w = rootContainerSizePx.width.toFloat()
-        val h = rootContainerSizePx.height.toFloat()
+    val settingsMorphOrigin = remember(showSettingsDialog) {
+        val sz = rootContainerSizeRef[0]
+        val w = sz.width.toFloat()
+        val h = sz.height.toFloat()
         SpatialMorphMath.computeTransformOrigin(
             sourceBoundsPx = if (w > 0f && h > 0f) Rect(w * 0.86f, h * 0.04f, w * 0.96f, h * 0.10f) else null,
-            containerSizePx = rootContainerSizePx
+            containerSizePx = sz
         )
     }
-    val cityManagerMorphOrigin = remember(rootContainerSizePx) {
-        val w = rootContainerSizePx.width.toFloat()
-        val h = rootContainerSizePx.height.toFloat()
+    val cityManagerMorphOrigin = remember(showCityFavoritesDialog) {
+        val sz = rootContainerSizeRef[0]
+        val w = sz.width.toFloat()
+        val h = sz.height.toFloat()
         SpatialMorphMath.computeTransformOrigin(
             sourceBoundsPx = if (w > 0f && h > 0f) Rect(w * 0.56f, h * 0.04f, w * 0.70f, h * 0.10f) else null,
-            containerSizePx = rootContainerSizePx
+            containerSizePx = sz
         )
     }
-    val shareStudioMorphOrigin = remember(rootContainerSizePx) {
-        val w = rootContainerSizePx.width.toFloat()
-        val h = rootContainerSizePx.height.toFloat()
+    val shareStudioMorphOrigin = remember(showShareStudioDialog) {
+        val sz = rootContainerSizeRef[0]
+        val w = sz.width.toFloat()
+        val h = sz.height.toFloat()
         SpatialMorphMath.computeTransformOrigin(
             sourceBoundsPx = if (w > 0f && h > 0f) Rect(w * 0.72f, h * 0.04f, w * 0.84f, h * 0.10f) else null,
-            containerSizePx = rootContainerSizePx
+            containerSizePx = sz
         )
     }
 
@@ -718,41 +669,43 @@ fun WeatherScreen(
     val isGlassWipeScene = activeResolvedScene == WeatherAtmosphereScene.RAIN_3D ||
         activeResolvedScene == WeatherAtmosphereScene.FREEZING_RAIN_HAIL ||
         activeResolvedScene == WeatherAtmosphereScene.THUNDERSTORM_3D
-    val isGlassWipeEnabledState by rememberUpdatedState(
-        isGlassWipeScene && effects3DEnabled && isFirstFrameSettled && !hasActiveOverlay
-    )
+    val isGlassWipeEnabled = isGlassWipeScene && effects3DEnabled && isFirstFrameSettled && !hasActiveOverlay
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
                 if (coords.isAttached) {
-                    rootContainerSizePx = coords.size
+                    rootContainerSizeRef[0] = coords.size
                 }
             }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (isGlassWipeEnabledState) {
-                            val w = size.width.toFloat()
-                            val h = size.height.toFloat()
-                            if (w > 0f && h > 0f) {
-                                val changes = event.changes
-                                for (i in changes.indices) {
-                                    val c = changes[i]
-                                    if (c.pressed) {
-                                        WeatherGlassWipeBus.emitWipe(
-                                            normX = c.position.x / w,
-                                            normY = c.position.y / h
-                                        )
+            .then(
+                if (isGlassWipeEnabled && !isAtmospherePaused) {
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                if (w > 0f && h > 0f) {
+                                    val changes = event.changes
+                                    for (i in changes.indices) {
+                                        val c = changes[i]
+                                        if (c.pressed && (!c.previousPressed || (c.position - c.previousPosition).getDistanceSquared() >= 16f)) {
+                                            WeatherGlassWipeBus.emitWipe(
+                                                normX = c.position.x / w,
+                                                normY = c.position.y / h
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                } else {
+                    Modifier
                 }
-            }
+            )
     ) {
         val isFrostOrFogScene = effectiveWeatherCode == 45 || effectiveWeatherCode == 48 ||
             effectiveWeatherCode == 71 || effectiveWeatherCode == 73 || effectiveWeatherCode == 75 ||
@@ -1329,7 +1282,6 @@ private fun WeatherAtmosphereBackdropLayer(
         animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 180, easing = FastOutSlowInEasing),
         label = "skyBackdropBlur"
     )
-    val currentBlurDp = backdropBlurDpState.value
     fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView(
         weatherCode = weatherCode,
         isDay = isDay,
@@ -1341,9 +1293,14 @@ private fun WeatherAtmosphereBackdropLayer(
         effects3DEnabled = effects3DEnabled,
         isPaused = isPaused,
         isReducedRate = isReducedRate,
-        backdropBlurDp = currentBlurDp,
-        backdropBlurEnabled = backdropAnimationsAllowed && (hasActiveOverlay || !activePageHeroVisible || currentBlurDp > 0.1.dp),
-        modifier = Modifier.fillMaxSize(),
+        backdropBlurDp = 0.dp,
+        backdropBlurEnabled = false,
+        modifier = Modifier
+            .fillMaxSize()
+            .dynamicSkyBackdropBlur(
+                blurRadiusProvider = { backdropBlurDpState.value },
+                enabled = backdropAnimationsAllowed && (hasActiveOverlay || !activePageHeroVisible)
+            ),
         currentTimeFormatted = currentTimeFormatted,
         visibilityMeters = visibilityMeters,
         cloudCoverLow = cloudCoverLow,
@@ -1354,6 +1311,24 @@ private fun WeatherAtmosphereBackdropLayer(
         isSpaceWeatherLive = isSpaceWeatherLive,
         auroraIntensityOverride = auroraIntensityOverride
     )
+}
+
+@Composable
+private fun WeatherScreenBackHandler(
+    hasActiveOverlay: Boolean,
+    isTimeTravelActive: Boolean,
+    sectionIndexProvider: () -> Int,
+    onExitTimeTravel: () -> Unit,
+    onReturnToSummary: () -> Unit
+) {
+    val sectionIndex = sectionIndexProvider()
+    BackHandler(enabled = !hasActiveOverlay && (isTimeTravelActive || sectionIndex != 0)) {
+        if (isTimeTravelActive) {
+            onExitTimeTravel()
+        } else if (sectionIndex != 0) {
+            onReturnToSummary()
+        }
+    }
 }
 
 private fun selectRepresentativeDailySlot(day: DailyForecast): HourlyForecast? {

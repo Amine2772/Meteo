@@ -1,13 +1,11 @@
 package fr.meteomeru.app.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -124,10 +123,10 @@ object DailyDetailHelpers {
         "dec" to 11, "decembre" to 11, "december" to 11
     )
 
-    private val ISO_DATE_REGEX = Regex("""(\d{4})-(\d{1,2})-(\d{1,2})""")
-    private val SLASH_DATE_REGEX = Regex("""(\d{1,2})/(\d{1,2})""")
-    private val DAY_MONTH_REGEX = Regex("""(\d{1,2})(?:er|st|nd|rd|th)?\s+([a-zA-Z]+)""")
-    private val MONTH_DAY_REGEX = Regex("""([a-zA-Z]+)\s+(\d{1,2})(?:st|nd|rd|th)?""")
+    private val ISO_DATE_REGEX = Regex("""(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)""")
+    private val SLASH_DATE_REGEX = Regex("""(?<!\d)(\d{1,2})/(\d{1,2})(?!\d)""")
+    private val DAY_MONTH_REGEX = Regex("""(?<!\d)(\d{1,2})(?:er|st|nd|rd|th)?\s+([a-zA-Z]+)""")
+    private val MONTH_DAY_REGEX = Regex("""([a-zA-Z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?!\d)""")
 
     private fun normalizeAsciiLower(input: String): String {
         val sb = StringBuilder(input.length)
@@ -158,7 +157,7 @@ object DailyDetailHelpers {
     ): Pair<Int, Int> {
         val normalized = normalizeAsciiLower(dateLabel)
 
-        ISO_DATE_REGEX.find(normalized)?.let { m ->
+        ISO_DATE_REGEX.findAll(normalized).forEach { m ->
             val month = m.groupValues[2].toIntOrNull()
             val day = m.groupValues[3].toIntOrNull()
             if (month != null && day != null && month in 1..12 && day in 1..31) {
@@ -166,7 +165,7 @@ object DailyDetailHelpers {
             }
         }
 
-        SLASH_DATE_REGEX.find(normalized)?.let { m ->
+        SLASH_DATE_REGEX.findAll(normalized).forEach { m ->
             val day = m.groupValues[1].toIntOrNull()
             val month = m.groupValues[2].toIntOrNull()
             if (month != null && day != null && month in 1..12 && day in 1..31) {
@@ -174,7 +173,7 @@ object DailyDetailHelpers {
             }
         }
 
-        DAY_MONTH_REGEX.find(normalized)?.let { m ->
+        DAY_MONTH_REGEX.findAll(normalized).forEach { m ->
             val day = m.groupValues[1].toIntOrNull()
             val monthIdx = MONTH_TOKEN_MAP[m.groupValues[2]]
             if (monthIdx != null && day != null && day in 1..31) {
@@ -182,7 +181,7 @@ object DailyDetailHelpers {
             }
         }
 
-        MONTH_DAY_REGEX.find(normalized)?.let { m ->
+        MONTH_DAY_REGEX.findAll(normalized).forEach { m ->
             val monthIdx = MONTH_TOKEN_MAP[m.groupValues[1]]
             val day = m.groupValues[2].toIntOrNull()
             if (monthIdx != null && day != null && day in 1..31) {
@@ -190,7 +189,19 @@ object DailyDetailHelpers {
             }
         }
 
-        val tz = TimeZone.getTimeZone(timezoneId.ifBlank { "Europe/Paris" })
+        val requestedTz = timezoneId.trim().ifBlank { "Europe/Paris" }
+        val resolvedTz = TimeZone.getTimeZone(requestedTz)
+        val tz = if (
+            resolvedTz.id == "GMT" &&
+            !requestedTz.equals("GMT", ignoreCase = true) &&
+            !requestedTz.equals("UTC", ignoreCase = true) &&
+            !requestedTz.startsWith("GMT", ignoreCase = true) &&
+            !requestedTz.startsWith("UTC", ignoreCase = true)
+        ) {
+            TimeZone.getTimeZone("Europe/Paris")
+        } else {
+            resolvedTz
+        }
         val cal = Calendar.getInstance(tz).apply {
             timeInMillis = nowMillis
             add(Calendar.DAY_OF_YEAR, dayIndex.coerceAtLeast(0))
@@ -722,7 +733,22 @@ private fun DailyDetailHourlyCurveCard(hourly: List<HourlyForecast>) {
             }
         }
 
-        Canvas(
+        val curvePath = remember { Path() }
+        val fillPath = remember { Path() }
+        val (minT, span) = remember(hourly) {
+            var mn = Double.POSITIVE_INFINITY
+            var mx = Double.NEGATIVE_INFINITY
+            for (h in hourly) {
+                if (h.temperature < mn) mn = h.temperature
+                if (h.temperature > mx) mx = h.temperature
+            }
+            if (!mn.isFinite() || !mx.isFinite()) 0.0 to 20.0
+            else mn to (mx - mn).coerceAtLeast(1.0)
+        }
+        val latestSelectedIdx by androidx.compose.runtime.rememberUpdatedState(selectedIdx)
+        val cursorColor = ext.accentCyan.copy(alpha = 0.55f)
+
+        Spacer(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(104.dp)
@@ -744,87 +770,89 @@ private fun DailyDetailHourlyCurveCard(hourly: List<HourlyForecast>) {
                         }
                     )
                 }
-        ) {
-            val temps = hourly.map { it.temperature }
-            val minT = temps.minOrNull() ?: 0.0
-            val maxT = temps.maxOrNull() ?: 20.0
-            val span = (maxT - minT).coerceAtLeast(1.0)
-            val padX = 10.dp.toPx()
-            val padTop = 10.dp.toPx()
-            val padBottom = 10.dp.toPx()
-            val plotW = (size.width - padX * 2f).coerceAtLeast(1f)
-            val plotH = (size.height - padTop - padBottom).coerceAtLeast(1f)
-            val stepX = if (hourly.size > 1) plotW / (hourly.size - 1) else 0f
-            val barW = (stepX * 0.45f).coerceIn(2.dp.toPx(), 7.dp.toPx())
+                .drawWithCache {
+                    val padX = 10.dp.toPx()
+                    val padTop = 10.dp.toPx()
+                    val padBottom = 10.dp.toPx()
+                    val plotW = (size.width - padX * 2f).coerceAtLeast(1f)
+                    val plotH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                    val stepX = if (hourly.size > 1) plotW / (hourly.size - 1) else 0f
+                    val barW = (stepX * 0.45f).coerceIn(2.dp.toPx(), 7.dp.toPx())
+                    val barCorner = CornerRadius(2.dp.toPx())
+                    val rainBarColor = rainTint.copy(alpha = 0.28f)
+                    val baselineY = size.height - padBottom
 
-            // Rain probability bars
-            hourly.forEachIndexed { idx, h ->
-                if (h.precipitationProbability >= 15) {
-                    val x = padX + idx * stepX - barW / 2f
-                    val barH = (plotH * 0.6f * (h.precipitationProbability / 100f)).coerceAtLeast(3.dp.toPx())
-                    drawRoundRect(
-                        color = rainTint.copy(alpha = 0.28f),
-                        topLeft = Offset(x, size.height - padBottom - barH),
-                        size = Size(barW, barH),
-                        cornerRadius = CornerRadius(2.dp.toPx())
+                    curvePath.rewind()
+                    fillPath.rewind()
+                    for (idx in hourly.indices) {
+                        val h = hourly[idx]
+                        val x = padX + idx * stepX
+                        val normY = ((h.temperature - minT) / span).toFloat().coerceIn(0f, 1f)
+                        val y = padTop + plotH * (1f - normY)
+                        if (idx == 0) {
+                            curvePath.moveTo(x, y)
+                            fillPath.moveTo(x, baselineY)
+                            fillPath.lineTo(x, y)
+                        } else {
+                            val prevX = padX + (idx - 1) * stepX
+                            val prevNormY = ((hourly[idx - 1].temperature - minT) / span).toFloat().coerceIn(0f, 1f)
+                            val prevY = padTop + plotH * (1f - prevNormY)
+                            val midX = (prevX + x) / 2f
+                            curvePath.cubicTo(midX, prevY, midX, y, x, y)
+                            fillPath.cubicTo(midX, prevY, midX, y, x, y)
+                        }
+                        if (idx == hourly.lastIndex) {
+                            fillPath.lineTo(x, baselineY)
+                            fillPath.close()
+                        }
+                    }
+
+                    val fillBrush = Brush.verticalGradient(
+                        listOf(curveColor.copy(alpha = 0.24f), Color.Transparent),
+                        startY = padTop,
+                        endY = baselineY
                     )
-                }
-            }
+                    val curveStroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    val cursorStrokeW = 1.2.dp.toPx()
+                    val outerDotR = 5.5.dp.toPx()
+                    val innerDotR = 3.5.dp.toPx()
 
-            // Bézier temperature curve + subtle fill
-            val curvePath = Path()
-            val fillPath = Path()
-            hourly.forEachIndexed { idx, h ->
-                val x = padX + idx * stepX
-                val normY = ((h.temperature - minT) / span).toFloat().coerceIn(0f, 1f)
-                val y = padTop + plotH * (1f - normY)
-                if (idx == 0) {
-                    curvePath.moveTo(x, y)
-                    fillPath.moveTo(x, size.height - padBottom)
-                    fillPath.lineTo(x, y)
-                } else {
-                    val prevX = padX + (idx - 1) * stepX
-                    val prevNormY = ((hourly[idx - 1].temperature - minT) / span).toFloat().coerceIn(0f, 1f)
-                    val prevY = padTop + plotH * (1f - prevNormY)
-                    val midX = (prevX + x) / 2f
-                    curvePath.cubicTo(midX, prevY, midX, y, x, y)
-                    fillPath.cubicTo(midX, prevY, midX, y, x, y)
-                }
-                if (idx == hourly.lastIndex) {
-                    fillPath.lineTo(x, size.height - padBottom)
-                    fillPath.close()
-                }
-            }
+                    onDrawBehind {
+                        // Rain probability bars
+                        for (idx in hourly.indices) {
+                            val h = hourly[idx]
+                            if (h.precipitationProbability >= 15) {
+                                val x = padX + idx * stepX - barW / 2f
+                                val barH = (plotH * 0.6f * (h.precipitationProbability / 100f)).coerceAtLeast(3.dp.toPx())
+                                drawRoundRect(
+                                    color = rainBarColor,
+                                    topLeft = Offset(x, baselineY - barH),
+                                    size = Size(barW, barH),
+                                    cornerRadius = barCorner
+                                )
+                            }
+                        }
 
-            drawPath(
-                path = fillPath,
-                brush = Brush.verticalGradient(
-                    listOf(curveColor.copy(alpha = 0.24f), Color.Transparent),
-                    startY = padTop,
-                    endY = size.height - padBottom
-                )
-            )
-            drawPath(
-                path = curvePath,
-                color = curveColor,
-                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-            )
+                        drawPath(path = fillPath, brush = fillBrush)
+                        drawPath(path = curvePath, color = curveColor, style = curveStroke)
 
-            selectedIdx?.let { idx ->
-                val h = hourly.getOrNull(idx) ?: return@let
-                val x = padX + idx * stepX
-                val normY = ((h.temperature - minT) / span).toFloat().coerceIn(0f, 1f)
-                val y = padTop + plotH * (1f - normY)
-                drawLine(
-                    color = ext.accentCyan.copy(alpha = 0.55f),
-                    start = Offset(x, padTop),
-                    end = Offset(x, size.height - padBottom),
-                    strokeWidth = 1.2.dp.toPx()
-                )
-                drawCircle(color = Color.White, radius = 5.5.dp.toPx(), center = Offset(x, y))
-                drawCircle(color = curveColor, radius = 3.5.dp.toPx(), center = Offset(x, y))
-            }
-        }
+                        latestSelectedIdx?.let { idx ->
+                            val h = hourly.getOrNull(idx) ?: return@let
+                            val x = padX + idx * stepX
+                            val normY = ((h.temperature - minT) / span).toFloat().coerceIn(0f, 1f)
+                            val y = padTop + plotH * (1f - normY)
+                            drawLine(
+                                color = cursorColor,
+                                start = Offset(x, padTop),
+                                end = Offset(x, baselineY),
+                                strokeWidth = cursorStrokeW
+                            )
+                            drawCircle(color = Color.White, radius = outerDotR, center = Offset(x, y))
+                            drawCircle(color = curveColor, radius = innerDotR, center = Offset(x, y))
+                        }
+                    }
+                }
+        )
 
         // First / middle / last hour axis labels
         Row(
@@ -881,40 +909,43 @@ private fun DailyDetailThreeSlotCurveCard(forecast: DailyForecast) {
             }
         }
 
-        Canvas(
+        val threeSlotPath = remember { Path() }
+        Spacer(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-        ) {
-            val minT = temps.minOrNull() ?: 0.0
-            val maxT = temps.maxOrNull() ?: 20.0
-            val span = (maxT - minT).coerceAtLeast(1.0)
-            val padX = 28.dp.toPx()
-            val padY = 12.dp.toPx()
-            val plotW = (size.width - padX * 2f).coerceAtLeast(1f)
-            val plotH = (size.height - padY * 2f).coerceAtLeast(1f)
-            val pts = temps.mapIndexed { idx, t ->
-                val x = padX + idx * (plotW / 2f)
-                val normY = ((t - minT) / span).toFloat().coerceIn(0f, 1f)
-                Offset(x, padY + plotH * (1f - normY))
-            }
-            val path = Path().apply {
-                moveTo(pts[0].x, pts[0].y)
-                val mid01 = (pts[0].x + pts[1].x) / 2f
-                cubicTo(mid01, pts[0].y, mid01, pts[1].y, pts[1].x, pts[1].y)
-                val mid12 = (pts[1].x + pts[2].x) / 2f
-                cubicTo(mid12, pts[1].y, mid12, pts[2].y, pts[2].x, pts[2].y)
-            }
-            drawPath(
-                path = path,
-                color = curveColor,
-                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-            )
-            pts.forEach { pt ->
-                drawCircle(color = Color.White, radius = 5.dp.toPx(), center = pt)
-                drawCircle(color = curveColor, radius = 3.2.dp.toPx(), center = pt)
-            }
-        }
+                .drawWithCache {
+                    val minT = temps.minOrNull() ?: 0.0
+                    val maxT = temps.maxOrNull() ?: 20.0
+                    val span = (maxT - minT).coerceAtLeast(1.0)
+                    val padX = 28.dp.toPx()
+                    val padY = 12.dp.toPx()
+                    val plotW = (size.width - padX * 2f).coerceAtLeast(1f)
+                    val plotH = (size.height - padY * 2f).coerceAtLeast(1f)
+                    val p0 = Offset(padX, padY + plotH * (1f - ((temps[0] - minT) / span).toFloat().coerceIn(0f, 1f)))
+                    val p1 = Offset(padX + plotW / 2f, padY + plotH * (1f - ((temps[1] - minT) / span).toFloat().coerceIn(0f, 1f)))
+                    val p2 = Offset(padX + plotW, padY + plotH * (1f - ((temps[2] - minT) / span).toFloat().coerceIn(0f, 1f)))
+                    threeSlotPath.rewind()
+                    threeSlotPath.moveTo(p0.x, p0.y)
+                    val mid01 = (p0.x + p1.x) / 2f
+                    threeSlotPath.cubicTo(mid01, p0.y, mid01, p1.y, p1.x, p1.y)
+                    val mid12 = (p1.x + p2.x) / 2f
+                    threeSlotPath.cubicTo(mid12, p1.y, mid12, p2.y, p2.x, p2.y)
+                    val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    val outerDotR = 5.dp.toPx()
+                    val innerDotR = 3.2.dp.toPx()
+
+                    onDrawBehind {
+                        drawPath(path = threeSlotPath, color = curveColor, style = stroke)
+                        drawCircle(color = Color.White, radius = outerDotR, center = p0)
+                        drawCircle(color = curveColor, radius = innerDotR, center = p0)
+                        drawCircle(color = Color.White, radius = outerDotR, center = p1)
+                        drawCircle(color = curveColor, radius = innerDotR, center = p1)
+                        drawCircle(color = Color.White, radius = outerDotR, center = p2)
+                        drawCircle(color = curveColor, radius = innerDotR, center = p2)
+                    }
+                }
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1066,42 +1097,50 @@ private fun DailyDetailSolarCard(
         }
 
         // Mini solar arc
-        Canvas(
+        val solarArcPath = remember { Path() }
+        val horizonColor = ext.divider
+        Spacer(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-        ) {
-            val padX = 24.dp.toPx()
-            val horizonY = size.height - 6.dp.toPx()
-            val radiusX = (size.width - padX * 2f) / 2f
-            val radiusY = (horizonY - 8.dp.toPx()).coerceAtLeast(10f)
-            val centerX = size.width / 2f
+                .drawWithCache {
+                    val padX = 24.dp.toPx()
+                    val horizonY = size.height - 6.dp.toPx()
+                    val radiusX = (size.width - padX * 2f) / 2f
+                    val radiusY = (horizonY - 8.dp.toPx()).coerceAtLeast(10f)
+                    val centerX = size.width / 2f
+                    val horizonStart = Offset(padX - 8.dp.toPx(), horizonY)
+                    val horizonEnd = Offset(size.width - padX + 8.dp.toPx(), horizonY)
+                    val horizonStrokeW = 1.dp.toPx()
 
-            drawLine(
-                color = ext.divider,
-                start = Offset(padX - 8.dp.toPx(), horizonY),
-                end = Offset(size.width - padX + 8.dp.toPx(), horizonY),
-                strokeWidth = 1.dp.toPx()
-            )
+                    solarArcPath.rewind()
+                    val steps = 32
+                    for (i in 0..steps) {
+                        val angle = PI * (1.0 - i.toDouble() / steps)
+                        val x = centerX + (cos(angle) * radiusX).toFloat()
+                        val y = horizonY - (sin(angle) * radiusY).toFloat()
+                        if (i == 0) solarArcPath.moveTo(x, y) else solarArcPath.lineTo(x, y)
+                    }
+                    val arcStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                    val arcDrawColor = arcColor.copy(alpha = 0.85f)
+                    val apex = Offset(centerX, horizonY - radiusY)
+                    val apexGlowColor = arcColor.copy(alpha = 0.25f)
+                    val apexGlowR = 9.dp.toPx()
+                    val apexDotR = 4.5.dp.toPx()
 
-            val arcPath = Path()
-            val steps = 32
-            for (i in 0..steps) {
-                val angle = PI * (1.0 - i.toDouble() / steps)
-                val x = centerX + (cos(angle) * radiusX).toFloat()
-                val y = horizonY - (sin(angle) * radiusY).toFloat()
-                if (i == 0) arcPath.moveTo(x, y) else arcPath.lineTo(x, y)
-            }
-            drawPath(
-                path = arcPath,
-                color = arcColor.copy(alpha = 0.85f),
-                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-            )
-            // Apex sun indicator
-            val apex = Offset(centerX, horizonY - radiusY)
-            drawCircle(color = arcColor.copy(alpha = 0.25f), radius = 9.dp.toPx(), center = apex)
-            drawCircle(color = arcColor, radius = 4.5.dp.toPx(), center = apex)
-        }
+                    onDrawBehind {
+                        drawLine(
+                            color = horizonColor,
+                            start = horizonStart,
+                            end = horizonEnd,
+                            strokeWidth = horizonStrokeW
+                        )
+                        drawPath(path = solarArcPath, color = arcDrawColor, style = arcStroke)
+                        drawCircle(color = apexGlowColor, radius = apexGlowR, center = apex)
+                        drawCircle(color = arcColor, radius = apexDotR, center = apex)
+                    }
+                }
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),

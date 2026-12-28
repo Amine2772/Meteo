@@ -1,7 +1,7 @@
 package fr.meteomeru.app.ui.components.radar
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,7 +47,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +85,7 @@ import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MinutelyRainSlot
 import fr.meteomeru.app.ui.components.RadarArrivalBadge
 import fr.meteomeru.app.ui.components.computeRadarTimelineSyncState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
@@ -139,9 +142,31 @@ internal fun FullscreenRainRadarDialog(
     var fsZoom by remember { mutableIntStateOf(initialZoom) }
     var tileShiftX by remember(city.id) { mutableIntStateOf(0) }
     var tileShiftY by remember(city.id) { mutableIntStateOf(0) }
-    val fsPanX = remember(city.id) { Animatable(0f) }
-    val fsPanY = remember(city.id) { Animatable(0f) }
+    val fsPanX = remember(city.id) { mutableFloatStateOf(0f) }
+    val fsPanY = remember(city.id) { mutableFloatStateOf(0f) }
+    val fsPanSpringJobRef = remember(city.id) { arrayOfNulls<Job>(1) }
     val panSpring = remember { spring<Float>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow) }
+    fun cancelFsPanSpring() {
+        fsPanSpringJobRef[0]?.cancel()
+        fsPanSpringJobRef[0] = null
+    }
+    fun animateFsPanTo(targetX: Float, targetY: Float) {
+        fsPanSpringJobRef[0]?.cancel()
+        val startX = fsPanX.floatValue
+        val startY = fsPanY.floatValue
+        fsPanSpringJobRef[0] = scope.launch {
+            launch {
+                animate(initialValue = startX, targetValue = targetX, animationSpec = panSpring) { v, _ ->
+                    fsPanX.floatValue = v
+                }
+            }
+            launch {
+                animate(initialValue = startY, targetValue = targetY, animationSpec = panSpring) { v, _ ->
+                    fsPanY.floatValue = v
+                }
+            }
+        }
+    }
     var showWindFlow by remember(city.id) { mutableStateOf(windSpeedKmh >= WIND_FLOW_DEFAULT_ON_KMH) }
 
     val fsTiles = remember(city.id) { mutableStateMapOf<String, ImageBitmap>() }
@@ -172,7 +197,8 @@ internal fun FullscreenRainRadarDialog(
     val activeFrame = timeline?.frames?.getOrNull(frameIndex)
     val activeSatFrame = if (fsIsEumetsat) activeSatTimeline.getOrNull(satFrameIndex.coerceIn(0, (activeSatTimeline.size - 1).coerceAtLeast(0))) else null
     val activeTimestampSec = if (selectedLayer == RadarMapLayer.SATELLITE_IR) activeSatFrame?.timestampSec else activeFrame?.timestampSec
-    val timelineNowSec = remember(timeline?.fetchedAtMs, activeTimestampSec) { System.currentTimeMillis() / 1000L }
+    val nowMinuteBucket = System.currentTimeMillis() / 60_000L
+    val timelineNowSec = remember(timeline?.fetchedAtMs, nowMinuteBucket) { nowMinuteBucket * 60L }
     val timelineSyncState = remember(activeTimestampSec, timelineNowSec, minutely15Rain, currentPrecipMm) {
         computeRadarTimelineSyncState(
             activeFrameTimestampSec = activeTimestampSec,
@@ -228,7 +254,7 @@ internal fun FullscreenRainRadarDialog(
             gridRadius = 2,
             wantsRadar = wantsRadar,
             noStore = city.isGps,
-            retainPreviousFrame = selectedLayer != RadarMapLayer.HYBRID
+            retainPreviousFrame = true
         )
     }
 
@@ -247,7 +273,7 @@ internal fun FullscreenRainRadarDialog(
             gridRadius = 2,
             wantsSatellite = wantsSatellite,
             noStore = city.isGps,
-            retainPreviousFrame = selectedLayer != RadarMapLayer.HYBRID
+            retainPreviousFrame = true
         )
     }
 
@@ -267,7 +293,11 @@ internal fun FullscreenRainRadarDialog(
                 val viewportWidthPx = with(density) { maxWidth.toPx() }
                 val viewportHeightPx = with(density) { maxHeight.toPx() }
                 val tilePx = maxOf(viewportWidthPx / 2.25f, viewportHeightPx / 4.2f, 256f)
-                val isPanned = tileShiftX != 0 || tileShiftY != 0 || abs(fsPanX.value) > 4f || abs(fsPanY.value) > 4f
+                val isPanned by remember(city.id) {
+                    derivedStateOf {
+                        tileShiftX != 0 || tileShiftY != 0 || abs(fsPanX.floatValue) > 4f || abs(fsPanY.floatValue) > 4f
+                    }
+                }
                 val latestFsZoom by rememberUpdatedState(fsZoom)
                 val latestCityTileY by rememberUpdatedState(cityTileY)
                 val latestTileShiftX by rememberUpdatedState(tileShiftX)
@@ -278,8 +308,8 @@ internal fun FullscreenRainRadarDialog(
                     val oldZoom = latestFsZoom
                     if (clampedNew == oldZoom) return
                     val (oldCtx, oldCty, oldFrac) = RainViewerService.tileCenterAndFraction(city.latitude, city.longitude, oldZoom)
-                    val oldGlobalX = oldCtx + oldFrac.first + latestTileShiftX - ((fsPanX.value - focusOffsetFromCenter.x) / tilePx).toDouble()
-                    val oldGlobalY = oldCty + oldFrac.second + latestTileShiftY - ((fsPanY.value - focusOffsetFromCenter.y) / tilePx).toDouble()
+                    val oldGlobalX = oldCtx + oldFrac.first + latestTileShiftX - ((fsPanX.floatValue - focusOffsetFromCenter.x) / tilePx).toDouble()
+                    val oldGlobalY = oldCty + oldFrac.second + latestTileShiftY - ((fsPanY.floatValue - focusOffsetFromCenter.y) / tilePx).toDouble()
                     val scale = 2.0.pow((clampedNew - oldZoom).toDouble())
                     val newGlobalX = oldGlobalX * scale
                     val newGlobalY = oldGlobalY * scale
@@ -294,22 +324,20 @@ internal fun FullscreenRainRadarDialog(
                     fsZoom = clampedNew
                     tileShiftX = nextShiftX
                     tileShiftY = nextShiftY
-                    scope.launch {
-                        if (animatePan) {
-                            launch { fsPanX.animateTo(nextPanX, panSpring) }
-                            launch { fsPanY.animateTo(nextPanY, panSpring) }
-                        } else {
-                            fsPanX.snapTo(nextPanX)
-                            fsPanY.snapTo(nextPanY)
-                        }
+                    if (animatePan) {
+                        animateFsPanTo(nextPanX, nextPanY)
+                    } else {
+                        cancelFsPanSpring()
+                        fsPanX.floatValue = nextPanX
+                        fsPanY.floatValue = nextPanY
                     }
                 }
 
                 fun applyFreePan(dx: Float, dy: Float) {
                     val activeZoom = latestFsZoom
                     val baseTileY = latestCityTileY
-                    var nextPanX = fsPanX.value + dx
-                    var nextPanY = fsPanY.value + dy
+                    var nextPanX = fsPanX.floatValue + dx
+                    var nextPanY = fsPanY.floatValue + dy
                     var nextShiftX = tileShiftX
                     var nextShiftY = tileShiftY
                     val shiftThreshold = tilePx * 0.5f
@@ -337,10 +365,9 @@ internal fun FullscreenRainRadarDialog(
                     }
                     tileShiftX = nextShiftX
                     tileShiftY = nextShiftY
-                    scope.launch {
-                        fsPanX.snapTo(nextPanX)
-                        fsPanY.snapTo(nextPanY)
-                    }
+                    cancelFsPanSpring()
+                    fsPanX.floatValue = nextPanX
+                    fsPanY.floatValue = nextPanY
                 }
 
                 // Fullscreen Slippy Map Canvas with unlimited pan, double-tap & continuous pinch zoom
@@ -388,10 +415,7 @@ internal fun FullscreenRainRadarDialog(
                                         fsZoom = nextZoom
                                         tileShiftX = 0
                                         tileShiftY = 0
-                                        scope.launch {
-                                            launch { fsPanX.animateTo(0f, panSpring) }
-                                            launch { fsPanY.animateTo(0f, panSpring) }
-                                        }
+                                        animateFsPanTo(0f, 0f)
                                     }
                                 }
                             )
@@ -470,12 +494,12 @@ internal fun FullscreenRainRadarDialog(
                             prevSatIso = prevSatIso
                         )
                     }
-                    val fsCropCache = rememberRadarTileCropCache(fsTileSpecs)
+                    val fsCropCache = rememberRadarTileCropCache(viewCenterX, viewCenterY, fsZoom, fsTileSpecs.size)
 
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val tileIntSize = IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1)
-                        val anchorX = size.width / 2f + fsPanX.value
-                        val anchorY = size.height / 2f + fsPanY.value
+                        val anchorX = size.width / 2f + fsPanX.floatValue
+                        val anchorY = size.height / 2f + fsPanY.floatValue
                         val viewTileLeft = anchorX - (fracX * tilePx).toFloat()
                         val viewTileTop = anchorY - (fracY * tilePx).toFloat()
 
@@ -690,10 +714,7 @@ internal fun FullscreenRainRadarDialog(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             tileShiftX = 0
                             tileShiftY = 0
-                            scope.launch {
-                                launch { fsPanX.animateTo(0f, panSpring) }
-                                launch { fsPanY.animateTo(0f, panSpring) }
-                            }
+                            animateFsPanTo(0f, 0f)
                         },
                         modifier = Modifier.size(44.dp)
                     ) {

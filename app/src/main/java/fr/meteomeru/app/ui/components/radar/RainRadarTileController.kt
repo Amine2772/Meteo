@@ -104,25 +104,6 @@ internal object RainRadarTileController {
         val currFrame = tl.frames.getOrNull(frameIndex)
         val nextFrame = if (tl.frames.size > 1) tl.frames[(frameIndex + 1) % tl.frames.size] else null
 
-        var allLoaded = true
-        for (dy in -gridRadius..gridRadius) {
-            if (!allLoaded) break
-            val ty = centerTileY + dy
-            if (!RainViewerService.isValidTileY(ty, zoom)) continue
-            for (dx in -gridRadius..gridRadius) {
-                val tx = centerTileX + dx
-                if (currFrame != null && targetTiles[RainViewerService.buildRadarTileUrl(tl.host, currFrame.path, zoom, tx, ty)] == null) {
-                    allLoaded = false
-                    break
-                }
-                if (nextFrame != null && targetTiles[RainViewerService.buildRadarTileUrl(tl.host, nextFrame.path, zoom, tx, ty)] == null) {
-                    allLoaded = false
-                    break
-                }
-            }
-        }
-        if (allLoaded) return
-
         val framesToLoad = buildList {
             currFrame?.let { add(it) }
             nextFrame?.let { add(it) }
@@ -147,6 +128,34 @@ internal object RainRadarTileController {
                     }
                 }
             }
+        }
+
+        var allLoaded = true
+        for (dy in -gridRadius..gridRadius) {
+            if (!allLoaded) break
+            val ty = centerTileY + dy
+            if (!RainViewerService.isValidTileY(ty, zoom)) continue
+            for (dx in -gridRadius..gridRadius) {
+                val tx = centerTileX + dx
+                if (currFrame != null && targetTiles[RainViewerService.buildRadarTileUrl(tl.host, currFrame.path, zoom, tx, ty)] == null) {
+                    allLoaded = false
+                    break
+                }
+                if (nextFrame != null && targetTiles[RainViewerService.buildRadarTileUrl(tl.host, nextFrame.path, zoom, tx, ty)] == null) {
+                    allLoaded = false
+                    break
+                }
+            }
+        }
+        if (allLoaded) {
+            Snapshot.withMutableSnapshot {
+                targetTiles.entries.removeAll { (key, _) ->
+                    !RainViewerService.isBasemapTileUrl(key) &&
+                        !RainViewerService.isSatelliteTileUrl(key) &&
+                        key !in keepRadar
+                }
+            }
+            return
         }
         val urls = framesToLoad.flatMap { frame ->
             buildList {
@@ -223,25 +232,6 @@ internal object RainRadarTileController {
             null
         }
 
-        var allLoaded = true
-        for (dy in -gridRadius..gridRadius) {
-            if (!allLoaded) break
-            val ty = centerTileY + dy
-            if (!RainViewerService.isValidTileY(ty, zoom)) continue
-            for (dx in -gridRadius..gridRadius) {
-                val tx = centerTileX + dx
-                if (targetTiles[RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, tx, ty, latitude, longitude, currSatIso)] == null) {
-                    allLoaded = false
-                    break
-                }
-                if (nextSatIso != null && targetTiles[RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, tx, ty, latitude, longitude, nextSatIso)] == null) {
-                    allLoaded = false
-                    break
-                }
-            }
-        }
-        if (allLoaded) return
-
         val satTimesToLoad: List<String?> = if (isEumetsat && satelliteTimeline.isNotEmpty()) {
             buildList {
                 currSatIso?.let { add(it) }
@@ -276,6 +266,32 @@ internal object RainRadarTileController {
                     }
                 }
             }
+        }
+
+        var allLoaded = true
+        for (dy in -gridRadius..gridRadius) {
+            if (!allLoaded) break
+            val ty = centerTileY + dy
+            if (!RainViewerService.isValidTileY(ty, zoom)) continue
+            for (dx in -gridRadius..gridRadius) {
+                val tx = centerTileX + dx
+                if (targetTiles[RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, tx, ty, latitude, longitude, currSatIso)] == null) {
+                    allLoaded = false
+                    break
+                }
+                if (nextSatIso != null && targetTiles[RainViewerService.buildSatelliteTileUrlForMapZoom(zoom, tx, ty, latitude, longitude, nextSatIso)] == null) {
+                    allLoaded = false
+                    break
+                }
+            }
+        }
+        if (allLoaded) {
+            Snapshot.withMutableSnapshot {
+                targetTiles.entries.removeAll { (key, _) ->
+                    RainViewerService.isSatelliteTileUrl(key) && key !in keepSat
+                }
+            }
+            return
         }
         val urls = satTimesToLoad.flatMap { iso ->
             buildList {
@@ -385,8 +401,13 @@ internal class RadarTileCropCache(size: Int) {
 }
 
 @Composable
-internal fun rememberRadarTileCropCache(specs: List<RadarTileDrawSpec>): RadarTileCropCache {
-    return remember(specs) { RadarTileCropCache(specs.size) }
+internal fun rememberRadarTileCropCache(
+    centerTileX: Int,
+    centerTileY: Int,
+    zoom: Int,
+    specCount: Int
+): RadarTileCropCache {
+    return remember(centerTileX, centerTileY, zoom, specCount) { RadarTileCropCache(specCount) }
 }
 
 internal fun DrawScope.drawRadarTileLayers(

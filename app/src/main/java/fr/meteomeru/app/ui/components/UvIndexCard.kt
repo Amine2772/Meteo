@@ -1,7 +1,6 @@
 package fr.meteomeru.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
@@ -198,7 +196,7 @@ fun UvIndexCard(
     val view = LocalView.current
     var expandedAtNight by androidx.compose.runtime.saveable.rememberSaveable(isDay) { mutableStateOf(false) }
     val showCompactNight = !isDay && !expandedAtNight
-    val chevronRotation by animateFloatAsState(
+    val chevronRotationState = animateFloatAsState(
         targetValue = if (expandedAtNight) 180f else 0f,
         animationSpec = IosMotion.SnappyFloatSpring,
         label = "uv_chevron_rotation"
@@ -333,7 +331,7 @@ fun UvIndexCard(
                             tint = ext.textTertiary,
                             modifier = Modifier
                                 .size(18.dp)
-                                .graphicsLayer { rotationZ = chevronRotation }
+                                .graphicsLayer { rotationZ = chevronRotationState.value }
                         )
                     }
                 }

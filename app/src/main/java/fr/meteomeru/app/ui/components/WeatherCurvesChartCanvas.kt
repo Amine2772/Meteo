@@ -512,7 +512,7 @@ internal fun WeatherCurvesChartCanvas(
                     val rainHaloColor = CURVES_RAIN_BAR_COLOR.copy(alpha = 0.25f)
 
                     onDrawBehind {
-                        val activeIdx = selectedIndex
+                        val activeIdx = latestSelectedIndex
                         if (activeIdx != null && activeIdx in 0 until count) {
                             val smoothIdx = animatedCursorIndex.value.coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
                             val exactX = padLeft + smoothIdx * stepX

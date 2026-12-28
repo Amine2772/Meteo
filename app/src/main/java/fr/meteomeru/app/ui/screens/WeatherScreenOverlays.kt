@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -338,12 +339,15 @@ internal fun FloatingCityTabBarOverlay(
     horizontalContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
-    val cityBarProgress by animateFloatAsState(
+    val cityBarProgressState = animateFloatAsState(
         targetValue = if (showCityTabBar) 1f else 0f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "cityTabBarSlide"
     )
-    if (showCityTabBar || cityBarProgress > 0.01f) {
+    val isCityBarVisible by remember(showCityTabBar) {
+        derivedStateOf { showCityTabBar || cityBarProgressState.value > 0.01f }
+    }
+    if (isCityBarVisible) {
         CityTabBar(
             cities = cities,
             selectedCityIndex = visualTabIndex,
@@ -362,8 +366,9 @@ internal fun FloatingCityTabBarOverlay(
                     bottom = 4.dp
                 )
                 .graphicsLayer {
-                    translationY = -size.height * (1f - cityBarProgress)
-                    alpha = cityBarProgress
+                    val progress = cityBarProgressState.value
+                    translationY = -size.height * (1f - progress)
+                    alpha = progress
                 }
         )
     }

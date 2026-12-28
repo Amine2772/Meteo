@@ -185,7 +185,6 @@ fun DailyForecastSection(
                         },
                         dayIndex = index,
                         globalMin = globalMin,
-                        globalMax = globalMax,
                         range = range,
                         barGradient = barGradient,
                         modifier = Modifier.testTag("daily_row_$index")
@@ -230,7 +229,6 @@ private fun DailyItemRow(
     onOpenFullDetail: () -> Unit,
     dayIndex: Int,
     globalMin: Double,
-    globalMax: Double,
     range: Double,
     barGradient: Brush,
     modifier: Modifier = Modifier
