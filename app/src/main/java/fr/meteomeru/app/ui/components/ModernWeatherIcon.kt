@@ -22,9 +22,7 @@ import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.isEnglish
 import kotlinx.coroutines.delay
-import kotlin.math.PI
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
  * Shared LRU cache of immutable [CachedWeatherScene] objects keyed by quantized pixel dimensions,

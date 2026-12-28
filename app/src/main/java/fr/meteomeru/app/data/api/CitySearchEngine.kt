@@ -33,6 +33,17 @@ object CitySearchEngine {
     private val WORD_STE_REGEX = Regex("(?i)\\bste[\\s-]+")
 
     private const val MAX_REMOTE_SEARCH_CACHE = 32
+    private const val MAX_NORMALIZED_CITY_CACHE = 512
+    private data class NormalizedCityEntry(
+        val normName: String,
+        val normPostal: String,
+        val searchableBlob: String
+    )
+    private val normalizedCityCacheLock = Any()
+    private val normalizedCityCache = object : LinkedHashMap<CityLocation, NormalizedCityEntry>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CityLocation, NormalizedCityEntry>?): Boolean =
+            size > MAX_NORMALIZED_CITY_CACHE
+    }
     private val remoteSearchCacheLock = Any()
     private val remoteSearchCache = object : LinkedHashMap<String, List<CityLocation>>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<CityLocation>>?): Boolean =
@@ -44,6 +55,26 @@ object CitySearchEngine {
         synchronized(remoteSearchCacheLock) {
             remoteSearchCache.clear()
         }
+        synchronized(normalizedCityCacheLock) {
+            normalizedCityCache.clear()
+        }
+    }
+
+    private fun normalizedEntryFor(city: CityLocation): NormalizedCityEntry {
+        synchronized(normalizedCityCacheLock) {
+            normalizedCityCache[city]?.let { return it }
+        }
+        val normName = normalizeSearchText(city.name)
+        val normPostal = normalizeSearchText(city.postalCode)
+        val entry = NormalizedCityEntry(
+            normName = normName,
+            normPostal = normPostal,
+            searchableBlob = "$normName $normPostal ${normalizeSearchText(city.department)} ${normalizeSearchText(city.region)}"
+        )
+        synchronized(normalizedCityCacheLock) {
+            normalizedCityCache[city] = entry
+        }
+        return entry
     }
 
     fun normalizeSearchText(input: String): String {
@@ -101,29 +132,39 @@ object CitySearchEngine {
 
         val queryTokens = normQuery.split(' ').filter { it.isNotBlank() }
 
-        val localCandidates = (savedCities.filter { !it.isGps } + localPool).filter { city ->
-            val searchableBlob = "${normalizeSearchText(city.name)} ${normalizeSearchText(city.postalCode)} ${normalizeSearchText(city.department)} ${normalizeSearchText(city.region)}"
-            queryTokens.all { token -> searchableBlob.contains(token) }
+        val localCandidates = (savedCities.filter { !it.isGps } + localPool).mapNotNull { city ->
+            val entry = normalizedEntryFor(city)
+            if (queryTokens.all { token -> entry.searchableBlob.contains(token) }) {
+                city to entry
+            } else {
+                null
+            }
         }
 
-        val merged = ArrayList<CityLocation>(localCandidates.size + remoteResults.size)
+        val remoteCandidates = remoteResults.map { city ->
+            city to normalizedEntryFor(city)
+        }
+
+        val merged = ArrayList<Pair<CityLocation, NormalizedCityEntry>>(localCandidates.size + remoteCandidates.size)
         val seenKeys = HashSet<String>()
 
-        for (item in (localCandidates + remoteResults)) {
+        for (candidate in (localCandidates + remoteCandidates)) {
+            val item = candidate.first
+            val entry = candidate.second
             if (item.isGps) continue
             // Deduplicate by normalized name + ~3km coordinate cell so distinct towns with same name remain visible
             val latGrid = (item.latitude * 20).toInt()
             val lonGrid = (item.longitude * 20).toInt()
-            val dedupKey = "${normalizeSearchText(item.name)}_${latGrid}_${lonGrid}"
+            val dedupKey = "${entry.normName}_${latGrid}_${lonGrid}"
             if (seenKeys.add(dedupKey)) {
-                merged.add(item)
+                merged.add(candidate)
             }
         }
 
-        // Pre-compute normalized keys once in O(N) instead of O(N log N) Normalizer calls inside comparator
-        val scored = merged.map { city ->
-            val normName = normalizeSearchText(city.name)
-            val normPostal = normalizeSearchText(city.postalCode)
+        // Reuse pre-computed normalized keys (1× per candidate) during scoring and sorting
+        val scored = merged.map { (city, entry) ->
+            val normName = entry.normName
+            val normPostal = entry.normPostal
             val score = when {
                 normName == normQuery || normPostal == normQuery -> 100
                 normName.startsWith(normQuery) || normPostal.startsWith(normQuery) -> 80
@@ -222,7 +263,7 @@ object CitySearchEngine {
                     if (coords == null || coords.length() < 2) continue
                     val lon = coords.optDouble(0, Double.NaN)
                     val lat = coords.optDouble(1, Double.NaN)
-                    if (lat.isNaN() || lon.isNaN()) continue
+                    if (!lat.isFinite() || !lon.isFinite()) continue
 
                     val codesPostaux = obj.optJSONArray("codesPostaux")
                     val postalCode = if (codesPostaux != null && codesPostaux.length() > 0) {
@@ -275,8 +316,8 @@ object CitySearchEngine {
             val response = NetworkClient.geocodingApi.searchCities(name = cleanQuery, count = 15, language = apiLang)
             response.results.orEmpty().mapNotNull { dto ->
                 val name = dto.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val lat = dto.latitude?.takeIf { !it.isNaN() } ?: return@mapNotNull null
-                val lon = dto.longitude?.takeIf { !it.isNaN() } ?: return@mapNotNull null
+                val lat = dto.latitude?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                val lon = dto.longitude?.takeIf { it.isFinite() } ?: return@mapNotNull null
                 val countryCode = dto.countryCode?.trim().orEmpty()
                 val firstPostal = dto.postcodes?.firstOrNull().orEmpty()
                 val postal = firstPostal.ifBlank { countryCode }

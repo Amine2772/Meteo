@@ -81,7 +81,6 @@ import fr.meteomeru.app.ui.components.AutoResizedText
 import fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.IosMotion
-import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed

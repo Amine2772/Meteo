@@ -225,7 +225,13 @@ object LocationServiceHelper {
                     withTimeoutOrNull(3500L) {
                         val deferred = legacyGeocoderScope.async {
                             @Suppress("DEPRECATION")
-                            runCatching { geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull() }.getOrNull()
+                            try {
+                                geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                null
+                            }
                         }
                         try {
                             deferred.await()

@@ -57,7 +57,6 @@ import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
 import kotlin.math.cos
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val CARDINAL_ANGLES = floatArrayOf(0f, 90f, 180f, 270f)

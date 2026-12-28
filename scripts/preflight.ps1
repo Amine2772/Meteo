@@ -262,6 +262,7 @@ if ($Test -or $Filter -or $Assemble -or $Full -or $ComposeMetrics) {
     } else {
         if ($ComposeMetrics) {
             $tasks += 'compileDebugKotlin'
+            $tasks += '--rerun'
             $extraArgs += '-PenableComposeMetrics=true'
         }
         if ($Test -or $Filter) {
