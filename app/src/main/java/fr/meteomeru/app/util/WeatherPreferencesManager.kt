@@ -361,9 +361,11 @@ object WeatherPreferencesManager {
         _weatherSourceFlow.value = source
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_WEATHER_SOURCE, source.name)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_WEATHER_SOURCE, source.name)
+                }
             }
         }
     }
@@ -378,9 +380,11 @@ object WeatherPreferencesManager {
         _audioAcousticsModeFlow.value = mode
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_AUDIO_ACOUSTICS, mode.name)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_AUDIO_ACOUSTICS, mode.name)
+                }
             }
         }
     }
@@ -404,9 +408,11 @@ object WeatherPreferencesManager {
         _audioVolumeFlow.value = clamped
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putFloat(KEY_AUDIO_VOLUME, clamped)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putFloat(KEY_AUDIO_VOLUME, clamped)
+                }
             }
         }
     }
@@ -421,9 +427,11 @@ object WeatherPreferencesManager {
         _audioMixWithMusicFlow.value = enabled
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putBoolean(KEY_AUDIO_MIX_WITH_MUSIC, enabled)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putBoolean(KEY_AUDIO_MIX_WITH_MUSIC, enabled)
+                }
             }
         }
     }
@@ -438,9 +446,11 @@ object WeatherPreferencesManager {
         _audioBackgroundPlaybackFlow.value = enabled
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putBoolean(KEY_AUDIO_BACKGROUND_PLAYBACK, enabled)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putBoolean(KEY_AUDIO_BACKGROUND_PLAYBACK, enabled)
+                }
             }
         }
     }
@@ -461,12 +471,14 @@ object WeatherPreferencesManager {
         _audioLayerMixFlow.value = clamped
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putFloat(KEY_AUDIO_LAYER_BED, clamped.bedLevel)
-                putFloat(KEY_AUDIO_LAYER_WIND, clamped.windLevel)
-                putFloat(KEY_AUDIO_LAYER_PRECIP, clamped.precipLevel)
-                putFloat(KEY_AUDIO_LAYER_EVENTS, clamped.eventsLevel)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putFloat(KEY_AUDIO_LAYER_BED, clamped.bedLevel)
+                    putFloat(KEY_AUDIO_LAYER_WIND, clamped.windLevel)
+                    putFloat(KEY_AUDIO_LAYER_PRECIP, clamped.precipLevel)
+                    putFloat(KEY_AUDIO_LAYER_EVENTS, clamped.eventsLevel)
+                }
             }
         }
     }
@@ -476,11 +488,13 @@ object WeatherPreferencesManager {
         _unitsFlow.update { it.copy(temperature = unit) }
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_TEMP_UNIT, unit.name)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_TEMP_UNIT, unit.name)
+                }
+                fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
             }
-            fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
         }
     }
 
@@ -489,11 +503,13 @@ object WeatherPreferencesManager {
         _unitsFlow.update { it.copy(windSpeed = unit) }
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_WIND_UNIT, unit.name)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_WIND_UNIT, unit.name)
+                }
+                fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
             }
-            fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
         }
     }
 
@@ -502,11 +518,13 @@ object WeatherPreferencesManager {
         _unitsFlow.update { it.copy(pressure = unit) }
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_PRESSURE_UNIT, unit.name)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_PRESSURE_UNIT, unit.name)
+                }
+                fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
             }
-            fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
         }
     }
 
@@ -515,11 +533,13 @@ object WeatherPreferencesManager {
         _themeModeFlow.value = mode
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_THEME_MODE, mode.name)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_THEME_MODE, mode.name)
+                }
+                fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
             }
-            fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
         }
     }
 
@@ -544,7 +564,9 @@ object WeatherPreferencesManager {
         if (isInitialized) {
             _dashboardModulesFlow.update(transform)
             ioScope.launch {
-                persistDashboardModules(appContext, _dashboardModulesFlow.value)
+                runSuspendQuietly {
+                    persistDashboardModules(appContext, _dashboardModulesFlow.value)
+                }
             }
         } else {
             val before = _dashboardModulesFlow.value
@@ -563,8 +585,10 @@ object WeatherPreferencesManager {
             }
             _dashboardModulesFlow.update(transform)
             ioScope.launch {
-                init(appContext)
-                persistDashboardModules(appContext, _dashboardModulesFlow.value)
+                runSuspendQuietly {
+                    init(appContext)
+                    persistDashboardModules(appContext, _dashboardModulesFlow.value)
+                }
             }
         }
     }
@@ -580,10 +604,12 @@ object WeatherPreferencesManager {
         _widgetAlertCityIdFlow.value = normalized
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                if (normalized == null) remove(KEY_WIDGET_ALERT_CITY_ID)
-                else putString(KEY_WIDGET_ALERT_CITY_ID, normalized)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    if (normalized == null) remove(KEY_WIDGET_ALERT_CITY_ID)
+                    else putString(KEY_WIDGET_ALERT_CITY_ID, normalized)
+                }
             }
         }
     }
@@ -604,12 +630,14 @@ object WeatherPreferencesManager {
             }
         }
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_APP_LANGUAGE, language.name)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_APP_LANGUAGE, language.name)
+                }
+                fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
+                fr.meteomeru.app.worker.WeatherNotificationHelper.ensureChannels(appContext)
             }
-            fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
-            fr.meteomeru.app.worker.WeatherNotificationHelper.ensureChannels(appContext)
         }
     }
 
@@ -632,9 +660,11 @@ object WeatherPreferencesManager {
         _hasCompletedOnboardingFlow.value = completed
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            init(appContext)
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putBoolean(KEY_ONBOARDING_COMPLETED, completed)
+            runSuspendQuietly {
+                init(appContext)
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putBoolean(KEY_ONBOARDING_COMPLETED, completed)
+                }
             }
         }
     }

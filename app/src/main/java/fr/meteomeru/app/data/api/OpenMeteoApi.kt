@@ -139,7 +139,8 @@ object NetworkClient {
         "view.eumetsat.int",
         "gibs.earthdata.nasa.gov",
         "basemaps.cartocdn.com",
-        "api.github.com"
+        "api.github.com",
+        "public.opendatasoft.com"
     )
 
     internal fun isAllowedHttpsRedirectTarget(
@@ -260,11 +261,16 @@ object NetworkClient {
                     response.close()
                     val backoffMs = retryAfterMs ?: (280L shl attempt)
                     if (backoffMs > 0L) {
-                        try {
-                            Thread.sleep(backoffMs)
-                        } catch (_: InterruptedException) {
-                            Thread.currentThread().interrupt()
-                            break
+                        var remainingMs = backoffMs
+                        while (remainingMs > 0L && !chain.call().isCanceled()) {
+                            val stepMs = remainingMs.coerceAtMost(100L)
+                            try {
+                                Thread.sleep(stepMs)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                break
+                            }
+                            remainingMs -= stepMs
                         }
                     }
                     if (chain.call().isCanceled()) {
@@ -281,10 +287,18 @@ object NetworkClient {
                     throw ioe
                 }
                 val backoffMs = 280L shl attempt
-                try {
-                    Thread.sleep(backoffMs)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
+                var remainingMs = backoffMs
+                while (remainingMs > 0L && !chain.call().isCanceled()) {
+                    val stepMs = remainingMs.coerceAtMost(100L)
+                    try {
+                        Thread.sleep(stepMs)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw ioe
+                    }
+                    remainingMs -= stepMs
+                }
+                if (chain.call().isCanceled()) {
                     throw ioe
                 }
                 attempt++

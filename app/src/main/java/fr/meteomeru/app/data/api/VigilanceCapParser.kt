@@ -23,6 +23,7 @@ import java.util.TimeZone
 internal object VigilanceCapParser {
 
     const val MAX_OPENDATA_PRODUCT_AGE_MS = 48L * 60L * 60L * 1000L // 48 hours
+    private val WIND_RAIN_OR_STORM_PHENOM_IDS = setOf("1", "2", "3", "9")
 
     private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val PARENS_CODE_REGEX = Regex("\\((\\d{2,3}|2[abAB])\\)")
@@ -352,7 +353,7 @@ internal object VigilanceCapParser {
             for ((phenomId, rec) in byPhenom) {
                 val level = mapMfColorIdToVigilanceLevel(rec.maxColorId)
                 val phenomenonTitle = mapMfPhenomenonIdToName(phenomId)
-                val isWindRainOrStorm = phenomId in listOf("1", "2", "3", "9")
+                val isWindRainOrStorm = phenomId in WIND_RAIN_OR_STORM_PHENOM_IDS
                 val eventBadge = if (isWindRainOrStorm) liveStormName else null
                 val windowLabel = formatOfficialValidityWindow(rec.beginIso, rec.endIso, rec.hasToday, rec.hasTomorrow)
                 val areaWithCity = formatAreaWithOptionalCity(areaDisplay, cityName)

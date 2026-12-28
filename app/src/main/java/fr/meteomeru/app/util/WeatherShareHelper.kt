@@ -126,7 +126,6 @@ object WeatherShareHelper {
                 val bitmap = renderWeatherCardBitmap(city, report, units, terminologyMode, template)
                 try {
                     val dir = File(context.cacheDir, "shared_weather").apply { mkdirs() }
-                    purgeStaleSharedFiles(context)
                     val safeId = city.id.replace(SAFE_FILENAME_REGEX, "_").take(48).ifEmpty { "city" }
                     val outFile = File(dir, "meteo_${safeId}_${System.currentTimeMillis()}.png")
                     try {
@@ -204,12 +203,17 @@ object WeatherShareHelper {
         val outW = (template.width * safeScale).roundToInt().coerceAtLeast(1)
         val outH = (template.height * safeScale).roundToInt().coerceAtLeast(1)
         val bitmap = createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.save()
-        canvas.scale(outW.toFloat() / template.width, outH.toFloat() / template.height)
-        drawTemplate(canvas, city, report, units, terminologyMode, template)
-        canvas.restore()
-        return bitmap
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.save()
+            canvas.scale(outW.toFloat() / template.width, outH.toFloat() / template.height)
+            drawTemplate(canvas, city, report, units, terminologyMode, template)
+            canvas.restore()
+            return bitmap
+        } catch (t: Throwable) {
+            bitmap.recycle()
+            throw t
+        }
     }
 
     internal fun renderWeatherCardBitmap(
@@ -220,9 +224,14 @@ object WeatherShareHelper {
         template: ShareCardTemplate = ShareCardTemplate.COMPACT_CARD
     ): Bitmap {
         val bitmap = createBitmap(template.width, template.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        drawTemplate(canvas, city, report, units, terminologyMode, template)
-        return bitmap
+        try {
+            val canvas = Canvas(bitmap)
+            drawTemplate(canvas, city, report, units, terminologyMode, template)
+            return bitmap
+        } catch (t: Throwable) {
+            bitmap.recycle()
+            throw t
+        }
     }
 
     internal fun buildShareCaption(
@@ -1320,7 +1329,7 @@ object WeatherShareHelper {
         val path = Path()
         val rect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
         val cosAngle = cos(p * 2.0 * Math.PI).toFloat()
-        val ellipseHalfW = radius * kotlin.math.abs(cosAngle)
+        val ellipseHalfW = (radius * kotlin.math.abs(cosAngle)).coerceAtLeast(0.5f)
         val ellipseRect = RectF(cx - ellipseHalfW, cy - radius, cx + ellipseHalfW, cy + radius)
 
         if (p < 0.02f || p > 0.98f) {

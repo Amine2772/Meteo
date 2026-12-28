@@ -474,42 +474,18 @@ internal object WeatherReportAssembler {
         val hourlyByDate = HashMap<String, MutableList<HourlyForecast>>(4)
         val hourlyTimes = hourlyDto?.time ?: emptyList()
 
-        val probHourlyByTime = HashMap<String, Int>(hourlyTimes.size)
-        val probIsDayByTime = HashMap<String, Int>(hourlyTimes.size)
-        val probCloudByTime = HashMap<String, Int>(hourlyTimes.size)
-        val probCloudLowByTime = HashMap<String, Int>(hourlyTimes.size)
-        val probCloudMidByTime = HashMap<String, Int>(hourlyTimes.size)
-        val probCloudHighByTime = HashMap<String, Int>(hourlyTimes.size)
-        val probDewPointByTime = HashMap<String, Double>(hourlyTimes.size)
-        val probVisibilityByTime = HashMap<String, Double>(hourlyTimes.size)
-        val probPressureMslByTime = HashMap<String, Double>(hourlyTimes.size)
-        val probWindDirectionByTime = HashMap<String, Int>(hourlyTimes.size)
-        val probTimes = probDto?.hourly?.time
-        val probValues = probDto?.hourly?.precipitationProbability
-        val probIsDayValues = probDto?.hourly?.isDay
-        val probCloudValues = probDto?.hourly?.cloudCover
-        val probCloudLowValues = probDto?.hourly?.cloudCoverLow
-        val probCloudMidValues = probDto?.hourly?.cloudCoverMid
-        val probCloudHighValues = probDto?.hourly?.cloudCoverHigh
-        val probDewPointValues = probDto?.hourly?.dewPoint
-        val probVisibilityValues = probDto?.hourly?.visibility
-        val probPressureMslValues = probDto?.hourly?.pressureMsl
-        val probWindDirectionValues = probDto?.hourly?.windDirection
-        if (probTimes != null) {
-            for (idx in probTimes.indices) {
-                val t = probTimes.getOrNull(idx) ?: continue
-                probValues?.getOrNull(idx)?.let { probHourlyByTime[t] = it }
-                probIsDayValues?.getOrNull(idx)?.let { probIsDayByTime[t] = it }
-                probCloudValues?.getOrNull(idx)?.let { probCloudByTime[t] = it }
-                probCloudLowValues?.getOrNull(idx)?.let { probCloudLowByTime[t] = it }
-                probCloudMidValues?.getOrNull(idx)?.let { probCloudMidByTime[t] = it }
-                probCloudHighValues?.getOrNull(idx)?.let { probCloudHighByTime[t] = it }
-                probDewPointValues?.getOrNull(idx)?.let { probDewPointByTime[t] = it }
-                probVisibilityValues?.getOrNull(idx)?.let { probVisibilityByTime[t] = it }
-                probPressureMslValues?.getOrNull(idx)?.let { probPressureMslByTime[t] = it }
-                probWindDirectionValues?.getOrNull(idx)?.let { probWindDirectionByTime[t] = it }
-            }
-        }
+        val probHourly = probDto?.hourly
+        val probValues = probHourly?.precipitationProbability
+        val probIsDayValues = probHourly?.isDay
+        val probCloudValues = probHourly?.cloudCover
+        val probCloudLowValues = probHourly?.cloudCoverLow
+        val probCloudMidValues = probHourly?.cloudCoverMid
+        val probCloudHighValues = probHourly?.cloudCoverHigh
+        val probDewPointValues = probHourly?.dewPoint
+        val probVisibilityValues = probHourly?.visibility
+        val probPressureMslValues = probHourly?.pressureMsl
+        val probWindDirectionValues = probHourly?.windDirection
+        val probSurfacePressureValues = probHourly?.surfacePressure
 
         val riseMin = todaySunriseIso?.let { parseMinutesFromIsoStatic(it, cityTz) }
         val setMin = todaySunsetIso?.let { parseMinutesFromIsoStatic(it, cityTz) }
@@ -532,7 +508,8 @@ internal object WeatherReportAssembler {
             if (i - startHourIndex >= 72) break
             val isoTime = hourlyTimes.getOrNull(i) ?: continue
             val hourLabel = formatHourLabel(isoTime, cityTz)
-            val rawProbNullable = probHourlyByTime[isoTime] ?: hourlyDto?.precipitationProbability?.getOrNull(i)
+            val pIdx = probHourlyIdxByTime[isoTime]
+            val rawProbNullable = pIdx?.let { probValues?.getOrNull(it) } ?: hourlyDto?.precipitationProbability?.getOrNull(i)
             val rawProb = rawProbNullable ?: 0
             val precip = hourlyDto?.precipitation?.getOrNull(i) ?: 0.0
             val temp = hourlyDto?.temperature?.getOrNull(i) ?: 15.0
@@ -540,7 +517,7 @@ internal object WeatherReportAssembler {
             val wind = hourlyDto?.windSpeed?.getOrNull(i) ?: 12.0
             val gusts = maxOf(wind, hourlyDto?.windGusts?.getOrNull(i) ?: (wind * 1.3))
             val hum = hourlyDto?.relativeHumidity?.getOrNull(i) ?: 65
-            val rawHourIsDay = hourlyDto?.isDay?.getOrNull(i) ?: probIsDayByTime[isoTime]
+            val rawHourIsDay = hourlyDto?.isDay?.getOrNull(i) ?: pIdx?.let { probIsDayValues?.getOrNull(it) }
             val hourMin = parseMinutesFromIsoStatic(isoTime, cityTz)
             val slotSun = sunTimesByDate[isoTime.take(10)]
                 ?: if (hasValidTodaySun) riseMin to setMin else null
@@ -576,19 +553,19 @@ internal object WeatherReportAssembler {
             )
 
             val surfPressure = hourlyDto?.pressureMsl?.getOrNull(i)
-                ?: probPressureMslByTime[isoTime]
+                ?: pIdx?.let { probPressureMslValues?.getOrNull(it) }
                 ?: hourlyDto?.surfacePressure?.getOrNull(i)
-                ?: probHourlyIdxByTime[isoTime]?.let { probDto?.hourly?.surfacePressure?.getOrNull(it) }
+                ?: pIdx?.let { probSurfacePressureValues?.getOrNull(it) }
                 ?: currentConditions.surfacePressure
 
             val cloudCoverVal = hourlyDto?.cloudCover?.getOrNull(i)
-                ?: probCloudByTime[isoTime]
-            val cloudLowVal = hourlyDto?.cloudCoverLow?.getOrNull(i) ?: probCloudLowByTime[isoTime]
-            val cloudMidVal = hourlyDto?.cloudCoverMid?.getOrNull(i) ?: probCloudMidByTime[isoTime]
-            val cloudHighVal = hourlyDto?.cloudCoverHigh?.getOrNull(i) ?: probCloudHighByTime[isoTime]
-            val dewPointVal = hourlyDto?.dewPoint?.getOrNull(i) ?: probDewPointByTime[isoTime]
-            val slotVisVal = hourlyDto?.visibility?.getOrNull(i) ?: probVisibilityByTime[isoTime]
-            val windDirVal = hourlyDto?.windDirection?.getOrNull(i) ?: probWindDirectionByTime[isoTime]
+                ?: pIdx?.let { probCloudValues?.getOrNull(it) }
+            val cloudLowVal = hourlyDto?.cloudCoverLow?.getOrNull(i) ?: pIdx?.let { probCloudLowValues?.getOrNull(it) }
+            val cloudMidVal = hourlyDto?.cloudCoverMid?.getOrNull(i) ?: pIdx?.let { probCloudMidValues?.getOrNull(it) }
+            val cloudHighVal = hourlyDto?.cloudCoverHigh?.getOrNull(i) ?: pIdx?.let { probCloudHighValues?.getOrNull(it) }
+            val dewPointVal = hourlyDto?.dewPoint?.getOrNull(i) ?: pIdx?.let { probDewPointValues?.getOrNull(it) }
+            val slotVisVal = hourlyDto?.visibility?.getOrNull(i) ?: pIdx?.let { probVisibilityValues?.getOrNull(it) }
+            val windDirVal = hourlyDto?.windDirection?.getOrNull(i) ?: pIdx?.let { probWindDirectionValues?.getOrNull(it) }
 
             val slot = HourlyForecast(
                 timeFormatted = isoTime,
@@ -756,7 +733,7 @@ internal object WeatherReportAssembler {
                 val pMm = hourlyDto?.precipitation?.getOrNull(hIdx)
                     ?: probDto?.hourly?.precipitation?.getOrNull(pHIdx)
                     ?: 0.0
-                val pPctRaw = iso?.let { probHourlyByTime[it] }
+                val pPctRaw = iso?.let { probHourlyIdxByTime[it] }?.let { probValues?.getOrNull(it) }
                     ?: probDto?.hourly?.precipitationProbability?.getOrNull(pHIdx)
                     ?: hourlyDto?.precipitationProbability?.getOrNull(hIdx)
                 val slotTemp = hourlyDto?.temperature?.getOrNull(hIdx)

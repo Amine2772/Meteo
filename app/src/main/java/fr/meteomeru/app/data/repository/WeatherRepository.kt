@@ -142,6 +142,27 @@ class WeatherRepository @JvmOverloads constructor(
         private const val AROME_CYCLE_DURATION_MS = 3L * 3600_000L
         private const val AROME_CACHE_MAX_TTL_MS = 20L * 60_000L
         private const val MAX_MEMORY_CACHE_ENTRIES = 24
+        private const val MAX_GENERATION_MAP_ENTRIES = 64
+
+        private fun pruneGenerationMapsLocked() {
+            if (cacheKeyGeneration.size > MAX_GENERATION_MAP_ENTRIES) {
+                val activeKeys = aromeCycleCache.keys + lastSuccessfulReportsByCityId.keys
+                val staleKeys = cacheKeyGeneration.keys.filter { it !in activeKeys }
+                for (k in staleKeys) {
+                    if (cacheKeyGeneration.size <= MAX_GENERATION_MAP_ENTRIES) break
+                    cacheKeyGeneration.remove(k)
+                    lastCommittedGeneration.remove(k)
+                }
+            }
+            if (lastCommittedGeneration.size > MAX_GENERATION_MAP_ENTRIES) {
+                val activeKeys = aromeCycleCache.keys + lastSuccessfulReportsByCityId.keys
+                val staleKeys = lastCommittedGeneration.keys.filter { it !in activeKeys }
+                for (k in staleKeys) {
+                    if (lastCommittedGeneration.size <= MAX_GENERATION_MAP_ENTRIES) break
+                    lastCommittedGeneration.remove(k)
+                }
+            }
+        }
 
         private fun isNonRetryableNetworkError(t: Throwable): Boolean =
             t is java.net.UnknownHostException || t is javax.net.ssl.SSLException
@@ -165,6 +186,7 @@ class WeatherRepository @JvmOverloads constructor(
             if (current == 0L || forceRefresh || gpsMoved) {
                 val next = current + 1L
                 cacheKeyGeneration[cacheKey] = next
+                pruneGenerationMapsLocked()
                 next
             } else {
                 current
@@ -193,11 +215,8 @@ class WeatherRepository @JvmOverloads constructor(
                 aromeCycleCache.clear()
                 lastSuccessfulReportsByCityId.clear()
                 lastGpsCoordsByCacheKey.clear()
-                for ((key, gen) in cacheKeyGeneration) {
-                    val next = gen + 1L
-                    cacheKeyGeneration[key] = next
-                    lastCommittedGeneration[key] = next
-                }
+                cacheKeyGeneration.clear()
+                lastCommittedGeneration.clear()
             }
         }
 
@@ -705,8 +724,8 @@ class WeatherRepository @JvmOverloads constructor(
             val aqiDto = aqiDeferred.await()
             val remoteMfAlerts = mfVigilanceDeferred.await()
             val spaceWeather = spaceWeatherDeferred.await()
-            archivePrefetchDeferred.await()
-            era5NormalPrefetchDeferred.await()
+            val prefetchedArchive = archivePrefetchDeferred.await()
+            val prefetchedEra5Normal = era5NormalPrefetchDeferred.await()
 
             val exactCityTz = resolveCityTimeZone(location, forecastDto.timezone ?: probDto?.timezone)
             val climateArchive = if (!includeAuxiliaryTelemetry) {
@@ -718,7 +737,10 @@ class WeatherRepository @JvmOverloads constructor(
                             location = location,
                             forecastDto = forecastDto,
                             probDto = probDto,
-                            cityTimeZone = exactCityTz
+                            cityTimeZone = exactCityTz,
+                            prefetchedArchive = prefetchedArchive,
+                            prefetchedEra5Normal = prefetchedEra5Normal,
+                            usePrefetchedEra5Normal = exactCityTz.id == estimatedCityTz.id
                         )
                     } catch (ce: CancellationException) {
                         throw ce

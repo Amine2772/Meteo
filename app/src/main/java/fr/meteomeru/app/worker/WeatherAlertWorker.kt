@@ -13,7 +13,6 @@ import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.widget.WeatherWidgetUpdater
 import java.util.Calendar
 import java.util.Locale
-import java.util.TimeZone
 
 enum class AlertTriggerType(
     val key: String,
@@ -307,8 +306,8 @@ class WeatherAlertWorker(
                                 "Rain $timeHint in ${report.cityName}"
                             ),
                             message = AppStrings.tr(
-                                "Précipitations détectées (${mmStr} mm / 15 min) sur le créneau ${wet15.label}. Pensez au parapluie !",
-                                "Precipitation detected (${mmStr} mm / 15 min) around ${wet15.label}. Bring an umbrella!"
+                                "Précipitations détectées (${mmStr} mm / 15 min) sur le créneau ${wet15.localizedLabel()}. Pensez au parapluie !",
+                                "Precipitation detected (${mmStr} mm / 15 min) around ${wet15.localizedLabel()}. Bring an umbrella!"
                             )
                         )
                     )

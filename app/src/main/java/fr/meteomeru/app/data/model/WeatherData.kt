@@ -790,10 +790,18 @@ data class ModelConsensusSummary(
                     modelHourlyCurves = emptyList()
                 )
             }
-            val maxTemps = entries.map { it.todayMaxTemp }
-            val tempSpread = (maxTemps.maxOrNull() ?: 0.0) - (maxTemps.minOrNull() ?: 0.0)
-            val rains = entries.map { it.todayPrecipMm }
-            val rainSpread = (rains.maxOrNull() ?: 0.0) - (rains.minOrNull() ?: 0.0)
+            val maxTemps = entries.map { it.todayMaxTemp }.filter { it.isFinite() }
+            val tempSpread = if (maxTemps.size >= 2) {
+                ((maxTemps.maxOrNull() ?: 0.0) - (maxTemps.minOrNull() ?: 0.0)).coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
+            val rains = entries.map { it.todayPrecipMm }.filter { it.isFinite() }
+            val rainSpread = if (rains.size >= 2) {
+                ((rains.maxOrNull() ?: 0.0) - (rains.minOrNull() ?: 0.0)).coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
             val popEntries = entries.filter { it.hasPopData }
             val probSpread: Int? = if (popEntries.size >= 2) {
                 val probs = popEntries.map { it.todayPrecipProb }
@@ -816,13 +824,44 @@ data class ModelConsensusSummary(
                 val h25 = rep.hourly.take(25)
                 if (h25.isEmpty()) null else rep.activeSource to h25
             }
-            val alignedCount = if (hourlyByModel.size >= 2) {
-                hourlyByModel.minOf { it.second.size }.coerceAtMost(25)
+            val alignedHourlyByModel: List<Pair<WeatherSource, List<HourlyForecast>>> = if (hourlyByModel.size >= 2) {
+                val keySets = hourlyByModel.map { (_, hours) ->
+                    val keys = hours.map { it.timeFormatted.take(13) }
+                    if (keys.all { it.length == 13 && it[10] == 'T' } && keys.toSet().size == keys.size) {
+                        keys.toSet()
+                    } else {
+                        null
+                    }
+                }
+                if (keySets.all { it != null }) {
+                    val commonKeys = keySets.filterNotNull().reduce { acc, s -> acc intersect s }
+                    val orderedCommonKeys = hourlyByModel.first().second
+                        .map { it.timeFormatted.take(13) }
+                        .filter { it in commonKeys }
+                        .take(25)
+                    if (orderedCommonKeys.isNotEmpty()) {
+                        hourlyByModel.map { (source, hours) ->
+                            val byKey = hours.associateBy { it.timeFormatted.take(13) }
+                            source to orderedCommonKeys.mapNotNull { byKey[it] }
+                        }
+                    } else {
+                        val fallbackCount = hourlyByModel.minOf { it.second.size }.coerceAtMost(25)
+                        hourlyByModel.map { (source, hours) -> source to hours.take(fallbackCount) }
+                    }
+                } else {
+                    val fallbackCount = hourlyByModel.minOf { it.second.size }.coerceAtMost(25)
+                    hourlyByModel.map { (source, hours) -> source to hours.take(fallbackCount) }
+                }
+            } else {
+                emptyList()
+            }
+            val alignedCount = if (alignedHourlyByModel.size >= 2) {
+                alignedHourlyByModel.minOf { it.second.size }.coerceAtMost(25)
             } else {
                 0
             }
             val modelHourlyCurves = if (alignedCount > 0) {
-                hourlyByModel.map { (source, hours) ->
+                alignedHourlyByModel.map { (source, hours) ->
                     val slice = hours.take(alignedCount)
                     ModelHourlyCurve(
                         source = source,
@@ -837,7 +876,7 @@ data class ModelConsensusSummary(
                 emptyList()
             }
             val hourlyEnvelope = if (alignedCount > 0 && modelHourlyCurves.size >= 2) {
-                val referenceHours = hourlyByModel.first().second
+                val referenceHours = alignedHourlyByModel.first().second
                 List(alignedCount) { idx ->
                     var minT = Double.POSITIVE_INFINITY
                     var maxT = Double.NEGATIVE_INFINITY

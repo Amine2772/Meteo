@@ -32,9 +32,14 @@ internal object WeatherBatchOrchestrator {
         repository: IWeatherRepository,
         city: CityLocation
     ): ModelConsensusSummary? {
+        val sources = if (fr.meteomeru.app.data.repository.WeatherRepository.isMetropolitanFrance(city)) {
+            WeatherSource.entries
+        } else {
+            listOf(WeatherSource.BEST_MATCH, WeatherSource.ECMWF)
+        }
         val results = withContext(Dispatchers.IO) {
             coroutineScope {
-                WeatherSource.entries.map { src ->
+                sources.map { src ->
                     async {
                         val rep = try {
                             repository.getForecastComparisonReport(city, src)

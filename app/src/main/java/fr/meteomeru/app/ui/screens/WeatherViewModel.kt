@@ -15,9 +15,6 @@ import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.CityFavoritesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -262,28 +259,34 @@ class WeatherViewModel @JvmOverloads constructor(
         neighborPreloadJob = viewModelScope.launch {
             // Debounce rapid consecutive city switches so we never flood network/Room/JSON during fast navigation
             delay(650L)
+            val targetSource = _selectedSource.value
             val cachedNeighbors = withContext(Dispatchers.IO) {
                 buildMap {
                     neighborCities.forEach { city ->
                         if (!_cityReports.value.containsKey(city.id)) {
-                            repository.getCachedReportForLocation(city, _selectedSource.value)?.let { cached ->
+                            repository.getCachedReportForLocation(city, targetSource)?.let { cached ->
                                 put(city.id, cached)
                             }
                         }
                     }
                 }
             }
-            if (cachedNeighbors.isNotEmpty()) {
+            if (cachedNeighbors.isNotEmpty() && _selectedSource.value == targetSource) {
+                val currentCityIds = _cities.value.mapTo(HashSet()) { it.id }
                 val merged = _cityReports.value.toMutableMap()
                 cachedNeighbors.forEach { (id, rep) ->
-                    if (id !in merged) merged[id] = rep
+                    if (id in currentCityIds && id !in merged) merged[id] = rep
                 }
                 _cityReports.value = merged
             }
 
+            if (_selectedSource.value != targetSource) return@launch
+            val currentCityIds = _cities.value.mapTo(HashSet()) { it.id }
             neighborCities.forEach { city ->
-                loadWeatherForCity(city)
-                delay(350L)
+                if (city.id in currentCityIds && _selectedSource.value == targetSource) {
+                    loadWeatherForCity(city)
+                    delay(350L)
+                }
             }
         }
     }
@@ -378,32 +381,58 @@ class WeatherViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun invalidateModelComparisonForCity(cityId: String) {
+        autoComparisonJob?.cancel()
+        autoComparisonJob = null
+        autoComparisonAttemptedAtMs.remove(cityId)
+        if (comparisonCityId == cityId) {
+            comparisonJob?.cancel()
+            comparisonJob = null
+            comparisonCityId = null
+            _isLoadingComparison.value = false
+        }
+        if (_modelComparisons.value.containsKey(cityId)) {
+            val nextComp = _modelComparisons.value.toMutableMap()
+            nextComp.remove(cityId)
+            _modelComparisons.value = nextComp
+        }
+    }
+
     /**
      * Fetches AROME HD, Multi-Sources, and ECMWF in parallel for [city] to build a
      * side-by-side consensus comparison without altering the user's active weather source.
      */
     fun loadModelComparison(city: CityLocation) {
         autoComparisonJob?.cancel()
-        comparisonJob?.cancel()
+        val prevComp = comparisonJob
         comparisonCityId = city.id
         autoComparisonAttemptedAtMs[city.id] = System.currentTimeMillis()
-        comparisonJob = viewModelScope.launch {
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val myJob = coroutineContext[Job]
             _isLoadingComparison.value = true
             try {
                 val summary = WeatherBatchOrchestrator.fetchModelComparisonConsensus(repository, city)
-                if (summary != null && _cities.value.any { it.id == city.id }) {
+                val latestGps = if (city.isGps) _currentGpsLocation.value else null
+                val gpsDrifted = city.isGps && latestGps != null && (
+                    kotlin.math.abs(latestGps.latitude - city.latitude) >= 0.01 ||
+                        kotlin.math.abs(latestGps.longitude - city.longitude) >= 0.01
+                    )
+                if (summary != null && !gpsDrifted && _cities.value.any { it.id == city.id }) {
                     val updated = _modelComparisons.value.toMutableMap()
                     updated[city.id] = summary
                     _modelComparisons.value = updated
                 }
             } finally {
                 if (comparisonJob === myJob) {
+                    comparisonJob = null
                     comparisonCityId = null
                     _isLoadingComparison.value = false
                 }
             }
         }
+        comparisonJob = job
+        prevComp?.cancel()
+        job.start()
     }
 
     /**
@@ -420,8 +449,8 @@ class WeatherViewModel @JvmOverloads constructor(
         if (lastAttempt > 0L && (now - lastAttempt) in 0L until STALE_WHILE_REVALIDATE_TTL_MS) {
             return
         }
-        autoComparisonJob?.cancel()
-        autoComparisonJob = viewModelScope.launch {
+        val prevAuto = autoComparisonJob
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val myJob = coroutineContext[Job]
             try {
                 delay(1200L)
@@ -442,6 +471,9 @@ class WeatherViewModel @JvmOverloads constructor(
                 }
             }
         }
+        autoComparisonJob = job
+        prevAuto?.cancel()
+        job.start()
     }
 
     /**
@@ -566,6 +598,12 @@ class WeatherViewModel @JvmOverloads constructor(
             val existing = _cityReports.value[targetCity.id]
             val existingErr = _cityErrors.value[targetCity.id]
             autoComparisonJob?.cancel()
+            if (comparisonCityId != null && comparisonCityId != targetCity.id) {
+                comparisonJob?.cancel()
+                comparisonJob = null
+                comparisonCityId = null
+                _isLoadingComparison.value = false
+            }
             citySwitchFetchJob?.cancel()
             when {
                 existing != null -> {
@@ -651,6 +689,7 @@ class WeatherViewModel @JvmOverloads constructor(
                     }
                     val gpsPrefix = "${freshLoc.id}|"
                     lastFetchTimes.keys.filter { it.startsWith(gpsPrefix) }.forEach { lastFetchTimes.remove(it) }
+                    invalidateModelComparisonForCity(freshLoc.id)
                     freshLoc
                 } else {
                     fallbackCity
@@ -694,6 +733,7 @@ class WeatherViewModel @JvmOverloads constructor(
                     nextReports.remove(location.id)
                     _cityReports.value = nextReports
                 }
+                invalidateModelComparisonForCity(location.id)
             }
             if (_selectedCityIndex.value == gpsIdx) {
                 loadWeatherForCity(
@@ -889,6 +929,9 @@ class WeatherViewModel @JvmOverloads constructor(
         // Only activate PullToRefreshBox / RotatingRefreshButton on explicit manual refresh!
         // Generation counter prevents an older cancelled refresh from prematurely clearing a newer spinner.
         val didSetRefreshing = forceRefresh
+        if (forceRefresh) {
+            invalidateModelComparisonForCity(city.id)
+        }
         val myRefreshGen = if (didSetRefreshing) manualRefreshGen.incrementAndGet() else 0L
         if (didSetRefreshing) {
             _isRefreshing.value = true
@@ -936,6 +979,9 @@ class WeatherViewModel @JvmOverloads constructor(
                 if (currentCity?.id == city.id) {
                     _uiState.value = WeatherUiState.Success(report)
                 }
+                if (forceRefresh && !report.isFromCache) {
+                    requestAutoModelComparisonIfNeeded(city)
+                }
 
                 // Sync Glance home screen widget strictly for the user's configured widget/alerts city
                 val ctx = appContextRef
@@ -945,11 +991,7 @@ class WeatherViewModel @JvmOverloads constructor(
                         preferredCityId = fr.meteomeru.app.util.WeatherPreferencesManager.widgetAlertCityIdFlow.value
                     )
                     if (city.id == widgetTarget.id) {
-                        viewModelScope.launch(Dispatchers.IO) {
-                            try {
-                                fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidget(ctx, city, report)
-                            } catch (_: Throwable) {}
-                        }
+                        fr.meteomeru.app.widget.WeatherWidgetUpdater.saveAndRefreshWidget(ctx, city, report)
                     }
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -1171,6 +1213,7 @@ class WeatherViewModel @JvmOverloads constructor(
 
         if (activeCity != null) {
             launchWeatherForCity(activeCity, forceRefresh = false, bypassCacheTtl = true)
+            requestAutoModelComparisonIfNeeded(activeCity)
         }
     }
 

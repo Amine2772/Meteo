@@ -37,6 +37,10 @@ object MeteoFranceVigilanceService {
 
     private const val METEOALARM_FRANCE_FEED_URL = "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-france"
     private const val MAX_VIGILANCE_BODY_BYTES = 2 * 1024 * 1024L // 2 MB cap against oversized payloads
+    private val THUNDERSTORM_CODES = setOf(95, 96, 99)
+    private val HAIL_OR_SEVERE_STORM_CODES = setOf(96, 99)
+    private val SNOW_OR_FREEZING_CODES = setOf(56, 57, 66, 67, 71, 73, 75, 77, 85, 86)
+    private val HEAVY_SNOW_CODES = setOf(67, 75, 86)
 
     private sealed class VigilanceFetchResult {
         data class Success(val alerts: List<WeatherAlert>) : VigilanceFetchResult()
@@ -484,7 +488,7 @@ object MeteoFranceVigilanceService {
         val resolvedStormName = resolveActiveStormOrTornadoName(
             maxGustKmh = maxGust24h,
             surfacePressureHpa = current.surfacePressure,
-            hasThunderstorm = slice28.any { it.weatherCode in listOf(95, 96, 99) } || current.weatherCode in listOf(95, 96, 99),
+            hasThunderstorm = slice28.any { it.weatherCode in THUNDERSTORM_CODES } || current.weatherCode in THUNDERSTORM_CODES,
             deptCode = deptCode,
             remoteEventName = remoteNamedStorm
         )
@@ -584,9 +588,9 @@ object MeteoFranceVigilanceService {
         }
 
         // 2. ORAGES & RAFALES SOUS GRAINS (WMO 95 / 96 / 99)
-        val stormHours = slice24.filter { it.weatherCode in listOf(95, 96, 99) }
-        val hasThunderstorm = stormHours.isNotEmpty() || current.weatherCode in listOf(95, 96, 99)
-        val hasHailOrSevereStorm = slice24.any { it.weatherCode in listOf(96, 99) } || current.weatherCode in listOf(96, 99)
+        val stormHours = slice24.filter { it.weatherCode in THUNDERSTORM_CODES }
+        val hasThunderstorm = stormHours.isNotEmpty() || current.weatherCode in THUNDERSTORM_CODES
+        val hasHailOrSevereStorm = slice24.any { it.weatherCode in HAIL_OR_SEVERE_STORM_CODES } || current.weatherCode in HAIL_OR_SEVERE_STORM_CODES
         if (hasThunderstorm) {
             val firstStormHour = stormHours.firstOrNull()?.hourLabel ?: AppStrings.tr("en cours", "ongoing")
             val isSevereGustyStorm = (hasHailOrSevereStorm && maxGust24h >= 80.0) ||
@@ -703,13 +707,13 @@ object MeteoFranceVigilanceService {
 
         // 4. NEIGE-VERGLAS
         val snowOrFreezingHours = slice24.filter {
-            it.weatherCode in listOf(56, 57, 66, 67, 71, 73, 75, 77, 85, 86) ||
+            it.weatherCode in SNOW_OR_FREEZING_CODES ||
                 (it.temperature <= 0.5 && (it.precipitationAmount >= 0.2 || it.precipitationProbability >= 50))
         }
         if (snowOrFreezingHours.isNotEmpty()) {
             val firstFreezeHour = snowOrFreezingHours.first().hourLabel
             val minTemp = slice24.minOfOrNull { it.temperature } ?: current.temperature
-            val isHeavySnow = snowOrFreezingHours.any { it.weatherCode in listOf(67, 75, 86) }
+            val isHeavySnow = snowOrFreezingHours.any { it.weatherCode in HEAVY_SNOW_CODES }
             val snowLevel = if (isHeavySnow) VigilanceLevel.ORANGE else VigilanceLevel.JAUNE
             val snowPhenom = AppStrings.tr("Neige-Verglas", "Snow-Ice")
             val minTempFormatted = fmtTemp(minTemp)

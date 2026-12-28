@@ -20,7 +20,9 @@ import kotlin.math.round
  */
 object ClimateArchiveService {
 
+    private val PARIS_TZ: TimeZone = TimeZone.getTimeZone("Europe/Paris")
     private const val MAX_ARCHIVE_CACHE_ENTRIES = 32
+    private const val ERA5_FAILURE_BACKOFF_MS = 2L * 60_000L
     private val archiveCacheLock = Any()
     private val monthCache = object : LinkedHashMap<String, ArchiveResponseDto>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ArchiveResponseDto>?): Boolean =
@@ -30,6 +32,10 @@ object ClimateArchiveService {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Double, Double>>?): Boolean =
             size > MAX_ARCHIVE_CACHE_ENTRIES
     }
+    private val era5FailureBackoffMs = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
+            size > MAX_ARCHIVE_CACHE_ENTRIES
+    }
     private val archiveDeduplicator = InFlightRequestDeduplicator<String, ArchiveResponseDto?>()
     private val normalsDeduplicator = InFlightRequestDeduplicator<String, Pair<Double, Double>?>()
 
@@ -37,6 +43,7 @@ object ClimateArchiveService {
         synchronized(archiveCacheLock) {
             monthCache.clear()
             era5CityNormalsCache.clear()
+            era5FailureBackoffMs.clear()
         }
     }
 
@@ -107,9 +114,13 @@ object ClimateArchiveService {
         monthZeroBased: Int? = null,
         dayOfMonth: Int? = null
     ): Double {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("Europe/Paris"))
-        val m = (monthZeroBased ?: cal.get(Calendar.MONTH)).coerceIn(0, 11)
-        val d = (dayOfMonth ?: cal.get(Calendar.DAY_OF_MONTH)).coerceIn(1, 31)
+        val cal = if (monthZeroBased == null || dayOfMonth == null) {
+            Calendar.getInstance(PARIS_TZ)
+        } else {
+            null
+        }
+        val m = (monthZeroBased ?: cal!!.get(Calendar.MONTH)).coerceIn(0, 11)
+        val d = (dayOfMonth ?: cal!!.get(Calendar.DAY_OF_MONTH)).coerceIn(1, 31)
         val table = if (isParisPetiteCouronne(location)) MONTHLY_MEAN_TEMP_PARIS else MONTHLY_MEAN_TEMP_OISE
         return if (d == 15) {
             table[m]
@@ -237,7 +248,13 @@ object ClimateArchiveService {
         val cal = Calendar.getInstance(cityTimeZone)
         val refYear = cal.get(Calendar.YEAR) - 1
         val cacheKey = "norm_${lat}_${lon}_${refYear}_${monthIdx}"
-        synchronized(archiveCacheLock) { era5CityNormalsCache[cacheKey] }?.let { return it }
+        synchronized(archiveCacheLock) {
+            era5CityNormalsCache[cacheKey]?.let { return it }
+            val lastFailAt = era5FailureBackoffMs[cacheKey]
+            if (lastFailAt != null && (System.currentTimeMillis() - lastFailAt) in 0L until ERA5_FAILURE_BACKOFF_MS) {
+                return null
+            }
+        }
         val startCal = Calendar.getInstance(cityTimeZone).apply {
             set(refYear, monthIdx, 1, 0, 0, 0)
         }
@@ -249,7 +266,13 @@ object ClimateArchiveService {
         val endStr = formatIsoDate(endCal, cityTimeZone)
 
         return normalsDeduplicator.execute(cacheKey) {
-            synchronized(archiveCacheLock) { era5CityNormalsCache[cacheKey] }?.let { return@execute it }
+            synchronized(archiveCacheLock) {
+                era5CityNormalsCache[cacheKey]?.let { return@execute it }
+                val lastFailAt = era5FailureBackoffMs[cacheKey]
+                if (lastFailAt != null && (System.currentTimeMillis() - lastFailAt) in 0L until ERA5_FAILURE_BACKOFF_MS) {
+                    return@execute null
+                }
+            }
             try {
                 val archiveApi = if (location.isGps) NetworkClient.noStoreArchiveApi else NetworkClient.archiveApi
                 val dto = archiveApi.getHistoricalDaily(
@@ -265,14 +288,21 @@ object ClimateArchiveService {
                     val pair = (round(rainSum * 10.0) / 10.0) to (round((sunSecSum / 3600.0) * 10.0) / 10.0)
                     synchronized(archiveCacheLock) {
                         era5CityNormalsCache[cacheKey] = pair
+                        era5FailureBackoffMs.remove(cacheKey)
                     }
                     pair
                 } else {
+                    synchronized(archiveCacheLock) {
+                        era5FailureBackoffMs[cacheKey] = System.currentTimeMillis()
+                    }
                     null
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (_: Exception) {
+                synchronized(archiveCacheLock) {
+                    era5FailureBackoffMs[cacheKey] = System.currentTimeMillis()
+                }
                 null
             }
         }
@@ -330,7 +360,10 @@ object ClimateArchiveService {
         location: CityLocation,
         forecastDto: ForecastResponseDto?,
         probDto: ForecastResponseDto?,
-        cityTimeZone: TimeZone = TimeZone.getTimeZone("Europe/Paris")
+        cityTimeZone: TimeZone = PARIS_TZ,
+        prefetchedArchive: ArchiveResponseDto? = null,
+        prefetchedEra5Normal: Pair<Double, Double>? = null,
+        usePrefetchedEra5Normal: Boolean = false
     ): ClimateArchiveSummary? = withContext(Dispatchers.IO) {
         val cal = Calendar.getInstance(cityTimeZone)
         val monthIdx = cal.get(Calendar.MONTH).coerceIn(0, 11)
@@ -338,7 +371,7 @@ object ClimateArchiveService {
         val currentYear = cal.get(Calendar.YEAR)
         val isLocalOise = isOiseOrBassinParisien(location)
 
-        val archiveDto = prefetchHistoricalMonthArchive(location, cityTimeZone)
+        val archiveDto = prefetchedArchive ?: prefetchHistoricalMonthArchive(location, cityTimeZone)
         // Strict real-data rule: if past day 1 and ERA5 archive is unreachable, do NOT synthesize fake rainfall/sunshine!
         if (dayOfMonth > 1 && archiveDto?.daily == null) {
             return@withContext null
@@ -381,7 +414,11 @@ object ClimateArchiveService {
         val observedExtremes = extractRealMonthExtremes(archiveDto?.daily, monthIdx)
 
         if (!isLocalOise) {
-            val era5Ref = fetchCoordinateEra5Normal(location, monthIdx, cityTimeZone)
+            val era5Ref = if (usePrefetchedEra5Normal) {
+                prefetchedEra5Normal
+            } else {
+                prefetchedEra5Normal ?: fetchCoordinateEra5Normal(location, monthIdx, cityTimeZone)
+            }
             val hasRef = era5Ref != null && (era5Ref.first > 0.0 || era5Ref.second > 0.0)
             return@withContext ClimateArchiveSummary(
                 dayMonthLabel = if (AppStrings.isEn) "${shortMonth(monthIdx)} $dayOfMonth" else "$dayOfMonth ${shortMonth(monthIdx)}",
