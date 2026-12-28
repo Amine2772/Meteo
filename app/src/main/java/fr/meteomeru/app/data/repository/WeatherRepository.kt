@@ -143,6 +143,7 @@ class WeatherRepository @JvmOverloads constructor(
         private const val AROME_CACHE_MAX_TTL_MS = 20L * 60_000L
         private const val MAX_MEMORY_CACHE_ENTRIES = 24
         private const val MAX_GENERATION_MAP_ENTRIES = 64
+        internal const val MAX_ROOM_CACHE_ENTRY_BYTES = 1_536 * 1024 // 1.5 MiB SQLite CursorWindow safety guard
         private var globalGenerationCounter = 0L
         private var globalInvalidationFloor = 0L
 
@@ -167,7 +168,10 @@ class WeatherRepository @JvmOverloads constructor(
         }
 
         private fun isNonRetryableNetworkError(t: Throwable): Boolean =
-            t is java.net.UnknownHostException || t is javax.net.ssl.SSLException
+            t is java.net.UnknownHostException ||
+                t is javax.net.ssl.SSLException ||
+                t is fr.meteomeru.app.data.api.UntrustedRedirectException ||
+                t is fr.meteomeru.app.data.api.ResponseTooLargeException
 
         private fun captureFetchGeneration(
             cacheKey: String,
@@ -195,11 +199,28 @@ class WeatherRepository @JvmOverloads constructor(
             }
         }
 
-        private fun isStaleGeneration(cacheKey: String, fetchGeneration: Long): Boolean =
+        internal fun isStaleGeneration(cacheKey: String, fetchGeneration: Long): Boolean =
             synchronized(lruCacheLock) {
-                val committed = maxOf(lastCommittedGeneration[cacheKey] ?: 0L, globalInvalidationFloor)
-                fetchGeneration < committed
+                val latestFloor = maxOf(
+                    lastCommittedGeneration[cacheKey] ?: 0L,
+                    cacheKeyGeneration[cacheKey] ?: 0L,
+                    globalInvalidationFloor
+                )
+                fetchGeneration < latestFloor
             }
+
+        internal fun isRoomPayloadWithinLimit(
+            forecastJson: String,
+            probJson: String?,
+            aqiJson: String?,
+            vigilanceJson: String?
+        ): Boolean {
+            val totalBytes = forecastJson.toByteArray(Charsets.UTF_8).size +
+                (probJson?.toByteArray(Charsets.UTF_8)?.size ?: 0) +
+                (aqiJson?.toByteArray(Charsets.UTF_8)?.size ?: 0) +
+                (vigilanceJson?.toByteArray(Charsets.UTF_8)?.size ?: 0)
+            return totalBytes <= MAX_ROOM_CACHE_ENTRY_BYTES
+        }
 
         private fun <V> getBounded(map: LinkedHashMap<String, V>, key: String): V? =
             synchronized(lruCacheLock) { map[key] }
@@ -773,8 +794,12 @@ class WeatherRepository @JvmOverloads constructor(
             }
 
             val canCommit = synchronized(lruCacheLock) {
-                val committed = maxOf(lastCommittedGeneration[cacheKey] ?: 0L, globalInvalidationFloor)
-                if (fetchGeneration < committed) {
+                val latestFloor = maxOf(
+                    lastCommittedGeneration[cacheKey] ?: 0L,
+                    cacheKeyGeneration[cacheKey] ?: 0L,
+                    globalInvalidationFloor
+                )
+                if (fetchGeneration < latestFloor) {
                     false
                 } else {
                     val existingCycle = aromeCycleCache[cacheKey]
@@ -811,7 +836,8 @@ class WeatherRepository @JvmOverloads constructor(
                     if (includeAqiAndPlateau) {
                         lastSuccessfulReportsByCityId[cacheKey] = report
                     }
-                    if (fetchGeneration > committed) {
+                    val prevCommitted = lastCommittedGeneration[cacheKey] ?: 0L
+                    if (fetchGeneration > prevCommitted) {
                         lastCommittedGeneration[cacheKey] = fetchGeneration
                     }
                     true
@@ -838,6 +864,7 @@ class WeatherRepository @JvmOverloads constructor(
                             }
                             val vigTs = if (vigJson != null) now else 0L
                             if (isStaleGeneration(cacheKey, fetchGeneration)) return@withContext
+                            if (!isRoomPayloadWithinLimit(fJson, pJson, aJson, vigJson)) return@withContext
                             dao.insertOrUpdate(
                                 fr.meteomeru.app.data.local.WeatherCacheEntity(
                                     cacheKey = "${location.id}_${source.id}",

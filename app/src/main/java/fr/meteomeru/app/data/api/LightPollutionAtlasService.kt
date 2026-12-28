@@ -2,6 +2,7 @@ package fr.meteomeru.app.data.api
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import androidx.core.content.edit
 import fr.meteomeru.app.data.repository.InFlightRequestDeduplicator
 import fr.meteomeru.app.util.AppStrings
 import kotlinx.coroutines.Dispatchers
@@ -239,9 +240,7 @@ object LightPollutionAtlasService {
         fr.meteomeru.app.util.runSuspendQuietly {
             context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .apply()
+                .edit { clear() }
         }
     }
 
@@ -598,22 +597,24 @@ object LightPollutionAtlasService {
     private fun persistSampleBounded(context: Context, key: String, sample: SkyBrightnessSample) {
         fr.meteomeru.app.util.runSuspendQuietly {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val editor = prefs.edit()
             val all = prefs.all
-            if (key !in all && all.size >= MAX_PERSISTED_ENTRIES) {
+            val pruneCandidates = if (key !in all && all.size >= MAX_PERSISTED_ENTRIES) {
                 val oldestYear = ATLAS_YEARS.lastOrNull() ?: 0
-                val pruneCandidates = all.entries
+                all.entries
                     .sortedBy { entry ->
                         val y = (entry.value as? String)?.substringAfter(';')?.toIntOrNull() ?: 0
                         if (y < oldestYear) 0 else y
                     }
                     .take((all.size - MAX_PERSISTED_ENTRIES) + 1)
-                for (victim in pruneCandidates) {
-                    editor.remove(victim.key)
-                }
+            } else {
+                emptyList()
             }
-            editor.putString(key, "${sample.lightPollutionIndex};${sample.atlasYear}")
-            editor.apply()
+            prefs.edit {
+                for (victim in pruneCandidates) {
+                    remove(victim.key)
+                }
+                putString(key, "${sample.lightPollutionIndex};${sample.atlasYear}")
+            }
         }
     }
 

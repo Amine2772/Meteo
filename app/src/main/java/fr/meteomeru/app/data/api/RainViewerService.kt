@@ -430,18 +430,27 @@ object RainViewerService {
         }
     }
 
+    private const val MIN_VALID_RADAR_EPOCH_SEC = 1_500_000_000L // 2017-07-14
+    private const val MAX_VALID_RADAR_EPOCH_SEC = 4_102_444_800L // 2100-01-01
+    private const val MAX_RAW_PAST_FRAMES = 64
+
     internal fun parseWeatherMapsJson(jsonString: String): RainRadarTimeline? {
         return try {
             val dto = mapsAdapter.fromJson(jsonString) ?: return null
             val host = sanitizeRainViewerHost(dto.host)
             val radar = dto.radar ?: return null
 
-            val pastFrames = radar.past.orEmpty().mapNotNull { item ->
+            val pastFrames = radar.past.orEmpty().take(MAX_RAW_PAST_FRAMES).mapNotNull { item ->
                 val time = item.time ?: 0L
                 val path = item.path?.trim() ?: ""
-                val isSafePath = !path.startsWith("//") && !path.contains("..") &&
+                val isSafePath = path.length <= 128 &&
+                    !path.startsWith("//") && !path.contains("..") &&
                     SAFE_RADAR_PATH_REGEX.matches(path)
-                if (time > 0L && isSafePath) RainRadarFrame(time, path, isNowcast = false) else null
+                if (time in MIN_VALID_RADAR_EPOCH_SEC..MAX_VALID_RADAR_EPOCH_SEC && isSafePath) {
+                    RainRadarFrame(time, path, isNowcast = false)
+                } else {
+                    null
+                }
             }
 
             // RainViewer 2026 free public API provides radar.past only (ignore nowcast); cap window to 90 minutes (max 10 frames)

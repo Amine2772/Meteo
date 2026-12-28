@@ -87,12 +87,15 @@ internal object WeatherReportAssembler {
     }
 
     fun computeMagnusDewPoint(tempC: Double, relativeHumidity: Int): Double {
+        val safeTemp = if (tempC.isFinite()) tempC.coerceIn(-100.0, 70.0) else 15.0
         val rh = relativeHumidity.coerceIn(1, 100) / 100.0
         val a = 17.27
         val b = 237.7
-        val gamma = ((a * tempC) / (b + tempC)) + ln(rh)
-        val dewPoint = (b * gamma) / (a - gamma)
-        return (round(dewPoint * 10.0) / 10.0).coerceAtMost(tempC)
+        val gamma = ((a * safeTemp) / (b + safeTemp)) + ln(rh)
+        val denom = (a - gamma).takeIf { abs(it) > 1e-6 } ?: return safeTemp
+        val dewPoint = (b * gamma) / denom
+        if (!dewPoint.isFinite()) return safeTemp
+        return (round(dewPoint * 10.0) / 10.0).coerceAtMost(safeTemp)
     }
 
     fun resolveAstronomicalIsDay(
@@ -245,34 +248,41 @@ internal object WeatherReportAssembler {
         val useHourlyForStaleCache = isFromCache && cacheTimestamp != null &&
             (System.currentTimeMillis() - cacheTimestamp) > 45L * 60_000L && liveIdx >= 0
 
-        val tempVal = (if (useHourlyForStaleCache) hourlyDto?.temperature?.getOrNull(startHourIndex) else null)
+        val rawTempVal = (if (useHourlyForStaleCache) hourlyDto?.temperature?.getOrNull(startHourIndex) else null)
             ?: currentDto?.temperature ?: probDto?.current?.temperature ?: 15.0
-        val humVal = (if (useHourlyForStaleCache) hourlyDto?.relativeHumidity?.getOrNull(startHourIndex) else null)
-            ?: currentDto?.relativeHumidity ?: probDto?.current?.relativeHumidity ?: 65
+        val tempVal = if (rawTempVal.isFinite()) rawTempVal.coerceIn(-100.0, 70.0) else 15.0
+        val humVal = ((if (useHourlyForStaleCache) hourlyDto?.relativeHumidity?.getOrNull(startHourIndex) else null)
+            ?: currentDto?.relativeHumidity ?: probDto?.current?.relativeHumidity ?: 65).coerceIn(0, 100)
         val rawDewPoint = (if (useHourlyForStaleCache) hourlyDto?.dewPoint?.getOrNull(startHourIndex) ?: probDto?.hourly?.dewPoint?.getOrNull(startProbIdx) else null)
             ?: currentDto?.dewPoint
             ?: probDto?.current?.dewPoint
             ?: computeMagnusDewPoint(tempVal, humVal)
-        val calculatedDewPoint = rawDewPoint.coerceAtMost(tempVal)
+        val calculatedDewPoint = (if (rawDewPoint.isFinite()) rawDewPoint.coerceIn(-120.0, 70.0) else computeMagnusDewPoint(tempVal, humVal))
+            .coerceAtMost(tempVal)
         val rawVisibility = (if (useHourlyForStaleCache) hourlyDto?.visibility?.getOrNull(startHourIndex) ?: probDto?.hourly?.visibility?.getOrNull(startProbIdx) else null)
             ?: currentDto?.visibility
             ?: probDto?.current?.visibility
             ?: hourlyDto?.visibility?.getOrNull(startHourIndex)
             ?: probDto?.hourly?.visibility?.getOrNull(startProbIdx)
-        val isVisibilityAvailable = rawVisibility != null && rawVisibility > 0.0
-        val visibilityVal = rawVisibility?.takeIf { it > 0.0 } ?: 10000.0
-        val windSpeedVal = (if (useHourlyForStaleCache) hourlyDto?.windSpeed?.getOrNull(startHourIndex) else null)
+        val isVisibilityAvailable = rawVisibility != null && rawVisibility.isFinite() && rawVisibility > 0.0
+        val visibilityVal = rawVisibility?.takeIf { it.isFinite() && it > 0.0 } ?: 10000.0
+        val rawWindSpeedVal = (if (useHourlyForStaleCache) hourlyDto?.windSpeed?.getOrNull(startHourIndex) else null)
             ?: currentDto?.windSpeed ?: probDto?.current?.windSpeed ?: 0.0
+        val windSpeedVal = if (rawWindSpeedVal.isFinite()) rawWindSpeedVal.coerceIn(0.0, 400.0) else 0.0
+        val rawWindGustsVal = (if (useHourlyForStaleCache) hourlyDto?.windGusts?.getOrNull(startHourIndex) else null)
+            ?: currentDto?.windGusts ?: probDto?.current?.windGusts ?: windSpeedVal
         val windGustsVal = maxOf(
             windSpeedVal,
-            (if (useHourlyForStaleCache) hourlyDto?.windGusts?.getOrNull(startHourIndex) else null)
-                ?: currentDto?.windGusts ?: probDto?.current?.windGusts ?: windSpeedVal
+            if (rawWindGustsVal.isFinite()) rawWindGustsVal.coerceIn(0.0, 500.0) else windSpeedVal
         )
         val resolvedApparentTemp = if (useHourlyForStaleCache) {
-            val vaporPressure = (humVal / 100.0) * 6.105 * exp(17.27 * tempVal / (237.7 + tempVal))
-            round((tempVal + 0.33 * vaporPressure - 0.70 * (windSpeedVal / 3.6) - 4.0) * 10.0) / 10.0
+            val safeTempForMagnus = tempVal.coerceIn(-100.0, 70.0)
+            val vaporPressure = (humVal / 100.0) * 6.105 * exp(17.27 * safeTempForMagnus / (237.7 + safeTempForMagnus))
+            val apparent = safeTempForMagnus + 0.33 * vaporPressure - 0.70 * (windSpeedVal / 3.6) - 4.0
+            if (apparent.isFinite()) round(apparent * 10.0) / 10.0 else tempVal
         } else {
-            currentDto?.apparentTemperature ?: probDto?.current?.apparentTemperature ?: tempVal
+            (currentDto?.apparentTemperature ?: probDto?.current?.apparentTemperature)
+                ?.takeIf { it.isFinite() }?.coerceIn(-120.0, 80.0) ?: tempVal
         }
         val resolvedStationSurfacePressure = (if (useHourlyForStaleCache) hourlyDto?.surfacePressure?.getOrNull(startHourIndex) ?: probDto?.hourly?.surfacePressure?.getOrNull(startProbIdx) else null)
             ?: currentDto?.surfacePressure

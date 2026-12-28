@@ -34,6 +34,9 @@ object CitySearchEngine {
 
     private const val MAX_REMOTE_SEARCH_CACHE = 32
     private const val MAX_NORMALIZED_CITY_CACHE = 512
+    private const val MAX_QUERY_LENGTH = 100
+    private const val MAX_REMOTE_RESULTS_PER_SOURCE = 30
+    private const val MAX_FIELD_LENGTH = 80
     private data class NormalizedCityEntry(
         val normName: String,
         val normPostal: String,
@@ -103,7 +106,7 @@ object CitySearchEngine {
      * Extracts clean city query for remote geocoding APIs (strips trailing postal/dept numbers if mixed).
      */
     fun prepareApiQuery(rawQuery: String): String {
-        val trimmed = rawQuery.trim()
+        val trimmed = rawQuery.trim().take(MAX_QUERY_LENGTH)
         val norm = normalizeSearchText(trimmed)
         if (norm.all { it.isDigit() }) return trimmed
         // Replace leading/standalone "st " or "ste " with "Saint-" / "Sainte-" for better API hits
@@ -182,7 +185,7 @@ object CitySearchEngine {
     }
 
     suspend fun searchRemoteCities(rawQuery: String): List<CityLocation> {
-        val trimmed = rawQuery.trim()
+        val trimmed = rawQuery.trim().take(MAX_QUERY_LENGTH)
         if (trimmed.length < 2) return emptyList()
 
         val apiLang = if (AppStrings.isEn) "en" else "fr"
@@ -251,11 +254,12 @@ object CitySearchEngine {
                 if (!response.isSuccessful) return emptyList()
                 val bodyStr = NetworkClient.readResponseBodyBounded(response, 512L * 1024L) ?: return emptyList()
                 val jsonArray = JSONArray(bodyStr)
-                val list = ArrayList<CityLocation>(jsonArray.length())
+                val maxItems = jsonArray.length().coerceAtMost(MAX_REMOTE_RESULTS_PER_SOURCE)
+                val list = ArrayList<CityLocation>(maxItems)
 
-                for (i in 0 until jsonArray.length()) {
+                for (i in 0 until maxItems) {
                     val obj = jsonArray.optJSONObject(i) ?: continue
-                    val name = obj.optString("nom", "").trim()
+                    val name = obj.optString("nom", "").trim().take(MAX_FIELD_LENGTH)
                     if (name.isEmpty()) continue
 
                     val centre = obj.optJSONObject("centre")
@@ -263,27 +267,27 @@ object CitySearchEngine {
                     if (coords == null || coords.length() < 2) continue
                     val lon = coords.optDouble(0, Double.NaN)
                     val lat = coords.optDouble(1, Double.NaN)
-                    if (!lat.isFinite() || !lon.isFinite()) continue
+                    if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
 
                     val codesPostaux = obj.optJSONArray("codesPostaux")
-                    val postalCode = if (codesPostaux != null && codesPostaux.length() > 0) {
+                    val postalCode = (if (codesPostaux != null && codesPostaux.length() > 0) {
                         codesPostaux.optString(0, "")
                     } else {
                         obj.optString("code", "FR")
-                    }
+                    }).trim().take(16)
 
                     val deptObj = obj.optJSONObject("departement")
-                    val deptName = deptObj?.optString("nom", "").orEmpty()
-                    val deptCode = deptObj?.optString("code", "").orEmpty()
+                    val deptName = deptObj?.optString("nom", "").orEmpty().trim().take(MAX_FIELD_LENGTH)
+                    val deptCode = deptObj?.optString("code", "").orEmpty().trim().take(8)
                     val department = when {
                         deptName.isNotBlank() && deptCode.isNotBlank() -> "$deptName ($deptCode)"
                         deptName.isNotBlank() -> deptName
                         else -> "France"
-                    }
+                    }.take(MAX_FIELD_LENGTH)
 
                     val regObj = obj.optJSONObject("region")
-                    val region = regObj?.optString("nom", "")?.takeIf { it.isNotBlank() } ?: "France"
-                    val inseeCode = obj.optString("code", "${(lat * 100).toInt()}_${(lon * 100).toInt()}")
+                    val region = (regObj?.optString("nom", "")?.trim()?.takeIf { it.isNotBlank() } ?: "France").take(MAX_FIELD_LENGTH)
+                    val inseeCode = obj.optString("code", "${(lat * 100).toInt()}_${(lon * 100).toInt()}").trim().take(32)
 
                     list.add(
                         CityLocation(
@@ -314,16 +318,16 @@ object CitySearchEngine {
         return try {
             val apiLang = if (AppStrings.isEn) "en" else "fr"
             val response = NetworkClient.geocodingApi.searchCities(name = cleanQuery, count = 15, language = apiLang)
-            response.results.orEmpty().mapNotNull { dto ->
-                val name = dto.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val lat = dto.latitude?.takeIf { it.isFinite() } ?: return@mapNotNull null
-                val lon = dto.longitude?.takeIf { it.isFinite() } ?: return@mapNotNull null
-                val countryCode = dto.countryCode?.trim().orEmpty()
-                val firstPostal = dto.postcodes?.firstOrNull().orEmpty()
+            response.results.orEmpty().take(MAX_REMOTE_RESULTS_PER_SOURCE).mapNotNull { dto ->
+                val name = dto.name?.trim()?.take(MAX_FIELD_LENGTH)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val lat = dto.latitude?.takeIf { it.isFinite() && it in -90.0..90.0 } ?: return@mapNotNull null
+                val lon = dto.longitude?.takeIf { it.isFinite() && it in -180.0..180.0 } ?: return@mapNotNull null
+                val countryCode = dto.countryCode?.trim()?.take(4).orEmpty()
+                val firstPostal = dto.postcodes?.firstOrNull()?.trim()?.take(16).orEmpty()
                 val postal = firstPostal.ifBlank { countryCode }
-                val admin2 = dto.admin2?.trim().orEmpty()
-                val admin1 = dto.admin1?.trim().orEmpty()
-                val country = dto.country?.trim().orEmpty()
+                val admin2 = dto.admin2?.trim()?.take(MAX_FIELD_LENGTH).orEmpty()
+                val admin1 = dto.admin1?.trim()?.take(MAX_FIELD_LENGTH).orEmpty()
+                val country = dto.country?.trim()?.take(MAX_FIELD_LENGTH).orEmpty()
                 val dept = when {
                     admin2.isNotBlank() && countryCode.equals("FR", ignoreCase = true) -> admin2
                     admin1.isNotBlank() && country.isNotBlank() && !countryCode.equals("FR", ignoreCase = true) -> "$admin1 • $country"
@@ -331,8 +335,8 @@ object CitySearchEngine {
                     admin1.isNotBlank() -> admin1
                     country.isNotBlank() -> country
                     else -> ""
-                }
-                val reg = admin1.ifBlank { country }
+                }.take(MAX_FIELD_LENGTH)
+                val reg = admin1.ifBlank { country }.take(MAX_FIELD_LENGTH)
                 val idVal = dto.id ?: 0L
                 val id = if (idVal != 0L) {
                     "geo_$idVal"

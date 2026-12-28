@@ -15,6 +15,8 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withRotation
+import androidx.core.graphics.withScale
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.data.model.VigilanceLevel
@@ -91,14 +93,21 @@ object WeatherShareHelper {
     internal fun purgeStaleSharedFiles(
         context: Context,
         maxAgeMs: Long = 3600_000L,
-        maxFiles: Int = 5
+        maxFiles: Int = 5,
+        excludeFile: File? = null
     ) {
         val dir = File(context.cacheDir, "shared_weather")
         if (!dir.exists()) return
+        val excludedCanonical = excludeFile?.let { runCatching { it.canonicalFile }.getOrNull() ?: it }
         val cutoffMs = System.currentTimeMillis() - maxAgeMs
         val remaining = mutableListOf<File>()
         dir.listFiles()?.forEach { entry ->
             if (!entry.isFile) return@forEach
+            val entryCanonical = runCatching { entry.canonicalFile }.getOrNull() ?: entry
+            if (excludedCanonical != null && entryCanonical == excludedCanonical) {
+                remaining.add(entry)
+                return@forEach
+            }
             if (entry.lastModified() < cutoffMs) {
                 runQuietly { entry.delete() }
             } else {
@@ -106,9 +115,17 @@ object WeatherShareHelper {
             }
         }
         if (remaining.size > maxFiles) {
-            remaining.sortByDescending { it.lastModified() }
+            remaining.sortWith(
+                compareByDescending<File> { entry ->
+                    val canonical = runCatching { entry.canonicalFile }.getOrNull() ?: entry
+                    excludedCanonical != null && canonical == excludedCanonical
+                }.thenByDescending { it.lastModified() }
+            )
             remaining.drop(maxFiles.coerceAtLeast(0)).forEach { excess ->
-                runQuietly { excess.delete() }
+                val excessCanonical = runCatching { excess.canonicalFile }.getOrNull() ?: excess
+                if (excludedCanonical == null || excessCanonical != excludedCanonical) {
+                    runQuietly { excess.delete() }
+                }
             }
         }
     }
@@ -135,7 +152,7 @@ object WeatherShareHelper {
                         if (!compressed) {
                             throw IllegalStateException("PNG compression failed for ${outFile.name}")
                         }
-                        purgeStaleSharedFiles(context, maxFiles = 5)
+                        purgeStaleSharedFiles(context, maxFiles = 5, excludeFile = outFile)
                     } catch (t: Throwable) {
                         runQuietly { outFile.delete() }
                         throw t
@@ -205,10 +222,9 @@ object WeatherShareHelper {
         val bitmap = createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
-            canvas.save()
-            canvas.scale(outW.toFloat() / template.width, outH.toFloat() / template.height)
-            drawTemplate(canvas, city, report, units, terminologyMode, template)
-            canvas.restore()
+            canvas.withScale(outW.toFloat() / template.width, outH.toFloat() / template.height) {
+                drawTemplate(this, city, report, units, terminologyMode, template)
+            }
             return bitmap
         } catch (t: Throwable) {
             bitmap.recycle()
@@ -522,23 +538,22 @@ object WeatherShareHelper {
 
         // Subtle Milky Way band for Night & Astro
         if (palette.drawMilkyWay) {
-            canvas.save()
-            canvas.rotate(-28f, w * 0.5f, h * 0.45f)
-            paint.shader = LinearGradient(
-                w * 0.15f, h * 0.3f, w * 0.85f, h * 0.6f,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    Color.argb(28, 199, 210, 254),
-                    Color.argb(40, 224, 242, 254),
-                    Color.argb(24, 165, 180, 252),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.3f, 0.5f, 0.72f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(w * 0.15f, -h * 0.15f, w * 0.85f, h * 1.15f, paint)
-            paint.shader = null
-            canvas.restore()
+            canvas.withRotation(-28f, w * 0.5f, h * 0.45f) {
+                paint.shader = LinearGradient(
+                    w * 0.15f, h * 0.3f, w * 0.85f, h * 0.6f,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb(28, 199, 210, 254),
+                        Color.argb(40, 224, 242, 254),
+                        Color.argb(24, 165, 180, 252),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.3f, 0.5f, 0.72f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                drawRect(w * 0.15f, -h * 0.15f, w * 0.85f, h * 1.15f, paint)
+                paint.shader = null
+            }
         }
 
         // Aurora borealis luminous ribbons when Kp >= 5.0

@@ -8,10 +8,11 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.compose.runtime.Immutable
-import fr.meteomeru.app.MainActivity
+import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.AppNavigationBus
 import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.DynamicWeatherIconManager
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherUnits
 import kotlinx.coroutines.CoroutineScope
@@ -75,7 +76,9 @@ class MeteoQuickSettingsTileService : TileService() {
                     ?.also { cachedCityId = it }
             val launchIntent = (packageManager.getLaunchIntentForPackage(packageName)?.apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            } ?: Intent(this, MainActivity::class.java).apply {
+            } ?: Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = DynamicWeatherIconManager.resolveActiveLauncherComponent(this@MeteoQuickSettingsTileService)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }).apply {
                 resolvedCityId?.let { cityId ->
@@ -135,7 +138,8 @@ class MeteoQuickSettingsTileService : TileService() {
             }
             val isStale = snapshot.savedAtMs > 0L && (nowMs - snapshot.savedAtMs) > STALE_SNAPSHOT_THRESHOLD_MS
             val tempStr = WeatherFormatters.formatTemperature(snapshot.temperatureC, units.temperature)
-            val label = "$tempStr • ${snapshot.cityName}"
+            val displayCityName = CityLocation.localizedNameFromRaw(snapshot.cityName, AppStrings.isEn)
+            val label = "$tempStr • $displayCityName"
             if (isStale) {
                 val staleClock = WeatherFormatters.formatLocalizedClock(snapshot.lastUpdated)
                 return TilePresentation(

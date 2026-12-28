@@ -247,7 +247,7 @@ class WeatherViewModel @JvmOverloads constructor(
             .filter { it in list.indices && it != centerIndex }
         val neighborCities = neighborIndices
             .map { list[it] }
-            .filter { !it.isGps || _isGpsPermissionGranted.value }
+            .filter { !shouldSkipUnresolvedGpsFetch(it) }
 
         if (neighborCities.isEmpty()) {
             neighborPreloadJob?.cancel()
@@ -336,6 +336,8 @@ class WeatherViewModel @JvmOverloads constructor(
 
     fun clearCacheAndRefresh() {
         viewModelScope.launch {
+            languageRebuildJob?.cancel()
+            spaceWeatherRefreshJob?.cancel()
             neighborPreloadJob?.cancel()
             allFavoritesRefreshJob?.cancel()
             citySwitchFetchJob?.cancel()
@@ -487,7 +489,7 @@ class WeatherViewModel @JvmOverloads constructor(
             _isRefreshingAllCities.value = true
             try {
                 val targetSource = _selectedSource.value
-                val targets = _cities.value.filter { !it.isGps || _isGpsPermissionGranted.value }
+                val targets = _cities.value.filter { !shouldSkipUnresolvedGpsFetch(it) }
                 if (targets.isEmpty()) return@launch
 
                 val fetchedPairs = WeatherBatchOrchestrator.fetchFavoriteCitiesBatch(
@@ -512,14 +514,24 @@ class WeatherViewModel @JvmOverloads constructor(
 
                 fetchedPairs.forEach { (city, rep) ->
                     if (rep != null && city.id in currentCityIds) {
+                        val latestGps = if (city.isGps) _currentGpsLocation.value else null
+                        val gpsDrifted = city.isGps && (
+                            latestGps == null ||
+                                kotlin.math.abs(latestGps.latitude - city.latitude) >= 0.01 ||
+                                kotlin.math.abs(latestGps.longitude - city.longitude) >= 0.01
+                            )
+                        if (gpsDrifted) return@forEach
                         val ts = rep.cacheTimestamp ?: System.currentTimeMillis()
                         lastFetchTimes[fetchKey(city.id, targetSource.id)] = ts
                         mergedReports[city.id] = rep
                         clearedErrors.remove(city.id)
                         if (rep.isFromCache) {
                             updatedFallbacks = updatedFallbacks + city.id
-                        } else if (city.id in updatedFallbacks) {
-                            updatedFallbacks = updatedFallbacks - city.id
+                        } else {
+                            if (city.id in updatedFallbacks) {
+                                updatedFallbacks = updatedFallbacks - city.id
+                            }
+                            invalidateModelComparisonForCity(city.id)
                         }
                         if (city.id == activeCityId) {
                             _uiState.value = WeatherUiState.Success(rep)
@@ -864,11 +876,17 @@ class WeatherViewModel @JvmOverloads constructor(
         launchWeatherForCity(city, forceRefresh, bypassCacheTtl)
     }
 
+    internal fun shouldSkipUnresolvedGpsFetch(city: CityLocation): Boolean =
+        city.isGps && (!_isGpsPermissionGranted.value || _currentGpsLocation.value == null)
+
     private fun launchWeatherForCity(
         city: CityLocation,
         forceRefresh: Boolean = false,
         bypassCacheTtl: Boolean = false
     ): Boolean {
+        if (!isCustomRepository && shouldSkipUnresolvedGpsFetch(city)) {
+            return false
+        }
         val targetSource = _selectedSource.value
         val cacheKey = fetchKey(city.id, targetSource.id)
         val now = System.currentTimeMillis()

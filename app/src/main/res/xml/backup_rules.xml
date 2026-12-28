@@ -2,7 +2,7 @@
 <full-backup-content>
     <!-- Explicit allowlist of non-sensitive user preferences (units, theme, language, saved non-GPS cities, UI 3D toggle, soundscape); caches/databases are excluded by omission -->
     <include domain="sharedpref" path="meteo_meru_settings_prefs.xml" />
-    <include domain="sharedpref" path="meteo_meru_city_favorites.xml" />
+    <include domain="sharedpref" path="meteo_meru_city_favorites.xml" requireFlags="clientSideEncryption" />
     <include domain="sharedpref" path="meteo_meru_soundscape_prefs.xml" />
     <include domain="sharedpref" path="meteo_meru_ui_prefs.xml" />
 </full-backup-content>

@@ -1,12 +1,12 @@
 package fr.meteomeru.app.util
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Immutable
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
-import fr.meteomeru.app.MainActivity
 import fr.meteomeru.app.R
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
@@ -23,14 +23,32 @@ import kotlinx.coroutines.launch
  */
 object AppShortcutsHelper {
 
+    internal const val EXTRA_SHORTCUT_ID = "extra_shortcut_id"
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     @Volatile
     private var lastPublishedSignature: String? = null
 
+    @Volatile
+    private var lastPublishedSpecs: List<ShortcutSpec> = emptyList()
+
     internal fun invalidatePublishedSignature() {
         lastPublishedSignature = null
+    }
+
+    fun reportShortcutUsedFromIntent(context: Context, intent: Intent?) {
+        if (intent == null) return
+        val shortcutId = runCatching { intent.getStringExtra(EXTRA_SHORTCUT_ID) }
+            .getOrNull()
+            ?.trim()
+            ?.takeIf { it.length in 1..80 && it.startsWith("shortcut_") }
+            ?: return
+        runQuietly {
+            ShortcutManagerCompat.reportShortcutUsed(context.applicationContext ?: context, shortcutId)
+        }
+        runQuietly { intent.removeExtra(EXTRA_SHORTCUT_ID) }
     }
 
     @Immutable
@@ -95,6 +113,57 @@ object AppShortcutsHelper {
         return specs
     }
 
+    private fun buildSignature(aliasKey: String, specs: List<ShortcutSpec>): String =
+        "$aliasKey|" + specs.joinToString("|") { "${it.id}:${it.shortLabel}:${it.longLabel}:${it.cityId}:${it.sectionKey}" }
+
+    private fun buildShortcutIntent(
+        targetComponent: ComponentName,
+        spec: ShortcutSpec
+    ): Intent = Intent(Intent.ACTION_VIEW).apply {
+        component = targetComponent
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(EXTRA_SHORTCUT_ID, spec.id)
+        spec.cityId?.let { putExtra(AppNavigationBus.EXTRA_OPEN_CITY_ID, it) }
+        spec.sectionKey?.let { putExtra(AppNavigationBus.EXTRA_OPEN_SECTION, it) }
+    }
+
+    private fun publishShortcutsForComponentLocked(
+        appCtx: Context,
+        targetComponent: ComponentName,
+        specs: List<ShortcutSpec>
+    ) {
+        val shortcuts = specs.map { spec ->
+            ShortcutInfoCompat.Builder(appCtx, spec.id)
+                .setShortLabel(spec.shortLabel)
+                .setLongLabel(spec.longLabel)
+                .setIcon(IconCompat.createWithResource(appCtx, R.mipmap.ic_launcher_round))
+                .setIntent(buildShortcutIntent(targetComponent, spec))
+                .build()
+        }
+        ShortcutManagerCompat.setDynamicShortcuts(appCtx, shortcuts)
+        lastPublishedSpecs = specs
+        lastPublishedSignature = buildSignature(targetComponent.className, specs)
+    }
+
+    /**
+     * Immediately republishes the most recent dynamic shortcuts pinned to [targetComponent]
+     * (never targeting non-exported MainActivity) right after a background launcher alias switch.
+     */
+    internal fun republishShortcutsForComponent(
+        context: Context,
+        targetComponent: ComponentName
+    ) {
+        val appCtx = context.applicationContext ?: context
+        val specs = lastPublishedSpecs
+        if (specs.isEmpty()) {
+            invalidatePublishedSignature()
+            return
+        }
+        runQuietly {
+            publishShortcutsForComponentLocked(appCtx, targetComponent, specs)
+        }
+    }
+
     fun syncShortcutsAsync(
         context: Context,
         cities: List<CityLocation>,
@@ -104,31 +173,16 @@ object AppShortcutsHelper {
         val appCtx = context.applicationContext ?: context
         val specs = buildShortcutSpecs(cities, reports, units)
         val activeAliasKey = DynamicWeatherIconManager.getInstalledLauncherAliasKey(appCtx)
-        val sig = "$activeAliasKey|" + specs.joinToString("|") { "${it.id}:${it.shortLabel}:${it.longLabel}:${it.cityId}:${it.sectionKey}" }
+        val sig = buildSignature(activeAliasKey, specs)
         if (sig == lastPublishedSignature) return
 
         ioScope.launch {
             fr.meteomeru.app.util.runSuspendQuietly {
-                val shortcuts = specs.map { spec ->
-                    val intent = (appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
-                        if (action.isNullOrBlank()) action = Intent.ACTION_VIEW
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    } ?: Intent(appCtx, MainActivity::class.java).apply {
-                        action = Intent.ACTION_VIEW
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    }).apply {
-                        spec.cityId?.let { putExtra(AppNavigationBus.EXTRA_OPEN_CITY_ID, it) }
-                        spec.sectionKey?.let { putExtra(AppNavigationBus.EXTRA_OPEN_SECTION, it) }
-                    }
-                    ShortcutInfoCompat.Builder(appCtx, spec.id)
-                        .setShortLabel(spec.shortLabel)
-                        .setLongLabel(spec.longLabel)
-                        .setIcon(IconCompat.createWithResource(appCtx, R.mipmap.ic_launcher_round))
-                        .setIntent(intent)
-                        .build()
-                }
-                ShortcutManagerCompat.setDynamicShortcuts(appCtx, shortcuts)
-                lastPublishedSignature = sig
+                val targetComponent = appCtx.packageManager
+                    .getLaunchIntentForPackage(appCtx.packageName)
+                    ?.component
+                    ?: DynamicWeatherIconManager.resolveActiveLauncherComponent(appCtx)
+                publishShortcutsForComponentLocked(appCtx, targetComponent, specs)
             }
         }
     }

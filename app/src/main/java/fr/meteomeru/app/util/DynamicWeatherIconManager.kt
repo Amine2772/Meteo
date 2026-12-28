@@ -221,7 +221,11 @@ object DynamicWeatherIconManager {
         var revertToDefault = false
         if (enabled) {
             hasManualOverride = false
-        } else if (!hasManualOverride && _currentIconFlow.value != WeatherIconType.DEFAULT) {
+        } else if (!hasManualOverride && (
+                _currentIconFlow.value != WeatherIconType.DEFAULT ||
+                    _installedLauncherIconFlow.value != WeatherIconType.DEFAULT
+                )
+        ) {
             _currentIconFlow.value = WeatherIconType.DEFAULT
             pendingDefaultRevert = true
             revertToDefault = true
@@ -298,34 +302,66 @@ object DynamicWeatherIconManager {
         return target
     }
 
+    private fun isAliasEffectivelyEnabled(
+        pm: PackageManager,
+        pkg: String,
+        iconType: WeatherIconType
+    ): Boolean {
+        val state = pm.getComponentEnabledSetting(ComponentName(pkg, iconType.aliasName))
+        return when (state) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> false
+            else -> iconType == WeatherIconType.DEFAULT
+        }
+    }
+
+    internal fun resolveActiveLauncherComponent(context: Context): ComponentName {
+        val appContext = context.applicationContext ?: context
+        val aliasClass = getInstalledLauncherAliasKey(appContext)
+        return ComponentName(appContext.packageName, aliasClass)
+    }
+
     /**
      * Applies the chosen `<activity-alias>` on the Android launcher off the main thread when the app
      * enters background. Enables the target alias FIRST so Android never sees 0 enabled launcher
-     * activities, and skips Binder IPC calls for aliases that are already disabled.
+     * activities, skips Binder IPC calls for aliases that are already disabled, repairs any
+     * desynchronized PackageManager state, and immediately resyncs dynamic shortcuts & widget intents.
      */
     @SuppressLint("ApplySharedPref")
     fun onAppBackgrounded(context: Context) {
         // Never mutate <activity-alias> launcher components on app switch unless opted in or reverting to DEFAULT
         if (!_isAutoSyncFlow.value && !hasManualOverride && !pendingDefaultRevert) return
         val appContext = context.applicationContext ?: context
-        val target = resolveSafeLauncherAliasType(_currentIconFlow.value)
         ioScope.launch {
             synchronized(iconSwitchLock) {
                 try {
+                    // Re-verify background state under lock so a rapid (<100 ms) foreground return
+                    // never mutates PackageManager in foreground (prevents ACTION_PACKAGE_CHANGED kill).
+                    if ((appContext as? fr.meteomeru.app.MeteoApplication)?.hasStartedActivities() == true) {
+                        return@synchronized
+                    }
+                    if (!_isAutoSyncFlow.value && !hasManualOverride && !pendingDefaultRevert) {
+                        return@synchronized
+                    }
+                    val target = resolveSafeLauncherAliasType(_currentIconFlow.value)
                     val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     val installedName = prefs.getString(KEY_INSTALLED_ICON, WeatherIconType.DEFAULT.name)
-                    if (installedName == target.name) {
+                    val pm = appContext.packageManager
+                    val pkg = appContext.packageName
+                    val targetComponent = ComponentName(pkg, target.aliasName)
+
+                    val isTargetEnabledInPm = isAliasEffectivelyEnabled(pm, pkg, target)
+                    val anyOtherEnabledInPm = WeatherIconType.entries.any { other ->
+                        other != target && isAliasEffectivelyEnabled(pm, pkg, other)
+                    }
+                    if (installedName == target.name && isTargetEnabledInPm && !anyOtherEnabledInPm) {
                         _installedLauncherIconFlow.value = target
                         if (target == WeatherIconType.DEFAULT) pendingDefaultRevert = false
                         return@synchronized
                     }
 
-                    val pm = appContext.packageManager
-                    val pkg = appContext.packageName
-
                     // 1. Enable target launcher alias first
-                    val targetComponent = ComponentName(pkg, target.aliasName)
-                    if (pm.getComponentEnabledSetting(targetComponent) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                    if (!isTargetEnabledInPm) {
                         pm.setComponentEnabledSetting(
                             targetComponent,
                             PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
@@ -333,13 +369,13 @@ object DynamicWeatherIconManager {
                         )
                     }
 
-                    // 2. Disable only aliases that are not already disabled (cuts Binder IPCs from 9 down to ~2)
+                    // 2. Disable only aliases that are still enabled (cuts Binder IPCs from 9 down to ~2)
                     var allDisabled = true
                     for (iconType in WeatherIconType.entries) {
                         if (iconType != target) {
                             try {
                                 val comp = ComponentName(pkg, iconType.aliasName)
-                                if (pm.getComponentEnabledSetting(comp) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                                if (isAliasEffectivelyEnabled(pm, pkg, iconType)) {
                                     pm.setComponentEnabledSetting(
                                         comp,
                                         PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
@@ -355,10 +391,11 @@ object DynamicWeatherIconManager {
                     }
 
                     if (allDisabled) {
-                        prefs.edit().putString(KEY_INSTALLED_ICON, target.name).commit()
+                        prefs.edit(commit = true) { putString(KEY_INSTALLED_ICON, target.name) }
                         _installedLauncherIconFlow.value = target
                         if (target == WeatherIconType.DEFAULT) pendingDefaultRevert = false
-                        AppShortcutsHelper.invalidatePublishedSignature()
+                        AppShortcutsHelper.republishShortcutsForComponent(appContext, targetComponent)
+                        fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
                     }
                 } catch (ce: CancellationException) {
                     throw ce

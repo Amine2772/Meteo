@@ -2,6 +2,7 @@ package fr.meteomeru.app.worker
 
 import android.content.Context
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -55,6 +56,7 @@ object WeatherNotificationScheduler {
                 .build()
             val request = PeriodicWorkRequestBuilder<WeatherAlertWorker>(1, TimeUnit.HOURS)
                 .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 3L, TimeUnit.MINUTES)
                 .build()
             wm.enqueueUniquePeriodicWork(
                 UNIQUE_WORK_NAME,

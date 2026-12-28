@@ -36,9 +36,12 @@ class MainActivity : ComponentActivity() {
 
   private fun consumeDeepLinkIntent(targetIntent: Intent?) {
     if (targetIntent == null) return
+    fr.meteomeru.app.util.AppShortcutsHelper.reportShortcutUsedFromIntent(applicationContext, targetIntent)
     AppNavigationBus.dispatchFromIntent(targetIntent)
-    targetIntent.removeExtra(AppNavigationBus.EXTRA_OPEN_CITY_ID)
-    targetIntent.removeExtra(AppNavigationBus.EXTRA_OPEN_SECTION)
+    fr.meteomeru.app.util.runQuietly {
+      targetIntent.removeExtra(AppNavigationBus.EXTRA_OPEN_CITY_ID)
+      targetIntent.removeExtra(AppNavigationBus.EXTRA_OPEN_SECTION)
+    }
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {

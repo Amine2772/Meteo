@@ -40,7 +40,8 @@ object LocationServiceHelper {
     private const val MAX_LOCATION_AGE_MS = 30L * 60_000L
     private const val MAX_LOCATION_ACCURACY_M = 2_000f
     private const val MAX_COARSE_LOCATION_ACCURACY_M = 10_000f
-    private val legacyGeocoderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val legacyGeocoderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
 
     internal fun isFreshReliableLocation(
         latitude: Double,
@@ -160,6 +161,9 @@ object LocationServiceHelper {
         return withContext(Dispatchers.IO) {
             val locManager = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return@withContext null
             val providers = buildList {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    add(LocationManager.FUSED_PROVIDER)
+                }
                 // Only query GPS/PASSIVE providers when ACCESS_FINE_LOCATION is granted (coarse-only can throw or stall)
                 if (hasFine) {
                     add(LocationManager.GPS_PROVIDER)

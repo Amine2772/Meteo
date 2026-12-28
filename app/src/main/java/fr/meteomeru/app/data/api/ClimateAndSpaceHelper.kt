@@ -282,8 +282,12 @@ object ClimateArchiveService {
                     endDate = endStr,
                     timezone = "auto"
                 )
-                val rainSum = dto.daily?.precipitationSum?.filterNotNull()?.sum()
-                val sunSecSum = dto.daily?.sunshineDuration?.filterNotNull()?.sum()
+                val rainList = dto.daily?.precipitationSum?.take(366)?.filterNotNull()
+                    ?.filter { it.isFinite() && it >= 0.0 && it <= 1000.0 }
+                val sunList = dto.daily?.sunshineDuration?.take(366)?.filterNotNull()
+                    ?.filter { it.isFinite() && it >= 0.0 && it <= 86_400.0 }
+                val rainSum = rainList?.sum()?.takeIf { it.isFinite() }
+                val sunSecSum = sunList?.sum()?.takeIf { it.isFinite() }
                 if (rainSum != null && sunSecSum != null && (rainSum > 0.0 || sunSecSum > 0.0)) {
                     val pair = (round(rainSum * 10.0) / 10.0) to (round((sunSecSum / 3600.0) * 10.0) / 10.0)
                     synchronized(archiveCacheLock) {
@@ -325,7 +329,7 @@ object ClimateArchiveService {
         var bestLow = Double.POSITIVE_INFINITY
         var bestLowDay = ""
 
-        val count = minOf(times.size, maxTemps.size, minTemps.size)
+        val count = minOf(times.size, maxTemps.size, minTemps.size, 366)
         for (i in 0 until count) {
             val iso = times[i] ?: continue
             val isoParts = iso.split('-')
@@ -334,10 +338,10 @@ object ClimateArchiveService {
             val dayLabel = if (dayPart != null) {
                 if (AppStrings.isEn) "${shortMonth(isoMonthIdx)} $dayPart" else "le $dayPart ${shortMonth(isoMonthIdx)}"
             } else {
-                iso
+                iso.take(32)
             }
-            val tMax = maxTemps[i]
-            val tMin = minTemps[i]
+            val tMax = maxTemps[i]?.takeIf { it.isFinite() && it in -100.0..70.0 }
+            val tMin = minTemps[i]?.takeIf { it.isFinite() && it in -100.0..70.0 }
             if (tMax != null && tMax > bestHigh) {
                 bestHigh = tMax
                 bestHighDay = dayLabel
@@ -380,22 +384,24 @@ object ClimateArchiveService {
         val todayIsoDate = DateFormatCache.format("yyyy-MM-dd", cal.time, Locale.US, cityTimeZone.id)
         val forecastTodayIdx = forecastDto?.daily?.time?.indexOf(todayIsoDate)?.takeIf { it >= 0 }
         val probTodayIdx = probDto?.daily?.time?.indexOf(todayIsoDate)?.takeIf { it >= 0 }
-        val todayRainMm = forecastTodayIdx?.let { forecastDto.daily.precipitationSum?.getOrNull(it) }
+        val todayRainMm = (forecastTodayIdx?.let { forecastDto.daily.precipitationSum?.getOrNull(it) }
             ?: probTodayIdx?.let { probDto.daily.precipitationSum?.getOrNull(it) }
             ?: forecastDto?.daily?.precipitationSum?.firstOrNull()
             ?: probDto?.daily?.precipitationSum?.firstOrNull()
-            ?: 0.0
-        val todaySunSec = probTodayIdx?.let { probDto.daily.sunshineDuration?.getOrNull(it) }
+            ?: 0.0).takeIf { it.isFinite() && it >= 0.0 && it <= 1000.0 } ?: 0.0
+        val todaySunSec = (probTodayIdx?.let { probDto.daily.sunshineDuration?.getOrNull(it) }
             ?: forecastTodayIdx?.let { forecastDto.daily.sunshineDuration?.getOrNull(it) }
             ?: probDto?.daily?.sunshineDuration?.firstOrNull()
             ?: forecastDto?.daily?.sunshineDuration?.firstOrNull()
-            ?: 0.0
+            ?: 0.0).takeIf { it.isFinite() && it >= 0.0 && it <= 86_400.0 } ?: 0.0
 
         val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(28)
-        val pastRainList = archiveDto?.daily?.precipitationSum?.filterNotNull().orEmpty()
-        val pastSunList = archiveDto?.daily?.sunshineDuration?.filterNotNull().orEmpty()
-        val pastRain = pastRainList.sum()
-        val pastSunSec = pastSunList.sum()
+        val pastRainList = archiveDto?.daily?.precipitationSum?.take(366)?.filterNotNull()
+            ?.filter { it.isFinite() && it >= 0.0 && it <= 1000.0 }.orEmpty()
+        val pastSunList = archiveDto?.daily?.sunshineDuration?.take(366)?.filterNotNull()
+            ?.filter { it.isFinite() && it >= 0.0 && it <= 86_400.0 }.orEmpty()
+        val pastRain = pastRainList.sum().takeIf { it.isFinite() } ?: 0.0
+        val pastSunSec = pastSunList.sum().takeIf { it.isFinite() } ?: 0.0
         // Account for Open-Meteo ERA5 ~2–5 day publication lag cleanly using independent non-null observation counts
         val hasTodayRain = forecastTodayIdx?.let { forecastDto.daily.precipitationSum?.getOrNull(it) } != null ||
             probTodayIdx?.let { probDto.daily.precipitationSum?.getOrNull(it) } != null ||

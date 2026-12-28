@@ -129,6 +129,10 @@ data class DashboardModulesConfig(
 object WeatherPreferencesManager {
 
     private const val PREFS_NAME = "meteo_meru_settings_prefs"
+    // Device-local prefs excluded from Cloud Auto Backup so a restored language preference
+    // on a new Android 13+ device can be pushed into LocaleManager instead of overwritten with SYSTEM.
+    private const val DEVICE_LOCAL_PREFS_NAME = "meteo_meru_device_local_prefs"
+    private const val KEY_LOCALE_MANAGER_SYNCED = "locale_manager_synced_on_device"
     private const val KEY_TEMP_UNIT = "pref_temp_unit"
     private const val KEY_WIND_UNIT = "pref_wind_unit"
     private const val KEY_PRESSURE_UNIT = "pref_pressure_unit"
@@ -242,27 +246,57 @@ object WeatherPreferencesManager {
                 showPollen = prefs.getBoolean(KEY_MOD_POLLEN, true)
             )
             val savedWidgetCityId = prefs.getString(KEY_WIDGET_ALERT_CITY_ID, null)?.takeIf { it.isNotBlank() }
+            val hasPersistedLanguage = prefs.contains(KEY_APP_LANGUAGE)
             val persistedLanguage = AppLanguage.fromKey(prefs.getString(KEY_APP_LANGUAGE, null))
             val savedLanguage = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                val lm = try {
+                    appContext.getSystemService(android.app.LocaleManager::class.java)
+                } catch (_: Throwable) {
+                    null
+                }
                 val systemAppLocales = try {
-                    appContext.getSystemService(android.app.LocaleManager::class.java)?.applicationLocales
+                    lm?.applicationLocales
                 } catch (_: Throwable) {
                     null
                 }
                 if (systemAppLocales != null) {
-                    val reconciled = if (systemAppLocales.isEmpty) {
-                        AppLanguage.SYSTEM
-                    } else {
-                        when (systemAppLocales.get(0)?.language?.lowercase(java.util.Locale.ROOT)) {
-                            "fr" -> AppLanguage.FRENCH
-                            "en" -> AppLanguage.ENGLISH
-                            else -> AppLanguage.SYSTEM
+                    val deviceLocalPrefs = appContext.getSharedPreferences(DEVICE_LOCAL_PREFS_NAME, Context.MODE_PRIVATE)
+                    val syncedOnThisDevice = deviceLocalPrefs.getBoolean(KEY_LOCALE_MANAGER_SYNCED, false)
+                    val resolved = if (
+                        systemAppLocales.isEmpty &&
+                        hasPersistedLanguage &&
+                        persistedLanguage != AppLanguage.SYSTEM &&
+                        !syncedOnThisDevice
+                    ) {
+                        // Cloud Auto Backup restored an explicit language on a fresh Android 13+ device:
+                        // propagate it to LocaleManager instead of clobbering it with SYSTEM.
+                        runSuspendQuietly {
+                            lm?.applicationLocales = when (persistedLanguage) {
+                                AppLanguage.FRENCH -> android.os.LocaleList.forLanguageTags("fr")
+                                AppLanguage.ENGLISH -> android.os.LocaleList.forLanguageTags("en")
+                                AppLanguage.SYSTEM -> android.os.LocaleList.getEmptyLocaleList()
+                            }
                         }
+                        persistedLanguage
+                    } else {
+                        val reconciled = if (systemAppLocales.isEmpty) {
+                            AppLanguage.SYSTEM
+                        } else {
+                            when (systemAppLocales.get(0)?.language?.lowercase(java.util.Locale.ROOT)) {
+                                "fr" -> AppLanguage.FRENCH
+                                "en" -> AppLanguage.ENGLISH
+                                else -> AppLanguage.SYSTEM
+                            }
+                        }
+                        if (reconciled != persistedLanguage) {
+                            prefs.edit { putString(KEY_APP_LANGUAGE, reconciled.name) }
+                        }
+                        reconciled
                     }
-                    if (reconciled != persistedLanguage) {
-                        prefs.edit { putString(KEY_APP_LANGUAGE, reconciled.name) }
+                    if (!syncedOnThisDevice) {
+                        deviceLocalPrefs.edit { putBoolean(KEY_LOCALE_MANAGER_SYNCED, true) }
                     }
-                    reconciled
+                    resolved
                 } else {
                     persistedLanguage
                 }
@@ -634,6 +668,9 @@ object WeatherPreferencesManager {
                 init(appContext)
                 appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                     putString(KEY_APP_LANGUAGE, language.name)
+                }
+                appContext.getSharedPreferences(DEVICE_LOCAL_PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putBoolean(KEY_LOCALE_MANAGER_SYNCED, true)
                 }
                 fr.meteomeru.app.widget.WeatherWidgetUpdater.refreshWidgetAppearance(appContext)
                 fr.meteomeru.app.worker.WeatherNotificationHelper.ensureChannels(appContext)

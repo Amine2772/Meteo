@@ -23,7 +23,37 @@ import java.util.TimeZone
 internal object VigilanceCapParser {
 
     const val MAX_OPENDATA_PRODUCT_AGE_MS = 48L * 60L * 60L * 1000L // 48 hours
+    internal const val MAX_CAP_SUMMARY_CHARS = 2048
+    internal const val MAX_CAP_FIELD_CHARS = 256
+    internal const val MAX_PARSED_ALERTS = 20
+    internal const val MAX_OPENDATA_RECORDS = 200
+    private val VALID_MF_PHENOMENON_IDS = 1..9
     private val WIND_RAIN_OR_STORM_PHENOM_IDS = setOf("1", "2", "3", "9")
+
+    private fun appendBounded(sb: StringBuilder, text: String, maxChars: Int) {
+        val remaining = maxChars - sb.length
+        if (remaining <= 0) return
+        if (text.length <= remaining) {
+            sb.append(text)
+        } else {
+            sb.append(text, 0, remaining)
+        }
+    }
+
+    internal fun canonicalPhenomenonFamilyKey(phenomenon: String): String {
+        val norm = normalizeText(phenomenon)
+        val isRainFlood = norm.contains("pluie") || norm.contains("rain")
+        return when {
+            norm.contains("vent") || norm.contains("wind") || norm.contains("tornad") -> "family_wind"
+            isRainFlood -> "family_rain_flood"
+            norm.contains("crue") || norm.contains("inond") || norm.contains("flood") -> "family_river_flood"
+            norm.contains("orage") || norm.contains("thunder") -> "family_storm"
+            norm.contains("neige") || norm.contains("verglas") || norm.contains("snow") || norm.contains("ice") -> "family_snow_ice"
+            norm.contains("canicule") || norm.contains("heat") -> "family_heat"
+            norm.contains("froid") || norm.contains("cold") -> "family_cold"
+            else -> "other_$norm"
+        }
+    }
 
     private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val PARENS_CODE_REGEX = Regex("\\((\\d{2,3}|2[abAB])\\)")
@@ -245,7 +275,8 @@ internal object VigilanceCapParser {
         var withProductTimeCount = 0
         var freshProductTimeCount = 0
 
-        for (i in 0 until records.length()) {
+        val recordCount = records.length().coerceAtMost(MAX_OPENDATA_RECORDS)
+        for (i in 0 until recordCount) {
             val rec = records.optJSONObject(i) ?: continue
             val domain = rec.optString("domain_id")
             if (!domain.equals(deptCode, ignoreCase = true) && !domain.equals(coastalDomain, ignoreCase = true)) {
@@ -307,14 +338,17 @@ internal object VigilanceCapParser {
             )
 
             val byPhenom = LinkedHashMap<String, PhenomenonRecord>()
-            for (i in 0 until records.length()) {
+            val recordCount = records.length().coerceAtMost(MAX_OPENDATA_RECORDS)
+            for (i in 0 until recordCount) {
                 val rec = records.optJSONObject(i) ?: continue
                 val domain = rec.optString("domain_id")
                 if (!domain.equals(deptCode, ignoreCase = true) && !domain.equals(coastalDomain, ignoreCase = true)) continue
                 val colorId = rec.optInt("color_id", 1)
                 if (colorId <= 1) continue // 1 = Vert
 
-                val phenomId = rec.optInt("phenomenon_id", 0).toString()
+                val phenomInt = rec.optInt("phenomenon_id", 0)
+                if (phenomInt !in VALID_MF_PHENOMENON_IDS) continue
+                val phenomId = phenomInt.toString()
                 val echeance = if (rec.isNull("echeance")) "J" else rec.optString("echeance", "J")
                 val beginIso = if (rec.isNull("begin_time")) null else {
                     rec.optString("begin_time", "").takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
@@ -513,7 +547,7 @@ internal object VigilanceCapParser {
         nowMillis: Long = System.currentTimeMillis()
     ): List<WeatherAlert> {
         if (xml.isBlank() || containsForbiddenXmlDeclarations(xml)) return emptyList()
-        val alerts = mutableListOf<WeatherAlert>()
+        val dedupedByFamily = LinkedHashMap<String, WeatherAlert>()
         val normTargetDept = normalizeText(deptName)
         if (normTargetDept.isBlank() && deptCode.isBlank()) return emptyList()
         val seenCapIds = HashSet<String>()
@@ -596,18 +630,18 @@ internal object VigilanceCapParser {
                             val text = parser.text
                             if (!text.isNullOrEmpty()) {
                                 when (currentTag.lowercase(Locale.ROOT)) {
-                                    "id", "identifier" -> entryIdBuf.append(text)
-                                    "title" -> titleBuf.append(text)
-                                    "summary", "description" -> summaryBuf.append(text)
-                                    "areadesc" -> areaDescBuf.append(text)
-                                    "event" -> eventBuf.append(text)
-                                    "onset" -> onsetIsoBuf.append(text)
-                                    "effective" -> effectiveIsoBuf.append(text)
-                                    "expires" -> expiresIsoBuf.append(text)
-                                    "status" -> statusBuf.append(text)
-                                    "msgtype", "message_type" -> msgTypeBuf.append(text)
-                                    "valuename" -> paramNameBuf.append(text)
-                                    "value" -> paramValueBuf.append(text)
+                                    "id", "identifier" -> appendBounded(entryIdBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "title" -> appendBounded(titleBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "summary", "description" -> appendBounded(summaryBuf, text, MAX_CAP_SUMMARY_CHARS)
+                                    "areadesc" -> appendBounded(areaDescBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "event" -> appendBounded(eventBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "onset" -> appendBounded(onsetIsoBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "effective" -> appendBounded(effectiveIsoBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "expires" -> appendBounded(expiresIsoBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "status" -> appendBounded(statusBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "msgtype", "message_type" -> appendBounded(msgTypeBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "valuename" -> appendBounded(paramNameBuf, text, MAX_CAP_FIELD_CHARS)
+                                    "value" -> appendBounded(paramValueBuf, text, MAX_CAP_FIELD_CHARS)
                                 }
                             }
                         }
@@ -620,9 +654,9 @@ internal object VigilanceCapParser {
                                     val pName = paramNameBuf.toString().trim()
                                     val pVal = paramValueBuf.toString().trim()
                                     if (pName.contains("awareness_level", ignoreCase = true)) {
-                                        awarenessLevelBuf.append(pVal)
+                                        appendBounded(awarenessLevelBuf, pVal, MAX_CAP_FIELD_CHARS)
                                     } else if (pName.contains("awareness_type", ignoreCase = true)) {
-                                        awarenessTypeBuf.append(pVal)
+                                        appendBounded(awarenessTypeBuf, pVal, MAX_CAP_FIELD_CHARS)
                                     }
                                     paramValueBuf.setLength(0)
                                 }
@@ -657,31 +691,38 @@ internal object VigilanceCapParser {
                                         normAreaDesc == "${deptCode}10".lowercase(Locale.ROOT)
 
                                     val isExpired = isCapEntryExpired(expiresIso, nowMillis)
-                                    val isDuplicateEntryId = entryId.isNotEmpty() && !seenCapIds.add(entryId)
+                                    val isDuplicateEntryId = matchesDept && entryId.isNotEmpty() && !seenCapIds.add(entryId)
 
                                     if (!isCancelledOrNonActual && !isDuplicateEntryId && matchesDept && !isExpired) {
                                         val level = parseCapAwarenessLevel(awarenessLevel, title, summary, event)
                                         if (level != VigilanceLevel.VERT) {
                                             val phenomLocalized = translateCapEventToFrench(event, awarenessType, title)
-                                            val isWindRainOrStorm = isWindRainOrStormPhenomenon(phenomLocalized)
-                                            val namedStorm = extractNamedStormOrTornado("$title $summary $event")
-                                                ?: (if (isWindRainOrStorm) liveStormName else null)
-                                            val cleanSummary = polishAlertSentence(summary)
-                                            val areaLabel = if (deptName.isNotBlank()) "$deptName ($deptCode)" else cityName
-                                            val finalDesc = if (!AppStrings.isEn && cleanSummary.length >= 25 && !isLikelyEnglishCapSummary(cleanSummary)) {
-                                                cleanSummary
+                                            val familyKey = canonicalPhenomenonFamilyKey(phenomLocalized)
+                                            val existingAlert = dedupedByFamily[familyKey]
+                                            val canInsertOrUpgrade = if (existingAlert != null) {
+                                                level.ordinal > existingAlert.level.ordinal
                                             } else {
-                                                buildOfficialMfDescription(phenomLocalized, level, areaLabel, cityName, namedStorm, null)
+                                                dedupedByFamily.size < MAX_PARSED_ALERTS
                                             }
-                                            val onsetMs = parseIsoTimestampToEpochMillis(onsetIso)
-                                            val timeSpanLabel = if (onsetMs != null && parisDateFmt.format(Date(onsetMs)) >= tomorrowIsoDate) {
-                                                AppStrings.tr("Demain", "Tomorrow")
-                                            } else {
-                                                AppStrings.tr("Aujourd'hui", "Today")
-                                            }
+                                            if (canInsertOrUpgrade) {
+                                                val isWindRainOrStorm = isWindRainOrStormPhenomenon(phenomLocalized)
+                                                val namedStorm = extractNamedStormOrTornado("$title $summary $event")
+                                                    ?: (if (isWindRainOrStorm) liveStormName else null)
+                                                val cleanSummary = polishAlertSentence(summary)
+                                                val areaLabel = if (deptName.isNotBlank()) "$deptName ($deptCode)" else cityName
+                                                val finalDesc = if (!AppStrings.isEn && cleanSummary.length >= 25 && !isLikelyEnglishCapSummary(cleanSummary)) {
+                                                    cleanSummary
+                                                } else {
+                                                    buildOfficialMfDescription(phenomLocalized, level, areaLabel, cityName, namedStorm, null)
+                                                }
+                                                val onsetMs = parseIsoTimestampToEpochMillis(onsetIso)
+                                                val timeSpanLabel = if (onsetMs != null && parisDateFmt.format(Date(onsetMs)) >= tomorrowIsoDate) {
+                                                    AppStrings.tr("Demain", "Tomorrow")
+                                                } else {
+                                                    AppStrings.tr("Aujourd'hui", "Today")
+                                                }
 
-                                            alerts.add(
-                                                WeatherAlert(
+                                                dedupedByFamily[familyKey] = WeatherAlert(
                                                     id = "cap_${deptCode}_${normalizeText(phenomLocalized).replace(' ', '_')}_${level.name}",
                                                     level = level,
                                                     phenomenon = phenomLocalized,
@@ -691,7 +732,7 @@ internal object VigilanceCapParser {
                                                     eventName = namedStorm,
                                                     sourceLabel = if (AppStrings.isEn) "Météo-France • Official CAP Feed" else "Météo-France • Flux CAP Officiel"
                                                 )
-                                            )
+                                            }
                                         }
                                     }
                                 }
@@ -704,16 +745,7 @@ internal object VigilanceCapParser {
             }
         } catch (_: Exception) {}
 
-        val deduped = mutableListOf<WeatherAlert>()
-        for (alert in alerts) {
-            val existingIdx = deduped.indexOfFirst { isSamePhenomenonFamily(it.phenomenon, alert.phenomenon) }
-            if (existingIdx < 0) {
-                deduped.add(alert)
-            } else if (alert.level.ordinal > deduped[existingIdx].level.ordinal) {
-                deduped[existingIdx] = alert
-            }
-        }
-        return deduped
+        return dedupedByFamily.values.toList()
     }
 
     private fun isCapEntryExpired(expiresIso: String, nowMillis: Long): Boolean {

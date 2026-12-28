@@ -2,6 +2,7 @@ package fr.meteomeru.app.worker
 
 import android.annotation.SuppressLint
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -80,7 +81,7 @@ object WeatherNotificationPrefs {
         ioScope.launch {
             fr.meteomeru.app.util.runSuspendQuietly {
                 appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit().putBoolean(key, value).apply()
+                    .edit { putBoolean(key, value) }
             }
         }
     }
@@ -106,13 +107,14 @@ object WeatherNotificationPrefs {
     fun canNotify(context: Context, alertKey: String, cooldownMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val last = prefs.getLong("$KEY_LAST_PREFIX$alertKey", 0L)
+        if (last <= 0L || nowMs < last) return true
         return (nowMs - last) >= cooldownMs
     }
 
     @SuppressLint("ApplySharedPref")
     fun markNotified(context: Context, alertKey: String, nowMs: Long = System.currentTimeMillis()) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putLong("$KEY_LAST_PREFIX$alertKey", nowMs).commit()
+            .edit(commit = true) { putLong("$KEY_LAST_PREFIX$alertKey", nowMs) }
     }
 
     /**
@@ -131,6 +133,7 @@ object WeatherNotificationPrefs {
         val lastLevel = prefs.getInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0)
         if (levelOrdinal > lastLevel) return true
         val lastMs = prefs.getLong("$KEY_LAST_PREFIX$scopedKey", 0L)
+        if (lastMs <= 0L || nowMs < lastMs) return true
         return (nowMs - lastMs) >= cooldownMs
     }
 
@@ -143,17 +146,17 @@ object WeatherNotificationPrefs {
     ) {
         val scopedKey = "vigilance_$cityId"
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putLong("$KEY_LAST_PREFIX$scopedKey", nowMs)
-            .putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", levelOrdinal)
-            .commit()
+            .edit(commit = true) {
+                putLong("$KEY_LAST_PREFIX$scopedKey", nowMs)
+                putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", levelOrdinal)
+            }
     }
 
     @SuppressLint("ApplySharedPref")
     fun resetVigilanceLevelIfCalm(context: Context, cityId: String) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0) != 0) {
-            prefs.edit().putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0).commit()
+            prefs.edit(commit = true) { putInt("$KEY_LAST_VIG_LEVEL_PREFIX$cityId", 0) }
         }
     }
 }

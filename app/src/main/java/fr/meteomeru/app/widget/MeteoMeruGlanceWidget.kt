@@ -41,7 +41,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import fr.meteomeru.app.MainActivity
 import fr.meteomeru.app.data.local.AppDatabase
 import fr.meteomeru.app.data.model.VigilanceLevel
 import fr.meteomeru.app.data.repository.WeatherRepository
@@ -128,7 +127,9 @@ private fun WidgetCardContent(
     val context = LocalContext.current
     val openIntent = (context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-    } ?: Intent(context, MainActivity::class.java).apply {
+    } ?: Intent(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_LAUNCHER)
+        component = fr.meteomeru.app.util.DynamicWeatherIconManager.resolveActiveLauncherComponent(context)
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }).apply {
         snapshot?.cityId?.takeIf { it.isNotBlank() }?.let { cityId ->
@@ -426,15 +427,21 @@ private fun WidgetCardContent(
                                 modifier = GlanceModifier.defaultWeight(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                // Strictly 8 direct children (<= Glance RemoteViews MAX_CHILDREN = 10)
                                 for (seg in 0 until 8) {
-                                    if (seg > 0) Spacer(modifier = GlanceModifier.width(2.dp))
                                     Box(
                                         modifier = GlanceModifier
                                             .defaultWeight()
-                                            .height(5.dp)
-                                            .cornerRadius(3.dp)
-                                            .background(if (seg < filledSegments) accentCyan else bgTrack)
-                                    ) {}
+                                            .padding(end = if (seg < 7) 2.dp else 0.dp)
+                                    ) {
+                                        Box(
+                                            modifier = GlanceModifier
+                                                .fillMaxWidth()
+                                                .height(5.dp)
+                                                .cornerRadius(3.dp)
+                                                .background(if (seg < filledSegments) accentCyan else bgTrack)
+                                        ) {}
+                                    }
                                 }
                             }
                         }
@@ -515,16 +522,8 @@ private fun WidgetCardContent(
     }
 }
 
-private fun localizedWidgetCityName(snapshot: WeatherWidgetSnapshot, isEn: Boolean): String {
-    val name = snapshot.cityName
-    return when {
-        name.equals("Ma position", ignoreCase = true) || name.equals("My location", ignoreCase = true) ->
-            if (isEn) "My location" else "Ma position"
-        name.equals("Position GPS", ignoreCase = true) || name.equals("GPS Location", ignoreCase = true) ->
-            if (isEn) "GPS Location" else "Position GPS"
-        else -> name
-    }
-}
+private fun localizedWidgetCityName(snapshot: WeatherWidgetSnapshot, isEn: Boolean): String =
+    fr.meteomeru.app.data.model.CityLocation.localizedNameFromRaw(snapshot.cityName, isEn)
 
 private fun localizedWidgetInversionHint(snapshot: WeatherWidgetSnapshot, isEn: Boolean): String {
     val isMeru = snapshot.cityId == fr.meteomeru.app.data.model.CityLocation.MERU.id

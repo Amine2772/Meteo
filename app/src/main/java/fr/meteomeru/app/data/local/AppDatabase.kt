@@ -41,6 +41,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .addCallback(object : RoomDatabase.Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)
+                            fr.meteomeru.app.util.runSuspendQuietly { db.query("PRAGMA busy_timeout = 5000").use { it.moveToFirst() } }
                             fr.meteomeru.app.util.runSuspendQuietly { db.query("PRAGMA synchronous = NORMAL").use { it.moveToFirst() } }
                             fr.meteomeru.app.util.runSuspendQuietly { db.query("PRAGMA temp_store = MEMORY").use { it.moveToFirst() } }
                             fr.meteomeru.app.util.runSuspendQuietly { db.query("PRAGMA cache_size = -2000").use { it.moveToFirst() } }

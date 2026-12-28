@@ -20,6 +20,9 @@ object AppNavigationBus {
     const val SECTION_RADAR = "radar"
     const val SECTION_ASTRO = "astro"
 
+    private val ALLOWED_SECTIONS = setOf(SECTION_SYNTHESE, SECTION_RADAR, SECTION_ASTRO)
+    private val SAFE_CITY_ID_REGEX = Regex("^[A-Za-z0-9_.-]{1,64}$")
+
     private val seqGenerator = AtomicLong(0L)
 
     @Immutable
@@ -34,8 +37,10 @@ object AppNavigationBus {
 
     fun dispatchFromIntent(intent: Intent?) {
         if (intent == null) return
-        val cityId = intent.getStringExtra(EXTRA_OPEN_CITY_ID)?.trim()?.takeIf { it.isNotEmpty() }
-        val sectionKey = intent.getStringExtra(EXTRA_OPEN_SECTION)?.trim()?.takeIf { it.isNotEmpty() }
+        val rawCityId = runCatching { intent.getStringExtra(EXTRA_OPEN_CITY_ID) }.getOrNull()
+        val rawSectionKey = runCatching { intent.getStringExtra(EXTRA_OPEN_SECTION) }.getOrNull()
+        val cityId = rawCityId?.trim()?.takeIf { SAFE_CITY_ID_REGEX.matches(it) }
+        val sectionKey = rawSectionKey?.trim()?.takeIf { it in ALLOWED_SECTIONS }
         if (cityId == null && sectionKey == null) return
         dispatch(cityId = cityId, sectionKey = sectionKey)
     }

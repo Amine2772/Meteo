@@ -61,6 +61,26 @@ data class CityLocation(
             "Méru An 3000 🚀" to "Méru Year 3000 🚀"
         )
 
+        private val FR_CITY_NAMES_FROM_EN: Map<String, String> by lazy {
+            EN_CITY_NAMES.entries.associate { (fr, en) -> en to fr }
+        }
+
+        /**
+         * Relocalizes a persisted city display name (snapshot/widget/QS tile) dynamically
+         * when switching between French and English without waiting for a network fetch.
+         */
+        internal fun localizedNameFromRaw(rawName: String, isEn: Boolean = AppStrings.isEn): String {
+            val trimmed = rawName.trim()
+            return when {
+                trimmed.equals("Ma position", ignoreCase = true) || trimmed.equals("My location", ignoreCase = true) ->
+                    if (isEn) "My location" else "Ma position"
+                trimmed.equals("Position GPS", ignoreCase = true) || trimmed.equals("GPS Location", ignoreCase = true) ->
+                    if (isEn) "GPS Location" else "Position GPS"
+                isEn -> EN_CITY_NAMES[trimmed] ?: rawName
+                else -> FR_CITY_NAMES_FROM_EN[trimmed] ?: rawName
+            }
+        }
+
         private val EN_DEPARTMENT_NAMES = mapOf(
             "Royaume-Uni" to "United Kingdom",
             "Belgique" to "Belgium",

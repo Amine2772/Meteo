@@ -47,6 +47,9 @@ object CityFavoritesManager {
                 val list = mutableListOf<CityLocation>()
                 for (i in 0 until jsonArray.length()) {
                     val obj = jsonArray.getJSONObject(i)
+                    val lat = obj.optDouble("latitude", Double.NaN)
+                    val lon = obj.optDouble("longitude", Double.NaN)
+                    if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
                     list.add(
                         CityLocation(
                             id = obj.getString("id"),
@@ -54,8 +57,8 @@ object CityFavoritesManager {
                             postalCode = obj.optString("postalCode", ""),
                             department = obj.optString("department", ""),
                             region = obj.optString("region", ""),
-                            latitude = obj.getDouble("latitude"),
-                            longitude = obj.getDouble("longitude"),
+                            latitude = lat,
+                            longitude = lon,
                             isGps = obj.optBoolean("isGps", false),
                             isDefault = obj.optBoolean("isDefault", false),
                             countryCode = obj.optString("countryCode", "")
@@ -90,8 +93,10 @@ object CityFavoritesManager {
         }
         val appCtx = context.applicationContext ?: context
         ioScope.launch {
-            synchronized(lock) {
-                persistFavoriteCitiesLocked(appCtx, snapshot)
+            runSuspendQuietly {
+                synchronized(lock) {
+                    persistFavoriteCitiesLocked(appCtx, cachedCities ?: snapshot)
+                }
             }
         }
     }
@@ -103,14 +108,16 @@ object CityFavoritesManager {
         cities.forEach { city ->
             // Privacy: never persist live GPS coordinates to SharedPreferences XML (backed up by Android)
             val persistedCity = if (city.isGps) CityLocation.GPS_LOCATION else city
+            val safeLat = persistedCity.latitude.takeIf { it.isFinite() && it in -90.0..90.0 } ?: CityLocation.MERU.latitude
+            val safeLon = persistedCity.longitude.takeIf { it.isFinite() && it in -180.0..180.0 } ?: CityLocation.MERU.longitude
             val obj = JSONObject().apply {
                 put("id", persistedCity.id)
                 put("name", persistedCity.name)
                 put("postalCode", persistedCity.postalCode)
                 put("department", persistedCity.department)
                 put("region", persistedCity.region)
-                put("latitude", persistedCity.latitude)
-                put("longitude", persistedCity.longitude)
+                put("latitude", safeLat)
+                put("longitude", safeLon)
                 put("isGps", persistedCity.isGps)
                 put("isDefault", persistedCity.isDefault)
                 put("countryCode", persistedCity.countryCode)
@@ -171,30 +178,42 @@ object CityFavoritesManager {
 
     fun getLastSelectedCityIndex(context: Context): Int {
         cachedLastIndex?.let { return it }
-        val appContext = context.applicationContext ?: context
-        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val idx = prefs.getInt(KEY_LAST_SELECTED_INDEX, 1) // Defaults to Méru (index 1)
-        cachedLastIndex = idx
-        return idx
+        synchronized(lock) {
+            cachedLastIndex?.let { return it }
+            val appContext = context.applicationContext ?: context
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val idx = prefs.getInt(KEY_LAST_SELECTED_INDEX, 1) // Defaults to Méru (index 1)
+            cachedLastIndex = idx
+            return idx
+        }
     }
 
     fun setLastSelectedCityIndex(context: Context, index: Int) {
-        cachedLastIndex = index
         val appContext = context.applicationContext ?: context
-        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit { putInt(KEY_LAST_SELECTED_INDEX, index) }
+        synchronized(lock) {
+            cachedLastIndex = index
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit { putInt(KEY_LAST_SELECTED_INDEX, index) }
+        }
     }
 
     /**
-     * Updates [cachedLastIndex] synchronously and persists it sequentially on a single-lane IO
-     * dispatcher so rapid city swipes never write older indices out of order.
+     * Updates [cachedLastIndex] synchronously and persists the latest cached index sequentially on a
+     * single-lane IO dispatcher so rapid city swipes never write older indices out of order.
      */
     fun setLastSelectedCityIndexAsync(context: Context, index: Int) {
-        cachedLastIndex = index
+        synchronized(lock) {
+            cachedLastIndex = index
+        }
         val appContext = context.applicationContext ?: context
         ioScope.launch {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit { putInt(KEY_LAST_SELECTED_INDEX, index) }
+            runSuspendQuietly {
+                synchronized(lock) {
+                    val latestIndex = cachedLastIndex ?: index
+                    val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    prefs.edit { putInt(KEY_LAST_SELECTED_INDEX, latestIndex) }
+                }
+            }
         }
     }
 }

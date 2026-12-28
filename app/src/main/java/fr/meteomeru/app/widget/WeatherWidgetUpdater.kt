@@ -1,6 +1,7 @@
 package fr.meteomeru.app.widget
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.glance.appwidget.updateAll
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
@@ -15,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -62,6 +65,7 @@ object WeatherWidgetUpdater {
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val updateMutex = Mutex()
 
     private val _snapshotFlow = MutableStateFlow<WeatherWidgetSnapshot?>(null)
     val snapshotFlow: StateFlow<WeatherWidgetSnapshot?> = _snapshotFlow.asStateFlow()
@@ -78,25 +82,27 @@ object WeatherWidgetUpdater {
     }
 
     /**
-     * Triggers an immediate Glance widget re-render (e.g. after theme or unit change).
+     * Triggers an immediate Glance widget re-render (e.g. after theme, unit, or launcher alias change).
      */
     fun refreshWidgetAppearance(context: Context) {
         val appContext = context.applicationContext ?: context
         widgetScope.launch {
-            try {
-                MeteoMeruGlanceWidget().updateAll(appContext)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {}
-            try {
-                MeteoQuickSettingsTileService.requestTileUpdate(appContext)
-            } catch (_: Exception) {}
+            updateMutex.withLock {
+                try {
+                    MeteoMeruGlanceWidget().updateAll(appContext)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {}
+                try {
+                    MeteoQuickSettingsTileService.requestTileUpdate(appContext)
+                } catch (_: Exception) {}
+            }
         }
     }
 
     /**
      * Suspending widget persistence + Glance refresh for background workers and widget actions,
-     * ensuring Android does not freeze/kill the process before the widget finishes updating.
+     * serialized by [updateMutex] so concurrent callers never race on disk or RemoteViews updates.
      */
     suspend fun saveAndRefreshWidgetNow(
         context: Context,
@@ -104,14 +110,16 @@ object WeatherWidgetUpdater {
         report: MeruWeatherReport
     ) = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
-        try {
-            val snapshot = buildSnapshot(city, report)
-            persistSnapshot(appContext, snapshot)
-            MeteoMeruGlanceWidget().updateAll(appContext)
-        } catch (ce: kotlinx.coroutines.CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-            // Safe no-op if launcher has no active widgets
+        updateMutex.withLock {
+            try {
+                val snapshot = buildSnapshot(city, report)
+                persistSnapshot(appContext, snapshot)
+                MeteoMeruGlanceWidget().updateAll(appContext)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // Safe no-op if launcher has no active widgets
+            }
         }
     }
 
@@ -220,9 +228,9 @@ object WeatherWidgetUpdater {
         }
         // Use commit() on background IO thread so WorkManager / ActionCallback never loses writes on process stop
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_SNAPSHOT_JSON, json.toString())
-            .commit()
+            .edit(commit = true) {
+                putString(KEY_SNAPSHOT_JSON, json.toString())
+            }
         _snapshotFlow.value = snapshot
         MeteoQuickSettingsTileService.requestTileUpdate(context.applicationContext ?: context)
     }

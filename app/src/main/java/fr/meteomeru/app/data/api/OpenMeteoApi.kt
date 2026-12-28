@@ -9,6 +9,11 @@ import okhttp3.Callback
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.Source
+import okio.buffer
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
@@ -120,10 +125,15 @@ interface OpenMeteoGeocodingApi {
     ): GeocodingResponseDto
 }
 
+class ResponseTooLargeException(message: String) : IOException(message)
+
+class UntrustedRedirectException(message: String) : IOException(message)
+
 object NetworkClient {
     private const val HTTP_CACHE_SIZE_BYTES = 15L * 1024L * 1024L // 15 MB disk cache
     private const val MAX_TRANSIENT_RETRIES = 1
     private const val MAX_RETRY_AFTER_MS = 2_000L
+    internal const val MAX_DECOMPRESSED_RESPONSE_BYTES = 4L * 1024L * 1024L // 4 MB gzip/response bomb cap
 
     internal val ALLOWED_REDIRECT_HOSTS: Set<String> = setOf(
         "api.open-meteo.com",
@@ -138,10 +148,15 @@ object NetworkClient {
         "tilecache.rainviewer.com",
         "view.eumetsat.int",
         "gibs.earthdata.nasa.gov",
-        "basemaps.cartocdn.com",
         "api.github.com",
         "public.opendatasoft.com"
     )
+
+    private fun redirectProviderFamily(hostLower: String): String = when {
+        hostLower == "open-meteo.com" || hostLower.endsWith(".open-meteo.com") -> "open-meteo.com"
+        hostLower == "rainviewer.com" || hostLower.endsWith(".rainviewer.com") -> "rainviewer.com"
+        else -> hostLower
+    }
 
     internal fun isAllowedHttpsRedirectTarget(
         requestUrl: okhttp3.HttpUrl,
@@ -150,8 +165,71 @@ object NetworkClient {
         val rawLocation = locationHeader?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val target = requestUrl.resolve(rawLocation) ?: return false
         if (!target.isHttps || target.port != 443) return false
-        return target.host.lowercase(java.util.Locale.ROOT) in ALLOWED_REDIRECT_HOSTS
+        if (target.username.isNotEmpty() || target.password.isNotEmpty()) return false
+        val sourceHost = requestUrl.host.lowercase(java.util.Locale.ROOT)
+        val targetHost = target.host.lowercase(java.util.Locale.ROOT)
+        if (targetHost !in ALLOWED_REDIRECT_HOSTS) return false
+        return redirectProviderFamily(sourceHost) == redirectProviderFamily(targetHost)
     }
+
+    private class BoundedForwardingSource(
+        delegate: Source,
+        private val maxBytes: Long
+    ) : ForwardingSource(delegate) {
+        private var totalBytesRead = 0L
+
+        override fun read(sink: Buffer, byteCount: Long): Long {
+            val bytesRead = super.read(sink, byteCount)
+            if (bytesRead != -1L) {
+                totalBytesRead += bytesRead
+                if (totalBytesRead > maxBytes) {
+                    throw ResponseTooLargeException("HTTP response exceeded $maxBytes bytes limit")
+                }
+            }
+            return bytesRead
+        }
+    }
+
+    internal fun createBoundedResponseBody(
+        body: ResponseBody,
+        maxBytes: Long = MAX_DECOMPRESSED_RESPONSE_BYTES
+    ): ResponseBody {
+        val declaredLength = body.contentLength()
+        if (declaredLength > maxBytes) {
+            body.close()
+            throw ResponseTooLargeException("HTTP response Content-Length ($declaredLength) exceeded $maxBytes bytes limit")
+        }
+        val boundedSource = BoundedForwardingSource(body.source(), maxBytes).buffer()
+        return object : ResponseBody() {
+            override fun contentType() = body.contentType()
+            override fun contentLength() = declaredLength
+            override fun source() = boundedSource
+            override fun close() {
+                try {
+                    boundedSource.close()
+                } finally {
+                    body.close()
+                }
+            }
+        }
+    }
+
+    internal fun createBoundedResponseSizeInterceptor(
+        maxBytes: Long = MAX_DECOMPRESSED_RESPONSE_BYTES
+    ): Interceptor = Interceptor { chain ->
+        val response = chain.proceed(chain.request())
+        val body = response.body
+        val boundedBody = try {
+            createBoundedResponseBody(body, maxBytes)
+        } catch (e: ResponseTooLargeException) {
+            response.close()
+            throw e
+        }
+        response.newBuilder().body(boundedBody).build()
+    }
+
+    internal val boundedResponseSizeInterceptor: Interceptor =
+        createBoundedResponseSizeInterceptor(MAX_DECOMPRESSED_RESPONSE_BYTES)
 
     internal fun parseBoundedRetryAfterMs(headerValue: String?, nowMs: Long = System.currentTimeMillis()): Long? {
         val trimmed = headerValue?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -175,7 +253,7 @@ object NetworkClient {
             val location = response.header("Location")
             if (!isAllowedHttpsRedirectTarget(request.url, location)) {
                 response.close()
-                throw IOException("Blocked untrusted HTTP redirect (${response.code})")
+                throw UntrustedRedirectException("Blocked untrusted HTTP redirect (${response.code})")
             }
         }
         response
@@ -282,7 +360,10 @@ object NetworkClient {
                 return@Interceptor response
             } catch (ioe: IOException) {
                 lastException = ioe
-                val nonRetryable = ioe is java.net.UnknownHostException || ioe is javax.net.ssl.SSLException
+                val nonRetryable = ioe is java.net.UnknownHostException ||
+                    ioe is javax.net.ssl.SSLException ||
+                    ioe is UntrustedRedirectException ||
+                    ioe is ResponseTooLargeException
                 if (nonRetryable || chain.call().isCanceled() || attempt >= MAX_TRANSIENT_RETRIES) {
                     throw ioe
                 }
@@ -321,6 +402,7 @@ object NetworkClient {
             .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
             .connectionSpecs(listOf(okhttp3.ConnectionSpec.MODERN_TLS))
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
+            .followSslRedirects(false)
             .retryOnConnectionFailure(true)
             .apply {
                 httpCacheDir?.let { dir ->
@@ -339,6 +421,7 @@ object NetworkClient {
                 chain.proceed(request)
             }
             .addInterceptor(transientRetryInterceptor)
+            .addInterceptor(boundedResponseSizeInterceptor)
             .addNetworkInterceptor(httpsRedirectAllowlistInterceptor)
             .build()
     }
@@ -498,7 +581,7 @@ object NoaaSpaceWeatherService {
         if (body.isBlank()) return null
         val arrayMatches = KP_ARRAY_REGEX.findAll(body)
             .mapNotNull { m ->
-                val ts = m.groupValues.getOrNull(1)
+                val ts = m.groupValues.getOrNull(1)?.take(32)
                 val v = m.groupValues.getOrNull(2)?.toDoubleOrNull()
                 if (v != null && v in 0.0..9.5) ts to v.coerceIn(0.0, 9.0) else null
             }
@@ -521,7 +604,7 @@ object NoaaSpaceWeatherService {
             // 1-minute planetary_k_index_1m feed: 24h = 1440 samples (was 360 = 6h)
             val max24h = estimatedMatches.takeLast(1440).maxOrNull() ?: latestKp
             val tailIdx = body.lastIndexOf("\"time_tag\"").coerceAtLeast(0)
-            val latestTs = TIME_TAG_REGEX.find(body, tailIdx)?.groupValues?.getOrNull(1)
+            val latestTs = TIME_TAG_REGEX.find(body, tailIdx)?.groupValues?.getOrNull(1)?.take(32)
             return Triple(latestKp, max24h, latestTs)
         }
 
@@ -535,7 +618,7 @@ object NoaaSpaceWeatherService {
             val latestKp = objValues.last()
             val max24h = objValues.takeLast(8).maxOrNull() ?: latestKp
             val tailIdx = body.lastIndexOf("\"time_tag\"").coerceAtLeast(0)
-            val latestTs = TIME_TAG_REGEX.find(body, tailIdx)?.groupValues?.getOrNull(1)
+            val latestTs = TIME_TAG_REGEX.find(body, tailIdx)?.groupValues?.getOrNull(1)?.take(32)
             return Triple(latestKp, max24h, latestTs)
         }
         return null
@@ -681,7 +764,7 @@ object NoaaSpaceWeatherService {
                     auroraBortle4Alert = latestKp >= 6.0,
                     sourceLabel = AppStrings.tr("NOAA SWPC (Direct)", "NOAA SWPC (Live)"),
                     isLiveData = true,
-                    observedTimeUtc = observedUtc
+                    observedTimeUtc = observedUtc?.take(32)
                 )
                 cachedSpaceWeather = result
                 cachedAtMillis = recheckNow

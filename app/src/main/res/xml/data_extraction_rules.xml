@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <cloud-backup>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
         <include domain="sharedpref" path="meteo_meru_settings_prefs.xml" />
         <include domain="sharedpref" path="meteo_meru_city_favorites.xml" />
         <include domain="sharedpref" path="meteo_meru_soundscape_prefs.xml" />

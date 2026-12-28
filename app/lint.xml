@@ -3,6 +3,10 @@
     <!-- Strict security & correctness defaults -->
     <issue id="ExportedService" severity="error" />
     <issue id="ExportedReceiver" severity="error" />
+    <issue id="ExportedContentProvider" severity="error" />
+    <issue id="ExportedActivity" severity="error" />
+    <issue id="UnsafeIntentLaunch" severity="error" />
+    <issue id="NetworkSecurityConfig" severity="error" />
     <issue id="InsecureBaseConfiguration" severity="error" />
     <issue id="HardcodedDebugMode" severity="error" />
     <issue id="SetJavaScriptEnabled" severity="error" />

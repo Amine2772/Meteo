@@ -279,7 +279,8 @@ class WeatherAlertWorker(
                         "High weather thresholds (${report.generalVigilance.localizedShortColor()}) • ${report.cityName}"
                     )
                 }
-                val msg = topAlert?.let { "${it.phenomenon} — ${it.description}" }
+                val activeUnits = WeatherPreferencesManager.unitsFlow.value
+                val msg = topAlert?.let { "${it.phenomenon} — ${it.localizedDescription(activeUnits)}" }
                     ?: AppStrings.tr(
                         "Phénomène météorologique dangereux en cours sur ${report.cityName}.",
                         "Severe weather phenomenon currently affecting ${report.cityName}."
