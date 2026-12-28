@@ -86,19 +86,19 @@ internal object WeatherAudioSampleLoader {
             val windStereo = decodeRawOggToStereoPcm16(context, R.raw.sfx_wind_bed, safeRate, loopMax)
                 ?.let { (left, right) ->
                     applySeamlessLoopCrossfade(left, crossfadeSamples) to
-                        applySeamlessLoopCrossfade(right, crossfadeSamples)
+                        right?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
                 }
             val hail = decodeRawOggToMonoPcm16(context, R.raw.sfx_hail, safeRate, loopMax)
                 ?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
             val birdsStereo = decodeRawOggToStereoPcm16(context, R.raw.sfx_birds, safeRate, loopMax)
                 ?.let { (left, right) ->
                     applySeamlessLoopCrossfade(left, crossfadeSamples) to
-                        applySeamlessLoopCrossfade(right, crossfadeSamples)
+                        right?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
                 }
             val cricketsStereo = decodeRawOggToStereoPcm16(context, R.raw.sfx_crickets, safeRate, loopMax)
                 ?.let { (left, right) ->
                     applySeamlessLoopCrossfade(left, crossfadeSamples) to
-                        applySeamlessLoopCrossfade(right, crossfadeSamples)
+                        right?.let { applySeamlessLoopCrossfade(it, crossfadeSamples) }
                 }
 
             WeatherAudioSampleBank(
@@ -280,7 +280,7 @@ internal object WeatherAudioSampleLoader {
         rawResId: Int,
         targetSampleRate: Int,
         maxOutputSamples: Int
-    ): Pair<ShortArray, ShortArray>? {
+    ): Pair<ShortArray, ShortArray?>? {
         val decoded = decodeRawOggInterleaved(context, rawResId, targetSampleRate, maxOutputSamples)
             ?: return null
         if (decoded.channels < 2) {
@@ -293,7 +293,7 @@ internal object WeatherAudioSampleLoader {
                 maxOutputSamples = maxOutputSamples
             )
             val safe = normalizePeakSafety(mono) ?: return null
-            return safe to safe
+            return safe to null
         }
         val leftSrc = ShortArray(decoded.frameCount)
         val rightSrc = ShortArray(decoded.frameCount)

@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.Lifecycle
@@ -362,9 +361,11 @@ fun WeatherAtmosphere3DView(
     // Ultra-smooth optional gyroscope micro-parallax (disabled on Robolectric, Power Save, or missing sensor).
     // Stored in a plain non-Snapshot FloatArray(2) so sensor callbacks never wake Compose/HWUI.
     val context = LocalContext.current
+    val isPowerSaveMode = rememberIsPowerSaveMode()
+    val effectiveReducedRate = isReducedRate || isPowerSaveMode
     val parallaxXY = remember { FloatArray(2) }
     val requiresHighFps = scene.requiresHighFps
-    DisposableEffect(context, isPaused, isLifecycleStarted, isMotionAllowed, isRobolectric, requiresHighFps) {
+    DisposableEffect(context, isPaused, isLifecycleStarted, isMotionAllowed, isRobolectric, requiresHighFps, effectiveReducedRate) {
         if (isPaused || !isLifecycleStarted || !isMotionAllowed || isRobolectric) {
             parallaxXY[0] = 0f
             parallaxXY[1] = 0f
@@ -413,7 +414,7 @@ fun WeatherAtmosphere3DView(
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
 
-        val samplingPeriod = if (requiresHighFps) {
+        val samplingPeriod = if (requiresHighFps && !effectiveReducedRate) {
             SensorManager.SENSOR_DELAY_UI
         } else {
             SensorManager.SENSOR_DELAY_NORMAL
@@ -531,7 +532,6 @@ fun WeatherAtmosphere3DView(
         )
     }
 
-    val isPowerSaveMode = rememberIsPowerSaveMode()
     // OpenGL ES 3.0 is governed by the user's explicit 3D toggle — never silently killed by Battery Saver.
     val useGlEngine = effects3DEnabled && !isRobolectric && !glFallbackForced
     if (useGlEngine) {
@@ -618,7 +618,7 @@ fun WeatherAtmosphere3DView(
             isLifecycleStarted = isLifecycleStarted,
             isMotionAllowed = isMotionAllowed,
             isRobolectric = isRobolectric,
-            sceneFadeAlpha = sceneFadeAlpha.value,
+            sceneFadeAlphaProvider = { sceneFadeAlpha.value },
             modifier = modifier
         )
     }
@@ -648,7 +648,7 @@ private fun WeatherAtmosphereCanvasFallback(
     isLifecycleStarted: Boolean,
     isMotionAllowed: Boolean,
     isRobolectric: Boolean,
-    sceneFadeAlpha: Float,
+    sceneFadeAlphaProvider: () -> Float,
     modifier: Modifier = Modifier
 ) {
     // Pre-allocated flat primitive pools & soft Gaussian sprites (0 GC heap allocations per frame)
@@ -718,7 +718,7 @@ private fun WeatherAtmosphereCanvasFallback(
     Spacer(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = sceneFadeAlpha }
+            .graphicsLayer { alpha = sceneFadeAlphaProvider() }
             .drawWithCache {
                 val width = size.width
                 val height = size.height

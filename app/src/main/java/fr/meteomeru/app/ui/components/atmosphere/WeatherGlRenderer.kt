@@ -18,6 +18,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.LockSupport
 import kotlin.math.abs
@@ -974,7 +975,7 @@ internal class WeatherGlRenderThread(
     private val surfaceTexture: SurfaceTexture,
     initialWidth: Int,
     initialHeight: Int,
-    private val density: Float,
+    initialDensity: Float,
     initialState: WeatherGlSceneState,
     private val parallaxXY: FloatArray,
     initialActive: Boolean,
@@ -985,10 +986,13 @@ internal class WeatherGlRenderThread(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val vsyncTick = AtomicLong(0L)
+    private val targetVsyncTick = AtomicLong(0L)
     private val lastVsyncNanos = AtomicLong(0L)
     private val vsyncIntervalNanos = AtomicLong(16_666_667L)
     private val choreographerRegistered = AtomicBoolean(false)
     private val dirtyFrameRequested = AtomicBoolean(false)
+    // 0 = framework owns SurfaceTexture, 1 = GL thread owns release, 2 = GL thread exited
+    private val surfaceOwnership = AtomicInteger(0)
 
     // 100% lock-free Choreographer VSync callback (zero mutex contention on Main Thread at 120 Hz)
     private val vsyncCallback = object : Choreographer.FrameCallback {
@@ -1005,8 +1009,10 @@ internal class WeatherGlRenderThread(
                     vsyncIntervalNanos.set((prevAvg * 7L + delta) / 8L)
                 }
             }
-            vsyncTick.incrementAndGet()
-            LockSupport.unpark(this@WeatherGlRenderThread)
+            val tick = vsyncTick.incrementAndGet()
+            if (tick >= targetVsyncTick.get()) {
+                LockSupport.unpark(this@WeatherGlRenderThread)
+            }
             try {
                 Choreographer.getInstance().postFrameCallback(this)
             } catch (_: Throwable) {
@@ -1014,6 +1020,9 @@ internal class WeatherGlRenderThread(
             }
         }
     }
+
+    @Volatile
+    private var density: Float = initialDensity
 
     @Volatile
     private var sceneState: WeatherGlSceneState = initialState
@@ -1029,9 +1038,6 @@ internal class WeatherGlRenderThread(
 
     @Volatile
     private var isRunning: Boolean = true
-
-    @Volatile
-    private var releaseSurfaceOnExit: Boolean = false
 
     @Volatile
     private var pendingWidth: Int = initialWidth.coerceAtLeast(1)
@@ -1113,7 +1119,6 @@ internal class WeatherGlRenderThread(
     private var uCompFboTexel = -1
     private var uCompPhaseTwoPi = -1
     private var uCompSunInt = -1
-    private var uCompGolden = -1
     private var uCompNight = -1
     private var uCompLightTheme = -1
     private var uCompMoonVis = -1
@@ -1180,10 +1185,18 @@ internal class WeatherGlRenderThread(
                 return@post
             }
             try {
-                Choreographer.getInstance().postFrameCallback(vsyncCallback)
+                val choreo = Choreographer.getInstance()
+                choreo.removeFrameCallback(vsyncCallback)
+                choreo.postFrameCallback(vsyncCallback)
             } catch (_: Throwable) {
                 choreographerRegistered.set(false)
             }
+        }
+    }
+
+    fun setDensity(newDensity: Float) {
+        if (newDensity.isFinite()) {
+            density = newDensity.coerceIn(0.75f, 5.0f)
         }
     }
 
@@ -1255,10 +1268,7 @@ internal class WeatherGlRenderThread(
         LockSupport.unpark(this)
     }
 
-    fun requestStopAsync(releaseSurfaceOnExit: Boolean = false) {
-        if (releaseSurfaceOnExit) {
-            this.releaseSurfaceOnExit = true
-        }
+    fun requestStopAsync() {
         isRunning = false
         isActive = false
         dirtyFrameRequested.set(false)
@@ -1266,8 +1276,19 @@ internal class WeatherGlRenderThread(
         cancelChoreographerOnMain()
     }
 
+    /**
+     * Requests shutdown and atomically attempts to transfer [SurfaceTexture] release ownership
+     * to this thread's `finally` block. Returns `true` only if the GL thread accepted ownership
+     * (so `onSurfaceTextureDestroyed` must return `false`), or `false` if the GL thread already
+     * exited (so the framework must release the surface by returning `true`).
+     */
+    fun requestStopAndTakeSurfaceOwnership(): Boolean {
+        requestStopAsync()
+        return surfaceOwnership.compareAndSet(0, 1)
+    }
+
     fun requestStopAndJoin(timeoutMs: Long = 450L) {
-        requestStopAsync(releaseSurfaceOnExit = false)
+        requestStopAsync()
         if (currentThread() !== this) {
             try {
                 join(timeoutMs)
@@ -1291,14 +1312,14 @@ internal class WeatherGlRenderThread(
     override fun run() {
         try {
             if (!initEgl30() || !initGlResources()) {
-                notifyGlUnavailable()
+                if (isRunning) notifyGlUnavailable()
                 return
             }
 
             var surfaceW = pendingWidth
             var surfaceH = pendingHeight
             if (!recreateHalfResFbo(surfaceW, surfaceH)) {
-                notifyGlUnavailable()
+                if (isRunning) notifyGlUnavailable()
                 return
             }
             sizeDirty = false
@@ -1309,8 +1330,10 @@ internal class WeatherGlRenderThread(
             // Render Frame 0 immediately (even if paused at launch) so TextureView never sits black
             if (isRunning) {
                 renderFrame(sceneState, surfaceW, surfaceH, 0.016f)
-                EGL14.eglSwapBuffers(eglDisplay, eglSurface)
-                onFirstFrameRendered?.let { cb -> mainHandler.post { cb() } }
+                val swapped = EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+                if (swapped && isRunning) {
+                    onFirstFrameRendered?.let { cb -> mainHandler.post { cb() } }
+                }
             }
             if (isRunning && isActive) {
                 scheduleChoreographerOnMain()
@@ -1351,7 +1374,7 @@ internal class WeatherGlRenderThread(
                     surfaceW = pendingWidth
                     surfaceH = pendingHeight
                     if (!recreateHalfResFbo(surfaceW, surfaceH)) {
-                        notifyGlUnavailable()
+                        if (isRunning) notifyGlUnavailable()
                         return
                     }
                     sizeDirty = false
@@ -1380,6 +1403,7 @@ internal class WeatherGlRenderThread(
                 val intervalNanos = vsyncIntervalNanos.get()
                 val stride = computeVsyncStride(intervalNanos, targetFps)
                 val targetTick = observedVsync + stride
+                targetVsyncTick.set(targetTick)
                 val fallbackDurationNanos = (stride.toLong() * intervalNanos).coerceIn(8_000_000L, 120_000_000L)
                 val fallbackDeadlineNanos = System.nanoTime() + fallbackDurationNanos
 
@@ -1405,7 +1429,7 @@ internal class WeatherGlRenderThread(
             cancelChoreographerOnMain()
             releaseGlResources()
             releaseEgl()
-            if (releaseSurfaceOnExit) {
+            if (surfaceOwnership.getAndSet(2) == 1) {
                 try {
                     surfaceTexture.release()
                 } catch (_: Throwable) {
@@ -1467,7 +1491,6 @@ internal class WeatherGlRenderThread(
         val maxCloud = maxOf(params.cloudCover, params.cloudLow, params.cloudMid, params.cloudHigh)
         val pass1IsStatic = maxCloud <= 0.02f &&
             params.fogDensity <= 0.01f &&
-            params.milkyWay <= 0.01f &&
             state.auroraIntensity <= 0.01f &&
             flashIntensity <= 0.005f
         val sceneChangedForPass1 = pass1Dirty ||
@@ -1495,7 +1518,6 @@ internal class WeatherGlRenderThread(
             GLES30.glUseProgram(skyProg)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, noiseTexId)
-            GLES30.glUniform1i(uSkyNoiseTex, 0)
             GLES30.glUniform2f(uSkyRes, fboWidth.toFloat(), fboHeight.toFloat())
             GLES30.glUniform2f(uSkyCloudDrift, seamlessClock.cloudDriftX.toFloat(), seamlessClock.cloudDriftY.toFloat())
             GLES30.glUniform2f(uSkyCirrusDrift, seamlessClock.cirrusDriftX.toFloat(), seamlessClock.cirrusDriftY.toFloat())
@@ -1547,14 +1569,13 @@ internal class WeatherGlRenderThread(
         // ---------------------------------------------------------------------
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, width, height)
+        GLES30.glDisable(GLES30.GL_BLEND)
 
         GLES30.glUseProgram(compositeProg)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTexId)
-        GLES30.glUniform1i(uCompSceneTex, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, noiseTexId)
-        GLES30.glUniform1i(uCompNoiseTex, 1)
 
         GLES30.glUniform2f(uCompRes, wF, hF)
         if (uCompFboTexel >= 0) {
@@ -1564,7 +1585,6 @@ internal class WeatherGlRenderThread(
             GLES30.glUniform1f(uCompPhaseTwoPi, seamlessClock.phaseTwoPi.toFloat())
         }
         GLES30.glUniform1f(uCompSunInt, params.sunIntensity)
-        GLES30.glUniform1f(uCompGolden, params.isGoldenHour)
         GLES30.glUniform1f(uCompNight, params.isNight)
         GLES30.glUniform1f(uCompLightTheme, params.isLightTheme)
 
@@ -1641,15 +1661,9 @@ internal class WeatherGlRenderThread(
                 GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, starsVbo)
                 GLES30.glBufferData(
                     GLES30.GL_ARRAY_BUFFER,
-                    MAX_STAR_QUADS * 4 * STAR_FLOATS_PER_VERTEX * 4,
-                    null,
-                    GLES30.GL_STREAM_DRAW
-                )
-                GLES30.glBufferSubData(
-                    GLES30.GL_ARRAY_BUFFER,
-                    0,
                     starQuads * 4 * STAR_FLOATS_PER_VERTEX * 4,
-                    starsBuf
+                    starsBuf,
+                    GLES30.GL_STREAM_DRAW
                 )
                 GLES30.glDrawElements(GLES30.GL_TRIANGLES, starQuads * 6, GLES30.GL_UNSIGNED_SHORT, 0)
             }
@@ -1721,15 +1735,9 @@ internal class WeatherGlRenderThread(
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, precipVbo)
             GLES30.glBufferData(
                 GLES30.GL_ARRAY_BUFFER,
-                320 * 4 * GlPrecip3DSim.FLOATS_PER_VERTEX * 4,
-                null,
-                GLES30.GL_STREAM_DRAW
-            )
-            GLES30.glBufferSubData(
-                GLES30.GL_ARRAY_BUFFER,
-                0,
                 precipQuads * 4 * GlPrecip3DSim.FLOATS_PER_VERTEX * 4,
-                precipBuf
+                precipBuf,
+                GLES30.GL_STREAM_DRAW
             )
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, precipQuads * 6, GLES30.GL_UNSIGNED_SHORT, 0)
         }
@@ -1746,15 +1754,9 @@ internal class WeatherGlRenderThread(
                 GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, lightningVbo)
                 GLES30.glBufferData(
                     GLES30.GL_ARRAY_BUFFER,
-                    MAX_LIGHTNING_QUADS * 4 * LIGHTNING_FLOATS_PER_VERTEX * 4,
-                    null,
-                    GLES30.GL_STREAM_DRAW
-                )
-                GLES30.glBufferSubData(
-                    GLES30.GL_ARRAY_BUFFER,
-                    0,
                     boltQuads * 4 * LIGHTNING_FLOATS_PER_VERTEX * 4,
-                    lightningBuf
+                    lightningBuf,
+                    GLES30.GL_STREAM_DRAW
                 )
                 GLES30.glDrawElements(GLES30.GL_TRIANGLES, boltQuads * 6, GLES30.GL_UNSIGNED_SHORT, 0)
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -1791,7 +1793,6 @@ internal class WeatherGlRenderThread(
                 GLES30.glUseProgram(glassProg)
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTexId)
-                GLES30.glUniform1i(uGlassSceneTex, 0)
                 GLES30.glUniform1f(uGlassLightTheme, if (state.isLightTheme) 1f else 0f)
                 GLES30.glUniform1f(uGlassLightningBoost, flash?.intensity ?: 0f)
                 if (uGlassBlurDim >= 0) GLES30.glUniform1f(uGlassBlurDim, blurDim)
@@ -1800,15 +1801,9 @@ internal class WeatherGlRenderThread(
                 GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, glassVbo)
                 GLES30.glBufferData(
                     GLES30.GL_ARRAY_BUFFER,
-                    GlLensDropletSim.MAX_QUADS * 4 * GlLensDropletSim.FLOATS_PER_VERTEX * 4,
-                    null,
-                    GLES30.GL_STREAM_DRAW
-                )
-                GLES30.glBufferSubData(
-                    GLES30.GL_ARRAY_BUFFER,
-                    0,
                     dropQuads * 4 * GlLensDropletSim.FLOATS_PER_VERTEX * 4,
-                    glassBuf
+                    glassBuf,
+                    GLES30.GL_STREAM_DRAW
                 )
                 GLES30.glDrawElements(GLES30.GL_TRIANGLES, dropQuads * 6, GLES30.GL_UNSIGNED_SHORT, 0)
             }
@@ -2149,6 +2144,14 @@ internal class WeatherGlRenderThread(
         }
 
         cacheUniformLocations()
+        // Bind constant texture sampler units once per EGL context
+        GLES30.glUseProgram(skyProg)
+        if (uSkyNoiseTex >= 0) GLES30.glUniform1i(uSkyNoiseTex, 0)
+        GLES30.glUseProgram(compositeProg)
+        if (uCompSceneTex >= 0) GLES30.glUniform1i(uCompSceneTex, 0)
+        if (uCompNoiseTex >= 0) GLES30.glUniform1i(uCompNoiseTex, 1)
+        GLES30.glUseProgram(glassProg)
+        if (uGlassSceneTex >= 0) GLES30.glUniform1i(uGlassSceneTex, 0)
         if (!createNoiseLutTexture()) return false
         createGeometryBuffers()
         return true
@@ -2191,7 +2194,6 @@ internal class WeatherGlRenderThread(
         uCompFboTexel = GLES30.glGetUniformLocation(compositeProg, "uFboTexel")
         uCompPhaseTwoPi = GLES30.glGetUniformLocation(compositeProg, "uPhaseTwoPi")
         uCompSunInt = GLES30.glGetUniformLocation(compositeProg, "uSunIntensity")
-        uCompGolden = GLES30.glGetUniformLocation(compositeProg, "uIsGoldenHour")
         uCompNight = GLES30.glGetUniformLocation(compositeProg, "uIsNight")
         uCompLightTheme = GLES30.glGetUniformLocation(compositeProg, "uIsLightTheme")
         uCompMoonVis = GLES30.glGetUniformLocation(compositeProg, "uMoonVisibility")
@@ -2372,6 +2374,7 @@ internal class WeatherGlRenderThread(
         fboTexId = tmpIds[0]
         if (fboTexId == 0) return false
 
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTexId)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)

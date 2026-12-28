@@ -21,8 +21,10 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import fr.meteomeru.app.MainActivity
 import fr.meteomeru.app.R
+import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.AudioAcousticsMode
+import fr.meteomeru.app.util.AudioWeatherManager
 import fr.meteomeru.app.util.WeatherPreferencesManager
 import fr.meteomeru.app.util.WeatherSoundscapeManager
 
@@ -38,6 +40,12 @@ class WeatherSoundscapeService : Service() {
     private var currentTitle: String = ""
     private var currentSubtitle: String = ""
     private var isPlayingState: Boolean = true
+    private var serviceGeneration: Long = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        serviceGeneration = AudioWeatherManager.claimServiceGeneration()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -106,7 +114,7 @@ class WeatherSoundscapeService : Service() {
     override fun onDestroy() {
         releaseMediaSession()
         stopForegroundSafely()
-        WeatherSoundscapeManager.onForegroundServiceDestroyed()
+        AudioWeatherManager.onForegroundServiceDestroyed(serviceGeneration)
         super.onDestroy()
     }
 
@@ -169,7 +177,7 @@ class WeatherSoundscapeService : Service() {
 
         val currentMode = WeatherSoundscapeManager.acousticsModeFlow.value
         val nextMode = nextAcousticsMode(currentMode)
-        WeatherSoundscapeManager.setAcousticsMode(appCtx, nextMode)
+        AudioWeatherManager.setAcousticsMode(appCtx, nextMode, syncService = false)
 
         currentSubtitle = WeatherSoundscapeManager.mixProfileFlow.value.activeLayersSummary().ifBlank {
             AppStrings.tr("Lecture audio météo en direct", "Live weather audio playback")
@@ -507,10 +515,15 @@ class WeatherSoundscapeService : Service() {
             AudioAcousticsMode.SHELTERED -> AudioAcousticsMode.EXTERIOR
         }
 
+        @Volatile
+        private var lastChannelLanguage: AppLanguage? = null
+
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val appCtx = context.applicationContext ?: context
             WeatherPreferencesManager.init(appCtx)
+            val lang = AppStrings.currentLanguage
+            if (lastChannelLanguage == lang) return
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
             val channel = NotificationChannel(
@@ -528,6 +541,7 @@ class WeatherSoundscapeService : Service() {
                 setSound(null, null)
             }
             nm.createNotificationChannel(channel)
+            lastChannelLanguage = lang
         }
 
         fun start(context: Context, title: String, subtitle: String): Boolean {

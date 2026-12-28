@@ -170,6 +170,7 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
     private val dropGain = FloatArray(DROP_POOL_SIZE)
     private val dropFilterState = FloatArray(DROP_POOL_SIZE)
     private var nextDropSlot = 0
+    private var activeDropSlotsMask = 0
     private var sparseDropCountdownSec = 1.5f + nextFloat01() * 2.5f
 
     // Layer 4a: 2-phase stereo thunder (crack transient + L/R propagation delay + multi-echo rumble)
@@ -637,30 +638,40 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
             }
 
             // --- 8-slot Organic Filtered-Noise Droplet / Glass / Hail Pool ---
-            for (slot in 0 until DROP_POOL_SIZE) {
-                val env = dropEnv[slot]
-                if (env > 0.0005f) {
-                    val noise = nextWhite()
-                    val sig = when (dropMode[slot]) {
-                        1 -> {
-                            val lp = dropFilterState[slot] + 0.28f * (noise - dropFilterState[slot])
-                            dropFilterState[slot] = lp
-                            lp * env * dropGain[slot]
+            if (activeDropSlotsMask != 0) {
+                for (slot in 0 until DROP_POOL_SIZE) {
+                    val bit = 1 shl slot
+                    if ((activeDropSlotsMask and bit) == 0) continue
+                    val env = dropEnv[slot]
+                    if (env > 0.0005f) {
+                        val noise = nextWhite()
+                        val sig = when (dropMode[slot]) {
+                            1 -> {
+                                val lp = dropFilterState[slot] + 0.28f * (noise - dropFilterState[slot])
+                                dropFilterState[slot] = lp
+                                lp * env * dropGain[slot]
+                            }
+                            2 -> {
+                                val hp = noise - dropFilterState[slot]
+                                dropFilterState[slot] = noise * 0.72f
+                                hp * env * dropGain[slot] * 0.85f
+                            }
+                            else -> {
+                                val lp = dropFilterState[slot] + 0.16f * (noise - dropFilterState[slot])
+                                dropFilterState[slot] = lp
+                                lp * env * dropGain[slot]
+                            }
                         }
-                        2 -> {
-                            val hp = noise - dropFilterState[slot]
-                            dropFilterState[slot] = noise * 0.72f
-                            hp * env * dropGain[slot] * 0.85f
+                        mixL += sig * dropPanL[slot]
+                        mixR += sig * dropPanR[slot]
+                        val nextEnv = env * dropDecay[slot]
+                        dropEnv[slot] = nextEnv
+                        if (nextEnv <= 0.0005f) {
+                            activeDropSlotsMask = activeDropSlotsMask and bit.inv()
                         }
-                        else -> {
-                            val lp = dropFilterState[slot] + 0.16f * (noise - dropFilterState[slot])
-                            dropFilterState[slot] = lp
-                            lp * env * dropGain[slot]
-                        }
+                    } else {
+                        activeDropSlotsMask = activeDropSlotsMask and bit.inv()
                     }
-                    mixL += sig * dropPanL[slot]
-                    mixR += sig * dropPanR[slot]
-                    dropEnv[slot] = env * dropDecay[slot]
                 }
             }
 
@@ -1022,6 +1033,7 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
         dropPanR[slot] = pan
         dropFilterState[slot] = 0f
         dropEnv[slot] = 1f
+        activeDropSlotsMask = activeDropSlotsMask or (1 shl slot)
         dropMode[slot] = mode
         when (mode) {
             1 -> {
@@ -1071,6 +1083,15 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                         activeThunderClip = clips[pick]
                         activeThunderSampleIdx = 0
                     } else {
+                        thunderDelayBuf.fill(0f)
+                        thunderWriteIdx = 0
+                        thunderCrackHpPrev = 0f
+                        thunderCrackHpOut = 0f
+                        thunderLp1L = 0f
+                        thunderLp2L = 0f
+                        thunderLp1R = 0f
+                        thunderLp2R = 0f
+                        thunderSubLp = 0f
                         thunderAgeSec = 0f
                         thunderDurationSec = 4.8f + nextFloat01() * 4.0f
                         thunderCrackDurSec = 0.12f + nextFloat01() * 0.16f

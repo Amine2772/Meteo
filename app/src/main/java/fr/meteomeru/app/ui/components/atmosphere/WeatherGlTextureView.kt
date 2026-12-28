@@ -41,11 +41,11 @@ internal fun WeatherGlTextureView(
     val latestOnFirstFrame = rememberUpdatedState(onFirstFrameRendered)
     val latestOnSurfaceLost = rememberUpdatedState(onGlSurfaceLost)
 
-    val controller = remember(parallaxXY, density) {
+    val controller = remember(parallaxXY) {
         WeatherGlTextureController(
             initialState = sceneState,
             parallaxXY = parallaxXY,
-            density = density,
+            initialDensity = density,
             initialActive = isActive,
             initialReducedRate = isReducedRate,
             initialBlurFraction = blurFraction,
@@ -57,6 +57,7 @@ internal fun WeatherGlTextureView(
 
     SideEffect {
         controller.updateState(sceneState)
+        controller.setDensity(density)
         controller.setActive(isActive)
         controller.setReducedRate(isReducedRate)
         controller.setBlurFraction(blurFraction)
@@ -81,14 +82,12 @@ internal fun WeatherGlTextureView(
             if (view.surfaceTextureListener !== controller) {
                 view.surfaceTextureListener = controller
             }
-            controller.updateState(sceneState)
-            controller.setActive(isActive)
-            controller.setReducedRate(isReducedRate)
-            controller.setBlurFraction(blurFraction)
         },
         onRelease = { view ->
-            view.surfaceTextureListener = null
-            controller.release()
+            controller.releaseAndJoin()
+            if (view.surfaceTextureListener === controller) {
+                view.surfaceTextureListener = null
+            }
         }
     )
 }
@@ -96,7 +95,7 @@ internal fun WeatherGlTextureView(
 private class WeatherGlTextureController(
     initialState: WeatherGlSceneState,
     private val parallaxXY: FloatArray,
-    private val density: Float,
+    initialDensity: Float,
     initialActive: Boolean,
     initialReducedRate: Boolean,
     initialBlurFraction: Float,
@@ -109,6 +108,9 @@ private class WeatherGlTextureController(
 
     @Volatile
     private var latestState: WeatherGlSceneState = initialState
+
+    @Volatile
+    private var latestDensity: Float = initialDensity
 
     @Volatile
     private var latestActive: Boolean = initialActive
@@ -125,6 +127,11 @@ private class WeatherGlTextureController(
     fun updateState(state: WeatherGlSceneState) {
         latestState = state
         synchronized(lifecycleLock) { renderThread }?.updateSceneState(state)
+    }
+
+    fun setDensity(density: Float) {
+        latestDensity = density
+        synchronized(lifecycleLock) { renderThread }?.setDensity(density)
     }
 
     fun setActive(active: Boolean) {
@@ -152,7 +159,21 @@ private class WeatherGlTextureController(
             }
             active
         }
-        thread?.requestStopAsync(releaseSurfaceOnExit = false)
+        thread?.requestStopAsync()
+    }
+
+    fun releaseAndJoin(timeoutMs: Long = 220L) {
+        val toJoin: WeatherGlRenderThread?
+        synchronized(lifecycleLock) {
+            val active = renderThread
+            val prevStopping = stoppingThread
+            renderThread = null
+            stoppingThread = null
+            toJoin = active ?: prevStopping
+        }
+        if (toJoin != null && toJoin.isAlive) {
+            toJoin.requestStopAndJoin(timeoutMs)
+        }
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
@@ -161,7 +182,7 @@ private class WeatherGlTextureController(
             surfaceTexture = surface,
             initialWidth = width,
             initialHeight = height,
-            density = density,
+            initialDensity = latestDensity,
             initialState = latestState,
             parallaxXY = parallaxXY,
             initialActive = latestActive,
@@ -191,8 +212,14 @@ private class WeatherGlTextureController(
             stoppingThread = null
         }
         if (active != null) {
-            active.requestStopAsync(releaseSurfaceOnExit = true)
-            return false
+            val glOwnsSurface = active.requestStopAndTakeSurfaceOwnership()
+            if (glOwnsSurface) {
+                return false
+            }
+            if (alreadyStopping != null && alreadyStopping.isAlive) {
+                alreadyStopping.requestStopAndJoin(220L)
+            }
+            return true
         }
         if (alreadyStopping != null && alreadyStopping.isAlive) {
             alreadyStopping.requestStopAndJoin(220L)

@@ -479,16 +479,26 @@ void main() {
             float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
             float t = tNear + jitter * (0.5 * stepLen);
 
-            // 3D intra-cloud lightning point light coordinates
-            vec2 flashScreen = vec2((uFlashPos.x - 0.5) * aspect, (1.0 - uFlashPos.y) - 0.16);
-            vec3 flashRd = normalize(vec3(flashScreen.x * 1.18, max(flashScreen.y * 0.88 + 0.20, 0.16), 1.0));
-            vec3 flashPos3D = flashRd * (2.25 / flashRd.y);
+            // 3D intra-cloud lightning point light coordinates (only computed when flashing)
+            vec3 flashPos3D = vec3(0.0);
+            if (uFlashIntensity > 0.002) {
+                vec2 flashScreen = vec2((uFlashPos.x - 0.5) * aspect, (1.0 - uFlashPos.y) - 0.16);
+                vec3 flashRd = normalize(vec3(flashScreen.x * 1.18, max(flashScreen.y * 0.88 + 0.20, 0.16), 1.0));
+                flashPos3D = flashRd * (2.25 / flashRd.y);
+            }
 
             vec3 accumLight = vec3(0.0);
             float transmittance = 1.0;
             float sigmaExt = mix(1.38, 2.05, uCloudDarkness);
             float sigmaLight = mix(1.45, 2.30, uCloudDarkness);
             float sunStrength = uIsNight > 0.5 ? 0.68 : mix(1.28, 0.70, uCloudDarkness);
+
+            // Loop-invariant lighting tints hoisted outside the raymarch loop
+            vec3 nightLiftedLit = mix(uCloudLit, vec3(0.62, 0.76, 0.96), uIsNight * 0.25);
+            vec3 skyTopTint = mix(nightLiftedLit, uSkyTop * 1.15, 0.16);
+            vec3 bellyTint = uCloudShadow * mix(0.96, 0.68, uCloudDarkness);
+            vec3 directTint = mix(nightLiftedLit, uSunColor, uIsGoldenHour > 0.5 ? 0.62 : 0.34);
+            float ambientScale = mix(0.74, 0.56, uCloudDarkness);
 
             for (int i = 0; i < 8; i++) {
                 if (i >= steps || transmittance < 0.035) {
@@ -517,13 +527,8 @@ void main() {
                         float energy = beer * (0.42 + 0.58 * powder) * phase;
 
                         // Ambient illumination: sky-lit bright crown vs cool atmospheric shadow belly
-                        vec3 nightLiftedLit = mix(uCloudLit, vec3(0.62, 0.76, 0.96), uIsNight * 0.25);
-                        vec3 skyTopTint = mix(nightLiftedLit, uSkyTop * 1.15, 0.16);
-                        vec3 bellyTint = uCloudShadow * mix(0.96, 0.68, uCloudDarkness);
                         vec3 ambient = mix(bellyTint, skyTopTint, smoothstep(0.06, 0.88, hFrac));
-
-                        vec3 directTint = mix(nightLiftedLit, uSunColor, uIsGoldenHour > 0.5 ? 0.62 : 0.34);
-                        vec3 stepCol = ambient * mix(0.74, 0.56, uCloudDarkness) + directTint * energy * sunStrength;
+                        vec3 stepCol = ambient * ambientScale + directTint * energy * sunStrength;
 
                         // 3D point-light intra-cloud lightning flash glowing inside storm clouds
                         if (uFlashIntensity > 0.002) {
@@ -598,7 +603,6 @@ uniform vec2 uResolution;
 uniform vec2 uFboTexel;
 uniform float uPhaseTwoPi;
 uniform float uSunIntensity;
-uniform float uIsGoldenHour;
 uniform float uIsNight;
 uniform float uIsLightTheme;
 uniform float uMoonVisibility;

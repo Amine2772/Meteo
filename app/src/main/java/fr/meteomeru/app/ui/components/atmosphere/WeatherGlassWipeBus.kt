@@ -1,11 +1,16 @@
 package fr.meteomeru.app.ui.components
 
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicLongArray
 
 /**
  * Lock-free ring buffer of normalized viewport wipe gestures `(normX, normY, radiusNorm)`
  * emitted from touch/drag handlers on the Main Thread and consumed by [WeatherGlRenderThread]
  * without ever blocking the UI thread or allocating per event.
+ *
+ * Each slot packs `(cx, cy, cr)` into a single 64-bit `Long` (3 × 21-bit unsigned fields,
+ * precision ~4.8e-7) stored in an [AtomicLongArray] so concurrent reads and writes can never
+ * tear a tuple across fields.
  */
 object WeatherGlassWipeBus {
     @PublishedApi
@@ -13,9 +18,14 @@ object WeatherGlassWipeBus {
     @PublishedApi
     internal const val MASK = CAPACITY - 1
 
-    private val bufX = FloatArray(CAPACITY)
-    private val bufY = FloatArray(CAPACITY)
-    private val bufRadius = FloatArray(CAPACITY)
+    private const val FIELD_MASK = 0x1FFFFFL // 21 bits
+    private const val FIELD_SCALE = 2_097_151f
+    @PublishedApi
+    internal const val INV_FIELD_SCALE = 1f / 2_097_151f
+    @PublishedApi
+    internal const val FIELD_MASK_LONG = FIELD_MASK
+
+    private val packedSlots = AtomicLongArray(CAPACITY)
 
     private val writeSeq = AtomicLong(0L)
     private val publishedSeq = AtomicLong(0L)
@@ -31,11 +41,14 @@ object WeatherGlassWipeBus {
         val cy = normY.coerceIn(0f, 1f)
         val cr = radiusNorm.coerceIn(0.02f, 0.45f)
 
+        val qx = (cx * FIELD_SCALE + 0.5f).toLong() and FIELD_MASK
+        val qy = (cy * FIELD_SCALE + 0.5f).toLong() and FIELD_MASK
+        val qr = (cr * FIELD_SCALE + 0.5f).toLong() and FIELD_MASK
+        val packed = (qx shl 42) or (qy shl 21) or qr
+
         val seq = writeSeq.getAndIncrement()
         val idx = (seq and MASK.toLong()).toInt()
-        bufX[idx] = cx
-        bufY[idx] = cy
-        bufRadius[idx] = cr
+        packedSlots.set(idx, packed)
 
         while (!publishedSeq.compareAndSet(seq, seq + 1L)) {
             Thread.yield()
@@ -57,7 +70,11 @@ object WeatherGlassWipeBus {
         var cur = tail
         while (cur < head) {
             val idx = (cur and MASK.toLong()).toInt()
-            consumer(readX(idx), readY(idx), readRadius(idx))
+            val packed = readPacked(idx)
+            val cx = ((packed ushr 42) and FIELD_MASK_LONG).toFloat() * INV_FIELD_SCALE
+            val cy = ((packed ushr 21) and FIELD_MASK_LONG).toFloat() * INV_FIELD_SCALE
+            val cr = (packed and FIELD_MASK_LONG).toFloat() * INV_FIELD_SCALE
+            consumer(cx, cy, cr)
             cur++
             count++
         }
@@ -82,11 +99,5 @@ object WeatherGlassWipeBus {
     }
 
     @PublishedApi
-    internal fun readX(idx: Int): Float = bufX[idx]
-
-    @PublishedApi
-    internal fun readY(idx: Int): Float = bufY[idx]
-
-    @PublishedApi
-    internal fun readRadius(idx: Int): Float = bufRadius[idx]
+    internal fun readPacked(idx: Int): Long = packedSlots.get(idx)
 }

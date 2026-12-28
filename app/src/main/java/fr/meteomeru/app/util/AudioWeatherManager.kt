@@ -174,22 +174,34 @@ object AudioWeatherManager {
     private var serviceIsPlaying: Boolean = false
     @Volatile
     private var keepForegroundServiceOnStop: Boolean = false
+    private val serviceGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile
+    private var activeServiceGeneration: Long = 0L
     private val engineGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     private fun shouldRunNow(): Boolean =
         _isSoundEnabledFlow.value && (isAppInForeground || _backgroundPlaybackFlow.value)
 
-    private fun silenceTrackImmediate() {
-        // Never invoke AudioTrack.pause()/flush() Binder IPC synchronously on the Main Thread
-        ioScope.launch {
+    private fun silenceTrackImmediate(inline: Boolean = false) {
+        val target = activeAudioTrack ?: return
+        val block = {
             synchronized(audioTrackLock) {
-                val track = activeAudioTrack ?: return@synchronized
-                fr.meteomeru.app.util.runSuspendQuietly {
-                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                        track.pause()
+                if (activeAudioTrack === target) {
+                    fr.meteomeru.app.util.runSuspendQuietly {
+                        if (target.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                            target.pause()
+                        }
+                        target.flush()
                     }
-                    track.flush()
                 }
+            }
+        }
+        if (inline) {
+            block()
+        } else {
+            // Never invoke AudioTrack.pause()/flush() Binder IPC synchronously on the Main Thread
+            ioScope.launch {
+                block()
             }
         }
     }
@@ -585,7 +597,7 @@ object AudioWeatherManager {
                     }
                     val shouldDisable = synchronized(sleepTimerLock) {
                         if (isActive && remaining <= 0 && sleepTimerJob === coroutineContext[Job]) {
-                            sleepTimerFadeMultiplier = 1.0f
+                            // Keep sleepTimerFadeMultiplier at 0f until engine actually stops so DSP never spikes back to 1f.
                             _sleepTimerRemainingSecFlow.value = 0
                             sleepTimerJob = null
                             true
@@ -677,6 +689,10 @@ object AudioWeatherManager {
     }
 
     fun setAcousticsMode(context: Context, mode: AudioAcousticsMode) {
+        setAcousticsMode(context, mode, syncService = true)
+    }
+
+    internal fun setAcousticsMode(context: Context, mode: AudioAcousticsMode, syncService: Boolean) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
         markDirtyBeforeInit(KEY_RUNTIME_ACOUSTICS)
@@ -701,7 +717,9 @@ object AudioWeatherManager {
             SoundscapeMixProfile.fromPreset(_activeAmbianceFlow.value, mode)
         }
         applyProfile(rebuilt)
-        syncServiceMetadataIfRunning(appContext)
+        if (syncService) {
+            syncServiceMetadataIfRunning(appContext)
+        }
     }
 
     fun selectManualAmbiance(context: Context, type: WeatherAmbianceType, autoEnableSound: Boolean = true) {
@@ -854,7 +872,12 @@ object AudioWeatherManager {
         _mixProfileFlow.value = profile
     }
 
-    fun onForegroundServiceDestroyed() {
+    internal fun claimServiceGeneration(): Long = serviceGeneration.incrementAndGet()
+
+    fun onForegroundServiceDestroyed(destroyedGeneration: Long = activeServiceGeneration) {
+        if (destroyedGeneration != 0L && destroyedGeneration != activeServiceGeneration) {
+            return
+        }
         serviceStarted = false
         serviceIsPlaying = false
         keepForegroundServiceOnStop = false
@@ -882,9 +905,13 @@ object AudioWeatherManager {
         if ((serviceStarted && serviceIsPlaying) || !_backgroundPlaybackFlow.value || !_isSoundEnabledFlow.value) return
         val title = _activeAmbianceFlow.value.localizedTitle()
         val subtitle = _mixProfileFlow.value.activeLayersSummary()
+        val gen = serviceGeneration.incrementAndGet()
+        activeServiceGeneration = gen
         if (WeatherSoundscapeService.start(context, title, subtitle)) {
-            serviceStarted = true
-            serviceIsPlaying = true
+            if (activeServiceGeneration == gen) {
+                serviceStarted = true
+                serviceIsPlaying = true
+            }
         }
     }
 
@@ -999,6 +1026,7 @@ object AudioWeatherManager {
             }
 
             focusDuckMultiplier = 1.0f
+            sleepTimerFadeMultiplier = 1.0f
             fadeOutPending = false
             activeDsp?.resetFadeOut()
             _playbackStatusFlow.value = AudioPlaybackStatus.PLAYING
@@ -1064,7 +1092,7 @@ object AudioWeatherManager {
             _playbackStatusFlow.value = newStatus
         }
         jobToCancel?.cancel()
-        silenceTrackImmediate()
+        silenceTrackImmediate(inline = true)
     }
 
     @Suppress("DEPRECATION")
@@ -1189,11 +1217,12 @@ object AudioWeatherManager {
 
         val pcmBuffer = ShortArray(BUFFER_FRAMES * CHANNELS)
         val dsp = FourLayerWeatherDsp(SAMPLE_RATE)
-        dsp.sampleBank = cachedSampleBank ?: WeatherAudioSampleBank.EMPTY
-        dsp.isSampleBankLoading = sampleBankLoadingActive
         dsp.resetFadeOut()
         fadeOutPending = false
+        // Dekker publish-before-read so sampleLoaderScope completion can never miss this dsp instance.
         activeDsp = dsp
+        dsp.sampleBank = cachedSampleBank ?: WeatherAudioSampleBank.EMPTY
+        dsp.isSampleBankLoading = sampleBankLoadingActive
         if (cachedSampleBank == null && sampleBankLoadStarted.compareAndSet(false, true)) {
             sampleBankLoadingActive = true
             dsp.isSampleBankLoading = true
