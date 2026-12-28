@@ -27,7 +27,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 @Composable
 internal fun WeatherGlTextureView(
     sceneState: WeatherGlSceneState,
-    parallaxXY: FloatArray,
+    parallaxState: ParallaxState,
     isActive: Boolean,
     isReducedRate: Boolean = false,
     blurFraction: Float = 0f,
@@ -41,10 +41,10 @@ internal fun WeatherGlTextureView(
     val latestOnFirstFrame = rememberUpdatedState(onFirstFrameRendered)
     val latestOnSurfaceLost = rememberUpdatedState(onGlSurfaceLost)
 
-    val controller = remember(parallaxXY) {
+    val controller = remember(parallaxState) {
         WeatherGlTextureController(
             initialState = sceneState,
-            parallaxXY = parallaxXY,
+            parallaxState = parallaxState,
             initialDensity = density,
             initialActive = isActive,
             initialReducedRate = isReducedRate,
@@ -84,8 +84,10 @@ internal fun WeatherGlTextureView(
             }
         },
         onRelease = { view ->
-            controller.releaseAndJoin()
-            if (view.surfaceTextureListener === controller) {
+            val allThreadsStopped = controller.releaseAndJoin()
+            // Keep surfaceTextureListener attached if any GL thread is still alive so
+            // onSurfaceTextureDestroyed can transfer SurfaceTexture release ownership safely.
+            if (allThreadsStopped && view.surfaceTextureListener === controller) {
                 view.surfaceTextureListener = null
             }
         }
@@ -94,7 +96,7 @@ internal fun WeatherGlTextureView(
 
 private class WeatherGlTextureController(
     initialState: WeatherGlSceneState,
-    private val parallaxXY: FloatArray,
+    private val parallaxState: ParallaxState,
     initialDensity: Float,
     initialActive: Boolean,
     initialReducedRate: Boolean,
@@ -122,7 +124,7 @@ private class WeatherGlTextureController(
     private var latestBlurFraction: Float = initialBlurFraction
 
     private var renderThread: WeatherGlRenderThread? = null
-    private var stoppingThread: WeatherGlRenderThread? = null
+    private val stoppingThreads = ArrayList<WeatherGlRenderThread>()
 
     fun updateState(state: WeatherGlSceneState) {
         latestState = state
@@ -155,24 +157,33 @@ private class WeatherGlTextureController(
             val active = renderThread
             renderThread = null
             if (active != null && active.isAlive) {
-                stoppingThread = active
+                stoppingThreads.add(active)
             }
+            stoppingThreads.removeAll { !it.isAlive }
             active
         }
         thread?.requestStopAsync()
     }
 
-    fun releaseAndJoin(timeoutMs: Long = 220L) {
-        val toJoin: WeatherGlRenderThread?
+    fun releaseAndJoin(timeoutMs: Long = 220L): Boolean {
+        val toJoin: List<WeatherGlRenderThread>
         synchronized(lifecycleLock) {
             val active = renderThread
-            val prevStopping = stoppingThread
             renderThread = null
-            stoppingThread = null
-            toJoin = active ?: prevStopping
+            if (active != null && active.isAlive) {
+                stoppingThreads.add(active)
+            }
+            stoppingThreads.removeAll { !it.isAlive }
+            toJoin = stoppingThreads.toList()
         }
-        if (toJoin != null && toJoin.isAlive) {
-            toJoin.requestStopAndJoin(timeoutMs)
+        for (t in toJoin) {
+            if (t.isAlive) {
+                t.requestStopAndJoin(timeoutMs)
+            }
+        }
+        return synchronized(lifecycleLock) {
+            stoppingThreads.removeAll { !it.isAlive }
+            renderThread == null && stoppingThreads.isEmpty()
         }
     }
 
@@ -184,7 +195,7 @@ private class WeatherGlTextureController(
             initialHeight = height,
             initialDensity = latestDensity,
             initialState = latestState,
-            parallaxXY = parallaxXY,
+            parallaxState = parallaxState,
             initialActive = latestActive,
             onGlUnavailable = onGlUnavailable,
             onFirstFrameRendered = onFirstFrameRendered,
@@ -203,26 +214,32 @@ private class WeatherGlTextureController(
     }
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-        val active: WeatherGlRenderThread?
-        val alreadyStopping: WeatherGlRenderThread?
+        val ownerThread: WeatherGlRenderThread?
+        val otherStopping: List<WeatherGlRenderThread>
         synchronized(lifecycleLock) {
-            active = renderThread
-            alreadyStopping = stoppingThread
-            renderThread = null
-            stoppingThread = null
+            stoppingThreads.removeAll { !it.isAlive }
+            val active = renderThread
+            if (active != null && active.ownsSurface(surface)) {
+                renderThread = null
+                ownerThread = active
+            } else {
+                val idx = stoppingThreads.indexOfFirst { it.ownsSurface(surface) }
+                ownerThread = if (idx >= 0) stoppingThreads.removeAt(idx) else null
+            }
+            otherStopping = stoppingThreads.toList()
         }
-        if (active != null) {
-            val glOwnsSurface = active.requestStopAndTakeSurfaceOwnership()
+
+        if (ownerThread != null) {
+            val glOwnsSurface = ownerThread.requestStopAndTakeSurfaceOwnership()
             if (glOwnsSurface) {
                 return false
             }
-            if (alreadyStopping != null && alreadyStopping.isAlive) {
-                alreadyStopping.requestStopAndJoin(220L)
-            }
-            return true
         }
-        if (alreadyStopping != null && alreadyStopping.isAlive) {
-            alreadyStopping.requestStopAndJoin(220L)
+
+        for (t in otherStopping) {
+            if (t.isAlive) {
+                t.requestStopAndJoin(120L)
+            }
         }
         return true
     }

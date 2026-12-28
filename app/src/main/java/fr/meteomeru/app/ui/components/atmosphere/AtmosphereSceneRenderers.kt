@@ -3,6 +3,7 @@ package fr.meteomeru.app.ui.components
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -104,7 +105,7 @@ internal fun createSoftBokehSprite(sizePx: Int = 32): ImageBitmap {
  */
 internal fun createCrispSnowflakeSprite(sizePx: Int = 48): ImageBitmap {
     val safeSize = sizePx.coerceIn(24, 128)
-    val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(safeSize, safeSize)
     val canvas = Canvas(bitmap)
     val cx = safeSize * 0.5f
     val cy = safeSize * 0.5f

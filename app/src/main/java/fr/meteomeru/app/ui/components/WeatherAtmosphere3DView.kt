@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -45,6 +46,7 @@ import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.ui.util.rememberIsPowerSaveMode
 import fr.meteomeru.app.util.WeatherSoundscapeManager
 import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -358,24 +360,30 @@ fun WeatherAtmosphere3DView(
         }
     }
 
-    // Ultra-smooth optional gyroscope micro-parallax (disabled on Robolectric, Power Save, or missing sensor).
-    // Stored in a plain non-Snapshot FloatArray(2) so sensor callbacks never wake Compose/HWUI.
+    // Ultra-smooth optional gyroscope micro-parallax (disabled on Robolectric or missing sensor).
+    // Stored in an AtomicLong-backed @Stable ParallaxState (0 alloc, JMM-safe, no Compose wakeups).
+    // Keyed strictly on lifecycle/motion so horizontal swipes/scrolls freeze updates without Binder
+    // re-registration or snapping back to (0, 0).
     val context = LocalContext.current
     val isPowerSaveMode = rememberIsPowerSaveMode()
-    val effectiveReducedRate = isReducedRate || isPowerSaveMode
-    val parallaxXY = remember { FloatArray(2) }
-    val requiresHighFps = scene.requiresHighFps
-    DisposableEffect(context, isPaused, isLifecycleStarted, isMotionAllowed, isRobolectric, requiresHighFps, effectiveReducedRate) {
-        if (isPaused || !isLifecycleStarted || !isMotionAllowed || isRobolectric) {
-            parallaxXY[0] = 0f
-            parallaxXY[1] = 0f
+    val parallaxState = remember { ParallaxState() }
+    val sensorPaused = remember { AtomicBoolean(isPaused) }
+    SideEffect {
+        sensorPaused.set(isPaused)
+    }
+    DisposableEffect(context, isLifecycleStarted, isMotionAllowed, isRobolectric) {
+        if (!isLifecycleStarted || !isMotionAllowed || isRobolectric) {
+            parallaxState.reset()
             return@DisposableEffect onDispose { }
         }
-        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        val rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val sensorManager = runCatching {
+            context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        }.getOrNull()
+        val rotationSensor = runCatching {
+            sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        }.getOrNull()
         if (sensorManager == null || rotationSensor == null) {
-            parallaxXY[0] = 0f
-            parallaxXY[1] = 0f
+            parallaxState.reset()
             return@DisposableEffect onDispose { }
         }
 
@@ -387,6 +395,7 @@ fun WeatherAtmosphere3DView(
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
+                if (sensorPaused.get()) return
                 val values = event?.values ?: return
                 if (values.size < 3) return
                 SensorManager.getRotationMatrixFromVector(rotMatrix, values)
@@ -406,22 +415,23 @@ fun WeatherAtmosphere3DView(
                 val wrappedPitch = atan2(sin(rawPitchDelta), cos(rawPitchDelta))
                 val targetX = (wrappedRoll / 0.42f).coerceIn(-1f, 1f)
                 val targetY = (wrappedPitch / 0.42f).coerceIn(-1f, 1f)
-                val alpha = 0.08f
-                parallaxXY[0] += (targetX - parallaxXY[0]) * alpha
-                parallaxXY[1] += (targetY - parallaxXY[1]) * alpha
+                parallaxState.smoothTowards(targetX, targetY, alpha = 0.08f)
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
 
-        val samplingPeriod = if (requiresHighFps && !effectiveReducedRate) {
-            SensorManager.SENSOR_DELAY_UI
-        } else {
-            SensorManager.SENSOR_DELAY_NORMAL
-        }
-        sensorManager.registerListener(listener, rotationSensor, samplingPeriod)
+        val registered = runCatching {
+            sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_UI)
+        }.getOrDefault(false)
         onDispose {
-            sensorManager.unregisterListener(listener)
+            if (registered) {
+                try {
+                    sensorManager.unregisterListener(listener)
+                } catch (_: Throwable) {
+                    // Sensor service unavailable during teardown
+                }
+            }
         }
     }
 
@@ -576,7 +586,7 @@ fun WeatherAtmosphere3DView(
         }
         WeatherGlTextureView(
             sceneState = glState,
-            parallaxXY = parallaxXY,
+            parallaxState = parallaxState,
             isActive = !isPaused && isLifecycleStarted,
             isReducedRate = isReducedRate || isPowerSaveMode,
             blurFraction = blurFraction,
@@ -612,7 +622,7 @@ fun WeatherAtmosphere3DView(
             moonPhaseFraction = moonPhaseFraction,
             auroraIntensity = auroraIntensity,
             skyTopColor = skyTopColor,
-            parallaxXY = parallaxXY,
+            parallaxState = parallaxState,
             audioThunderSignal = audioThunderSignal,
             isPaused = isPaused,
             isLifecycleStarted = isLifecycleStarted,
@@ -642,7 +652,7 @@ private fun WeatherAtmosphereCanvasFallback(
     moonPhaseFraction: Float,
     auroraIntensity: Float,
     skyTopColor: Color,
-    parallaxXY: FloatArray,
+    parallaxState: ParallaxState,
     audioThunderSignal: Long,
     isPaused: Boolean,
     isLifecycleStarted: Boolean,
@@ -847,8 +857,9 @@ private fun WeatherAtmosphereCanvasFallback(
                 onDrawBehind {
                     if (width <= 0f || height <= 0f) return@onDrawBehind
                     val elapsed = clockSecondsState.floatValue
-                    val px = parallaxXY[0]
-                    val py = parallaxXY[1]
+                    val packedParallax = parallaxState.readPacked()
+                    val px = ParallaxState.unpackX(packedParallax)
+                    val py = ParallaxState.unpackY(packedParallax)
                     val flashState = if (scene == WeatherAtmosphereScene.THUNDERSTORM_3D) {
                         val evaluated = evaluateStormFlashInto(elapsed, stormFlashState)
                         val dtAudioFlash = elapsed - audioThunderTriggerSec[0]

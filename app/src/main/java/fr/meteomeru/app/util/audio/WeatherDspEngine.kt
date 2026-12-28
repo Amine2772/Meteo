@@ -1,6 +1,7 @@
 package fr.meteomeru.app.util
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
@@ -210,6 +211,10 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
     private val erBufR = FloatArray(erBufSize)
     private var erWriteIdx = 0
     private var erBufDirty = false
+    private var currentErMode: AudioAcousticsMode = AudioAcousticsMode.EXTERIOR
+    private var prevErMode: AudioAcousticsMode = AudioAcousticsMode.EXTERIOR
+    private var erXfade = 1f
+    private val erXfadeStep = 1f / (safeSampleRate * 0.045f)
     private val erTapsExt = intArrayOf(
         (safeSampleRate * 0.017f).toInt().coerceIn(1, erBufSize - 1),
         (safeSampleRate * 0.029f).toInt().coerceIn(1, erBufSize - 1),
@@ -282,10 +287,20 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
             currentPrecipType = target.precipType
             prevPrecipType = target.precipType
             precipXfade = 1f
-        } else if (target.precipType != currentPrecipType) {
-            prevPrecipType = currentPrecipType
-            currentPrecipType = target.precipType
-            precipXfade = if (curPrecipGain > 0.0005f) 0f else 1f
+            currentErMode = target.acousticsMode
+            prevErMode = target.acousticsMode
+            erXfade = 1f
+        } else {
+            if (target.precipType != currentPrecipType) {
+                prevPrecipType = currentPrecipType
+                currentPrecipType = target.precipType
+                precipXfade = if (curPrecipGain > 0.0005f) 0f else 1f
+            }
+            if (target.acousticsMode != currentErMode) {
+                prevErMode = currentErMode
+                currentErMode = target.acousticsMode
+                erXfade = if (curErWet > 0.0005f) 0f else 1f
+            }
         }
 
         val blockDurationSec = frameCount * invSampleRate
@@ -297,12 +312,9 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
         val weatherAlpha = cachedWeatherAlpha
         val masterAlpha = cachedMasterAlpha
 
-        val acousticsMode = target.acousticsMode
-        val erTaps = when (acousticsMode) {
-            AudioAcousticsMode.EXTERIOR -> erTapsExt
-            AudioAcousticsMode.WINDOW -> erTapsWin
-            AudioAcousticsMode.SHELTERED -> erTapsShl
-        }
+        val acousticsMode = currentErMode
+        val erTaps = tapsForAcousticsMode(acousticsMode)
+        val prevErTaps = tapsForAcousticsMode(prevErMode)
         val erWetBase = when (acousticsMode) {
             AudioAcousticsMode.EXTERIOR -> 0.0f
             AudioAcousticsMode.WINDOW -> 0.045f
@@ -591,14 +603,14 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                     dropEnvR = 0f
                 }
 
-                evalPrecipSample(
+                val advancedMask = evalPrecipSample(
                     type = precipType,
                     pinkL = pinkL,
                     pinkR = pinkR,
                     rainSoftBuf = rainSoftBuf,
                     rainSteadyBuf = rainSteadyBuf,
                     hailBuf = hailBuf,
-                    advancePlayheads = true
+                    alreadyAdvancedMask = 0
                 )
                 var rainL = scratchPrecipL
                 var rainR = scratchPrecipR
@@ -611,7 +623,7 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                         rainSoftBuf = rainSoftBuf,
                         rainSteadyBuf = rainSteadyBuf,
                         hailBuf = hailBuf,
-                        advancePlayheads = false
+                        alreadyAdvancedMask = advancedMask
                     )
                     rainL = lerp(scratchPrecipL, rainL, precipXfade)
                     rainR = lerp(scratchPrecipR, rainR, precipXfade)
@@ -680,6 +692,8 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
             if (thunderClip != null) {
                 if (thunderStopping) {
                     thunderVoiceFade = (thunderVoiceFade - voiceFadeStep).coerceAtLeast(0f)
+                } else if (thunderVoiceFade < 1f) {
+                    thunderVoiceFade = (thunderVoiceFade + voiceFadeStep).coerceAtMost(1f)
                 }
                 val clipIdx = activeThunderSampleIdx
                 if (clipIdx < thunderClip.size && thunderVoiceFade > 0f) {
@@ -710,6 +724,8 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
             } else if (thunderAgeSec >= 0f) {
                 if (thunderStopping) {
                     thunderVoiceFade = (thunderVoiceFade - voiceFadeStep).coerceAtLeast(0f)
+                } else if (thunderVoiceFade < 1f) {
+                    thunderVoiceFade = (thunderVoiceFade + voiceFadeStep).coerceAtMost(1f)
                 }
                 if (isControlTick || thunderAgeSec == 0f) {
                     val progress = (thunderAgeSec / thunderDurationSec).coerceIn(0f, 1f)
@@ -777,6 +793,8 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
             if (activeBirdPhraseLen > 0 && birdsBuf != null && birdsBuf.isNotEmpty()) {
                 if (birdStopping) {
                     birdVoiceFade = (birdVoiceFade - voiceFadeStep).coerceAtLeast(0f)
+                } else if (birdVoiceFade < 1f) {
+                    birdVoiceFade = (birdVoiceFade + voiceFadeStep).coerceAtMost(1f)
                 }
                 val off = activeBirdPhraseOffset
                 val len = activeBirdPhraseLen
@@ -807,6 +825,8 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
             } else if (birdAgeSec >= 0f) {
                 if (birdStopping) {
                     birdVoiceFade = (birdVoiceFade - voiceFadeStep).coerceAtLeast(0f)
+                } else if (birdVoiceFade < 1f) {
+                    birdVoiceFade = (birdVoiceFade + voiceFadeStep).coerceAtMost(1f)
                 }
                 if (isControlTick || birdAgeSec == 0f) {
                     val p = (birdAgeSec / birdDurationSec).coerceIn(0f, 1f)
@@ -858,13 +878,29 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                 var t1 = erWriteIdx - erTaps[1]; if (t1 < 0) t1 += erBufSize
                 var t2 = erWriteIdx - erTaps[2]; if (t2 < 0) t2 += erBufSize
                 var t3 = erWriteIdx - erTaps[3]; if (t3 < 0) t3 += erBufSize
+
+                var refL = (erBufL[t0] * 0.38f + erBufR[t1] * 0.28f + erBufL[t2] * 0.20f + erBufR[t3] * 0.14f) * erWet
+                var refR = (erBufR[t0] * 0.38f + erBufL[t1] * 0.28f + erBufR[t2] * 0.20f + erBufL[t3] * 0.14f) * erWet
+
+                if (erXfade < 1f && prevErMode != acousticsMode) {
+                    var pt0 = erWriteIdx - prevErTaps[0]; if (pt0 < 0) pt0 += erBufSize
+                    var pt1 = erWriteIdx - prevErTaps[1]; if (pt1 < 0) pt1 += erBufSize
+                    var pt2 = erWriteIdx - prevErTaps[2]; if (pt2 < 0) pt2 += erBufSize
+                    var pt3 = erWriteIdx - prevErTaps[3]; if (pt3 < 0) pt3 += erBufSize
+                    val prevRefL = (erBufL[pt0] * 0.38f + erBufR[pt1] * 0.28f + erBufL[pt2] * 0.20f + erBufR[pt3] * 0.14f) * erWet
+                    val prevRefR = (erBufR[pt0] * 0.38f + erBufL[pt1] * 0.28f + erBufR[pt2] * 0.20f + erBufL[pt3] * 0.14f) * erWet
+                    refL = lerp(prevRefL, refL, erXfade)
+                    refR = lerp(prevRefR, refR, erXfade)
+                    erXfade = (erXfade + erXfadeStep).coerceAtMost(1f)
+                }
+
                 erWriteIdx++
                 if (erWriteIdx >= erBufSize) erWriteIdx = 0
 
-                val refL = (erBufL[t0] * 0.38f + erBufR[t1] * 0.28f + erBufL[t2] * 0.20f + erBufR[t3] * 0.14f) * erWet
-                val refR = (erBufR[t0] * 0.38f + erBufL[t1] * 0.28f + erBufR[t2] * 0.20f + erBufL[t3] * 0.14f) * erWet
                 mixL += refL
                 mixR += refR
+            } else if (erXfade < 1f) {
+                erXfade = 1f
             }
 
             // --- Master Acoustics Low-Pass Filter ---
@@ -883,8 +919,8 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                 finalR = masterLpR
             }
 
-            // Strict NaN/Infinity guard across feedback states
-            if (!masterLpL.isFinite() || !masterLpR.isFinite()) {
+            // Strict NaN/Infinity guard across all feedback states (including shelterLpL/R)
+            if (!finalL.isFinite() || !finalR.isFinite() || !masterLpL.isFinite() || !masterLpR.isFinite()) {
                 resetFilterStates()
             }
 
@@ -914,11 +950,23 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
         curErWet = endErWet
         fadeOutGain = localFadeOutGain
         curMasterGain = endMasterGain
+
+        // Flush subnormal (denormal) IIR states once per block to prevent ARM/x86 CPU spikes during silence/fades
+        flushDenormalStates()
+    }
+
+    private fun tapsForAcousticsMode(mode: AudioAcousticsMode): IntArray = when (mode) {
+        AudioAcousticsMode.EXTERIOR -> erTapsExt
+        AudioAcousticsMode.WINDOW -> erTapsWin
+        AudioAcousticsMode.SHELTERED -> erTapsShl
     }
 
     /**
      * Evaluates a single precipitation texture into [scratchPrecipL]/[scratchPrecipR] with zero
      * heap allocations, smoothly blending procedural noise into real OGG loops via [sampleBankBlend].
+     * Uses a 3-bit [alreadyAdvancedMask] (`rainSoft`, `rainSteady`, `hail`) so crossfading out
+     * `prevPrecipType` continues advancing any playhead not shared with `currentPrecipType`
+     * (eliminating frozen DC offsets / audible pops during 120 ms crossfades).
      */
     private fun evalPrecipSample(
         type: PrecipitationAudioType,
@@ -927,8 +975,9 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
         rainSoftBuf: ShortArray?,
         rainSteadyBuf: ShortArray?,
         hailBuf: ShortArray?,
-        advancePlayheads: Boolean
-    ) {
+        alreadyAdvancedMask: Int
+    ): Int {
+        var mask = alreadyAdvancedMask
         when (type) {
             PrecipitationAudioType.SNOW -> {
                 scratchPrecipL = pinkL * 0.36f + brownL * 0.28f
@@ -940,9 +989,13 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                 val hailSrc = if (hailBuf != null && hailBuf.isNotEmpty()) hailBuf else rainSteadyBuf
                 if (hailSrc != null && hailSrc.isNotEmpty()) {
                     val len = hailSrc.size
-                    val idxL = hailIdx % len
+                    val alreadyAdv = (mask and PLAYHEAD_HAIL) != 0
+                    val idxL = if (alreadyAdv) (hailIdx - 1 + len) % len else hailIdx % len
                     val idxR = (idxL + len / 3) % len
-                    if (advancePlayheads) hailIdx = (idxL + 1) % len
+                    if (!alreadyAdv) {
+                        hailIdx = (idxL + 1) % len
+                        mask = mask or PLAYHEAD_HAIL
+                    }
                     val realL = (hailSrc[idxL] * INV_SHORT) * 0.78f + rainHpOutL * dropEnvL * 0.22f
                     val realR = (hailSrc[idxR] * INV_SHORT) * 0.78f + rainHpOutR * dropEnvR * 0.22f
                     scratchPrecipL = lerp(synthL, realL, sampleBankBlend)
@@ -957,9 +1010,13 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                 val synthR = pinkR * 0.38f + rainHpOutR * (0.16f + dropEnvR * 0.36f)
                 if (rainSoftBuf != null && rainSoftBuf.isNotEmpty()) {
                     val len = rainSoftBuf.size
-                    val idxL = rainSoftIdx % len
+                    val alreadyAdv = (mask and PLAYHEAD_RAIN_SOFT) != 0
+                    val idxL = if (alreadyAdv) (rainSoftIdx - 1 + len) % len else rainSoftIdx % len
                     val idxR = (idxL + len / 3) % len
-                    if (advancePlayheads) rainSoftIdx = (idxL + 1) % len
+                    if (!alreadyAdv) {
+                        rainSoftIdx = (idxL + 1) % len
+                        mask = mask or PLAYHEAD_RAIN_SOFT
+                    }
                     val realL = (rainSoftBuf[idxL] * INV_SHORT) * 0.88f + rainHpOutL * dropEnvL * 0.20f
                     val realR = (rainSoftBuf[idxR] * INV_SHORT) * 0.88f + rainHpOutR * dropEnvR * 0.20f
                     scratchPrecipL = lerp(synthL, realL, sampleBankBlend)
@@ -975,13 +1032,19 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                 if (rainSoftBuf != null && rainSoftBuf.isNotEmpty() && rainSteadyBuf != null && rainSteadyBuf.isNotEmpty()) {
                     val sLen = rainSoftBuf.size
                     val stLen = rainSteadyBuf.size
-                    val sIdxL = rainSoftIdx % sLen
+                    val softAdv = (mask and PLAYHEAD_RAIN_SOFT) != 0
+                    val steadyAdv = (mask and PLAYHEAD_RAIN_STEADY) != 0
+                    val sIdxL = if (softAdv) (rainSoftIdx - 1 + sLen) % sLen else rainSoftIdx % sLen
                     val sIdxR = (sIdxL + sLen / 3) % sLen
-                    val stIdxL = rainSteadyIdx % stLen
+                    val stIdxL = if (steadyAdv) (rainSteadyIdx - 1 + stLen) % stLen else rainSteadyIdx % stLen
                     val stIdxR = (stIdxL + stLen / 3) % stLen
-                    if (advancePlayheads) {
+                    if (!softAdv) {
                         rainSoftIdx = (sIdxL + 1) % sLen
+                        mask = mask or PLAYHEAD_RAIN_SOFT
+                    }
+                    if (!steadyAdv) {
                         rainSteadyIdx = (stIdxL + 1) % stLen
+                        mask = mask or PLAYHEAD_RAIN_STEADY
                     }
                     val realL = (rainSoftBuf[sIdxL] * INV_SHORT) * 0.45f + (rainSteadyBuf[stIdxL] * INV_SHORT) * 0.58f + rainHpOutL * dropEnvL * 0.22f
                     val realR = (rainSoftBuf[sIdxR] * INV_SHORT) * 0.45f + (rainSteadyBuf[stIdxR] * INV_SHORT) * 0.58f + rainHpOutR * dropEnvR * 0.22f
@@ -989,9 +1052,13 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                     scratchPrecipR = lerp(synthR, realR, sampleBankBlend)
                 } else if (rainSteadyBuf != null && rainSteadyBuf.isNotEmpty()) {
                     val len = rainSteadyBuf.size
-                    val idxL = rainSteadyIdx % len
+                    val alreadyAdv = (mask and PLAYHEAD_RAIN_STEADY) != 0
+                    val idxL = if (alreadyAdv) (rainSteadyIdx - 1 + len) % len else rainSteadyIdx % len
                     val idxR = (idxL + len / 3) % len
-                    if (advancePlayheads) rainSteadyIdx = (idxL + 1) % len
+                    if (!alreadyAdv) {
+                        rainSteadyIdx = (idxL + 1) % len
+                        mask = mask or PLAYHEAD_RAIN_STEADY
+                    }
                     val realL = (rainSteadyBuf[idxL] * INV_SHORT) * 0.90f + rainHpOutL * dropEnvL * 0.24f
                     val realR = (rainSteadyBuf[idxR] * INV_SHORT) * 0.90f + rainHpOutR * dropEnvR * 0.24f
                     scratchPrecipL = lerp(synthL, realL, sampleBankBlend)
@@ -1006,9 +1073,13 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                 val synthR = pinkR * 0.56f + rainHpOutR * (0.24f + dropEnvR * 0.52f)
                 if (rainSteadyBuf != null && rainSteadyBuf.isNotEmpty()) {
                     val len = rainSteadyBuf.size
-                    val idxL = rainSteadyIdx % len
+                    val alreadyAdv = (mask and PLAYHEAD_RAIN_STEADY) != 0
+                    val idxL = if (alreadyAdv) (rainSteadyIdx - 1 + len) % len else rainSteadyIdx % len
                     val idxR = (idxL + len / 3) % len
-                    if (advancePlayheads) rainSteadyIdx = (idxL + 1) % len
+                    if (!alreadyAdv) {
+                        rainSteadyIdx = (idxL + 1) % len
+                        mask = mask or PLAYHEAD_RAIN_STEADY
+                    }
                     val realL = (rainSteadyBuf[idxL] * INV_SHORT) * 1.05f + pinkL * 0.14f + rainHpOutL * dropEnvL * 0.30f
                     val realR = (rainSteadyBuf[idxR] * INV_SHORT) * 1.05f + pinkR * 0.14f + rainHpOutR * dropEnvR * 0.30f
                     scratchPrecipL = lerp(synthL, realL, sampleBankBlend)
@@ -1023,6 +1094,7 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
                 scratchPrecipR = 0f
             }
         }
+        return mask
     }
 
     private fun spawnDroplet(mode: Int, amplitude: Float, windowImpact: Float) {
@@ -1171,12 +1243,18 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
         }
     }
 
-    private fun resetFilterStates() {
+    internal fun resetFilterStates() {
+        p0L = 0f; p1L = 0f; p2L = 0f; p3L = 0f; p4L = 0f; p5L = 0f; p6L = 0f
+        p0R = 0f; p1R = 0f; p2R = 0f; p3R = 0f; p4R = 0f; p5R = 0f; p6R = 0f
         masterLpL = 0f; masterLpR = 0f
         windLpL = 0f; windBpL = 0f; windLpR = 0f; windBpR = 0f
+        gustTargetL = 0.55f; gustTargetR = 0.55f
+        gustSmoothL = 0.55f; gustSmoothR = 0.55f
         snowLpL = 0f; snowLpR = 0f
         windSampleLpL = 0f; windSampleLpR = 0f
         thunderClipLpL = 0f; thunderClipLpR = 0f
+        dropEnvL = 0f; dropEnvR = 0f
+        activeDropSlotsMask = 0
         dropFilterState.fill(0f)
         shelterLpL = 0f; shelterLpR = 0f
         shelterResLpL = 0f; shelterResBpL = 0f
@@ -1194,6 +1272,36 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
         erBufR.fill(0f)
         erWriteIdx = 0
         erBufDirty = false
+    }
+
+    private fun flushDenormal(x: Float): Float = if (abs(x) < DENORMAL_FLOOR) 0f else x
+
+    private fun flushDenormalStates() {
+        p0L = flushDenormal(p0L); p1L = flushDenormal(p1L); p2L = flushDenormal(p2L)
+        p3L = flushDenormal(p3L); p4L = flushDenormal(p4L); p5L = flushDenormal(p5L); p6L = flushDenormal(p6L)
+        p0R = flushDenormal(p0R); p1R = flushDenormal(p1R); p2R = flushDenormal(p2R)
+        p3R = flushDenormal(p3R); p4R = flushDenormal(p4R); p5R = flushDenormal(p5R); p6R = flushDenormal(p6R)
+        brownL = flushDenormal(brownL); brownR = flushDenormal(brownR)
+        windLpL = flushDenormal(windLpL); windBpL = flushDenormal(windBpL)
+        windLpR = flushDenormal(windLpR); windBpR = flushDenormal(windBpR)
+        snowLpL = flushDenormal(snowLpL); snowLpR = flushDenormal(snowLpR)
+        windSampleLpL = flushDenormal(windSampleLpL); windSampleLpR = flushDenormal(windSampleLpR)
+        thunderClipLpL = flushDenormal(thunderClipLpL); thunderClipLpR = flushDenormal(thunderClipLpR)
+        rainHpPrevL = flushDenormal(rainHpPrevL); rainHpOutL = flushDenormal(rainHpOutL)
+        rainHpPrevR = flushDenormal(rainHpPrevR); rainHpOutR = flushDenormal(rainHpOutR)
+        dropEnvL = flushDenormal(dropEnvL); dropEnvR = flushDenormal(dropEnvR)
+        shelterLpL = flushDenormal(shelterLpL); shelterLpR = flushDenormal(shelterLpR)
+        shelterResLpL = flushDenormal(shelterResLpL); shelterResBpL = flushDenormal(shelterResBpL)
+        shelterResLpR = flushDenormal(shelterResLpR); shelterResBpR = flushDenormal(shelterResBpR)
+        thunderCrackHpPrev = flushDenormal(thunderCrackHpPrev); thunderCrackHpOut = flushDenormal(thunderCrackHpOut)
+        thunderLp1L = flushDenormal(thunderLp1L); thunderLp2L = flushDenormal(thunderLp2L)
+        thunderLp1R = flushDenormal(thunderLp1R); thunderLp2R = flushDenormal(thunderLp2R)
+        thunderSubLp = flushDenormal(thunderSubLp)
+        masterLpL = flushDenormal(masterLpL); masterLpR = flushDenormal(masterLpR)
+        for (s in 0 until DROP_POOL_SIZE) {
+            dropFilterState[s] = flushDenormal(dropFilterState[s])
+            dropEnv[s] = flushDenormal(dropEnv[s])
+        }
     }
 
     private fun nextPinkLeft(white: Float): Float {
@@ -1267,6 +1375,10 @@ internal class FourLayerWeatherDsp(sampleRate: Int = 32_000) {
         private const val INV_24_BIT = 1.0f / 16777216.0f
         private const val INV_SHORT = 1.0f / 32768.0f
         private const val DROP_POOL_SIZE = 8
+        private const val PLAYHEAD_RAIN_SOFT = 1
+        private const val PLAYHEAD_RAIN_STEADY = 2
+        private const val PLAYHEAD_HAIL = 4
+        private const val DENORMAL_FLOOR = 1e-20f
         private const val LUT_SIZE = 2048
         private const val LUT_MASK = LUT_SIZE - 1
         private const val LUT_SCALE = LUT_SIZE / TWO_PI

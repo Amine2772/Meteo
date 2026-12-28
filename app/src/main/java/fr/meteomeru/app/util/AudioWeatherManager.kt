@@ -254,6 +254,9 @@ object AudioWeatherManager {
                     }
                 } else if (activeRenderJob?.isActive == true && hasAudioFocus) {
                     _playbackStatusFlow.value = AudioPlaybackStatus.PLAYING
+                    appContextRef?.let { ctx ->
+                        ioScope.launch { syncServicePlaybackStateIfStarted(ctx, isPlaying = true) }
+                    }
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
@@ -270,7 +273,11 @@ object AudioWeatherManager {
                     if (keepService) keepForegroundServiceOnStop = true
                     _playbackStatusFlow.value = AudioPlaybackStatus.PAUSED_FOCUS
                     requestDspFadeOut()
+                    val ctx = appContextRef
                     ioScope.launch {
+                        if (keepService && ctx != null) {
+                            syncServicePlaybackStateIfStarted(ctx, isPlaying = false)
+                        }
                         fadeOutAndStopEngine(
                             abandonFocus = false,
                             newStatus = AudioPlaybackStatus.PAUSED_FOCUS,
@@ -395,6 +402,14 @@ object AudioWeatherManager {
     }
 
     fun setSoundEnabled(context: Context, enabled: Boolean) {
+        setSoundEnabledInternal(context, enabled, resetSleepFade = true)
+    }
+
+    internal fun setSoundEnabledInternal(
+        context: Context,
+        enabled: Boolean,
+        resetSleepFade: Boolean
+    ) {
         val appContext = context.applicationContext ?: context
         appContextRef = appContext
         markDirtyBeforeInit(KEY_SOUND_ENABLED)
@@ -415,7 +430,7 @@ object AudioWeatherManager {
         } else {
             if (!enabled) {
                 keepForegroundServiceOnStop = false
-                cancelSleepTimerInternal()
+                cancelSleepTimerInternal(resetFade = resetSleepFade)
             }
             val nextStatus = if (enabled) AudioPlaybackStatus.PAUSED_BACKGROUND else AudioPlaybackStatus.IDLE
             _playbackStatusFlow.value = nextStatus
@@ -427,6 +442,24 @@ object AudioWeatherManager {
                     abortIfActiveNow = true
                 )
             }
+        }
+    }
+
+    internal fun canRunFromService(): Boolean =
+        isAppInForeground || _backgroundPlaybackFlow.value
+
+    internal fun currentSleepTimerFadeMultiplierForTest(): Float = sleepTimerFadeMultiplier
+
+    internal fun currentActiveServiceGenerationForTest(): Long = activeServiceGeneration
+
+    internal fun isServiceStartedForTest(): Boolean = serviceStarted
+
+    internal fun hasCachedSampleBankForTest(): Boolean = cachedSampleBank != null
+
+    internal fun setCachedSampleBankForTest(bank: WeatherAudioSampleBank?) {
+        synchronized(engineLock) {
+            cachedSampleBank = bank
+            sampleBankLoadStarted.set(bank != null)
         }
     }
 
@@ -445,6 +478,9 @@ object AudioWeatherManager {
         cancelSleepTimerInternal()
 
         ioScope.launch {
+            synchronized(engineLock) {
+                serviceIsPlaying = false
+            }
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putBoolean(KEY_SOUND_ENABLED, false)
             }
@@ -472,9 +508,14 @@ object AudioWeatherManager {
         _isSoundEnabledFlow.value = true
         pausedByTransientFocusLoss = false
         keepForegroundServiceOnStop = false
+        serviceStarted = true
         serviceIsPlaying = true
 
         ioScope.launch {
+            synchronized(engineLock) {
+                serviceStarted = true
+                serviceIsPlaying = true
+            }
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
                 putBoolean(KEY_SOUND_ENABLED, true)
             }
@@ -515,20 +556,26 @@ object AudioWeatherManager {
         WeatherPreferencesManager.setAudioMixWithMusic(appContext, enabled)
 
         ioScope.launch {
-            if (enabled) {
-                focusDuckMultiplier = 1.0f
-                pausedByTransientFocusLoss = false
-                abandonAudioFocus(appContext)
-                if (activeRenderJob?.isActive == true) {
-                    _playbackStatusFlow.value = AudioPlaybackStatus.PLAYING
-                } else if (shouldRunNow()) {
-                    ensureEngineRunning(appContext)
+            val needFocusFadeOut = synchronized(engineLock) {
+                if (enabled) {
+                    focusDuckMultiplier = 1.0f
+                    pausedByTransientFocusLoss = false
+                    abandonAudioFocusLocked(appContext)
+                    if (renderJob?.isActive == true) {
+                        _playbackStatusFlow.value = AudioPlaybackStatus.PLAYING
+                    }
+                    false
+                } else if (renderJob?.isActive == true) {
+                    !requestAudioFocusLocked(appContext)
+                } else {
+                    false
                 }
-            } else if (activeRenderJob?.isActive == true) {
-                if (!requestAudioFocus(appContext)) {
-                    requestDspFadeOut()
-                    fadeOutAndStopEngine(abandonFocus = false, newStatus = AudioPlaybackStatus.PAUSED_FOCUS)
-                }
+            }
+            if (enabled && activeRenderJob?.isActive != true && shouldRunNow()) {
+                ensureEngineRunning(appContext)
+            } else if (needFocusFadeOut) {
+                requestDspFadeOut()
+                fadeOutAndStopEngine(abandonFocus = false, newStatus = AudioPlaybackStatus.PAUSED_FOCUS)
             }
         }
     }
@@ -543,15 +590,24 @@ object AudioWeatherManager {
 
         ioScope.launch {
             if (enabled) {
-                if (activeRenderJob?.isActive == true) {
-                    startForegroundServiceIfNeeded(appContext)
-                } else if (_isSoundEnabledFlow.value && !pausedByTransientFocusLoss) {
+                val alreadyActive = synchronized(engineLock) {
+                    if (renderJob?.isActive == true) {
+                        startForegroundServiceIfNeededLocked(appContext)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (!alreadyActive && _isSoundEnabledFlow.value && !pausedByTransientFocusLoss) {
                     ensureEngineRunning(appContext)
                 }
             } else {
-                keepForegroundServiceOnStop = false
-                stopForegroundServiceIfRunning(appContext)
-                if (!isAppInForeground && activeRenderJob?.isActive == true) {
+                val shouldStop = synchronized(engineLock) {
+                    keepForegroundServiceOnStop = false
+                    stopForegroundServiceIfRunningLocked(appContext)
+                    !isAppInForeground && renderJob?.isActive == true
+                }
+                if (shouldStop) {
                     requestDspFadeOut()
                     fadeOutAndStopEngine(
                         abandonFocus = true,
@@ -606,7 +662,7 @@ object AudioWeatherManager {
                         }
                     }
                     if (shouldDisable) {
-                        setSoundEnabled(appContext, false)
+                        setSoundEnabledInternal(appContext, enabled = false, resetSleepFade = false)
                     }
                 } catch (ce: CancellationException) {
                     throw ce
@@ -616,11 +672,13 @@ object AudioWeatherManager {
         }
     }
 
-    private fun cancelSleepTimerInternal() {
+    internal fun cancelSleepTimerInternal(resetFade: Boolean = true) {
         synchronized(sleepTimerLock) {
             sleepTimerJob?.cancel()
             sleepTimerJob = null
-            sleepTimerFadeMultiplier = 1.0f
+            if (resetFade) {
+                sleepTimerFadeMultiplier = 1.0f
+            }
             _sleepTimerRemainingSecFlow.value = 0
         }
     }
@@ -831,9 +889,15 @@ object AudioWeatherManager {
         if (_backgroundPlaybackFlow.value && _isSoundEnabledFlow.value) {
             appContextRef?.let { ctx ->
                 ioScope.launch {
-                    if (activeRenderJob?.isActive == true) {
-                        startForegroundServiceIfNeeded(ctx)
-                    } else if (!pausedByTransientFocusLoss) {
+                    val alreadyActive = synchronized(engineLock) {
+                        if (renderJob?.isActive == true) {
+                            startForegroundServiceIfNeededLocked(ctx)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (!alreadyActive && !pausedByTransientFocusLoss) {
                         ensureEngineRunning(ctx)
                     }
                 }
@@ -864,6 +928,16 @@ object AudioWeatherManager {
         silenceTrackImmediate()
         ioScope.launch {
             stopEngineLocked(abandonFocus = true, newStatus = AudioPlaybackStatus.IDLE)
+            trimSampleBankCacheIfIdle()
+        }
+    }
+
+    internal fun trimSampleBankCacheIfIdle() {
+        synchronized(engineLock) {
+            if (renderJob?.isActive != true && !sampleBankLoadingActive) {
+                cachedSampleBank = null
+                sampleBankLoadStarted.set(false)
+            }
         }
     }
 
@@ -873,18 +947,39 @@ object AudioWeatherManager {
     }
 
     internal fun claimServiceGeneration(): Long {
-        val gen = serviceGeneration.incrementAndGet()
-        activeServiceGeneration = gen
-        return gen
+        return synchronized(engineLock) {
+            val gen = serviceGeneration.incrementAndGet()
+            activeServiceGeneration = gen
+            gen
+        }
+    }
+
+    internal fun syncServiceGeneration(intentGeneration: Long, currentServiceGeneration: Long): Long {
+        return synchronized(engineLock) {
+            val resolved = maxOf(intentGeneration, currentServiceGeneration, activeServiceGeneration)
+            if (resolved > 0L) {
+                activeServiceGeneration = resolved
+                var cur = serviceGeneration.get()
+                while (cur < resolved && !serviceGeneration.compareAndSet(cur, resolved)) {
+                    cur = serviceGeneration.get()
+                }
+            }
+            resolved
+        }
     }
 
     fun onForegroundServiceDestroyed(destroyedGeneration: Long = activeServiceGeneration) {
-        if (destroyedGeneration != 0L && destroyedGeneration != activeServiceGeneration) {
-            return
+        val accepted = synchronized(engineLock) {
+            if (destroyedGeneration != 0L && destroyedGeneration != activeServiceGeneration) {
+                false
+            } else {
+                serviceStarted = false
+                serviceIsPlaying = false
+                keepForegroundServiceOnStop = false
+                true
+            }
         }
-        serviceStarted = false
-        serviceIsPlaying = false
-        keepForegroundServiceOnStop = false
+        if (!accepted) return
         if (!isAppInForeground) {
             pausedByTransientFocusLoss = false
             cancelSleepTimerInternal()
@@ -905,17 +1000,38 @@ object AudioWeatherManager {
         }
     }
 
-    private fun startForegroundServiceIfNeeded(context: Context) {
+    private fun startForegroundServiceIfNeededLocked(context: Context) {
         if ((serviceStarted && serviceIsPlaying) || !_backgroundPlaybackFlow.value || !_isSoundEnabledFlow.value) return
         val title = _activeAmbianceFlow.value.localizedTitle()
         val subtitle = _mixProfileFlow.value.activeLayersSummary()
-        val gen = serviceGeneration.incrementAndGet()
-        activeServiceGeneration = gen
-        if (WeatherSoundscapeService.start(context, title, subtitle)) {
+        // Do NOT bump serviceGeneration when resuming an already-created Service (Pause -> Resume);
+        // otherwise onCreate() won't re-run and onDestroy() would see a stale generation.
+        val gen = if (serviceStarted && activeServiceGeneration > 0L) {
+            activeServiceGeneration
+        } else {
+            serviceGeneration.incrementAndGet().also { activeServiceGeneration = it }
+        }
+        if (WeatherSoundscapeService.start(context, title, subtitle, generation = gen)) {
             if (activeServiceGeneration >= gen) {
                 serviceStarted = true
                 serviceIsPlaying = true
             }
+        }
+    }
+
+    private fun syncServicePlaybackStateIfStarted(context: Context, isPlaying: Boolean) {
+        val shouldNotify = synchronized(engineLock) {
+            if (!serviceStarted || !_backgroundPlaybackFlow.value) {
+                false
+            } else if (serviceIsPlaying == isPlaying) {
+                false
+            } else {
+                serviceIsPlaying = isPlaying
+                true
+            }
+        }
+        if (shouldNotify) {
+            WeatherSoundscapeService.updatePlaybackState(context, isPlaying)
         }
     }
 
@@ -925,12 +1041,13 @@ object AudioWeatherManager {
         val title = _activeAmbianceFlow.value.localizedTitle()
         val subtitle = _mixProfileFlow.value.activeLayersSummary()
         ioScope.launch {
-            if (!serviceStarted || !_backgroundPlaybackFlow.value) return@launch
+            val active = synchronized(engineLock) { serviceStarted && _backgroundPlaybackFlow.value }
+            if (!active) return@launch
             WeatherSoundscapeService.updateMetadata(appCtx, title, subtitle)
         }
     }
 
-    private fun stopForegroundServiceIfRunning(context: Context) {
+    private fun stopForegroundServiceIfRunningLocked(context: Context) {
         if (!serviceStarted) return
         serviceStarted = false
         serviceIsPlaying = false
@@ -1019,24 +1136,28 @@ object AudioWeatherManager {
                     AudioPlaybackStatus.PLAYING
                 }
                 if (_backgroundPlaybackFlow.value) {
-                    startForegroundServiceIfNeeded(context)
+                    startForegroundServiceIfNeededLocked(context)
                 }
                 return
             }
 
-            if (!_mixWithMusicFlow.value && !hasAudioFocus && !requestAudioFocus(context)) {
+            if (!_mixWithMusicFlow.value && !hasAudioFocus && !requestAudioFocusLocked(context)) {
                 _playbackStatusFlow.value = AudioPlaybackStatus.PAUSED_FOCUS
                 return
             }
 
             focusDuckMultiplier = 1.0f
-            sleepTimerFadeMultiplier = 1.0f
+            synchronized(sleepTimerLock) {
+                if (sleepTimerJob == null) {
+                    sleepTimerFadeMultiplier = 1.0f
+                }
+            }
             fadeOutPending = false
             activeDsp?.resetFadeOut()
             _playbackStatusFlow.value = AudioPlaybackStatus.PLAYING
             registerBecomingNoisyReceiverLocked(context)
             if (_backgroundPlaybackFlow.value) {
-                startForegroundServiceIfNeeded(context)
+                startForegroundServiceIfNeededLocked(context)
             }
 
             val job = dspScope.launch {
@@ -1087,10 +1208,10 @@ object AudioWeatherManager {
             unregisterBecomingNoisyReceiverLocked()
             appContextRef?.let { ctx ->
                 if (!keepForegroundService) {
-                    stopForegroundServiceIfRunning(ctx)
+                    stopForegroundServiceIfRunningLocked(ctx)
                 }
                 if (abandonFocus) {
-                    abandonAudioFocus(ctx)
+                    abandonAudioFocusLocked(ctx)
                 }
             }
             _playbackStatusFlow.value = newStatus
@@ -1100,7 +1221,7 @@ object AudioWeatherManager {
     }
 
     @Suppress("DEPRECATION")
-    private fun requestAudioFocus(context: Context): Boolean {
+    private fun requestAudioFocusLocked(context: Context): Boolean {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
         return try {
             val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1139,7 +1260,7 @@ object AudioWeatherManager {
     }
 
     @Suppress("DEPRECATION")
-    private fun abandonAudioFocus(context: Context) {
+    private fun abandonAudioFocusLocked(context: Context) {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1167,7 +1288,8 @@ object AudioWeatherManager {
             AudioFormat.CHANNEL_OUT_STEREO,
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(BUFFER_FRAMES * CHANNELS * 2)
-        val trackBufBytes = maxOf(minBufBytes, BUFFER_FRAMES * CHANNELS * 2 * 2)
+        // ~128 ms headroom (4 blocks of 32 ms) prevents Doze/screen-off/GC underruns
+        val trackBufBytes = maxOf(minBufBytes * 2, BUFFER_FRAMES * CHANNELS * 2 * 4)
 
         fun createAudioTrack(): AudioTrack? {
             val created = try {
@@ -1206,8 +1328,8 @@ object AudioWeatherManager {
                     renderJob = null
                     activeRenderJob = null
                     unregisterBecomingNoisyReceiverLocked()
-                    stopForegroundServiceIfRunning(context)
-                    abandonAudioFocus(context)
+                    stopForegroundServiceIfRunningLocked(context)
+                    abandonAudioFocusLocked(context)
                     _playbackStatusFlow.value = AudioPlaybackStatus.ERROR
                 }
             }
@@ -1236,11 +1358,13 @@ object AudioWeatherManager {
                         context = context.applicationContext ?: context,
                         targetSampleRate = SAMPLE_RATE
                     )
-                    if (loaded.isLoaded) {
-                        cachedSampleBank = loaded
-                        activeDsp?.sampleBank = loaded
-                    } else {
-                        sampleBankLoadStarted.set(false)
+                    synchronized(engineLock) {
+                        if (loaded.isLoaded && (shouldRunNow() || renderJob?.isActive == true)) {
+                            cachedSampleBank = loaded
+                            activeDsp?.sampleBank = loaded
+                        } else {
+                            sampleBankLoadStarted.set(false)
+                        }
                     }
                 } finally {
                     sampleBankLoadingActive = false
@@ -1254,10 +1378,43 @@ object AudioWeatherManager {
         var writeFailed = false
         var trackPausedForMute = false
         var silentSinceMs = 0L
-        try {
+        var deadObjectRetries = 0
+        var consecutiveZeroWrites = 0
+
+        fun releaseBrokenTrack(track: AudioTrack?) {
+            if (track == null) return
             synchronized(audioTrackLock) {
-                activeAudioTrack = audioTrack
-                audioTrack.play()
+                if (activeAudioTrack === track) {
+                    activeAudioTrack = null
+                }
+                fr.meteomeru.app.util.runSuspendQuietly {
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        track.pause()
+                    }
+                }
+                fr.meteomeru.app.util.runSuspendQuietly { track.flush() }
+                fr.meteomeru.app.util.runSuspendQuietly { track.stop() }
+                fr.meteomeru.app.util.runSuspendQuietly { track.release() }
+            }
+        }
+
+        fun recreateAndStartTrack(): AudioTrack? {
+            val recreated = createAudioTrack() ?: return null
+            val started = synchronized(audioTrackLock) {
+                activeAudioTrack = recreated
+                runSuspendCatching { recreated.play() }
+            }
+            if (started.isFailure) {
+                releaseBrokenTrack(recreated)
+                return null
+            }
+            return recreated
+        }
+        try {
+            val initialTrack = audioTrack
+            synchronized(audioTrackLock) {
+                activeAudioTrack = initialTrack
+                initialTrack.play()
             }
             while (coroutineContext.isActive) {
                 val running = shouldRunNow()
@@ -1327,24 +1484,14 @@ object AudioWeatherManager {
                         if (playRes.isSuccess) {
                             trackPausedForMute = false
                         } else {
-                            synchronized(audioTrackLock) {
-                                if (activeAudioTrack === currentTrack) {
-                                    activeAudioTrack = null
-                                }
-                                fr.meteomeru.app.util.runSuspendQuietly { currentTrack.stop() }
-                                fr.meteomeru.app.util.runSuspendQuietly { currentTrack.release() }
-                                audioTrack = null
-                            }
-                            val recreated = createAudioTrack()
+                            releaseBrokenTrack(currentTrack)
+                            audioTrack = null
+                            val recreated = recreateAndStartTrack()
                             if (recreated == null) {
                                 writeFailed = true
                                 break
                             }
-                            synchronized(audioTrackLock) {
-                                audioTrack = recreated
-                                activeAudioTrack = recreated
-                                fr.meteomeru.app.util.runSuspendQuietly { recreated.play() }
-                            }
+                            audioTrack = recreated
                             trackPausedForMute = false
                         }
                     }
@@ -1367,10 +1514,62 @@ object AudioWeatherManager {
                 if (!coroutineContext.isActive) break
                 val currentTrack = audioTrack
                 val written = currentTrack.write(pcmBuffer, 0, pcmBuffer.size, AudioTrack.WRITE_BLOCKING)
-                if (written < 0) {
-                    Log.w(TAG, "AudioTrack write returned error code $written")
-                    writeFailed = true
-                    break
+                when {
+                    written > 0 -> {
+                        deadObjectRetries = 0
+                        consecutiveZeroWrites = 0
+                    }
+                    written == AudioTrack.ERROR_DEAD_OBJECT -> {
+                        Log.w(TAG, "AudioTrack ERROR_DEAD_OBJECT (route changed) — recovery ${deadObjectRetries + 1}/2")
+                        releaseBrokenTrack(currentTrack)
+                        audioTrack = null
+                        if (deadObjectRetries < 2) {
+                            deadObjectRetries++
+                            delay(100L)
+                            if (!coroutineContext.isActive || !shouldRunNow() || fadeOutPending) break
+                            val recovered = recreateAndStartTrack()
+                            if (recovered == null) {
+                                writeFailed = true
+                                break
+                            }
+                            audioTrack = recovered
+                            trackPausedForMute = false
+                        } else {
+                            writeFailed = true
+                            break
+                        }
+                    }
+                    written == 0 -> {
+                        consecutiveZeroWrites++
+                        if (consecutiveZeroWrites >= 10) {
+                            Log.w(TAG, "AudioTrack stalled with 0 bytes written x$consecutiveZeroWrites — recreating track")
+                            releaseBrokenTrack(currentTrack)
+                            audioTrack = null
+                            consecutiveZeroWrites = 0
+                            if (deadObjectRetries < 2) {
+                                deadObjectRetries++
+                                delay(100L)
+                                if (!coroutineContext.isActive || !shouldRunNow() || fadeOutPending) break
+                                val recovered = recreateAndStartTrack()
+                                if (recovered == null) {
+                                    writeFailed = true
+                                    break
+                                }
+                                audioTrack = recovered
+                                trackPausedForMute = false
+                            } else {
+                                writeFailed = true
+                                break
+                            }
+                        } else {
+                            delay(20L)
+                        }
+                    }
+                    else -> {
+                        Log.w(TAG, "AudioTrack write returned error code $written")
+                        writeFailed = true
+                        break
+                    }
                 }
             }
         } catch (ce: CancellationException) {
@@ -1404,10 +1603,10 @@ object AudioWeatherManager {
                     activeRenderJob = null
                     unregisterBecomingNoisyReceiverLocked()
                     if (!keepForegroundServiceOnStop) {
-                        stopForegroundServiceIfRunning(context)
+                        stopForegroundServiceIfRunningLocked(context)
                     }
                     if (!pausedByTransientFocusLoss) {
-                        abandonAudioFocus(context)
+                        abandonAudioFocusLocked(context)
                     }
                     if (writeFailed) {
                         _playbackStatusFlow.value = AudioPlaybackStatus.ERROR

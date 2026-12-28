@@ -1,6 +1,7 @@
 package fr.meteomeru.app.util
 
 import android.content.Context
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -56,6 +57,39 @@ internal object WeatherAudioSampleLoader {
     private const val LOOP_CROSSFADE_MS = 450
     private const val MAX_EMPTY_POLLS = 500
     private const val PEAK_CAP_TARGET = 30_146f
+    private const val MIN_SOURCE_SAMPLE_RATE = 8_000
+    private const val MAX_SOURCE_SAMPLE_RATE = 192_000
+    private const val MAX_SOURCE_CHANNELS = 8
+    private const val MAX_DECODED_INTERLEAVED_SAMPLES = 16_000_000
+
+    /**
+     * Converts normalized IEEE-754 PCM float samples (`[-1f..1f]`) to signed PCM-16 with
+     * NaN/Infinity clamping so Android 14+/OEM codecs emitting `ENCODING_PCM_FLOAT` never
+     * produce full-scale white noise.
+     */
+    internal fun convertPcmFloatToPcm16(
+        srcFloats: FloatArray,
+        count: Int,
+        dst: ShortArray,
+        dstOffset: Int = 0
+    ): Int {
+        val safeCount = count.coerceIn(0, minOf(srcFloats.size, (dst.size - dstOffset).coerceAtLeast(0)))
+        for (i in 0 until safeCount) {
+            val f = srcFloats[i]
+            val sample = if (f.isFinite()) {
+                (f.coerceIn(-1f, 1f) * 32767f)
+                    .roundToInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            } else {
+                0
+            }
+            dst[dstOffset + i] = sample.toShort()
+        }
+        return safeCount
+    }
+
+    internal fun isSupportedPcmEncoding(encoding: Int): Boolean =
+        encoding == AudioFormat.ENCODING_PCM_16BIT || encoding == AudioFormat.ENCODING_PCM_FLOAT
 
     private class DecodedRawPcm(
         val interleaved: ShortArray,
@@ -368,11 +402,26 @@ internal object WeatherAudioSampleLoader {
             if (audioTrackIndex < 0 || format == null) return null
 
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
-            var sourceSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
-            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            if (!format.containsKey(MediaFormat.KEY_SAMPLE_RATE) || !format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                return null
+            }
+            var sourceSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            if (sourceSampleRate !in MIN_SOURCE_SAMPLE_RATE..MAX_SOURCE_SAMPLE_RATE ||
+                channels !in 1..MAX_SOURCE_CHANNELS
+            ) {
+                return null
+            }
+            var pcmEncoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                format.getInteger(MediaFormat.KEY_PCM_ENCODING)
+            } else {
+                AudioFormat.ENCODING_PCM_16BIT
+            }
+            if (!isSupportedPcmEncoding(pcmEncoding)) return null
+
             var maxSourceSamples = ((maxOutputSamples.toLong() * sourceSampleRate.toLong()) / targetSampleRate.toLong())
+                .coerceIn(targetSampleRate.toLong(), MAX_DECODED_INTERLEAVED_SAMPLES.toLong())
                 .toInt()
-                .coerceAtLeast(targetSampleRate)
 
             extractor.selectTrack(audioTrackIndex)
             codec = MediaCodec.createDecoderByType(mime)
@@ -380,9 +429,15 @@ internal object WeatherAudioSampleLoader {
             codec.start()
 
             val bufferInfo = MediaCodec.BufferInfo()
-            var maxInterleaved = maxSourceSamples * channels
-            var collected = ShortArray((sourceSampleRate * channels * 2).coerceAtMost(maxInterleaved))
+            var maxInterleaved = (maxSourceSamples.toLong() * channels.toLong())
+                .coerceIn(1L, MAX_DECODED_INTERLEAVED_SAMPLES.toLong())
+                .toInt()
+            val initialCap = (sourceSampleRate.toLong() * channels.toLong() * 2L)
+                .coerceIn(1L, maxInterleaved.toLong())
+                .toInt()
+            var collected = ShortArray(initialCap)
             var collectedCount = 0
+            var floatScratch = FloatArray(0)
             var inputDone = false
             var outputDone = false
             var emptyPolls = 0
@@ -396,12 +451,17 @@ internal object WeatherAudioSampleLoader {
                         val inBuf = codec.getInputBuffer(inIndex)
                         if (inBuf != null) {
                             val sampleSize = extractor.readSampleData(inBuf, 0)
-                            if (sampleSize < 0) {
+                            if (sampleSize <= 0) {
                                 codec.queueInputBuffer(inIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 inputDone = true
                             } else {
-                                codec.queueInputBuffer(inIndex, 0, sampleSize, extractor.sampleTime, 0)
-                                extractor.advance()
+                                val sampleTime = extractor.sampleTime.coerceAtLeast(0L)
+                                val hasMore = extractor.advance()
+                                val flags = if (hasMore) 0 else MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                                codec.queueInputBuffer(inIndex, 0, sampleSize, sampleTime, flags)
+                                if (!hasMore) {
+                                    inputDone = true
+                                }
                             }
                             madeProgress = true
                         }
@@ -413,15 +473,26 @@ internal object WeatherAudioSampleLoader {
                     outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val outFmt = codec.outputFormat
                         if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                            sourceSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
+                            val nextRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            if (nextRate !in MIN_SOURCE_SAMPLE_RATE..MAX_SOURCE_SAMPLE_RATE) return null
+                            sourceSampleRate = nextRate
                         }
                         if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                            channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                            val nextChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                            if (nextChannels !in 1..MAX_SOURCE_CHANNELS) return null
+                            channels = nextChannels
+                        }
+                        if (outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            val nextEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                            if (!isSupportedPcmEncoding(nextEncoding)) return null
+                            pcmEncoding = nextEncoding
                         }
                         maxSourceSamples = ((maxOutputSamples.toLong() * sourceSampleRate.toLong()) / targetSampleRate.toLong())
+                            .coerceIn(targetSampleRate.toLong(), MAX_DECODED_INTERLEAVED_SAMPLES.toLong())
                             .toInt()
-                            .coerceAtLeast(targetSampleRate)
-                        maxInterleaved = maxSourceSamples * channels
+                        maxInterleaved = (maxSourceSamples.toLong() * channels.toLong())
+                            .coerceIn(1L, MAX_DECODED_INTERLEAVED_SAMPLES.toLong())
+                            .toInt()
                         madeProgress = true
                     }
                     outIndex >= 0 -> {
@@ -429,17 +500,37 @@ internal object WeatherAudioSampleLoader {
                         if (outBuf != null && bufferInfo.size > 0) {
                             outBuf.position(bufferInfo.offset)
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                            val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                            val chunkSize = shortBuf.remaining().coerceAtMost(maxInterleaved - collectedCount)
-                            if (chunkSize > 0) {
-                                val needed = collectedCount + chunkSize
-                                if (needed > collected.size) {
-                                    val newSize = maxOf(needed, (collected.size * 2).coerceAtMost(maxInterleaved))
-                                    collected = collected.copyOf(newSize)
+                            val ordered = outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                            if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                                val floatBuf = ordered.asFloatBuffer()
+                                val chunkSize = floatBuf.remaining().coerceAtMost(maxInterleaved - collectedCount)
+                                if (chunkSize > 0) {
+                                    val needed = collectedCount + chunkSize
+                                    if (needed > collected.size) {
+                                        val newSize = maxOf(needed, (collected.size * 2).coerceAtMost(maxInterleaved))
+                                        collected = collected.copyOf(newSize)
+                                    }
+                                    if (floatScratch.size < chunkSize) {
+                                        floatScratch = FloatArray(chunkSize)
+                                    }
+                                    floatBuf.get(floatScratch, 0, chunkSize)
+                                    convertPcmFloatToPcm16(floatScratch, chunkSize, collected, collectedCount)
+                                    collectedCount += chunkSize
+                                    madeProgress = true
                                 }
-                                shortBuf.get(collected, collectedCount, chunkSize)
-                                collectedCount += chunkSize
-                                madeProgress = true
+                            } else {
+                                val shortBuf = ordered.asShortBuffer()
+                                val chunkSize = shortBuf.remaining().coerceAtMost(maxInterleaved - collectedCount)
+                                if (chunkSize > 0) {
+                                    val needed = collectedCount + chunkSize
+                                    if (needed > collected.size) {
+                                        val newSize = maxOf(needed, (collected.size * 2).coerceAtMost(maxInterleaved))
+                                        collected = collected.copyOf(newSize)
+                                    }
+                                    shortBuf.get(collected, collectedCount, chunkSize)
+                                    collectedCount += chunkSize
+                                    madeProgress = true
+                                }
                             }
                         }
                         codec.releaseOutputBuffer(outIndex, false)

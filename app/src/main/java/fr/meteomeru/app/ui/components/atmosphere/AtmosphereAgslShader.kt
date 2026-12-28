@@ -7,6 +7,8 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Real-time GPU 3D perspective sky-dome & cloud shader (Android 13+ / API 33+ AGSL / SkSL).
@@ -23,7 +25,10 @@ internal object AtmosphereAgslShader {
 
     internal const val ATMOSPHERE_AGSL_SOURCE: String = """
 uniform float2 uResolution;
-uniform float uTime;
+uniform float2 uCloudDrift;
+uniform float uFogDrift;
+uniform float uVirgaDrift;
+uniform float uDitherPhase;
 uniform float uWindSpeed;
 uniform float uWindDir;
 uniform float uCloudCover;
@@ -163,8 +168,7 @@ half4 main(float2 fragCoord) {
     float maxLayer = max(uCloudCover, max(uCloudLow, max(uCloudMid, uCloudHigh)));
     if (maxLayer > 0.02) {
         float dirRad = uWindDir * 0.0174532925;
-        float windFactor = 0.016 + clamp(uWindSpeed / 34.0, 0.0, 1.0) * 0.044;
-        float2 drift = float2(-sin(dirRad), cos(dirRad) * 0.22) * (uTime * windFactor);
+        float2 drift = uCloudDrift;
 
         // 3D perspective sky-dome projection (overhead zenith clouds large & sculpted, horizon clouds receding)
         float skyElev = clamp(1.0 - uv.y, 0.0, 0.96);
@@ -198,7 +202,8 @@ half4 main(float2 fragCoord) {
             midDensity *= vertFade;
 
             if (midDensity > 0.001) {
-                float2 dirToLight = normalize(lightAspect - pAspect + float2(0.0001, -0.0001));
+                float2 toSunMid = lightAspect - pAspect;
+                float2 dirToLight = toSunMid / max(length(toSunMid), 0.0001);
                 float nLitSample = billowCloud(pMid + dirToLight * 0.22 + float2(0.0, -0.08));
                 float sunCrest = clamp(0.56 + (nMid - nLitSample) * 3.2 + (1.0 - uv.y) * 0.16, 0.0, 1.0);
                 float coolUnderside = smoothstep(0.32, 0.84, uv.y) * 0.24;
@@ -241,7 +246,8 @@ half4 main(float2 fragCoord) {
             lowDensity *= lowVert;
 
             if (lowDensity > 0.001) {
-                float2 dirToLight = normalize(lightAspect - pAspect + float2(0.0001, -0.0001));
+                float2 toSunLow = lightAspect - pAspect;
+                float2 dirToLight = toSunLow / max(length(toSunLow), 0.0001);
                 float nLowLit = fbm4(pLow + dirToLight * 0.20 + float2(7.4, 2.9));
                 float lowLit = clamp(0.46 + (nLow - nLowLit) * 2.6 + (1.0 - uv.y) * 0.22, 0.0, 1.0);
                 float stormBase = smoothstep(0.25, 0.55, uCloudDarkness);
@@ -263,7 +269,7 @@ half4 main(float2 fragCoord) {
         // Subtle vertical virga / distant rain-curtain streaks under rain & storm cloud bases
         if (uCloudDarkness > 0.25 && uv.y > 0.24) {
             float slantV = -sin(dirRad) * clamp(uWindSpeed / 38.0, 0.06, 0.42);
-            float2 virgaUv = float2((uv.x + uv.y * slantV) * 28.0, uv.y * 3.0 - uTime * 0.34);
+            float2 virgaUv = float2((uv.x + uv.y * slantV) * 28.0, uv.y * 3.0 - uVirgaDrift);
             float virgaNoise = fbm2(virgaUv);
             float virgaMask = smoothstep(0.44, 0.78, virgaNoise)
                 * smoothstep(0.24, 0.54, uv.y)
@@ -280,7 +286,7 @@ half4 main(float2 fragCoord) {
 
     // 5. Stratified perspective rolling fog / valley mist banks
     if (uFogDensity > 0.01 && uv.y > 0.14) {
-        float fogDrift = uTime * (0.018 + clamp(uWindSpeed / 38.0, 0.0, 1.0) * 0.024);
+        float fogDrift = uFogDrift;
         float fA = fbm4(float2(pAspect.x * 2.4 + fogDrift, uv.y * 5.2 + 2.2));
         float fB = fbm2(float2(pAspect.x * 3.8 - fogDrift * 0.68, uv.y * 7.8 + 7.1));
         float fogField = smoothstep(0.24, 0.78, fA * 0.64 + fB * 0.36);
@@ -291,7 +297,7 @@ half4 main(float2 fragCoord) {
     }
 
     // 6. Subtle 8-bit anti-banding dither (eliminates gradient stripes on OLED)
-    float dither = (hash21(fragCoord + fract(uTime * 0.13) * 19.0) - 0.5) * (1.0 / 255.0);
+    float dither = (hash21(fragCoord + uDitherPhase * 19.0) - 0.5) * (1.0 / 255.0);
     sky = clamp(sky + dither, 0.0, 1.0);
 
     return half4(half3(sky), 1.0);
@@ -754,6 +760,12 @@ half4 main(float2 fragCoord) {
         private var lastParallaxX = Float.NaN
         private var lastParallaxY = Float.NaN
         private var lastParams: SceneShaderParams? = null
+        private var lastElapsed = Float.NaN
+        private var cloudDriftX = 0.0
+        private var cloudDriftY = 0.0
+        private var fogDrift = 0.0
+        private var virgaDrift = 0.0
+        private var ditherPhase = 0.0
 
         fun draw(
             canvas: Canvas,
@@ -770,7 +782,22 @@ half4 main(float2 fragCoord) {
             params: SceneShaderParams
         ) {
             val safeWind = if (windSpeedKmh.isFinite()) windSpeedKmh.toFloat() else 10f
-            val wrappedTime = elapsed % 3600f
+            val dtSec = if (lastElapsed.isFinite() && elapsed.isFinite()) {
+                (elapsed - lastElapsed).toDouble().coerceIn(0.0, 0.25)
+            } else {
+                0.0
+            }
+            if (elapsed.isFinite()) {
+                lastElapsed = elapsed
+            }
+            val dirRad = windDirectionDegrees.toDouble() * (Math.PI / 180.0)
+            val windFactor = 0.016 + (safeWind.toDouble() / 34.0).coerceIn(0.0, 1.0) * 0.044
+            cloudDriftX += -sin(dirRad) * windFactor * dtSec
+            cloudDriftY += cos(dirRad) * 0.22 * windFactor * dtSec
+            fogDrift += (0.018 + (safeWind.toDouble() / 38.0).coerceIn(0.0, 1.0) * 0.024) * dtSec
+            virgaDrift += 0.34 * dtSec
+            ditherPhase = (ditherPhase + dtSec * 0.13) % 1.0
+
             val safeW = width.coerceAtLeast(1f)
             val safeH = height.coerceAtLeast(1f)
             val lx = lightPos.x / safeW
@@ -778,7 +805,10 @@ half4 main(float2 fragCoord) {
             val fx = flashPos.x / safeW
             val fy = flashPos.y / safeH
 
-            shader.setFloatUniform("uTime", wrappedTime)
+            shader.setFloatUniform("uCloudDrift", cloudDriftX.toFloat(), cloudDriftY.toFloat())
+            shader.setFloatUniform("uFogDrift", fogDrift.toFloat())
+            shader.setFloatUniform("uVirgaDrift", virgaDrift.toFloat())
+            shader.setFloatUniform("uDitherPhase", ditherPhase.toFloat())
 
             if (width != lastWidth || height != lastHeight) {
                 lastWidth = width
