@@ -80,7 +80,6 @@ import fr.meteomeru.app.ui.util.CardWeatherSurfaceMode
 import fr.meteomeru.app.ui.util.CardWeatherSurfaceState
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.SpatialMorphMath
-import fr.meteomeru.app.ui.util.dynamicSkyBackdropBlur
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.DynamicWeatherIconManager
@@ -1282,6 +1281,7 @@ private fun WeatherAtmosphereBackdropLayer(
         animationSpec = tween(durationMillis = if (hasActiveOverlay) 220 else 180, easing = FastOutSlowInEasing),
         label = "skyBackdropBlur"
     )
+    val currentBlurDp = backdropBlurDpState.value
     fr.meteomeru.app.ui.components.FullScreenWeatherAtmosphereView(
         weatherCode = weatherCode,
         isDay = isDay,
@@ -1293,14 +1293,9 @@ private fun WeatherAtmosphereBackdropLayer(
         effects3DEnabled = effects3DEnabled,
         isPaused = isPaused,
         isReducedRate = isReducedRate,
-        backdropBlurDp = 0.dp,
-        backdropBlurEnabled = false,
-        modifier = Modifier
-            .fillMaxSize()
-            .dynamicSkyBackdropBlur(
-                blurRadiusProvider = { backdropBlurDpState.value },
-                enabled = backdropAnimationsAllowed && (hasActiveOverlay || !activePageHeroVisible)
-            ),
+        backdropBlurDp = currentBlurDp,
+        backdropBlurEnabled = backdropAnimationsAllowed && (hasActiveOverlay || !activePageHeroVisible || currentBlurDp > 0.1.dp),
+        modifier = Modifier.fillMaxSize(),
         currentTimeFormatted = currentTimeFormatted,
         visibilityMeters = visibilityMeters,
         cloudCoverLow = cloudCoverLow,
