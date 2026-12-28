@@ -135,6 +135,16 @@ private class DynamicSkyBackdropBlurNode(
     private var cachedRadiusPx: Float = -1f
     private var cachedEffect: ComposeRenderEffect? = null
 
+    override fun onDetach() {
+        cachedEffect = null
+        cachedRadiusPx = -1f
+    }
+
+    override fun onReset() {
+        cachedEffect = null
+        cachedRadiusPx = -1f
+    }
+
     fun updateConfig(
         blurRadiusDp: Dp,
         blurRadiusProvider: (() -> Dp)?,

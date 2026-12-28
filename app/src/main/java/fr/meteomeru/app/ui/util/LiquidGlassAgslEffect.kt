@@ -245,6 +245,18 @@ private class LiquidGlassOpticalLensNode(
     private var shader: RuntimeShader? = null
     private val effectCache = LiquidGlassEffectCache()
 
+    override fun onDetach() {
+        effectCache.clear()
+        shader = null
+        shaderAttempted = false
+    }
+
+    override fun onReset() {
+        effectCache.clear()
+        shader = null
+        shaderAttempted = false
+    }
+
     private fun getOrCreateShader(): RuntimeShader? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
         if (!shaderAttempted) {
@@ -270,11 +282,13 @@ private class LiquidGlassOpticalLensNode(
                     renderEffect = null
                     return@placeWithLayer
                 }
-                if (size.width <= 1f || size.height <= 1f) {
+                if (!size.width.isFinite() || !size.height.isFinite() || size.width <= 1f || size.height <= 1f) {
                     renderEffect = null
                     return@placeWithLayer
                 }
-                if (rect.width <= 1f || rect.height <= 1f) {
+                if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.width.isFinite() || !rect.height.isFinite() ||
+                    rect.width <= 1f || rect.height <= 1f
+                ) {
                     renderEffect = null
                     return@placeWithLayer
                 }
@@ -296,6 +310,10 @@ private class LiquidGlassOpticalLensNode(
                 )
                 val radiusPx = (cornerRadius.toPx() + 3.dp.toPx() * safeLift)
                     .coerceIn(0f, minOf(rect.width, rect.height) * 0.5f)
+                if (!radiusPx.isFinite()) {
+                    renderEffect = null
+                    return@placeWithLayer
+                }
                 renderEffect = effectCache.getOrCreate(
                     shader = activeShader,
                     width = size.width,
@@ -325,6 +343,17 @@ private class LiquidGlassEffectCache {
     private var lastRectHQ: Int = -1
     private var lastEffect: ComposeRenderEffect? = null
 
+    fun clear() {
+        lastKey = Long.MIN_VALUE
+        lastWidthQ = -1
+        lastHeightQ = -1
+        lastLeftQ = Int.MIN_VALUE
+        lastTopQ = Int.MIN_VALUE
+        lastRectWQ = -1
+        lastRectHQ = -1
+        lastEffect = null
+    }
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun getOrCreate(
         shader: RuntimeShader,
@@ -336,6 +365,14 @@ private class LiquidGlassEffectCache {
         lift: Float,
         isDark: Boolean
     ): ComposeRenderEffect? {
+        if (!width.isFinite() || !height.isFinite() ||
+            !rect.left.isFinite() || !rect.top.isFinite() ||
+            !rect.width.isFinite() || !rect.height.isFinite() ||
+            !cornerRadiusPx.isFinite() || !lift.isFinite() ||
+            !optical.refractionStrength.isFinite() || !optical.chromaticAberrationPx.isFinite()
+        ) {
+            return null
+        }
         val wQ = width.roundToInt()
         val hQ = height.roundToInt()
         val lQ = (rect.left * 2f).roundToInt()

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -138,14 +139,14 @@ fun CityTabBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (isCompact) 36.dp else 40.dp),
+                .heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             LazyRow(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = if (isCompact) 36.dp else 40.dp)
+                    .heightIn(min = 44.dp)
                     .selectableGroup()
                     .clip(RoundedCornerShape(12.dp)),
                 contentPadding = PaddingValues(horizontal = 2.dp),
@@ -168,127 +169,149 @@ fun CityTabBar(
                     }
 
                     if (city.isGps) {
-                        Row(
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .widthIn(min = 44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .drawWithCache {
-                                    val cr = CornerRadius(12.dp.toPx())
-                                    val sw = 1.dp.toPx()
-                                    val hs = sw / 2f
-                                    val stroke = Stroke(width = sw)
-                                    val bTopLeft = Offset(hs, hs)
-                                    val bSize = Size(size.width - sw, size.height - sw)
-                                    onDrawBehind {
-                                        drawRoundRect(color = bgColor, cornerRadius = cr)
-                                        drawRoundRect(
-                                            color = borderColor,
-                                            topLeft = bTopLeft,
-                                            size = bSize,
-                                            cornerRadius = cr,
-                                            style = stroke
-                                        )
-                                    }
-                                }
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
                                     role = Role.Tab
                                     selected = isSelected
                                 }
                                 .bounceClick(pressedScale = 0.95f) { onSelectCity(index) }
-                                .padding(horizontal = 9.dp, vertical = if (isCompact) 4.dp else 5.dp)
                                 .then(if (enableTestTags) Modifier.testTag("city_tab_$index") else Modifier),
-                            verticalAlignment = Alignment.CenterVertically
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NearMe,
-                                contentDescription = tr("Ma position actuelle (GPS)", "My current location (GPS)"),
-                                tint = if (isSelected) ext.accentAmber else ext.onCardPrimary.copy(alpha = 0.85f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "GPS",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                    fontSize = if (isCompact) 11.sp else 11.5.sp
-                                ),
-                                color = if (isSelected) ext.accentAmber else ext.onCardPrimary.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            if (liveTempLabel != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .drawWithCache {
+                                        val cr = CornerRadius(12.dp.toPx())
+                                        val sw = 1.dp.toPx()
+                                        val hs = sw / 2f
+                                        val stroke = Stroke(width = sw)
+                                        val bTopLeft = Offset(hs, hs)
+                                        val bSize = Size(
+                                            (size.width - sw).coerceAtLeast(0f),
+                                            (size.height - sw).coerceAtLeast(0f)
+                                        )
+                                        onDrawBehind {
+                                            drawRoundRect(color = bgColor, cornerRadius = cr)
+                                            drawRoundRect(
+                                                color = borderColor,
+                                                topLeft = bTopLeft,
+                                                size = bSize,
+                                                cornerRadius = cr,
+                                                style = stroke
+                                            )
+                                        }
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = if (isCompact) 4.dp else 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NearMe,
+                                    contentDescription = tr("Ma position actuelle (GPS)", "My current location (GPS)"),
+                                    tint = if (isSelected) ext.accentAmber else ext.onCardPrimary.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(13.dp)
+                                )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = liveTempLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = if (isCompact) 10.sp else 10.5.sp
+                                    text = "GPS",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontSize = if (isCompact) 11.sp else 11.5.sp
                                     ),
-                                    color = if (isSelected) ext.accentAmber else ext.onCardSecondary,
+                                    color = if (isSelected) ext.accentAmber else ext.onCardPrimary.copy(alpha = 0.85f),
                                     maxLines = 1,
                                     softWrap = false
                                 )
+                                if (liveTempLabel != null) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = liveTempLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = if (isCompact) 10.sp else 10.5.sp
+                                        ),
+                                        color = if (isSelected) ext.accentAmber else ext.onCardSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     } else {
-                        Row(
+                        Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .widthIn(min = 44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .drawWithCache {
-                                    val cr = CornerRadius(12.dp.toPx())
-                                    val sw = 1.dp.toPx()
-                                    val hs = sw / 2f
-                                    val stroke = Stroke(width = sw)
-                                    val bTopLeft = Offset(hs, hs)
-                                    val bSize = Size(size.width - sw, size.height - sw)
-                                    onDrawBehind {
-                                        drawRoundRect(color = bgColor, cornerRadius = cr)
-                                        drawRoundRect(
-                                            color = borderColor,
-                                            topLeft = bTopLeft,
-                                            size = bSize,
-                                            cornerRadius = cr,
-                                            style = stroke
-                                        )
-                                    }
-                                }
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
                                     role = Role.Tab
                                     selected = isSelected
                                 }
                                 .bounceClick(pressedScale = 0.95f) { onSelectCity(index) }
-                                .padding(horizontal = 9.dp, vertical = if (isCompact) 4.dp else 5.dp)
                                 .then(if (enableTestTags) Modifier.testTag("city_tab_$index") else Modifier),
-                            verticalAlignment = Alignment.CenterVertically
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocationOn,
-                                contentDescription = null,
-                                tint = if (isSelected) ext.accentCyan else ext.onCardMuted,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = city.localizedDisplayName(),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = if (isCompact) 11.sp else 11.5.sp
-                                ),
-                                color = if (isSelected) ext.onCardPrimary else ext.onCardSecondary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            if (liveTempLabel != null) {
-                                Spacer(modifier = Modifier.width(4.dp))
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .drawWithCache {
+                                        val cr = CornerRadius(12.dp.toPx())
+                                        val sw = 1.dp.toPx()
+                                        val hs = sw / 2f
+                                        val stroke = Stroke(width = sw)
+                                        val bTopLeft = Offset(hs, hs)
+                                        val bSize = Size(
+                                            (size.width - sw).coerceAtLeast(0f),
+                                            (size.height - sw).coerceAtLeast(0f)
+                                        )
+                                        onDrawBehind {
+                                            drawRoundRect(color = bgColor, cornerRadius = cr)
+                                            drawRoundRect(
+                                                color = borderColor,
+                                                topLeft = bTopLeft,
+                                                size = bSize,
+                                                cornerRadius = cr,
+                                                style = stroke
+                                            )
+                                        }
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = if (isCompact) 4.dp else 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocationOn,
+                                    contentDescription = null,
+                                    tint = if (isSelected) ext.accentCyan else ext.onCardMuted,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = liveTempLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = if (isCompact) 10.sp else 10.5.sp
+                                    text = city.localizedDisplayName(),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = if (isCompact) 11.sp else 11.5.sp
                                     ),
-                                    color = if (isSelected) ext.accentCyan else ext.onCardMuted,
+                                    color = if (isSelected) ext.onCardPrimary else ext.onCardSecondary,
                                     maxLines = 1,
                                     softWrap = false
                                 )
+                                if (liveTempLabel != null) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = liveTempLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = if (isCompact) 10.sp else 10.5.sp
+                                        ),
+                                        color = if (isSelected) ext.accentCyan else ext.onCardMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -297,34 +320,43 @@ fun CityTabBar(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            // Pinned Add / Search City Button
+            // Pinned Add / Search City Button (>= 44 dp touch wrapper preserving compact pill look)
             Box(
                 modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .widthIn(min = 44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .drawWithCache {
-                        val cr = CornerRadius(12.dp.toPx())
-                        val sw = 1.dp.toPx()
-                        val hs = sw / 2f
-                        val stroke = Stroke(width = sw)
-                        val bTopLeft = Offset(hs, hs)
-                        val bSize = Size(size.width - sw, size.height - sw)
-                        onDrawBehind {
-                            drawRoundRect(color = addCityBg, cornerRadius = cr)
-                            drawRoundRect(
-                                color = addCityBorder,
-                                topLeft = bTopLeft,
-                                size = bSize,
-                                cornerRadius = cr,
-                                style = stroke
-                            )
-                        }
-                    }
                     .bounceClick(pressedScale = 0.95f) { onOpenCityManager() }
-                    .padding(horizontal = 10.dp, vertical = if (isCompact) 4.dp else 5.dp)
                     .then(if (enableTestTags) Modifier.testTag("add_city_button") else Modifier),
                 contentAlignment = Alignment.Center
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .drawWithCache {
+                            val cr = CornerRadius(12.dp.toPx())
+                            val sw = 1.dp.toPx()
+                            val hs = sw / 2f
+                            val stroke = Stroke(width = sw)
+                            val bTopLeft = Offset(hs, hs)
+                            val bSize = Size(
+                                (size.width - sw).coerceAtLeast(0f),
+                                (size.height - sw).coerceAtLeast(0f)
+                            )
+                            onDrawBehind {
+                                drawRoundRect(color = addCityBg, cornerRadius = cr)
+                                drawRoundRect(
+                                    color = addCityBorder,
+                                    topLeft = bTopLeft,
+                                    size = bSize,
+                                    cornerRadius = cr,
+                                    style = stroke
+                                )
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = if (isCompact) 4.dp else 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = tr("Ajouter une ville", "Add city"),
@@ -379,7 +411,10 @@ fun CityTabBar(
                         val capsuleTopLeft = Offset(capsuleX, capsuleY)
                         val capsuleSize = Size(capsuleW, capsuleH)
                         val capsuleBorderTopLeft = Offset(capsuleX + capsuleStrokeW / 2f, capsuleY + capsuleStrokeW / 2f)
-                        val capsuleBorderSize = Size(capsuleW - capsuleStrokeW, capsuleH - capsuleStrokeW)
+                        val capsuleBorderSize = Size(
+                            (capsuleW - capsuleStrokeW).coerceAtLeast(0f),
+                            (capsuleH - capsuleStrokeW).coerceAtLeast(0f)
+                        )
 
                         onDrawBehind {
                             if (count <= 0) return@onDrawBehind

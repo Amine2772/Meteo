@@ -54,7 +54,7 @@ fun GpsPermissionCard(
                 val hs = sw / 2f
                 val border = accentAmber.copy(alpha = 0.45f)
                 val borderTopLeft = Offset(hs, hs)
-                val borderSize = Size(size.width - sw, size.height - sw)
+                val borderSize = Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
                 val borderStroke = Stroke(width = sw)
                 onDrawBehind {
                     drawRoundRect(color = cardBg, cornerRadius = cr)

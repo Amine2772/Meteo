@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,7 @@ import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.TemperatureUnit
 import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
 import kotlin.math.cos
@@ -73,21 +76,30 @@ fun computeRoadAdherenceStatus(
     dewPoint: Double,
     currentPrecipMm: Double,
     rain24hSumMm: Double,
-    windGustsKmh: Double
+    windGustsKmh: Double,
+    tempUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 ): RoadAdherenceStatus {
-    val dewSpread = (temperature - dewPoint).coerceAtLeast(0.0)
+    val safeTemp = if (temperature.isFinite()) temperature else 15.0
+    val safeDew = if (dewPoint.isFinite()) dewPoint else safeTemp - 5.0
+    val safePrecip = if (currentPrecipMm.isFinite()) currentPrecipMm else 0.0
+    val safeRain24 = if (rain24hSumMm.isFinite()) rain24hSumMm else 0.0
+    val safeGusts = if (windGustsKmh.isFinite()) windGustsKmh else 0.0
+    val dewSpread = (safeTemp - safeDew).coerceAtLeast(0.0)
     return when {
-        temperature <= 1.5 && (currentPrecipMm >= 0.1 || rain24hSumMm >= 0.5 || dewSpread <= 2.0) -> RoadAdherenceStatus(
-            badgeLabel = AppStrings.tr("Risque de verglas", "Black ice risk"),
-            detailText = AppStrings.tr("Température proche de 0°C sur chaussée humide", "Near-freezing temp on wet pavement"),
-            color = Color(0xFFEF4444)
-        )
-        (currentPrecipMm >= 0.1 || rain24hSumMm >= 2.0) && windGustsKmh >= 40.0 -> RoadAdherenceStatus(
+        safeTemp <= 1.5 && (safePrecip >= 0.1 || safeRain24 >= 0.5 || dewSpread <= 2.0) -> {
+            val freezingLabel = WeatherFormatters.formatTemperature(0.0, tempUnit, showUnitSymbol = true)
+            RoadAdherenceStatus(
+                badgeLabel = AppStrings.tr("Risque de verglas", "Black ice risk"),
+                detailText = AppStrings.tr("Température proche de $freezingLabel sur chaussée humide", "Near-freezing temp ($freezingLabel) on wet pavement"),
+                color = Color(0xFFEF4444)
+            )
+        }
+        (safePrecip >= 0.1 || safeRain24 >= 2.0) && safeGusts >= 40.0 -> RoadAdherenceStatus(
             badgeLabel = AppStrings.tr("Chaussée glissante (pluie & vent)", "Slippery roads (rain & wind)"),
             detailText = AppStrings.tr("Pluie + vent fort : adhérence réduite en virage et freinage", "Rain + strong wind: reduced cornering & braking grip"),
             color = Color(0xFFF97316)
         )
-        currentPrecipMm >= 0.1 || rain24hSumMm >= 1.0 || dewSpread <= 1.5 -> RoadAdherenceStatus(
+        safePrecip >= 0.1 || safeRain24 >= 1.0 || dewSpread <= 1.5 -> RoadAdherenceStatus(
             badgeLabel = AppStrings.tr("Route mouillée (freinage)", "Wet roads (braking)"),
             detailText = AppStrings.tr("Chaussée humide : anticipez vos distances de freinage", "Wet surface: allow longer braking distances"),
             color = Color(0xFF38BDF8)
@@ -215,8 +227,8 @@ fun WindCompassView(
         }
     }
 
-    val roadStatus = remember(temperature, dewPoint, precipitation, rain24hSum, gustsKmh, isEn) {
-        computeRoadAdherenceStatus(temperature, dewPoint, precipitation, rain24hSum, gustsKmh)
+    val roadStatus = remember(temperature, dewPoint, precipitation, rain24hSum, gustsKmh, units.temperature, isEn) {
+        computeRoadAdherenceStatus(temperature, dewPoint, precipitation, rain24hSum, gustsKmh, units.temperature)
     }
 
     // Day slots wind analysis restricted to normal commuting hours (06h00 – 21h00)
@@ -579,71 +591,141 @@ fun WindCompassView(
 
                 // Always-visible dynamic motion feels-like at 25 km/h & road adherence pills
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Dynamic feels-like at 25 km/h badge
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(ext.pillBackground)
-                            .border(0.5.dp, ext.accentCyan.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeviceThermostat,
-                            contentDescription = null,
-                            tint = ext.accentCyan,
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Spacer(modifier = Modifier.width(2.5.dp))
-                        AutoResizedText(
-                            text = tr(
-                                "Ressenti ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)} : ${WeatherFormatters.formatTemperature(movingFeelsLike25, units.temperature, showUnitSymbol = true)}",
-                                "Feels at ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)}: ${WeatherFormatters.formatTemperature(movingFeelsLike25, units.temperature, showUnitSymbol = true)}"
-                            ),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            minFontSize = 10.sp,
-                            color = ext.textPrimary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                val density = LocalDensity.current
+                val screenWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
+                val stackMobilityBadges = density.fontScale >= 1.3f || (screenWidthDp in 1..359)
+                val feelsAt25Text = tr(
+                    "Ressenti ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)} : ${WeatherFormatters.formatTemperature(movingFeelsLike25, units.temperature, showUnitSymbol = true)}",
+                    "Feels at ${WeatherFormatters.formatWindSpeed(25.0, units.windSpeed)}: ${WeatherFormatters.formatTemperature(movingFeelsLike25, units.temperature, showUnitSymbol = true)}"
+                )
 
-                    // Road condition & grip badge
+                if (stackMobilityBadges) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(ext.pillBackground)
+                                .border(0.5.dp, ext.accentCyan.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeviceThermostat,
+                                contentDescription = null,
+                                tint = ext.accentCyan,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            AutoResizedText(
+                                text = feelsAt25Text,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                minFontSize = 8.sp,
+                                color = ext.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(roadStatus.color.copy(alpha = 0.16f))
+                                .border(0.5.dp, roadStatus.color.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = roadStatus.color.readableOnSurface(ext.isDark),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            AutoResizedText(
+                                text = roadStatus.badgeLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                minFontSize = 8.sp,
+                                color = roadStatus.color.readableOnSurface(ext.isDark),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                } else {
                     Row(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(roadStatus.color.copy(alpha = 0.16f))
-                            .border(0.5.dp, roadStatus.color.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = roadStatus.color.readableOnSurface(ext.isDark),
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        AutoResizedText(
-                            text = roadStatus.badgeLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            minFontSize = 10.sp,
-                            color = roadStatus.color.readableOnSurface(ext.isDark),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        // Dynamic feels-like at 25 km/h badge
+                        Row(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(ext.pillBackground)
+                                .border(0.5.dp, ext.accentCyan.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeviceThermostat,
+                                contentDescription = null,
+                                tint = ext.accentCyan,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(2.5.dp))
+                            AutoResizedText(
+                                text = feelsAt25Text,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                minFontSize = 8.sp,
+                                color = ext.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        // Road condition & grip badge
+                        Row(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(roadStatus.color.copy(alpha = 0.16f))
+                                .border(0.5.dp, roadStatus.color.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = roadStatus.color.readableOnSurface(ext.isDark),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            AutoResizedText(
+                                text = roadStatus.badgeLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                minFontSize = 8.sp,
+                                color = roadStatus.color.readableOnSurface(ext.isDark),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 
@@ -653,10 +735,11 @@ fun WindCompassView(
                     exit = IosMotion.AccordionExit
                 ) {
                     Column(modifier = Modifier.padding(top = 6.dp)) {
+                        val capitalizedDir = directionFullName.replaceFirstChar { it.uppercase(AppStrings.locale) }
                         Text(
                             text = tr(
-                                "${directionFullName.replaceFirstChar { it.uppercase() }} (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)}, rafales à ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)}).",
-                                "${directionFullName.replaceFirstChar { it.uppercase() }} (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)}, gusts up to ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)})."
+                                "$capitalizedDir (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)}, rafales à ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)}).",
+                                "$capitalizedDir (${WeatherFormatters.formatWindSpeed(speedKmh, units.windSpeed)}, gusts up to ${WeatherFormatters.formatWindSpeed(gustsKmh, units.windSpeed)})."
                             ),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.SemiBold,

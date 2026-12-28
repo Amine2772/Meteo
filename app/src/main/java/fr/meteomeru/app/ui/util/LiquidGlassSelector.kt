@@ -82,10 +82,12 @@ object LiquidGlassDragMath {
         gapPx: Float = 0f
     ): Float {
         if (count <= 1 || !xPx.isFinite() || !totalWidthPx.isFinite()) return 0f
-        val innerW = (totalWidthPx - 2f * padPx).coerceAtLeast(1f)
-        val slotW = ((innerW - (count - 1) * gapPx) / count).coerceAtLeast(1f)
-        val stride = (slotW + gapPx).coerceAtLeast(1f)
-        val centeredX = xPx - padPx - slotW * 0.5f
+        val safePad = if (padPx.isFinite()) padPx.coerceAtLeast(0f) else 0f
+        val safeGap = if (gapPx.isFinite()) gapPx.coerceAtLeast(0f) else 0f
+        val innerW = (totalWidthPx - 2f * safePad).coerceAtLeast(1f)
+        val slotW = ((innerW - (count - 1) * safeGap) / count).coerceAtLeast(1f)
+        val stride = (slotW + safeGap).coerceAtLeast(1f)
+        val centeredX = xPx - safePad - slotW * 0.5f
         return (centeredX / stride).coerceIn(0f, (count - 1).toFloat())
     }
 
@@ -114,14 +116,18 @@ object LiquidGlassDragMath {
         totalWidth: Float,
         slotHeight: Float
     ): LiquidLensRect {
+        val safePad = if (pad.isFinite()) pad.coerceAtLeast(0f) else 0f
+        val safeGap = if (gap.isFinite()) gap.coerceAtLeast(0f) else 0f
         val safeLift = if (lift.isFinite()) lift.coerceIn(0f, 1f) else 0f
-        val safeTotal = totalWidth.coerceAtLeast(pad * 2f + 1f)
-        val safeSlotW = slotWidth.coerceAtLeast(1f)
-        val safeSlotH = slotHeight.coerceAtLeast(1f)
+        val rawTotal = if (totalWidth.isFinite()) totalWidth else 0f
+        val safeTotal = rawTotal.coerceAtLeast(safePad * 2f + 1f)
+        val safeSlotW = if (slotWidth.isFinite()) slotWidth.coerceAtLeast(1f) else 1f
+        val safeSlotH = if (slotHeight.isFinite()) slotHeight.coerceAtLeast(1f) else 1f
         val safePos = if (currentPos.isFinite()) currentPos else 0f
+        val safeTarget = if (targetPos.isFinite()) targetPos else safePos
         val safeVel = if (velocitySlotsPerSec.isFinite()) abs(velocitySlotsPerSec) else 0f
 
-        val distStretch = IosMotion.computeLiquidStretchFactor(safePos, targetPos)
+        val distStretch = IosMotion.computeLiquidStretchFactor(safePos, safeTarget)
         val velStretch = (safeVel * 0.045f).coerceIn(0f, 0.24f) * safeLift
         val bloomW = 0.06f * safeLift
         val bloomH = 0.12f * safeLift
@@ -130,14 +136,14 @@ object LiquidGlassDragMath {
         val extraW = safeSlotW * totalStretchW
         val extraH = safeSlotH * bloomH
 
-        val baseLeft = pad + safePos * (safeSlotW + gap)
-        val minLeft = pad * (1f - 0.65f * safeLift)
+        val baseLeft = safePad + safePos * (safeSlotW + safeGap)
+        val minLeft = safePad * (1f - 0.65f * safeLift)
         val maxRight = (safeTotal - minLeft).coerceAtLeast(minLeft + 1f)
         val rawWidth = (safeSlotW + extraW).coerceAtMost(maxRight - minLeft)
         val clampedLeft = (baseLeft - extraW * 0.5f)
             .coerceIn(minLeft, (maxRight - rawWidth).coerceAtLeast(minLeft))
 
-        val top = pad - extraH * 0.5f
+        val top = safePad - extraH * 0.5f
         val height = safeSlotH + extraH
 
         return LiquidLensRect(
@@ -166,7 +172,7 @@ fun <T> LiquidGlassSegmentedBar(
     innerCornerRadius: Dp = 11.dp,
     trackPadding: Dp = 3.dp,
     itemSpacing: Dp = 4.dp,
-    itemMinHeight: Dp = 36.dp,
+    itemMinHeight: Dp = 44.dp,
     accentColor: Color = LocalExtendedColors.current.accentCyan,
     activeColorForIndex: ((Int) -> Color)? = null,
     drawOuterTrack: Boolean = true,
@@ -227,11 +233,32 @@ fun <T> LiquidGlassSegmentedBar(
     val isDark = ext.isDark
 
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val isLargeFont = density.fontScale >= 1.3f
-    val effectiveItemMinHeight = if (isLargeFont) itemMinHeight.coerceAtLeast(44.dp) else itemMinHeight
+    val effectiveItemMinHeight = itemMinHeight.coerceAtLeast(44.dp)
     val padPx = with(density) { trackPadding.toPx() }
     val gapPx = with(density) { itemSpacing.toPx() }
 
+    val lensRectProvider: () -> LiquidLensRect = remember(lensPos, lensLift, padPx, gapPx) {
+        {
+            val count = latestItemsSize.coerceAtLeast(1)
+            val totalW = barSize.width.toFloat()
+            val totalH = barSize.height.toFloat()
+            val slotW = ((totalW - 2f * padPx - (count - 1) * gapPx) / count).coerceAtLeast(1f)
+            val slotH = (totalH - 2f * padPx).coerceAtLeast(1f)
+            val pos = if (isScrubbing) liveDragFrac else lensPos.value
+            val target = if (isScrubbing) hoveredIndex.toFloat() else latestSelectedIndex.toFloat()
+            LiquidGlassDragMath.computeInteractiveLensGeometry(
+                currentPos = pos,
+                targetPos = target,
+                velocitySlotsPerSec = dragVelocity,
+                lift = lensLift.value,
+                slotWidth = slotW,
+                gap = gapPx,
+                pad = padPx,
+                totalWidth = totalW,
+                slotHeight = slotH
+            )
+        }
+    }
     val liftProvider: () -> Float = remember(lensLift) {
         { lensLift.value }
     }
@@ -250,26 +277,7 @@ fun <T> LiquidGlassSegmentedBar(
             .selectableGroup()
             .onSizeChanged { barSize = it }
             .liquidGlassOpticalLens(
-                lensRect = {
-                    val count = items.size.coerceAtLeast(1)
-                    val totalW = barSize.width.toFloat()
-                    val totalH = barSize.height.toFloat()
-                    val slotW = ((totalW - 2f * padPx - (count - 1) * gapPx) / count).coerceAtLeast(1f)
-                    val slotH = (totalH - 2f * padPx).coerceAtLeast(1f)
-                    val pos = if (isScrubbing) liveDragFrac else lensPos.value
-                    val target = if (isScrubbing) hoveredIndex.toFloat() else safeSelectedIndex.toFloat()
-                    LiquidGlassDragMath.computeInteractiveLensGeometry(
-                        currentPos = pos,
-                        targetPos = target,
-                        velocitySlotsPerSec = dragVelocity,
-                        lift = lensLift.value,
-                        slotWidth = slotW,
-                        gap = gapPx,
-                        pad = padPx,
-                        totalWidth = totalW,
-                        slotHeight = slotH
-                    )
-                },
+                lensRect = lensRectProvider,
                 cornerRadius = innerCornerRadius,
                 lift = liftProvider,
                 velocitySlotsPerSec = velocityProvider,
@@ -421,8 +429,13 @@ fun <T> LiquidGlassSegmentedBar(
                         } else if (engagedScrub) {
                             isScrubbing = false
                             latestOnInteractionChange?.invoke(false)
-                            scope.launch { lensLift.animateTo(0f, IosMotion.PressReleaseSpring) }
-                            scope.launch { lensPos.animateTo(latestSelectedIndex.toFloat(), IosMotion.LiquidMorphSpring) }
+                            if (animationsAllowed) {
+                                scope.launch { lensLift.animateTo(0f, IosMotion.PressReleaseSpring) }
+                                scope.launch { lensPos.animateTo(latestSelectedIndex.toFloat(), IosMotion.LiquidMorphSpring) }
+                            } else {
+                                scope.launch { lensLift.snapTo(0f) }
+                                scope.launch { lensPos.snapTo(latestSelectedIndex.toFloat()) }
+                            }
                         }
                     }
                 }
@@ -563,7 +576,7 @@ fun <T> LiquidGlassSegmentedBar(
                     .weight(1f)
                     .heightIn(min = effectiveItemMinHeight)
                     .clip(RoundedCornerShape(innerCornerRadius))
-                    .semantics {
+                    .semantics(mergeDescendants = true) {
                         role = Role.Tab
                         selected = isSelected
                         if (!customDescription.isNullOrBlank()) {

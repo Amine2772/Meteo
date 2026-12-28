@@ -1,6 +1,5 @@
 package fr.meteomeru.app.ui.screens
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -18,6 +17,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,9 +46,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+@Stable
+internal class ActivePageActionRefs {
+    var selectSection: (Int) -> Unit = {}
+    var scrollToTop: () -> Unit = {}
+}
+
 @Composable
 internal fun WeatherCityPage(
-    context: Context,
     pageIndex: Int,
     pageCity: CityLocation,
     pageReport: MeruWeatherReport?,
@@ -76,8 +82,7 @@ internal fun WeatherCityPage(
     pagerState: PagerState,
     pendingSectionJump: Pair<String, Int>? = null,
     onConsumePendingSectionJump: () -> Unit = {},
-    activePageSelectSectionRef: Array<(Int) -> Unit>,
-    activePageScrollToTopRef: Array<() -> Unit>,
+    activePageActionRefs: ActivePageActionRefs,
     activePageSectionPosReader: MutableState<(() -> Float?)?>,
     onActiveSectionChanged: (Int, Boolean) -> Unit,
     onCityBarVisibilityChanged: (Boolean) -> Unit = {},
@@ -93,6 +98,7 @@ internal fun WeatherCityPage(
     onOpenSettings: () -> Unit,
     onNestedGestureActiveChange: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     val hasClimateArchive = pageReport?.climateArchive != null
     val showOfflineCacheBanner = pageReport != null &&
@@ -268,8 +274,8 @@ internal fun WeatherCityPage(
             .distinctUntilChanged()
             .collect { isCurrent ->
                 if (isCurrent) {
-                    activePageSelectSectionRef[0] = handleSelectSection
-                    activePageScrollToTopRef[0] = handleScrollToTop
+                    activePageActionRefs.selectSection = handleSelectSection
+                    activePageActionRefs.scrollToTop = handleScrollToTop
                     activePageSectionPosReader.value = continuousSectionReader
                 }
             }

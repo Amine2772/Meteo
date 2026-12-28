@@ -55,6 +55,7 @@ import fr.meteomeru.app.ui.components.AutoResizedText
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.LiquidGlassDragMath
+import fr.meteomeru.app.ui.util.LiquidLensRect
 import fr.meteomeru.app.ui.util.PremiumHaptics
 import fr.meteomeru.app.ui.util.liquidGlassOpticalLens
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
@@ -91,6 +92,7 @@ internal fun QuickJumpAnchorBar(
     val latestActiveSection by rememberUpdatedState(activeSection)
     val latestOnSelectSection by rememberUpdatedState(onSelectSection)
     val latestSectionsSize by rememberUpdatedState(sections.size)
+    val latestContinuousSectionPosProvider by rememberUpdatedState(continuousSectionPosProvider)
     val animationsAllowed = rememberAreAnimationsAllowed()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -116,42 +118,50 @@ internal fun QuickJumpAnchorBar(
     val activeBorderColor = ext.accentCyan.copy(alpha = 0.88f)
     val liquidMergePath = remember { Path() }
 
+    val lensRectProvider: () -> LiquidLensRect = remember(animatedSectionPos, scrubLift, gapPx) {
+        {
+            val count = latestSectionsSize.coerceAtLeast(1)
+            val totalW = barSize.width.toFloat()
+            val totalH = barSize.height.toFloat()
+            val slotW = ((totalW - (count - 1) * gapPx) / count).coerceAtLeast(1f)
+            val livePos = if (isScrubbing) liveDragFrac else latestContinuousSectionPosProvider()
+            val pos = (livePos ?: animatedSectionPos.value).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+            val target = if (isScrubbing) scrubHoveredIdx.toFloat() else latestActiveSection.toFloat()
+            LiquidGlassDragMath.computeInteractiveLensGeometry(
+                currentPos = pos,
+                targetPos = target,
+                velocitySlotsPerSec = dragVelocity,
+                lift = scrubLift.value,
+                slotWidth = slotW,
+                gap = gapPx,
+                pad = 0f,
+                totalWidth = totalW,
+                slotHeight = totalH
+            )
+        }
+    }
+    val liftProvider: () -> Float = remember(scrubLift) { { scrubLift.value } }
+    val velocityProvider: () -> Float = remember(animatedSectionPos) {
+        {
+            val count = latestSectionsSize.coerceAtLeast(1)
+            val livePos = if (isScrubbing) liveDragFrac else latestContinuousSectionPosProvider()
+            val pos = (livePos ?: animatedSectionPos.value).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+            val target = if (isScrubbing) scrubHoveredIdx.toFloat() else latestActiveSection.toFloat()
+            val slideSpeed = kotlin.math.abs(pos - target) * 6f
+            maxOf(kotlin.math.abs(dragVelocity), slideSpeed)
+        }
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .selectableGroup()
             .onSizeChanged { barSize = it }
             .liquidGlassOpticalLens(
-                lensRect = {
-                    val count = sections.size.coerceAtLeast(1)
-                    val totalW = barSize.width.toFloat()
-                    val totalH = barSize.height.toFloat()
-                    val slotW = ((totalW - (count - 1) * gapPx) / count).coerceAtLeast(1f)
-                    val livePos = if (isScrubbing) liveDragFrac else continuousSectionPosProvider()
-                    val pos = (livePos ?: animatedSectionPos.value).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
-                    val target = if (isScrubbing) scrubHoveredIdx.toFloat() else activeSection.toFloat()
-                    LiquidGlassDragMath.computeInteractiveLensGeometry(
-                        currentPos = pos,
-                        targetPos = target,
-                        velocitySlotsPerSec = dragVelocity,
-                        lift = scrubLift.value,
-                        slotWidth = slotW,
-                        gap = gapPx,
-                        pad = 0f,
-                        totalWidth = totalW,
-                        slotHeight = totalH
-                    )
-                },
+                lensRect = lensRectProvider,
                 cornerRadius = 24.dp,
-                lift = { scrubLift.value },
-                velocitySlotsPerSec = {
-                    val count = sections.size.coerceAtLeast(1)
-                    val livePos = if (isScrubbing) liveDragFrac else continuousSectionPosProvider()
-                    val pos = (livePos ?: animatedSectionPos.value).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
-                    val target = if (isScrubbing) scrubHoveredIdx.toFloat() else activeSection.toFloat()
-                    val slideSpeed = kotlin.math.abs(pos - target) * 6f
-                    maxOf(kotlin.math.abs(dragVelocity), slideSpeed)
-                },
+                lift = liftProvider,
+                velocitySlotsPerSec = velocityProvider,
                 isDark = ext.isDark,
                 animationsAllowed = animationsAllowed
             )
@@ -277,7 +287,11 @@ internal fun QuickJumpAnchorBar(
                             }
                         } else if (engagedScrub) {
                             isScrubbing = false
-                            scope.launch { scrubLift.animateTo(0f, IosMotion.PressReleaseSpring) }
+                            if (animationsAllowed) {
+                                scope.launch { scrubLift.animateTo(0f, IosMotion.PressReleaseSpring) }
+                            } else {
+                                scope.launch { scrubLift.snapTo(0f) }
+                            }
                         }
                     }
                 }
@@ -334,14 +348,16 @@ internal fun QuickJumpAnchorBar(
                         val lEnd = lStart + pillW
                         val rStart = rightIdx * (pillW + gapPx)
                         val rEnd = rStart + pillW
+                        val arcD = minOf(pillH, pillW)
+                        val shoulderR = arcD * 0.5f
                         val waistInset = pillH * (0.36f - 0.28f * bridge)
                         val midGapX = (lEnd + rStart) * 0.5f
-                        val lShoulderX = lEnd - pillR * 0.65f
-                        val rShoulderX = rStart + pillR * 0.65f
+                        val lShoulderX = (lEnd - shoulderR * 0.65f).coerceAtLeast(lStart + shoulderR)
+                        val rShoulderX = (rStart + shoulderR * 0.65f).coerceAtMost(rEnd - shoulderR)
 
                         liquidMergePath.rewind()
                         liquidMergePath.arcTo(
-                            rect = Rect(lStart, 0f, lStart + pillH, pillH),
+                            rect = Rect(lStart, 0f, lStart + arcD, pillH),
                             startAngleDegrees = 90f,
                             sweepAngleDegrees = 180f,
                             forceMoveTo = false
@@ -358,7 +374,7 @@ internal fun QuickJumpAnchorBar(
                             rShoulderX, 0f
                         )
                         liquidMergePath.arcTo(
-                            rect = Rect(rEnd - pillH, 0f, rEnd, pillH),
+                            rect = Rect(rEnd - arcD, 0f, rEnd, pillH),
                             startAngleDegrees = -90f,
                             sweepAngleDegrees = 180f,
                             forceMoveTo = false
@@ -479,7 +495,7 @@ internal fun QuickJumpAnchorBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = if (isLargeFont) 48.dp else 42.dp)
+                    .heightIn(min = if (isLargeFont) 48.dp else 44.dp)
                     .clip(RoundedCornerShape(50))
                     .semantics {
                         role = androidx.compose.ui.semantics.Role.Tab

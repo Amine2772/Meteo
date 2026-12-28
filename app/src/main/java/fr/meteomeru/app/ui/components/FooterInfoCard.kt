@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -118,18 +120,24 @@ fun FooterInfoCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Settings & Sources button
+                // Settings & Sources button (>= 44 dp touch wrapper preserving compact pill look)
                 Box(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .widthIn(min = 44.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(ext.pillBackground)
-                        .border(1.dp, ext.cardBorder, RoundedCornerShape(10.dp))
                         .clickable { onOpenSettings() }
-                        .padding(horizontal = 9.dp, vertical = 6.dp)
                         .testTag("footer_settings_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ext.pillBackground)
+                            .border(1.dp, ext.cardBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = tr("Paramètres", "Settings"),
@@ -185,7 +193,9 @@ fun FooterInfoCard(
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = ext.textTertiary,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             }
         }

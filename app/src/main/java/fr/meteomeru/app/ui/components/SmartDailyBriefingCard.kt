@@ -99,11 +99,17 @@ object SmartOutfitAdvisor {
         units: WeatherUnits = WeatherUnits()
     ): List<SmartOutfitBadge> {
         val badges = ArrayList<SmartOutfitBadge>(4)
-        val feelsC = current.apparentTemperature
+        val feelsC = if (current.apparentTemperature.isFinite()) current.apparentTemperature else 15.0
+        val safePrecip = if (current.precipitation.isFinite()) current.precipitation else 0.0
+        val safeTemp = if (current.temperature.isFinite()) current.temperature else 15.0
         val next12h = hourly.take(12)
         val maxRainProb12h = next12h.maxOfOrNull { it.precipitationProbability } ?: 0
-        val maxGust12h = maxOf(current.windGusts, next12h.maxOfOrNull { it.windGusts } ?: 0.0)
-        val effectiveUv = maxOf(uvIndex, today?.uvIndexMax ?: 0.0)
+        val curGust = if (current.windGusts.isFinite()) current.windGusts else 0.0
+        val hourlyMaxGust = next12h.map { it.windGusts }.filter { it.isFinite() }.maxOrNull() ?: 0.0
+        val maxGust12h = maxOf(curGust, hourlyMaxGust)
+        val safeUv = if (uvIndex.isFinite()) uvIndex else 0.0
+        val safeTodayUv = if (today != null && today.uvIndexMax.isFinite()) today.uvIndexMax else 0.0
+        val effectiveUv = maxOf(safeUv, safeTodayUv)
 
         // 1. Primary clothing layer based on apparent temperature (concise labels for 360dp+ screens)
         badges.add(
@@ -117,7 +123,7 @@ object SmartOutfitAdvisor {
         )
 
         // 2. Rain gear if raining or significant rain risk within 12h
-        if (current.precipitation >= 0.1 || maxRainProb12h >= 40) {
+        if (safePrecip >= 0.1 || maxRainProb12h >= 40) {
             badges.add(SmartOutfitBadge(AppStrings.tr("Parapluie", "Umbrella"), Icons.Rounded.Umbrella, isAlertTone = true))
         }
 
@@ -127,12 +133,12 @@ object SmartOutfitAdvisor {
         }
 
         // 4. Sun / UV protection during daytime
-        if (badges.size < 3 && current.isDay && (effectiveUv >= 3.5 || (current.weatherCode in 0..1 && current.temperature >= 18.0))) {
+        if (badges.size < 3 && current.isDay && (effectiveUv >= 3.5 || (current.weatherCode in 0..1 && safeTemp >= 18.0))) {
             badges.add(SmartOutfitBadge(AppStrings.tr("Lunettes UV", "Sunglasses"), Icons.Rounded.WbSunny))
         }
 
         // 5. Large daily thermal swing warning (cold morning -> mild afternoon or vice versa)
-        if (badges.size < 3 && today != null) {
+        if (badges.size < 3 && today != null && today.tempMax.isFinite() && today.tempMin.isFinite()) {
             val swingC = (today.tempMax - today.tempMin).coerceAtLeast(0.0)
             if (swingC >= 10.0) {
                 val swingStr = WeatherFormatters.formatTemperatureDelta(
@@ -256,7 +262,7 @@ fun SmartDailyBriefingCard(
                             val half = strokeW / 2f
                             val stroke = Stroke(width = strokeW)
                             val topLeft = Offset(half, half)
-                            val bSize = Size(size.width - strokeW, size.height - strokeW)
+                            val bSize = Size((size.width - strokeW).coerceAtLeast(0f), (size.height - strokeW).coerceAtLeast(0f))
                             onDrawBehind {
                                 drawRoundRect(color = tagBadgeBg, cornerRadius = pillRadius)
                                 drawRoundRect(
@@ -315,7 +321,7 @@ fun SmartDailyBriefingCard(
                             val half = sw / 2f
                             val stroke = Stroke(width = sw)
                             val topLeft = Offset(half, half)
-                            val bSize = Size(size.width - sw, size.height - sw)
+                            val bSize = Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
                             onDrawBehind {
                                 drawRoundRect(color = subPillBg, cornerRadius = r)
                                 drawRoundRect(
@@ -360,7 +366,7 @@ fun SmartDailyBriefingCard(
                             val half = sw / 2f
                             val stroke = Stroke(width = sw)
                             val topLeft = Offset(half, half)
-                            val bSize = Size(size.width - sw, size.height - sw)
+                            val bSize = Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
                             onDrawBehind {
                                 drawRoundRect(color = subPillBg, cornerRadius = r)
                                 drawRoundRect(
@@ -503,12 +509,14 @@ internal fun computeSmartWeatherAdvice(
     val currentGustFmt = WeatherFormatters.formatWindSpeed(current.windGusts, units.windSpeed)
     val peak12hGustFmt = WeatherFormatters.formatWindSpeed(peak12hWindGustInt.toDouble(), units.windSpeed)
     val peak12hGustNoUnit = WeatherFormatters.formatWindSpeed(peak12hWindGustInt.toDouble(), units.windSpeed, includeUnit = false)
-    val isWindyNow = current.windSpeed >= 26.0 || currentGustInt >= 44
-    val isFrostRisk = current.temperature <= 1.2
+    val safePrecip = if (current.precipitation.isFinite()) current.precipitation else 0.0
+    val safeWindSpeed = if (current.windSpeed.isFinite()) current.windSpeed else 0.0
+    val isWindyNow = safeWindSpeed >= 26.0 || currentGustInt >= 44
+    val isFrostRisk = current.temperature.isFinite() && current.temperature <= 1.2
 
     val rainAdvice = when {
-        current.precipitation >= 0.1 -> {
-            val rainFmt = String.format(AppStrings.locale, "%.1f", current.precipitation)
+        safePrecip >= 0.1 -> {
+            val rainFmt = String.format(AppStrings.locale, "%.1f", safePrecip)
             AppStrings.tr("Pluie en cours ($rainFmt mm)", "Raining now ($rainFmt mm)")
         }
         nextRainHour != null -> {
@@ -538,9 +546,9 @@ internal fun computeSmartWeatherAdvice(
         }
     }
 
-    val feelsC = current.apparentTemperature
+    val feelsC = if (current.apparentTemperature.isFinite()) current.apparentTemperature else 15.0
     val activityAdvice = when {
-        currentGustInt >= 50 || current.windSpeed >= 35.0 -> {
+        currentGustInt >= 50 || safeWindSpeed >= 35.0 -> {
             if (peak12hWindGustInt > currentGustInt + 4) {
                 AppStrings.tr(
                     "Rafales : $currentGustFmt (max $peak12hGustNoUnit)",
@@ -573,11 +581,13 @@ internal fun computeSmartWeatherAdvice(
         }
     }
 
-    val effectiveUv = maxOf(uvIndex, if (current.isDay) today?.uvIndexMax ?: 0.0 else 0.0)
+    val safeUvInput = if (uvIndex.isFinite()) uvIndex else 0.0
+    val safeTodayUvMax = if (current.isDay && today != null && today.uvIndexMax.isFinite()) today.uvIndexMax else 0.0
+    val effectiveUv = maxOf(safeUvInput, safeTodayUvMax)
     val topAlert = alerts
         .filter { it.level != VigilanceLevel.VERT }
         .maxByOrNull { it.level.ordinal }
-    val imminentRainSlot = minutely15Rain.firstOrNull { it.precipitationMm >= 0.1 }
+    val imminentRainSlot = minutely15Rain.firstOrNull { it.precipitationMm.isFinite() && it.precipitationMm >= 0.1 }
     val hasClearNightWindow = hourly.take(12).any { !it.isDay && (it.cloudCoverPercent ?: 100) <= 30 && it.precipitationProbability < 25 }
 
     // Sharp 2-sentence contextual synthesis (vigilance, 15m rain, gusts, UV & astro window) WITHOUT repeating Hero temp/condition
@@ -698,7 +708,7 @@ internal fun computeSmartWeatherAdvice(
                     )
                 }
             }
-            today != null && (today.tempMax - today.tempMin) >= 10.0 -> {
+            today != null && today.tempMax.isFinite() && today.tempMin.isFinite() && (today.tempMax - today.tempMin) >= 10.0 -> {
                 val swingStr = WeatherFormatters.formatTemperatureDelta(
                     deltaC = today.tempMax - today.tempMin,
                     unit = units.temperature,

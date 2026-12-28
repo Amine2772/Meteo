@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -337,6 +338,7 @@ internal fun FloatingCityTabBarOverlay(
     livePageOffsetProvider: () -> Float,
     horizontalSafeInsets: WindowInsets,
     horizontalContentPadding: Dp,
+    onMeasuredHeightPx: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cityBarProgressState = animateFloatAsState(
@@ -358,6 +360,7 @@ internal fun FloatingCityTabBarOverlay(
             enableTestTags = true,
             livePageOffsetProvider = livePageOffsetProvider,
             modifier = modifier
+                .onSizeChanged { onMeasuredHeightPx(it.height) }
                 .windowInsetsPadding(horizontalSafeInsets)
                 .padding(
                     start = horizontalContentPadding,

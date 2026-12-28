@@ -143,12 +143,15 @@ object MotionPolicyMonitor {
 }
 
 /**
- * LTPO & Battery-aware motion policy for Jetpack Compose animations.
+ * LTPO & lifecycle-aware motion policy for Jetpack Compose animations.
  *
- * Returns true ONLY when:
- * 1. The host app is in foreground RESUMED state,
- * 2. The device is NOT in Android Power Save Mode (`PowerManager.isPowerSaveMode`),
- * 3. System animations are NOT disabled (`Settings.Global.ANIMATOR_DURATION_SCALE != 0f`).
+ * Returns true when:
+ * 1. The host app is in foreground RESUMED state, and
+ * 2. System animations are NOT disabled (`Settings.Global.ANIMATOR_DURATION_SCALE != 0f`).
+ *
+ * Android Power Save Mode never disables Compose UI animations or OpenGL ES 3.0; callers
+ * observe [rememberIsPowerSaveMode] / [MotionPolicyMonitor.powerSaveModeFlow] separately to
+ * gently lower GL render cadence instead.
  *
  * Strictly 0 `DisposableEffect`s, 0 `LifecycleEventObserver`s, and 0 Main-Thread Binder IPCs
  * during city switches or 120 Hz scrolling.

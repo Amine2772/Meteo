@@ -55,6 +55,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
@@ -80,6 +81,7 @@ import fr.meteomeru.app.ui.util.CardWeatherSurfaceMode
 import fr.meteomeru.app.ui.util.CardWeatherSurfaceState
 import fr.meteomeru.app.ui.util.IosMotion
 import fr.meteomeru.app.ui.util.SpatialMorphMath
+import fr.meteomeru.app.ui.util.findActivity
 import fr.meteomeru.app.ui.util.rememberAreAnimationsAllowed
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.DynamicWeatherIconManager
@@ -217,7 +219,7 @@ fun WeatherScreen(
                 }
             }
         } else {
-            val act = context as? android.app.Activity
+            val act = context.findActivity()
             val permanentlyDenied = act != null &&
                 !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(act, Manifest.permission.ACCESS_FINE_LOCATION) &&
                 !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(act, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -247,9 +249,8 @@ fun WeatherScreen(
     val activePageSectionPosReader = remember { mutableStateOf<(() -> Float?)?>(null) }
     var isNestedGestureActive by remember { mutableStateOf(false) }
     var pendingSectionJump by remember { mutableStateOf<Pair<String, Int>?>(null) }
-    // Plain non-state refs so switching cities never triggers extra root WeatherScreen recompositions!
-    val activePageSelectSectionRef = remember { arrayOf<(Int) -> Unit>({}) }
-    val activePageScrollToTopRef = remember { arrayOf<() -> Unit>({}) }
+    // Plain non-state @Stable holder so switching cities never triggers extra root WeatherScreen recompositions!
+    val activePageActionRefs = remember { ActivePageActionRefs() }
 
     val onSelectCityAction: (Int) -> Unit = remember(pagerState, coroutineScope, scrollCoordinator) {
         { targetIndex ->
@@ -486,7 +487,7 @@ fun WeatherScreen(
     val isTimeTravelActive = activeTimeTravelSlot != null || activePreviewDaily != null
 
     // Predictive Back navigation (compatible enableOnBackInvokedCallback="true"):
-    // (1) Close Time-Travel preview, (2) Return to Synthèse tab, (3) Let Android handle back.
+    // (1) Close 3D Scene Preview, (2) Close Time-Travel preview, (3) Return to Synthèse tab, (4) Let Android handle back.
     val hasActiveOverlay = showSettingsDialog ||
         showCityFavoritesDialog ||
         showAirQualityDetails ||
@@ -494,13 +495,15 @@ fun WeatherScreen(
         showOnboarding
     WeatherScreenBackHandler(
         hasActiveOverlay = hasActiveOverlay,
+        isScenePreviewActive = isScenePreviewActive,
         isTimeTravelActive = isTimeTravelActive,
         sectionIndexProvider = { activePageSectionIndex },
+        onExitScenePreview = { WeatherScenePreviewController.reset() },
         onExitTimeTravel = {
             timeTravelHourIndex = null
             previewDailyIndex = null
         },
-        onReturnToSummary = { activePageSelectSectionRef[0](0) }
+        onReturnToSummary = { activePageActionRefs.selectSection(0) }
     )
     val activePreviewDailyRepSlot = remember(activePreviewDaily) {
         activePreviewDaily?.let { selectRepresentativeDailySlot(it) }
@@ -526,8 +529,6 @@ fun WeatherScreen(
         settledReport
     }
     WeatherScreenSystemSyncEffects(
-        context = context,
-        view = view,
         isFirstFrameSettled = isFirstFrameSettled,
         isIconAutoSync = isIconAutoSync,
         anchorReport = anchorReport,
@@ -851,8 +852,8 @@ fun WeatherScreen(
         }
         val onRefreshCallback = remember(triggerManualRefresh) { { triggerManualRefresh(null) } }
         val onNestedGestureActiveChangeCallback = remember { { active: Boolean -> isNestedGestureActive = active } }
-        val onSelectSectionCallback = remember { { sectionIdx: Int -> activePageSelectSectionRef[0](sectionIdx) } }
-        val onScrollToTopCallback = remember { { activePageScrollToTopRef[0]() } }
+        val onSelectSectionCallback = remember(activePageActionRefs) { { sectionIdx: Int -> activePageActionRefs.selectSection(sectionIdx) } }
+        val onScrollToTopCallback = remember(activePageActionRefs) { { activePageActionRefs.scrollToTop() } }
         val onLogoTapCallback = remember(activeCity.id, activeCity.name, isEnNow) {
             {
                 topIconTapCount++
@@ -962,6 +963,14 @@ fun WeatherScreen(
             ) {
                 val isWideLayout = maxWidth >= 600.dp
                 val horizontalContentPadding = 16.dp
+                val density = LocalDensity.current
+                val fallbackTopContentPadding = if (density.fontScale >= 1.3f) 76.dp else 68.dp
+                var measuredCityBarHeightPx by remember { mutableIntStateOf(0) }
+                val dynamicTopContentPadding = if (measuredCityBarHeightPx > 0) {
+                    with(density) { measuredCityBarHeightPx.toDp() }.coerceAtLeast(56.dp)
+                } else {
+                    fallbackTopContentPadding
+                }
 
                 TopHeaderAtmosphericScrim(
                     modifier = Modifier.align(Alignment.TopCenter)
@@ -1092,7 +1101,6 @@ fun WeatherScreen(
                             }
 
                             WeatherCityPage(
-                                context = context,
                                 pageIndex = pageIndex,
                                 pageCity = pageCity,
                                 pageReport = pageReport,
@@ -1103,7 +1111,7 @@ fun WeatherScreen(
                                 isWideLayout = isWideLayout,
                                 horizontalContentPadding = horizontalContentPadding,
                                 horizontalSafeInsets = horizontalSafeInsets,
-                                topContentPadding = 52.dp,
+                                topContentPadding = dynamicTopContentPadding,
                                 selectedSource = selectedSource,
                                 effects3DEnabled = effects3DEnabled,
                                 isFirstFrameSettled = isFirstFrameSettled,
@@ -1121,8 +1129,7 @@ fun WeatherScreen(
                                 pagerState = pagerState,
                                 pendingSectionJump = pendingSectionJump,
                                 onConsumePendingSectionJump = { pendingSectionJump = null },
-                                activePageSelectSectionRef = activePageSelectSectionRef,
-                                activePageScrollToTopRef = activePageScrollToTopRef,
+                                activePageActionRefs = activePageActionRefs,
                                 activePageSectionPosReader = activePageSectionPosReader,
                                 onActiveSectionChanged = onActiveSectionChangedCallback,
                                 onCityBarVisibilityChanged = onCityBarVisibilityChangedCallback,
@@ -1153,6 +1160,11 @@ fun WeatherScreen(
                         },
                         horizontalSafeInsets = horizontalSafeInsets,
                         horizontalContentPadding = horizontalContentPadding,
+                        onMeasuredHeightPx = { h ->
+                            if (h > 0 && h != measuredCityBarHeightPx) {
+                                measuredCityBarHeightPx = h
+                            }
+                        },
                         modifier = Modifier.align(Alignment.TopCenter)
                     )
                 }
@@ -1200,7 +1212,10 @@ fun WeatherScreen(
                 selectedSource = selectedSource,
                 cities = cities,
                 onWidgetCitySelected = { cityId -> viewModel.syncWidgetForSelectedCity(context, cityId) },
-                onReplayOnboarding = { forceShowOnboarding = true },
+                onReplayOnboarding = {
+                    showSettingsDialog = false
+                    forceShowOnboarding = true
+                },
                 showCityFavoritesDialog = showCityFavoritesDialog,
                 cityManagerMorphOrigin = cityManagerMorphOrigin,
                 visualTabIndex = visualTabIndex,
@@ -1311,17 +1326,19 @@ private fun WeatherAtmosphereBackdropLayer(
 @Composable
 private fun WeatherScreenBackHandler(
     hasActiveOverlay: Boolean,
+    isScenePreviewActive: Boolean,
     isTimeTravelActive: Boolean,
     sectionIndexProvider: () -> Int,
+    onExitScenePreview: () -> Unit,
     onExitTimeTravel: () -> Unit,
     onReturnToSummary: () -> Unit
 ) {
     val sectionIndex = sectionIndexProvider()
-    BackHandler(enabled = !hasActiveOverlay && (isTimeTravelActive || sectionIndex != 0)) {
-        if (isTimeTravelActive) {
-            onExitTimeTravel()
-        } else if (sectionIndex != 0) {
-            onReturnToSummary()
+    BackHandler(enabled = !hasActiveOverlay && (isScenePreviewActive || isTimeTravelActive || sectionIndex != 0)) {
+        when {
+            isScenePreviewActive -> onExitScenePreview()
+            isTimeTravelActive -> onExitTimeTravel()
+            sectionIndex != 0 -> onReturnToSummary()
         }
     }
 }

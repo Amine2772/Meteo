@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -89,7 +92,8 @@ private fun AnimatedHeroTemperatureText(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val targetTempInt = if (temperature.isFinite()) temperature.roundToInt() else 0
+    val isFiniteTemp = temperature.isFinite()
+    val targetTempInt = if (isFiniteTemp) temperature.roundToInt() else null
     val animationsAllowed = rememberAreAnimationsAllowed()
     val heroStyle = MaterialTheme.typography.displayLarge.copy(
         fontSize = fontSize,
@@ -98,10 +102,11 @@ private fun AnimatedHeroTemperatureText(
         letterSpacing = (-2.5).sp
     )
 
-    if (!animationsAllowed) {
-        Text(
-            text = "$targetTempInt",
+    if (!animationsAllowed || targetTempInt == null) {
+        AutoResizedText(
+            text = targetTempInt?.toString() ?: "--",
             style = heroStyle,
+            minFontSize = 40.sp,
             color = color,
             maxLines = 1,
             softWrap = false,
@@ -116,9 +121,10 @@ private fun AnimatedHeroTemperatureText(
             label = "hero_temp_odometer",
             modifier = modifier
         ) { tempVal ->
-            Text(
+            AutoResizedText(
                 text = "$tempVal",
                 style = heroStyle,
+                minFontSize = 40.sp,
                 color = color,
                 maxLines = 1,
                 softWrap = false
@@ -204,7 +210,10 @@ fun WeatherHeroCard(
                 val strokeWidth = 1.dp.toPx()
                 val halfStroke = strokeWidth / 2f
                 val borderTopLeft = Offset(halfStroke, halfStroke)
-                val borderSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                val borderSize = Size(
+                    (size.width - strokeWidth).coerceAtLeast(0f),
+                    (size.height - strokeWidth).coerceAtLeast(0f)
+                )
                 val borderStroke = Stroke(width = strokeWidth)
                 val sheenBrush = Brush.verticalGradient(
                     colors = listOf(sheenTop, sheenBottom)
@@ -233,9 +242,11 @@ fun WeatherHeroCard(
                 .fillMaxWidth()
                 .padding(20.dp)
         ) {
-            val heroIconBoxSize = 112.dp
-            val heroIconSize = 90.dp
-            val currentFontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val density = LocalDensity.current
+            val screenWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
+            val heroIconBoxSize = if (screenWidthDp in 1..359) 92.dp else 112.dp
+            val heroIconSize = if (screenWidthDp in 1..359) 74.dp else 90.dp
+            val currentFontScale = density.fontScale.coerceAtLeast(1f)
             val tempTargetFontSize = (72f / currentFontScale.coerceAtMost(1.35f)).coerceIn(50f, 72f).sp
             // Header: Location Badge and Model Pill with adaptive Row/Column weights
             Row(
@@ -330,6 +341,8 @@ fun WeatherHeroCard(
                     if (timeTravelLabel != null && onExitTimeTravel != null) {
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .widthIn(min = 44.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -412,8 +425,11 @@ fun WeatherHeroCard(
                                             unit = latestUnits.temperature,
                                             showUnitSymbol = true
                                         )
-                                        val kelvin = latestCurrent.temperature + 273.15
-                                        val kelvinStr = String.format(AppStrings.locale, "%.1f", kelvin)
+                                        val kelvinStr = if (latestCurrent.temperature.isFinite()) {
+                                            String.format(AppStrings.locale, "%.1f", latestCurrent.temperature + 273.15)
+                                        } else {
+                                            "--"
+                                        }
                                         val cName = latestCity.localizedDisplayName()
                                         eggMessageText = AppStrings.tr(
                                             "✨ Easter Egg : $activeTempLabel = $kelvinStr K ! Climat optimal à $cName ☕",
@@ -575,7 +591,7 @@ fun WeatherHeroCard(
                                 val sw = 1.dp.toPx()
                                 val hs = sw / 2f
                                 val bTopLeft = Offset(hs, hs)
-                                val bSize = Size(size.width - sw, size.height - sw)
+                                val bSize = Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
                                 val bStroke = Stroke(width = sw)
                                 onDrawBehind {
                                     drawRoundRect(color = bg, cornerRadius = cr)
@@ -660,7 +676,7 @@ fun WeatherHeroCard(
                             val sw = 1.dp.toPx()
                             val hs = sw / 2f
                             val bTopLeft = Offset(hs, hs)
-                            val bSize = Size(size.width - sw, size.height - sw)
+                            val bSize = Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
                             val bStroke = Stroke(width = sw)
                             onDrawBehind {
                                 drawRoundRect(color = footerBg, cornerRadius = cr)
@@ -673,7 +689,7 @@ fun WeatherHeroCard(
                                 )
                             }
                         }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = if (onRefresh != null) 2.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -688,7 +704,9 @@ fun WeatherHeroCard(
                             }
                             val seasonalDeviation = remember(todayForecast.tempMax, todayForecast.tempMin, isOiseClimateZone, city.postalCode, city.latitude, city.longitude) {
                                 if (!isOiseClimateZone) return@remember null
+                                if (!todayForecast.tempMax.isFinite() || !todayForecast.tempMin.isFinite()) return@remember null
                                 val normalMean = ClimateArchiveService.computeDailyNormalMeanTemp(city)
+                                if (!normalMean.isFinite()) return@remember null
                                 val todayMean = (todayForecast.tempMax + todayForecast.tempMin) / 2.0
                                 todayMean - normalMean
                             }
@@ -761,6 +779,7 @@ fun WeatherHeroCard(
 
                     Row(
                         modifier = Modifier
+                            .then(if (onRefresh != null) Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp) else Modifier)
                             .clip(RoundedCornerShape(8.dp))
                             .then(
                                 if (onRefresh != null) {

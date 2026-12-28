@@ -1,20 +1,20 @@
 package fr.meteomeru.app.ui.screens
 
-import android.app.Activity
-import android.content.Context
-import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.data.model.MeruWeatherReport
 import fr.meteomeru.app.ui.util.PremiumHaptics
+import fr.meteomeru.app.ui.util.findActivity
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppNavigationBus
 import fr.meteomeru.app.util.AppShortcutsHelper
@@ -35,8 +35,6 @@ import kotlinx.coroutines.delay
  */
 @Composable
 internal fun WeatherScreenSystemSyncEffects(
-    context: Context,
-    view: View,
     isFirstFrameSettled: Boolean,
     isIconAutoSync: Boolean,
     anchorReport: MeruWeatherReport?,
@@ -65,6 +63,8 @@ internal fun WeatherScreenSystemSyncEffects(
     onSelectCityAction: (Int) -> Unit,
     onScheduleSectionJump: (String, Int) -> Unit
 ) {
+    val context = LocalContext.current
+    val view = LocalView.current
     LaunchedEffect(isFirstFrameSettled, anchorReport?.current?.weatherCode, anchorReport?.current?.isDay, isIconAutoSync) {
         if (isFirstFrameSettled && isIconAutoSync) {
             anchorReport?.let {
@@ -119,7 +119,7 @@ internal fun WeatherScreenSystemSyncEffects(
     LaunchedEffect(isCitiesInitialized, currentReport != null, cityErrors[activeCityId] != null) {
         if (!hasReportedFullyDrawn && isCitiesInitialized && (currentReport != null || cityErrors[activeCityId] != null)) {
             hasReportedFullyDrawn = true
-            runSuspendQuietly { (context as? Activity)?.reportFullyDrawn() }
+            runSuspendQuietly { context.findActivity()?.reportFullyDrawn() }
         }
     }
 
@@ -170,14 +170,16 @@ internal fun WeatherScreenSystemSyncEffects(
         if (!isCitiesInitialized || !hasAppliedInitialRestore) return@LaunchedEffect
         if (req.cityId != null) {
             val idx = cities.indexOfFirst { it.id == req.cityId }
-            if (idx >= 0) {
-                if (idx != settledPageIndex && !isProgrammaticScroll) {
-                    onSelectCityAction(idx)
-                    if (req.sectionKey != null) return@LaunchedEffect
-                }
-                if (isProgrammaticScroll || settledPageIndex != idx || pagerCurrentPage != idx) {
-                    return@LaunchedEffect
-                }
+            if (idx < 0) {
+                AppNavigationBus.consume(req.seq)
+                return@LaunchedEffect
+            }
+            if (idx != settledPageIndex && !isProgrammaticScroll) {
+                onSelectCityAction(idx)
+                if (req.sectionKey != null) return@LaunchedEffect
+            }
+            if (isProgrammaticScroll || settledPageIndex != idx || pagerCurrentPage != idx) {
+                return@LaunchedEffect
             }
         }
         if (req.sectionKey != null) {

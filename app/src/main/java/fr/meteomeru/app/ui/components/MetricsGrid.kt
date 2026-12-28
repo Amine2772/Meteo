@@ -83,7 +83,7 @@ fun MetricsWindSection(
 ) {
     val nextHoursRainSum = remember(hourly) {
         val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
-        slice24.sumOf { it.precipitationAmount }
+        slice24.sumOf { if (it.precipitationAmount.isFinite()) it.precipitationAmount else 0.0 }
     }
     Column(
         modifier = modifier
@@ -162,14 +162,18 @@ fun MetricsPrecipHumidityRow(
     val ext = LocalExtendedColors.current
     val isEn = isEnglish()
     val isExpert = isExpertTerminology()
-    val localBaro by LocalBarometerSensorHelper.readingFlow.collectAsStateWithLifecycle()
+    val localBaro = if (isLocalGpsCity) {
+        LocalBarometerSensorHelper.readingFlow.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
 
     val hourlyMetrics24h = remember(hourly) {
         val slice24 = if (hourly.size <= 24) hourly else hourly.take(24)
         Triple(
             slice24.maxOfOrNull { it.precipitationProbability } ?: 0,
             slice24.firstOrNull()?.precipitationProbability ?: 0,
-            slice24.sumOf { it.precipitationAmount }
+            slice24.sumOf { if (it.precipitationAmount.isFinite()) it.precipitationAmount else 0.0 }
         )
     }
     val (max24hPrecipProb, currentPrecipProb, nextHoursRainSum) = hourlyMetrics24h
@@ -201,7 +205,10 @@ fun MetricsPrecipHumidityRow(
         val p3hFuture = hourly.getOrNull(3)?.surfacePressure ?: pNow
         val delta3hHpa = p3hFuture - pNow
         val trendStr = WeatherFormatters.formatPressureDelta3h(delta3hHpa, units.pressure)
-        val regimeStr = if (isExpert) {
+        val pNowFinite = pNow.isFinite()
+        val regimeStr = if (!pNowFinite) {
+            AppStrings.tr("Données indisponibles", "Data unavailable")
+        } else if (isExpert) {
             when {
                 pNow < 1010.0 -> AppStrings.tr("Dépression", "Low pressure")
                 pNow <= 1020.0 -> AppStrings.tr("Normale", "Normal")
@@ -215,8 +222,8 @@ fun MetricsPrecipHumidityRow(
             }
         }
         val pColor = when {
-            pNow < 1000.0 || delta3hHpa.roundToInt() <= -3 -> ext.accentAmber
-            pNow > 1020.0 -> emeraldAccent
+            (pNowFinite && pNow < 1000.0) || (delta3hHpa.isFinite() && delta3hHpa.roundToInt() <= -3) -> ext.accentAmber
+            pNowFinite && pNow > 1020.0 -> emeraldAccent
             else -> ext.accentCyan
         }
         Triple(trendStr, regimeStr, pColor)
@@ -607,19 +614,21 @@ fun MetricsDewVisibilityRow(
         }
 
         // Visibilité horizontale mémorisée par clés simples (sans DerivedSnapshotState inutile)
-        val visibilityStats = remember(current.visibilityMeters, current.isVisibilityAvailable, ext.isDark, isEn) {
-            if (!current.isVisibilityAvailable) {
+        val visibilityAvailable = current.isVisibilityAvailable && current.visibilityMeters.isFinite()
+        val visibilityStats = remember(current.visibilityMeters, visibilityAvailable, ext.isDark, isEn) {
+            if (!visibilityAvailable) {
                 Triple(
                     AppStrings.tr("N/D", "N/A"),
                     AppStrings.tr("Donnée indisponible", "Data unavailable"),
                     if (ext.isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
                 )
             } else {
-                val visKm = current.visibilityMeters / 1000.0
+                val safeVisM = current.visibilityMeters.coerceAtLeast(0.0)
+                val visKm = safeVisM / 1000.0
                 val display = if (visKm >= 1.0) {
                     "${String.format(AppStrings.locale, "%.1f", visKm)} km"
                 } else {
-                    "${current.visibilityMeters.toInt()} m"
+                    "${safeVisM.roundToInt()} m"
                 }
                 val status = when {
                     visKm >= 10.0 -> AppStrings.tr("Excellente (Dégagée)", "Excellent (Clear)")
@@ -698,7 +707,7 @@ fun MetricsDewVisibilityRow(
                 }
 
                 Text(
-                    text = if (current.isVisibilityAvailable) {
+                    text = if (visibilityAvailable) {
                         tr("Clarté de la ligne d'horizon", "Horizon clarity")
                     } else {
                         tr("Capteur de visibilité non publié par ce modèle", "Visibility not reported by this model")
@@ -796,15 +805,49 @@ fun AirQualityMetricCard(
                 if (airQuality.isAvailable) {
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val loc = if (isEnglish()) Locale.US else Locale.FRANCE
-                        PollutantBadge(name = term("Part. fines", "Fine part.", "PM2.5", "PM2.5"), value = "${String.format(loc, "%.1f", airQuality.pm25)} µg/m³", modifier = Modifier.weight(1f))
-                        PollutantBadge(name = term("Poussières", "Dust", "PM10", "PM10"), value = "${String.format(loc, "%.1f", airQuality.pm10)} µg/m³", modifier = Modifier.weight(1f))
-                        PollutantBadge(name = term("Trafic", "Traffic", "NO₂", "NO₂"), value = "${String.format(loc, "%.1f", airQuality.no2)} µg/m³", modifier = Modifier.weight(1f))
-                        PollutantBadge(name = term("Ozone", "Ozone", "O₃", "O₃"), value = "${String.format(loc, "%.1f", airQuality.o3)} µg/m³", modifier = Modifier.weight(1f))
+                    val loc = if (isEnglish()) Locale.US else Locale.FRANCE
+                    fun fmtPollutant(v: Double): String =
+                        if (v.isFinite()) "${String.format(loc, "%.1f", v)} µg/m³" else "--"
+
+                    val pm25Name = term("Part. fines", "Fine part.", "PM2.5", "PM2.5")
+                    val pm10Name = term("Poussières", "Dust", "PM10", "PM10")
+                    val no2Name = term("Trafic", "Traffic", "NO₂", "NO₂")
+                    val o3Name = term("Ozone", "Ozone", "O₃", "O₃")
+                    val pm25Val = fmtPollutant(airQuality.pm25)
+                    val pm10Val = fmtPollutant(airQuality.pm10)
+                    val no2Val = fmtPollutant(airQuality.no2)
+                    val o3Val = fmtPollutant(airQuality.o3)
+
+                    if (LocalDensity.current.fontScale >= 1.3f) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PollutantBadge(name = pm25Name, value = pm25Val, modifier = Modifier.weight(1f))
+                                PollutantBadge(name = pm10Name, value = pm10Val, modifier = Modifier.weight(1f))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PollutantBadge(name = no2Name, value = no2Val, modifier = Modifier.weight(1f))
+                                PollutantBadge(name = o3Name, value = o3Val, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PollutantBadge(name = pm25Name, value = pm25Val, modifier = Modifier.weight(1f))
+                            PollutantBadge(name = pm10Name, value = pm10Val, modifier = Modifier.weight(1f))
+                            PollutantBadge(name = no2Name, value = no2Val, modifier = Modifier.weight(1f))
+                            PollutantBadge(name = o3Name, value = o3Val, modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -887,7 +930,10 @@ private fun PollutantBadge(
                 val halfStroke = strokeW / 2f
                 val borderStroke = Stroke(width = strokeW)
                 val borderTopLeft = Offset(halfStroke, halfStroke)
-                val borderSize = Size(size.width - strokeW, size.height - strokeW)
+                val borderSize = Size(
+                    (size.width - strokeW).coerceAtLeast(0f),
+                    (size.height - strokeW).coerceAtLeast(0f)
+                )
                 onDrawBehind {
                     drawRoundRect(color = badgeBg, cornerRadius = corner)
                     drawRoundRect(

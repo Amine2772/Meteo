@@ -500,9 +500,10 @@ fun IosLiquidModal(
     val slideOffsetPx = with(density) { 26.dp.toPx() }
 
     LaunchedEffect(animationsAllowed) {
+        if (isDismissing) return@LaunchedEffect
         if (!animationsAllowed) {
             progress.snapTo(1f)
-        } else if (progress.value < 0.999f && !isDismissing) {
+        } else if (progress.value < 0.999f) {
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = IosMotion.ModalSpring

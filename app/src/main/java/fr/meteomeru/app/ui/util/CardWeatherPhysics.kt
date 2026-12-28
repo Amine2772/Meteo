@@ -131,8 +131,6 @@ val LocalCardWeatherSurfaceState = compositionLocalOf {
     )
 }
 
-val LocalCardWeatherPhysicsPhase = compositionLocalOf { 0f }
-
 private val DefaultZeroPhaseState: State<Float> = object : State<Float> {
     override val value: Float = 0f
 }
@@ -160,7 +158,7 @@ private val RAIN_SPLASH_SCALES = floatArrayOf(0.95f, 1.10f, 0.88f, 1.05f, 0.92f)
  * - [CardWeatherSurfaceMode.FROST_RIM]: Static crystalline frost rim (`drawWithCache`, 0 fps).
  * - [CardWeatherSurfaceMode.SNOW_CAP]: Soft snow drift resting on the top ridge (`drawWithCache`, 0 fps).
  * - [CardWeatherSurfaceMode.RAIN_SPLASH]: Up to 5 micro-crown bouncing droplets driven by
- *   [LocalCardWeatherPhysicsPhase] with zero per-frame allocations.
+ *   [LocalCardWeatherPhysicsPhaseState] with zero per-frame allocations.
  */
 fun Modifier.weatherCardPhysicsOverlay(
     cornerRadius: Dp = 24.dp
@@ -248,17 +246,39 @@ private class WeatherCardPhysicsNode(
     private var snowCache: SnowCapCache? = null
     private var rainCache: RainSplashCache? = null
 
+    private fun clearAllCaches() {
+        frostCache = null
+        snowCache = null
+        rainCache = null
+    }
+
+    override fun onDetach() {
+        clearAllCaches()
+    }
+
+    override fun onReset() {
+        clearAllCaches()
+    }
+
     override fun ContentDrawScope.draw() {
         val state = currentValueOf(LocalCardWeatherSurfaceState)
         if (state.mode == CardWeatherSurfaceMode.NONE || size.width <= 4f || size.height <= 4f) {
+            if (state.mode == CardWeatherSurfaceMode.NONE) {
+                clearAllCaches()
+            }
             drawContent()
             return
         }
 
         when (state.mode) {
-            CardWeatherSurfaceMode.NONE -> drawContent()
+            CardWeatherSurfaceMode.NONE -> {
+                clearAllCaches()
+                drawContent()
+            }
 
             CardWeatherSurfaceMode.FROST_RIM -> {
+                snowCache = null
+                rainCache = null
                 val c = getOrBuildFrostCache(state)
                 drawContent()
                 drawRect(
@@ -288,6 +308,8 @@ private class WeatherCardPhysicsNode(
             }
 
             CardWeatherSurfaceMode.SNOW_CAP -> {
+                frostCache = null
+                rainCache = null
                 val c = getOrBuildSnowCache(state)
                 drawContent()
                 drawPath(path = c.snowPath, brush = c.snowBrush)
@@ -302,6 +324,8 @@ private class WeatherCardPhysicsNode(
             }
 
             CardWeatherSurfaceMode.RAIN_SPLASH -> {
+                frostCache = null
+                snowCache = null
                 val phaseState = currentValueOf(LocalCardWeatherPhysicsPhaseState)
                 val c = getOrBuildRainCache(state)
                 drawContent()
@@ -311,7 +335,8 @@ private class WeatherCardPhysicsNode(
                     size = Size(c.usableWidth, c.sheenHeightPx)
                 )
 
-                val effectivePhase = if (state.animationsAllowed) phaseState.value else 0.22f
+                val rawPhase = if (state.animationsAllowed) phaseState.value else 0.22f
+                val effectivePhase = if (rawPhase.isFinite()) rawPhase else 0.22f
                 for (i in 0 until c.activeCount) {
                     val cycle = (effectivePhase * RAIN_SPLASH_SPEEDS[i] + RAIN_SPLASH_PHASE_OFFSETS[i]) % 1f
                     if (cycle < 0f || cycle > 0.72f) continue

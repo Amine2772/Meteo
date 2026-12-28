@@ -380,6 +380,7 @@ private fun TimeTravelLiquidScrubber(
     val density = LocalDensity.current
 
     val count = hourlyItems.size
+    val latestCount by rememberUpdatedState(count)
     val safeActive = activeIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
     val latestSafeActive by rememberUpdatedState(safeActive)
     val latestOnScrub by rememberUpdatedState(onScrubIndex)
@@ -410,7 +411,33 @@ private fun TimeTravelLiquidScrubber(
     val accent = ext.accentCyan
     val isDark = ext.isDark
     val padPx = with(density) { 4.dp.toPx() }
+    val vInsetPx = with(density) { 4.dp.toPx() }
     val thumbWidthPx = with(density) { 54.dp.toPx() }
+    val bloomHPx = with(density) { 4.dp.toPx() }
+    val bloomWPx = with(density) { 6.dp.toPx() }
+    val lensRectProvider: () -> LiquidLensRect = remember(thumbPos, thumbLift, padPx, vInsetPx, thumbWidthPx, bloomHPx, bloomWPx) {
+        {
+            val totalW = trackSize.width.toFloat()
+            val totalH = trackSize.height.toFloat()
+            val railH = (totalH - 2f * vInsetPx).coerceAtLeast(1f)
+            val usableW = (totalW - 2f * padPx - thumbWidthPx).coerceAtLeast(1f)
+            val progressMax = (latestCount - 1).coerceAtLeast(1).toFloat()
+            val rawPos = if (isScrubbing) liveDragFrac else thumbPos.value
+            val pos = if (rawPos.isFinite()) rawPos.coerceIn(0f, progressMax) else 0f
+            val lift = if (thumbLift.value.isFinite()) thumbLift.value.coerceIn(0f, 1f) else 0f
+            val thumbX = padPx + (pos / progressMax) * usableW
+            val bloomH = bloomHPx * lift
+            val bloomW = bloomWPx * lift
+            val lLeft = (thumbX - bloomW * 0.5f)
+                .coerceIn(1f, (totalW - thumbWidthPx - bloomW - 1f).coerceAtLeast(1f))
+            val lTop = vInsetPx + padPx - bloomH * 0.5f
+            val lW = thumbWidthPx + bloomW
+            val lH = (railH - 2f * padPx).coerceAtLeast(1f) + bloomH
+            LiquidLensRect(left = lLeft, top = lTop, width = lW, height = lH)
+        }
+    }
+    val liftProvider: () -> Float = remember(thumbLift) { { thumbLift.value } }
+    val velocityProvider: () -> Float = remember { { dragVelocity } }
     val solarRailColors = remember(hourlyItems, sunrise, sunset, isDark) {
         val riseMin = parseSolarMinutes(sunrise)
         val setMin = parseSolarMinutes(sunset)
@@ -448,30 +475,13 @@ private fun TimeTravelLiquidScrubber(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .height(44.dp)
                 .onSizeChanged { trackSize = it }
                 .liquidGlassOpticalLens(
-                    lensRect = {
-                        val totalW = trackSize.width.toFloat()
-                        val totalH = trackSize.height.toFloat()
-                        val usableW = (totalW - 2f * padPx - thumbWidthPx).coerceAtLeast(1f)
-                        val progressMax = (count - 1).coerceAtLeast(1).toFloat()
-                        val rawPos = if (isScrubbing) liveDragFrac else thumbPos.value
-                        val pos = rawPos.coerceIn(0f, progressMax)
-                        val lift = thumbLift.value.coerceIn(0f, 1f)
-                        val thumbX = padPx + (pos / progressMax) * usableW
-                        val bloomH = with(density) { 4.dp.toPx() } * lift
-                        val bloomW = with(density) { 6.dp.toPx() } * lift
-                        val lLeft = (thumbX - bloomW * 0.5f)
-                            .coerceIn(1f, (totalW - thumbWidthPx - bloomW - 1f).coerceAtLeast(1f))
-                        val lTop = padPx - bloomH * 0.5f
-                        val lW = thumbWidthPx + bloomW
-                        val lH = (totalH - 2f * padPx) + bloomH
-                        LiquidLensRect(left = lLeft, top = lTop, width = lW, height = lH)
-                    },
+                    lensRect = lensRectProvider,
                     cornerRadius = 17.dp,
-                    lift = { thumbLift.value },
-                    velocitySlotsPerSec = { dragVelocity },
+                    lift = liftProvider,
+                    velocitySlotsPerSec = velocityProvider,
                     isDark = isDark,
                     animationsAllowed = animationsAllowed
                 )
@@ -479,6 +489,7 @@ private fun TimeTravelLiquidScrubber(
                     contentDescription = scrubberSemanticsDesc
                     stateDescription = scrubberStateDesc
                     setProgress { value ->
+                        if (!value.isFinite()) return@setProgress false
                         val maxIdx = (count - 1).coerceAtLeast(1)
                         val target = (value.coerceIn(0f, 1f) * maxIdx).roundToInt()
                         latestOnScrub(target)
@@ -590,13 +601,24 @@ private fun TimeTravelLiquidScrubber(
                             } else if (engaged) {
                                 isScrubbing = false
                                 latestOnInteraction(false)
-                                scope.launch { thumbLift.animateTo(0f, IosMotion.PressReleaseSpring) }
+                                if (animationsAllowed) {
+                                    scope.launch { thumbLift.animateTo(0f, IosMotion.PressReleaseSpring) }
+                                    scope.launch {
+                                        thumbPos.snapTo(liveDragFrac)
+                                        thumbPos.animateTo(latestSafeActive.toFloat(), IosMotion.LiquidMorphSpring)
+                                    }
+                                } else {
+                                    scope.launch { thumbLift.snapTo(0f) }
+                                    scope.launch { thumbPos.snapTo(latestSafeActive.toFloat()) }
+                                }
                             }
                         }
                     }
                 }
                 .drawWithCache {
-                    val cr = CornerRadius(size.height / 2f)
+                    val railTop = vInsetPx
+                    val railH = (size.height - 2f * vInsetPx).coerceAtLeast(1f)
+                    val cr = CornerRadius(railH / 2f)
                     val strokeW = 1.dp.toPx()
                     val stroke = Stroke(width = strokeW)
                     val tickColor = ext.textTertiary.copy(alpha = 0.40f)
@@ -619,23 +641,28 @@ private fun TimeTravelLiquidScrubber(
                             0.35f to Color.Transparent,
                             1.0f to Color.Transparent
                         ),
-                        startY = padPx,
-                        endY = size.height - padPx
+                        startY = railTop + padPx,
+                        endY = railTop + railH - padPx
                     )
 
                     onDrawBehind {
                         // Outer glass rail + solar twilight gradient underlay (real sunrise/sunset)
-                        drawRoundRect(color = trackBg, cornerRadius = cr)
+                        drawRoundRect(
+                            color = trackBg,
+                            topLeft = Offset(0f, railTop),
+                            size = Size(size.width, railH),
+                            cornerRadius = cr
+                        )
                         drawRoundRect(
                             brush = solarUnderlayBrush,
-                            topLeft = Offset(padPx, padPx),
-                            size = Size((size.width - 2f * padPx).coerceAtLeast(0f), (size.height - 2f * padPx).coerceAtLeast(0f)),
+                            topLeft = Offset(padPx, railTop + padPx),
+                            size = Size((size.width - 2f * padPx).coerceAtLeast(0f), (railH - 2f * padPx).coerceAtLeast(0f)),
                             cornerRadius = cr
                         )
                         drawRoundRect(
                             color = trackBorder,
-                            topLeft = Offset(strokeW / 2f, strokeW / 2f),
-                            size = Size((size.width - strokeW).coerceAtLeast(0f), (size.height - strokeW).coerceAtLeast(0f)),
+                            topLeft = Offset(strokeW / 2f, railTop + strokeW / 2f),
+                            size = Size((size.width - strokeW).coerceAtLeast(0f), (railH - strokeW).coerceAtLeast(0f)),
                             cornerRadius = cr,
                             style = stroke
                         )
@@ -646,8 +673,8 @@ private fun TimeTravelLiquidScrubber(
                             val tx = padPx + thumbWidthPx * 0.5f + (tick / progressMax) * usableW
                             drawLine(
                                 color = tickColor,
-                                start = Offset(tx, size.height * 0.34f),
-                                end = Offset(tx, size.height * 0.66f),
+                                start = Offset(tx, railTop + railH * 0.34f),
+                                end = Offset(tx, railTop + railH * 0.66f),
                                 strokeWidth = 1.2.dp.toPx()
                             )
                         }
@@ -662,8 +689,8 @@ private fun TimeTravelLiquidScrubber(
                         if (frac > 0.01f) {
                             drawRoundRect(
                                 brush = fillBrush,
-                                topLeft = Offset(padPx, padPx),
-                                size = Size((thumbX - padPx + thumbWidthPx * 0.5f).coerceAtLeast(0f), size.height - 2f * padPx),
+                                topLeft = Offset(padPx, railTop + padPx),
+                                size = Size((thumbX - padPx + thumbWidthPx * 0.5f).coerceAtLeast(0f), (railH - 2f * padPx).coerceAtLeast(0f)),
                                 cornerRadius = cr
                             )
                         }
@@ -672,9 +699,9 @@ private fun TimeTravelLiquidScrubber(
                         val bloomH = 4.dp.toPx() * lift
                         val bloomW = 6.dp.toPx() * lift
                         val lLeft = (thumbX - bloomW * 0.5f).coerceIn(1f, (size.width - thumbWidthPx - bloomW - 1f).coerceAtLeast(1f))
-                        val lTop = padPx - bloomH * 0.5f
+                        val lTop = railTop + padPx - bloomH * 0.5f
                         val lW = thumbWidthPx + bloomW
-                        val lH = (size.height - 2f * padPx) + bloomH
+                        val lH = (railH - 2f * padPx).coerceAtLeast(1f) + bloomH
                         val lCr = CornerRadius(lH / 2f)
 
                         if (lift > 0.01f) {
@@ -809,30 +836,42 @@ private fun TimeTravelLiquidScrubber(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = tr("Glisser pour voyager dans le ciel (24h)", "Slide to preview sky & weather (24h)"),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                color = ext.textTertiary
+                color = ext.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             if (safeActive > 0) {
-                Text(
-                    text = tr("↺ Direct", "↺ Live"),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = accent,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .heightIn(min = 44.dp)
+                        .widthIn(min = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable {
                             PremiumHaptics.snap(view)
                             latestOnScrub(0)
                         }
-                        .padding(horizontal = 4.dp)
-                )
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Text(
+                        text = tr("↺ Direct", "↺ Live"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = accent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
@@ -877,7 +916,7 @@ private fun HourlyDetailStrip(
         WeatherFormatters.formatPressure(forecast.surfacePressure, units.pressure)
     }
     val rainStr = remember(forecast.precipitationProbability, forecast.precipitationAmount, isEn) {
-        if (forecast.precipitationAmount >= 0.1) {
+        if (forecast.precipitationAmount.isFinite() && forecast.precipitationAmount >= 0.1) {
             "${forecast.precipitationProbability}% (${String.format(AppStrings.locale, "%.1f", forecast.precipitationAmount)} mm)"
         } else {
             "${forecast.precipitationProbability}%"
@@ -891,7 +930,7 @@ private fun HourlyDetailStrip(
                 val sw = 1.dp.toPx()
                 val hs = sw / 2f
                 val borderTopLeft = Offset(hs, hs)
-                val borderSize = Size(size.width - sw, size.height - sw)
+                val borderSize = Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f))
                 val borderStroke = Stroke(width = sw)
                 onDrawBehind {
                     drawRoundRect(color = cardBg, cornerRadius = cr)
@@ -947,7 +986,7 @@ private fun HourlyDetailStrip(
             Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onClose)
                     .testTag("hourly_detail_close_button"),
@@ -970,90 +1009,163 @@ private fun HourlyDetailStrip(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.WaterDrop,
-                    contentDescription = null,
-                    tint = rainColor,
-                    modifier = Modifier.size(12.dp)
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                AutoResizedText(
-                    text = rainStr,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
-                    minFontSize = 8.sp,
-                    color = rainColor,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
+        val isLargeFont = LocalDensity.current.fontScale >= 1.3f
+        val gustsLabel = tr("Raf. $windDetailStr", "Gusts $windDetailStr")
+        val gustsTint = if (gustSpeed.isFinite() && gustSpeed >= 50.0) ext.accentAmber else ext.accentCyan
+        val gustsTextColor = if (gustSpeed.isFinite() && gustSpeed >= 50.0) ext.accentAmber else ext.textPrimary
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1.2f, fill = false)
+        if (isLargeFont) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Air,
-                    contentDescription = null,
-                    tint = if (gustSpeed >= 50.0) ext.accentAmber else ext.accentCyan,
-                    modifier = Modifier.size(12.dp)
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                AutoResizedText(
-                    text = tr("Raf. $windDetailStr", "Gusts $windDetailStr"),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
-                    minFontSize = 8.sp,
-                    color = if (gustSpeed >= 50.0) ext.accentAmber else ext.textPrimary,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(imageVector = Icons.Rounded.WaterDrop, contentDescription = null, tint = rainColor, modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                        AutoResizedText(
+                            text = rainStr,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
+                            minFontSize = 8.sp,
+                            color = rainColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(imageVector = Icons.Rounded.Air, contentDescription = null, tint = gustsTint, modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                        AutoResizedText(
+                            text = gustsLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                            minFontSize = 8.sp,
+                            color = gustsTextColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(imageVector = Icons.Rounded.Opacity, contentDescription = null, tint = humidityColor, modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
+                        AutoResizedText(
+                            text = "${forecast.humidity}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                            minFontSize = 8.sp,
+                            color = humidityColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(imageVector = Icons.Rounded.FilterDrama, contentDescription = null, tint = ext.textSecondary, modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                        AutoResizedText(
+                            text = pressureStr,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontSize = 10.5.sp),
+                            minFontSize = 8.sp,
+                            color = ext.textSecondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Opacity,
-                    contentDescription = null,
-                    tint = humidityColor,
-                    modifier = Modifier.size(12.dp)
-                )
-                Spacer(modifier = Modifier.width(2.dp))
-                AutoResizedText(
-                    text = "${forecast.humidity}%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
-                    minFontSize = 8.sp,
-                    color = humidityColor,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-
+        } else {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.FilterDrama,
-                    contentDescription = null,
-                    tint = ext.textSecondary,
-                    modifier = Modifier.size(12.dp)
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                AutoResizedText(
-                    text = pressureStr,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontSize = 10.5.sp),
-                    minFontSize = 8.sp,
-                    color = ext.textSecondary,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WaterDrop,
+                        contentDescription = null,
+                        tint = rainColor,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    AutoResizedText(
+                        text = rainStr,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
+                        minFontSize = 8.sp,
+                        color = rainColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1.2f, fill = false)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Air,
+                        contentDescription = null,
+                        tint = gustsTint,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    AutoResizedText(
+                        text = gustsLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                        minFontSize = 8.sp,
+                        color = gustsTextColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Opacity,
+                        contentDescription = null,
+                        tint = humidityColor,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    AutoResizedText(
+                        text = "${forecast.humidity}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                        minFontSize = 8.sp,
+                        color = humidityColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FilterDrama,
+                        contentDescription = null,
+                        tint = ext.textSecondary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    AutoResizedText(
+                        text = pressureStr,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontSize = 10.5.sp),
+                        minFontSize = 8.sp,
+                        color = ext.textSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
@@ -1112,7 +1224,10 @@ private fun HourlyItemCard(
                 val halfStroke = strokeWidth / 2f
                 val borderStroke = Stroke(width = strokeWidth)
                 val borderTopLeft = Offset(halfStroke, halfStroke)
-                val borderSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                val borderSize = Size(
+                    (size.width - strokeWidth).coerceAtLeast(0f),
+                    (size.height - strokeWidth).coerceAtLeast(0f)
+                )
 
                 onDrawBehind {
                     drawRoundRect(

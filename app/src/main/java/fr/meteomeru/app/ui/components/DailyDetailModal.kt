@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -222,6 +223,7 @@ object DailyDetailHelpers {
         nowMillis: Long = System.currentTimeMillis()
     ): SeasonalDeviationInfo? {
         if (city == null || !ClimateArchiveService.isOiseOrBassinParisien(city)) return null
+        if (!forecast.tempMin.isFinite() || !forecast.tempMax.isFinite()) return null
         val (monthZeroBased, dayOfMonth) = resolveMonthAndDay(
             dateLabel = forecast.dateLabel,
             dayIndex = dayIndex,
@@ -229,7 +231,9 @@ object DailyDetailHelpers {
             nowMillis = nowMillis
         )
         val normalMean = ClimateArchiveService.computeDailyNormalMeanTemp(city, monthZeroBased, dayOfMonth)
+        if (!normalMean.isFinite()) return null
         val dayMean = (forecast.tempMin + forecast.tempMax) / 2.0
+        if (!dayMean.isFinite()) return null
         val delta = ((dayMean - normalMean) * 10.0).roundToInt() / 10.0
         return SeasonalDeviationInfo(
             deltaC = delta,
@@ -270,17 +274,21 @@ object DailyDetailHelpers {
     fun findRainPeak(hourly: List<HourlyForecast>): RainPeakInfo? {
         if (hourly.isEmpty()) return null
         val peak = hourly.maxWithOrNull(
-            compareBy<HourlyForecast> { it.precipitationAmount }.thenBy { it.precipitationProbability }
+            compareBy<HourlyForecast> {
+                if (it.precipitationAmount.isFinite()) it.precipitationAmount else Double.NEGATIVE_INFINITY
+            }.thenBy { it.precipitationProbability }
         ) ?: return null
-        if (peak.precipitationAmount <= 0.0 && peak.precipitationProbability < 20) return null
+        val safePrecip = if (peak.precipitationAmount.isFinite()) peak.precipitationAmount else 0.0
+        if (safePrecip <= 0.0 && peak.precipitationProbability < 20) return null
         return RainPeakInfo(
             hourLabel = peak.hourLabel,
             probabilityPercent = peak.precipitationProbability,
-            precipMm = peak.precipitationAmount
+            precipMm = safePrecip
         )
     }
 
     fun uvLevelLabel(uvMax: Double, isExpert: Boolean, isEn: Boolean): String {
+        if (!uvMax.isFinite()) return if (isEn) "Unavailable" else "Indisponible"
         return when {
             uvMax < 3.0 -> if (isEn) "Low" else "Faible"
             uvMax < 6.0 -> if (isEn) "Moderate" else "Modéré"
@@ -560,62 +568,102 @@ fun DailyDetailModal(
                 }
 
                 // Compact Frosted Cards: Rain / Wind / UV
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val rainTint = if (ext.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
-                    val precStr = String.format(AppStrings.locale, "%.1f mm", forecast.precipitationSum)
-                    val rainSub = if (rainPeak != null) {
-                        val peakHour = WeatherFormatters.formatLocalizedHour(rainPeak.hourLabel, isEn)
-                        AppStrings.tr("Pic $peakHour • ${forecast.precipitationProbability}%", "Peak $peakHour • ${forecast.precipitationProbability}%")
-                    } else {
-                        "${forecast.precipitationProbability}%"
-                    }
-                    DetailMetricTile(
-                        icon = Icons.Rounded.WaterDrop,
-                        iconTint = rainTint,
-                        title = tr("Pluie", "Rain"),
-                        value = precStr,
-                        subtitle = rainSub,
-                        modifier = Modifier.weight(1f)
-                    )
+                val rainTint = if (ext.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                val precStr = if (forecast.precipitationSum.isFinite()) {
+                    String.format(AppStrings.locale, "%.1f mm", forecast.precipitationSum)
+                } else {
+                    "--"
+                }
+                val rainSub = if (rainPeak != null) {
+                    val peakHour = WeatherFormatters.formatLocalizedHour(rainPeak.hourLabel, isEn)
+                    AppStrings.tr("Pic $peakHour • ${forecast.precipitationProbability}%", "Peak $peakHour • ${forecast.precipitationProbability}%")
+                } else {
+                    "${forecast.precipitationProbability}%"
+                }
+                val windStr = WeatherFormatters.formatWindSpeed(forecast.windSpeedMax, units.windSpeed)
+                val gustsStr = WeatherFormatters.formatWindSpeed(forecast.windGustsMax, units.windSpeed)
+                val windTint = if (forecast.windGustsMax.isFinite() && forecast.windGustsMax >= 60.0) {
+                    ext.accentAmber.readableOnSurface(ext.isDark)
+                } else {
+                    ext.textSecondary
+                }
+                val uvAvailable = forecast.isUvMaxAvailable && forecast.uvIndexMax.isFinite()
+                val uvValue = if (uvAvailable) {
+                    String.format(AppStrings.locale, "%.1f", forecast.uvIndexMax)
+                } else {
+                    AppStrings.tr("N/D", "N/A")
+                }
+                val uvSub = if (uvAvailable) {
+                    DailyDetailHelpers.uvLevelLabel(forecast.uvIndexMax, isExpert, isEn)
+                } else {
+                    tr("Non fourni", "Unavailable")
+                }
+                val uvTint = if (uvAvailable && forecast.uvIndexMax >= 6.0) {
+                    ext.accentAmber.readableOnSurface(ext.isDark)
+                } else {
+                    ext.accentCyan.readableOnSurface(ext.isDark)
+                }
 
-                    val windStr = WeatherFormatters.formatWindSpeed(forecast.windSpeedMax, units.windSpeed)
-                    val gustsStr = WeatherFormatters.formatWindSpeed(forecast.windGustsMax, units.windSpeed)
-                    val windTint = if (forecast.windGustsMax >= 60.0) ext.accentAmber.readableOnSurface(ext.isDark) else ext.textSecondary
-                    DetailMetricTile(
-                        icon = Icons.Rounded.Air,
-                        iconTint = windTint,
-                        title = tr("Vent max", "Max wind"),
-                        value = windStr,
-                        subtitle = AppStrings.tr("Raf. $gustsStr", "Gust $gustsStr"),
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    val uvValue = if (forecast.isUvMaxAvailable) {
-                        String.format(AppStrings.locale, "%.1f", forecast.uvIndexMax)
-                    } else {
-                        AppStrings.tr("N/D", "N/A")
+                if (LocalDensity.current.fontScale >= 1.3f) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DetailMetricTile(
+                            icon = Icons.Rounded.WaterDrop,
+                            iconTint = rainTint,
+                            title = tr("Pluie", "Rain"),
+                            value = precStr,
+                            subtitle = rainSub,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DetailMetricTile(
+                            icon = Icons.Rounded.Air,
+                            iconTint = windTint,
+                            title = tr("Vent max", "Max wind"),
+                            value = windStr,
+                            subtitle = AppStrings.tr("Raf. $gustsStr", "Gust $gustsStr"),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DetailMetricTile(
+                            icon = Icons.Rounded.WbSunny,
+                            iconTint = uvTint,
+                            title = tr("UV max", "Peak UV"),
+                            value = uvValue,
+                            subtitle = uvSub,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                    val uvSub = if (forecast.isUvMaxAvailable) {
-                        DailyDetailHelpers.uvLevelLabel(forecast.uvIndexMax, isExpert, isEn)
-                    } else {
-                        tr("Non fourni", "Unavailable")
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DetailMetricTile(
+                            icon = Icons.Rounded.WaterDrop,
+                            iconTint = rainTint,
+                            title = tr("Pluie", "Rain"),
+                            value = precStr,
+                            subtitle = rainSub,
+                            modifier = Modifier.weight(1f)
+                        )
+                        DetailMetricTile(
+                            icon = Icons.Rounded.Air,
+                            iconTint = windTint,
+                            title = tr("Vent max", "Max wind"),
+                            value = windStr,
+                            subtitle = AppStrings.tr("Raf. $gustsStr", "Gust $gustsStr"),
+                            modifier = Modifier.weight(1f)
+                        )
+                        DetailMetricTile(
+                            icon = Icons.Rounded.WbSunny,
+                            iconTint = uvTint,
+                            title = tr("UV max", "Peak UV"),
+                            value = uvValue,
+                            subtitle = uvSub,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    val uvTint = if (forecast.isUvMaxAvailable && forecast.uvIndexMax >= 6.0) {
-                        ext.accentAmber.readableOnSurface(ext.isDark)
-                    } else {
-                        ext.accentCyan.readableOnSurface(ext.isDark)
-                    }
-                    DetailMetricTile(
-                        icon = Icons.Rounded.WbSunny,
-                        iconTint = uvTint,
-                        title = tr("UV max", "Peak UV"),
-                        value = uvValue,
-                        subtitle = uvSub,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
 
                 // Solar ephemeris + mini solar arc
@@ -739,6 +787,7 @@ private fun DailyDetailHourlyCurveCard(hourly: List<HourlyForecast>) {
             var mn = Double.POSITIVE_INFINITY
             var mx = Double.NEGATIVE_INFINITY
             for (h in hourly) {
+                if (!h.temperature.isFinite()) continue
                 if (h.temperature < mn) mn = h.temperature
                 if (h.temperature > mx) mx = h.temperature
             }
@@ -754,19 +803,17 @@ private fun DailyDetailHourlyCurveCard(hourly: List<HourlyForecast>) {
                 .height(104.dp)
                 .pointerInput(hourly.size) {
                     detectTapGestures { offset ->
-                        if (hourly.isNotEmpty() && size.width > 0) {
-                            val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            selectedIdx = (ratio * (hourly.size - 1)).roundToInt().coerceIn(0, hourly.lastIndex)
-                        }
+                        if (!offset.x.isFinite() || hourly.isEmpty() || size.width <= 0) return@detectTapGestures
+                        val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        selectedIdx = (ratio * (hourly.size - 1)).roundToInt().coerceIn(0, hourly.lastIndex)
                     }
                 }
                 .pointerInput(hourly.size) {
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { change, _ ->
-                            if (hourly.isNotEmpty() && size.width > 0) {
-                                val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                selectedIdx = (ratio * (hourly.size - 1)).roundToInt().coerceIn(0, hourly.lastIndex)
-                            }
+                            if (!change.position.x.isFinite() || hourly.isEmpty() || size.width <= 0) return@detectHorizontalDragGestures
+                            val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            selectedIdx = (ratio * (hourly.size - 1)).roundToInt().coerceIn(0, hourly.lastIndex)
                         }
                     )
                 }
@@ -782,12 +829,18 @@ private fun DailyDetailHourlyCurveCard(hourly: List<HourlyForecast>) {
                     val rainBarColor = rainTint.copy(alpha = 0.28f)
                     val baselineY = size.height - padBottom
 
+                    fun safeNormY(temp: Double): Float {
+                        if (!temp.isFinite()) return 0.5f
+                        val raw = ((temp - minT) / span).toFloat()
+                        return if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0.5f
+                    }
+
                     curvePath.rewind()
                     fillPath.rewind()
                     for (idx in hourly.indices) {
                         val h = hourly[idx]
                         val x = padX + idx * stepX
-                        val normY = ((h.temperature - minT) / span).toFloat().coerceIn(0f, 1f)
+                        val normY = safeNormY(h.temperature)
                         val y = padTop + plotH * (1f - normY)
                         if (idx == 0) {
                             curvePath.moveTo(x, y)
@@ -795,7 +848,7 @@ private fun DailyDetailHourlyCurveCard(hourly: List<HourlyForecast>) {
                             fillPath.lineTo(x, y)
                         } else {
                             val prevX = padX + (idx - 1) * stepX
-                            val prevNormY = ((hourly[idx - 1].temperature - minT) / span).toFloat().coerceIn(0f, 1f)
+                            val prevNormY = safeNormY(hourly[idx - 1].temperature)
                             val prevY = padTop + plotH * (1f - prevNormY)
                             val midX = (prevX + x) / 2f
                             curvePath.cubicTo(midX, prevY, midX, y, x, y)
@@ -839,7 +892,7 @@ private fun DailyDetailHourlyCurveCard(hourly: List<HourlyForecast>) {
                         latestSelectedIdx?.let { idx ->
                             val h = hourly.getOrNull(idx) ?: return@let
                             val x = padX + idx * stepX
-                            val normY = ((h.temperature - minT) / span).toFloat().coerceIn(0f, 1f)
+                            val normY = safeNormY(h.temperature)
                             val y = padTop + plotH * (1f - normY)
                             drawLine(
                                 color = cursorColor,
@@ -915,16 +968,22 @@ private fun DailyDetailThreeSlotCurveCard(forecast: DailyForecast) {
                 .fillMaxWidth()
                 .height(64.dp)
                 .drawWithCache {
-                    val minT = temps.minOrNull() ?: 0.0
-                    val maxT = temps.maxOrNull() ?: 20.0
+                    val finiteTemps = temps.filter { it.isFinite() }
+                    val minT = finiteTemps.minOrNull() ?: 0.0
+                    val maxT = finiteTemps.maxOrNull() ?: 20.0
                     val span = (maxT - minT).coerceAtLeast(1.0)
                     val padX = 28.dp.toPx()
                     val padY = 12.dp.toPx()
                     val plotW = (size.width - padX * 2f).coerceAtLeast(1f)
                     val plotH = (size.height - padY * 2f).coerceAtLeast(1f)
-                    val p0 = Offset(padX, padY + plotH * (1f - ((temps[0] - minT) / span).toFloat().coerceIn(0f, 1f)))
-                    val p1 = Offset(padX + plotW / 2f, padY + plotH * (1f - ((temps[1] - minT) / span).toFloat().coerceIn(0f, 1f)))
-                    val p2 = Offset(padX + plotW, padY + plotH * (1f - ((temps[2] - minT) / span).toFloat().coerceIn(0f, 1f)))
+                    fun safeNormY(t: Double): Float {
+                        if (!t.isFinite()) return 0.5f
+                        val raw = ((t - minT) / span).toFloat()
+                        return if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0.5f
+                    }
+                    val p0 = Offset(padX, padY + plotH * (1f - safeNormY(temps[0])))
+                    val p1 = Offset(padX + plotW / 2f, padY + plotH * (1f - safeNormY(temps[1])))
+                    val p2 = Offset(padX + plotW, padY + plotH * (1f - safeNormY(temps[2])))
                     threeSlotPath.rewind()
                     threeSlotPath.moveTo(p0.x, p0.y)
                     val mid01 = (p0.x + p1.x) / 2f
@@ -1016,28 +1075,34 @@ private fun DetailMetricTile(
             tint = iconTint,
             modifier = Modifier.size(16.dp)
         )
-        Text(
+        AutoResizedText(
             text = title,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            minFontSize = 8.sp,
             color = ext.textSecondary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
+        AutoResizedText(
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp
             ),
+            minFontSize = 10.sp,
             color = ext.textPrimary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
+        AutoResizedText(
             text = subtitle,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+            minFontSize = 7.5.sp,
             color = ext.textSecondary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
     }

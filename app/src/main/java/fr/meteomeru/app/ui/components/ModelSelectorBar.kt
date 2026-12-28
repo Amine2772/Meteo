@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -50,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.ModelConsensusSummary
@@ -148,7 +150,9 @@ fun ModelSelectorBar(
                         ),
                         color = ext.textPrimary,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (modelComparison != null && modelComparison.entries.size >= 2) {
                         Spacer(modifier = Modifier.width(6.dp))
@@ -224,15 +228,17 @@ fun ModelSelectorBar(
                 }
                 Spacer(modifier = Modifier.width(7.dp))
                 Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
+                    AutoResizedText(
                         text = term("Source des prévisions", "Forecast Source", "Modèle Météorologique", "Forecast Model"),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp
                         ),
+                        minFontSize = 11.sp,
                         color = ext.textPrimary,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (modelComparison != null && modelComparison.entries.size >= 2) {
                         val reliabilityColor = when {
@@ -272,18 +278,9 @@ fun ModelSelectorBar(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
-                        .widthIn(min = 36.dp)
+                        .heightIn(min = 44.dp)
+                        .widthIn(min = 44.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (showComparisonDrawer) ext.accentCyan.copy(alpha = 0.22f)
-                            else ext.pillBackground
-                        )
-                        .border(
-                            1.dp,
-                            if (showComparisonDrawer) ext.accentCyan.copy(alpha = 0.60f) else ext.cardBorder,
-                            RoundedCornerShape(10.dp)
-                        )
                         .bounceClick(pressedScale = 0.95f) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val opening = !showComparisonDrawer
@@ -292,11 +289,24 @@ fun ModelSelectorBar(
                                 onRequestCompare()
                             }
                         }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
                         .testTag("model_compare_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (showComparisonDrawer) ext.accentCyan.copy(alpha = 0.22f)
+                                else ext.pillBackground
+                            )
+                            .border(
+                                1.dp,
+                                if (showComparisonDrawer) ext.accentCyan.copy(alpha = 0.60f) else ext.cardBorder,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoGraph,
                             contentDescription = tr("Comparer les 3 modèles", "Compare all 3 models"),
@@ -320,7 +330,7 @@ fun ModelSelectorBar(
                 IconButton(
                     onClick = { showExplanationDialog = true },
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(44.dp)
                         .testTag("model_info_button")
                 ) {
                     Box(
@@ -355,7 +365,7 @@ fun ModelSelectorBar(
             innerCornerRadius = 12.dp,
             trackPadding = 4.dp,
             itemSpacing = 5.dp,
-            itemMinHeight = 40.dp,
+            itemMinHeight = 44.dp,
             accentColor = ext.accentCyan,
             drawIdleSlotBorders = true,
             onInteractionChange = onInteractionChange,
@@ -473,9 +483,9 @@ fun ModelSelectorBar(
                     )
                 }
             },
-            confirmButton = {
+            confirmButtonWithDismiss = { requestDismiss ->
                 TextButton(
-                    onClick = { showExplanationDialog = false },
+                    onClick = requestDismiss,
                     modifier = Modifier.testTag("close_model_info_dialog")
                 ) {
                     Text(tr("Compris", "Got it"), color = ext.accentCyan, fontWeight = FontWeight.Bold)
@@ -650,81 +660,114 @@ private fun ModelComparisonDrawer(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                comparison.entries.forEach { entry ->
-                    val isSelected = entry.source == activeSource
-                    val maxStr = WeatherFormatters.formatTemperature(entry.todayMaxTemp, units.temperature, showUnitSymbol = false)
-                    val minStr = WeatherFormatters.formatTemperature(entry.todayMinTemp, units.temperature, showUnitSymbol = false)
-                    val rainStr = "${String.format(AppStrings.locale, "%.1f", entry.todayPrecipMm)} mm"
-                    val gustsStr = WeatherFormatters.formatWindSpeed(entry.todayWindGustsMax, units.windSpeed)
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isSelected) ext.accentCyan.copy(alpha = 0.14f) else ext.subtleSurface
-                            )
-                            .border(
-                                width = if (isSelected) 1.2.dp else 0.8.dp,
-                                color = if (isSelected) ext.accentCyan else ext.cardBorder,
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            .bounceClick(pressedScale = 0.96f) { onSelectSource(entry.source) }
-                            .padding(horizontal = 6.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        AutoResizedText(
-                            text = entry.source.localizedShortName(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp
-                            ),
-                            minFontSize = 10.sp,
-                            color = if (isSelected) ext.accentCyan else ext.textPrimary,
-                            maxLines = 1,
-                            softWrap = false
+            val stackComparison = LocalDensity.current.fontScale >= 1.3f
+            if (stackComparison) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    comparison.entries.forEach { entry ->
+                        ModelComparisonEntryCard(
+                            entry = entry,
+                            isSelected = entry.source == activeSource,
+                            onSelectSource = onSelectSource,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        ModernWeatherIcon(
-                            weatherCode = entry.weatherCode,
-                            isDay = entry.isDay,
-                            size = 22.dp,
-                            animated = false
-                        )
-                        AutoResizedText(
-                            text = "$minStr / $maxStr",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp
-                            ),
-                            minFontSize = 10.sp,
-                            color = ext.textPrimary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        AutoResizedText(
-                            text = "$rainStr (${entry.todayPrecipProb}%)",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            minFontSize = 10.sp,
-                            color = if (entry.todayPrecipMm >= 0.5) ext.accentCyan else ext.textSecondary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        AutoResizedText(
-                            text = tr("Raf. $gustsStr", "Gusts $gustsStr"),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            minFontSize = 10.sp,
-                            color = ext.textTertiary,
-                            maxLines = 1,
-                            softWrap = false
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    comparison.entries.forEach { entry ->
+                        ModelComparisonEntryCard(
+                            entry = entry,
+                            isSelected = entry.source == activeSource,
+                            onSelectSource = onSelectSource,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ModelComparisonEntryCard(
+    entry: fr.meteomeru.app.data.model.ModelComparisonEntry,
+    isSelected: Boolean,
+    onSelectSource: (WeatherSource) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalExtendedColors.current
+    val units = LocalWeatherUnits.current
+    val maxStr = WeatherFormatters.formatTemperature(entry.todayMaxTemp, units.temperature, showUnitSymbol = false)
+    val minStr = WeatherFormatters.formatTemperature(entry.todayMinTemp, units.temperature, showUnitSymbol = false)
+    val rainFinite = entry.todayPrecipMm.isFinite()
+    val rainStr = if (rainFinite) "${String.format(AppStrings.locale, "%.1f", entry.todayPrecipMm)} mm" else "--"
+    val gustsStr = WeatherFormatters.formatWindSpeed(entry.todayWindGustsMax, units.windSpeed)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isSelected) ext.accentCyan.copy(alpha = 0.14f) else ext.subtleSurface
+            )
+            .border(
+                width = if (isSelected) 1.2.dp else 0.8.dp,
+                color = if (isSelected) ext.accentCyan else ext.cardBorder,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .bounceClick(pressedScale = 0.96f) { onSelectSource(entry.source) }
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        AutoResizedText(
+            text = entry.source.localizedShortName(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.5.sp
+            ),
+            minFontSize = 8.sp,
+            color = if (isSelected) ext.accentCyan else ext.textPrimary,
+            maxLines = 1,
+            softWrap = false
+        )
+        ModernWeatherIcon(
+            weatherCode = entry.weatherCode,
+            isDay = entry.isDay,
+            size = 22.dp,
+            animated = false
+        )
+        AutoResizedText(
+            text = "$minStr / $maxStr",
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp
+            ),
+            minFontSize = 8.5.sp,
+            color = ext.textPrimary,
+            maxLines = 1,
+            softWrap = false
+        )
+        AutoResizedText(
+            text = "$rainStr (${entry.todayPrecipProb}%)",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            minFontSize = 8.sp,
+            color = if (rainFinite && entry.todayPrecipMm >= 0.5) ext.accentCyan else ext.textSecondary,
+            maxLines = 1,
+            softWrap = false
+        )
+        AutoResizedText(
+            text = tr("Raf. $gustsStr", "Gusts $gustsStr"),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            minFontSize = 8.sp,
+            color = ext.textTertiary,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

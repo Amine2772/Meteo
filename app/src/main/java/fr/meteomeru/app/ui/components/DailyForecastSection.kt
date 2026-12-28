@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -101,8 +103,8 @@ fun DailyForecastSection(
     }
 
     val tempBounds = remember(dailyItems) {
-        val min = dailyItems.minOfOrNull { it.tempMin } ?: 0.0
-        val max = dailyItems.maxOfOrNull { it.tempMax } ?: 25.0
+        val min = dailyItems.map { it.tempMin }.filter { it.isFinite() }.minOrNull() ?: 0.0
+        val max = dailyItems.map { it.tempMax }.filter { it.isFinite() }.maxOrNull() ?: 25.0
         val span = (max - min).coerceAtLeast(1.0)
         Triple(min, max, span)
     }
@@ -167,7 +169,7 @@ fun DailyForecastSection(
                 .padding(vertical = 8.dp, horizontal = 12.dp)
         ) {
             dailyItems.forEachIndexed { index, item ->
-                key(item.dateLabel) {
+                key("${item.dateLabel}_$index") {
                     val isExpanded = expandedDayIndex == index
                     val showBottomDivider = index < dailyItems.size - 1
                     DailyItemRow(
@@ -219,6 +221,7 @@ private class DailyRowMetrics(
     val relLabel: String
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DailyItemRow(
     forecast: DailyForecast,
@@ -237,15 +240,24 @@ private fun DailyItemRow(
     val units = LocalWeatherUnits.current
     val isEn = isEnglish()
     val rowMetrics = remember(forecast, globalMin, range, units, isEn) {
-        val precStr = String.format(AppStrings.locale, "%.1f", forecast.precipitationSum)
+        val precFinite = forecast.precipitationSum.isFinite()
+        val precStr = if (precFinite) String.format(AppStrings.locale, "%.1f", forecast.precipitationSum) else "--"
         val gustsStr = WeatherFormatters.formatWindSpeed(forecast.windGustsMax, units.windSpeed)
+        val rawStart = if (forecast.tempMin.isFinite() && range.isFinite() && range > 0.0) {
+            ((forecast.tempMin - globalMin) / range).toFloat()
+        } else 0f
+        val rawEnd = if (forecast.tempMax.isFinite() && range.isFinite() && range > 0.0) {
+            ((forecast.tempMax - globalMin) / range).toFloat()
+        } else 1f
+        val safeStart = if (rawStart.isFinite()) rawStart.coerceIn(0f, 1f) else 0f
+        val safeEnd = if (rawEnd.isFinite()) rawEnd.coerceIn(safeStart, 1f) else safeStart
         DailyRowMetrics(
             minTempLabel = WeatherFormatters.formatTemperature(forecast.tempMin, units.temperature, showUnitSymbol = false),
             maxTempLabel = WeatherFormatters.formatTemperature(forecast.tempMax, units.temperature, showUnitSymbol = false),
             rainProbLabel = "${forecast.precipitationProbability}%",
-            startRatio = ((forecast.tempMin - globalMin) / range).toFloat().coerceIn(0f, 1f),
-            endRatio = ((forecast.tempMax - globalMin) / range).toFloat().coerceIn(0f, 1f),
-            cumulLabel = AppStrings.tr("Cumul : $precStr mm", "Total: $precStr mm"),
+            startRatio = safeStart,
+            endRatio = safeEnd,
+            cumulLabel = if (precFinite) AppStrings.tr("Cumul : $precStr mm", "Total: $precStr mm") else AppStrings.tr("Cumul : --", "Total: --"),
             gustsLabel = AppStrings.tr("Rafales : $gustsStr", "Gusts: $gustsStr"),
             relLabel = "${formatShortModelBadge(forecast.modelName)} ${forecast.reliabilityPercent}%"
         )
@@ -314,8 +326,8 @@ private fun DailyItemRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Minimum width column guarantees "Aujourd'hui" and "Dimanche" are NEVER truncated when rain is 100%
-            Column(modifier = Modifier.widthIn(min = if (isLargeFont) 76.dp else 94.dp)) {
+            // Bounded day column prevents starving the temperature bar at 320dp / largeFont
+            Column(modifier = Modifier.widthIn(min = if (isLargeFont) 72.dp else 82.dp, max = 96.dp)) {
                 Text(
                     text = if (isFirst) tr("Aujourd'hui", "Today") else forecast.dayOfWeek,
                     style = MaterialTheme.typography.bodyMedium.copy(
@@ -346,7 +358,7 @@ private fun DailyItemRow(
             val displayWeatherCode = if (isRainOrShowerIcon && !showRainProb) 3 else forecast.weatherCode
 
             Row(
-                modifier = Modifier.width(66.dp),
+                modifier = Modifier.width(56.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ModernWeatherIcon(
@@ -401,7 +413,7 @@ private fun DailyItemRow(
                     textAlign = TextAlign.End,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.width(36.dp)
+                    modifier = Modifier.width(34.dp)
                 )
 
                 Spacer(
@@ -442,7 +454,7 @@ private fun DailyItemRow(
                     ),
                     minFontSize = 9.5.sp,
                     color = ext.textPrimary,
-                    modifier = Modifier.width(36.dp),
+                    modifier = Modifier.width(34.dp),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -474,7 +486,10 @@ private fun DailyItemRow(
                         val halfStroke = strokeW / 2f
                         val borderStroke = Stroke(width = strokeW)
                         val borderTopLeft = Offset(halfStroke, halfStroke)
-                        val borderSize = Size(size.width - strokeW, size.height - strokeW)
+                        val borderSize = Size(
+                            (size.width - strokeW).coerceAtLeast(0f),
+                            (size.height - strokeW).coerceAtLeast(0f)
+                        )
                         onDrawBehind {
                             drawRoundRect(
                                 color = detailBgColor,
@@ -547,10 +562,10 @@ private fun DailyItemRow(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Telemetry badges: Rain sum (mm), Max wind gusts (km/h), and Model reliability (%)
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -574,7 +589,7 @@ private fun DailyItemRow(
                         Icon(
                             imageVector = Icons.Rounded.Air,
                             contentDescription = null,
-                            tint = if (forecast.windGustsMax >= 60.0) ext.accentAmber else ext.textSecondary,
+                            tint = if (forecast.windGustsMax.isFinite() && forecast.windGustsMax >= 60.0) ext.accentAmber else ext.textSecondary,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -584,7 +599,7 @@ private fun DailyItemRow(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = if (forecast.windGustsMax >= 60.0) ext.accentAmber else ext.textPrimary
+                            color = if (forecast.windGustsMax.isFinite() && forecast.windGustsMax >= 60.0) ext.accentAmber else ext.textPrimary
                         )
                     }
 
@@ -601,7 +616,10 @@ private fun DailyItemRow(
                                 val halfStroke = strokeW / 2f
                                 val borderStroke = Stroke(width = strokeW)
                                 val borderTopLeft = Offset(halfStroke, halfStroke)
-                                val borderSize = Size(size.width - strokeW, size.height - strokeW)
+                                val borderSize = Size(
+                                    (size.width - strokeW).coerceAtLeast(0f),
+                                    (size.height - strokeW).coerceAtLeast(0f)
+                                )
                                 val bg = relColor.copy(alpha = 0.16f)
                                 val border = relColor.copy(alpha = 0.40f)
                                 onDrawBehind {
@@ -639,12 +657,12 @@ private fun DailyItemRow(
                 // Solar ephemeris & max UV summary for the selected day
                 if (forecast.sunrise.isNotBlank() && forecast.sunset.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -669,11 +687,13 @@ private fun DailyItemRow(
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                 color = ext.textSecondary,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        val uvLabel = remember(forecast.uvIndexMax, forecast.isUvMaxAvailable, isEn) {
-                            if (forecast.isUvMaxAvailable) {
+                        val uvAvailable = forecast.isUvMaxAvailable && forecast.uvIndexMax.isFinite()
+                        val uvLabel = remember(forecast.uvIndexMax, uvAvailable, isEn) {
+                            if (uvAvailable) {
                                 val uvStr = String.format(AppStrings.locale, "%.1f", forecast.uvIndexMax)
                                 AppStrings.tr("UV max $uvStr", "Peak UV $uvStr")
                             } else {
@@ -686,7 +706,7 @@ private fun DailyItemRow(
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = if (forecast.isUvMaxAvailable && forecast.uvIndexMax >= 6.0) ext.accentAmber else ext.textSecondary,
+                            color = if (uvAvailable && forecast.uvIndexMax >= 6.0) ext.accentAmber else ext.textSecondary,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -722,7 +742,10 @@ private fun DailyItemRow(
                             val halfStroke = strokeW / 2f
                             val borderStroke = Stroke(width = strokeW)
                             val topLeft = Offset(halfStroke, halfStroke)
-                            val bSize = Size(size.width - strokeW, size.height - strokeW)
+                            val bSize = Size(
+                                (size.width - strokeW).coerceAtLeast(0f),
+                                (size.height - strokeW).coerceAtLeast(0f)
+                            )
                             onDrawBehind {
                                 drawRoundRect(color = fullDetailBg, cornerRadius = corner)
                                 drawRoundRect(
@@ -882,26 +905,32 @@ private fun DayHourlyBreakdownStrip(
                 .fillMaxWidth()
                 .height(34.dp)
                 .drawWithCache {
-                    val temps = hourly.map { it.temperature }
-                    val minT = temps.minOrNull() ?: 0.0
-                    val maxT = temps.maxOrNull() ?: 20.0
+                    val finiteTemps = hourly.map { it.temperature }.filter { it.isFinite() }
+                    val minT = finiteTemps.minOrNull() ?: 0.0
+                    val maxT = finiteTemps.maxOrNull() ?: 20.0
                     val span = (maxT - minT).coerceAtLeast(1.0)
                     val padX = 6.dp.toPx()
                     val padY = 5.dp.toPx()
                     val plotW = (size.width - padX * 2f).coerceAtLeast(1f)
                     val plotH = (size.height - padY * 2f).coerceAtLeast(1f)
 
+                    fun safeNormY(t: Double): Float {
+                        if (!t.isFinite()) return 0.5f
+                        val raw = ((t - minT) / span).toFloat()
+                        return if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0.5f
+                    }
+
                     val curvePath = Path()
                     val stepX = if (hourly.size > 1) plotW / (hourly.size - 1) else 0f
                     hourly.forEachIndexed { idx, h ->
                         val x = padX + idx * stepX
-                        val normY = ((h.temperature - minT) / span).toFloat().coerceIn(0f, 1f)
+                        val normY = safeNormY(h.temperature)
                         val y = padY + plotH * (1f - normY)
                         if (idx == 0) {
                             curvePath.moveTo(x, y)
                         } else {
                             val prevX = padX + (idx - 1) * stepX
-                            val prevNormY = ((hourly[idx - 1].temperature - minT) / span).toFloat().coerceIn(0f, 1f)
+                            val prevNormY = safeNormY(hourly[idx - 1].temperature)
                             val prevY = padY + plotH * (1f - prevNormY)
                             val midX = (prevX + x) / 2f
                             curvePath.cubicTo(midX, prevY, midX, y, x, y)

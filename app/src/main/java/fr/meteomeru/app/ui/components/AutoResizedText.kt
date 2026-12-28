@@ -70,8 +70,8 @@ fun AutoResizedText(
 ) {
     val targetFontSize = if (style.fontSize.isSpecified) style.fontSize else 14.sp
     val minFontSp = if (minFontSize.isSpecified) minFontSize.value else 10f
-    val safeMinSp = minOf(minFontSp, targetFontSize.value).coerceAtLeast(6f)
-    val safeMaxSp = maxOf(minFontSp, targetFontSize.value).coerceAtLeast(safeMinSp)
+    val safeMaxSp = targetFontSize.value.coerceAtLeast(6f)
+    val safeMinSp = minFontSp.coerceIn(6f, safeMaxSp)
 
     val autoSizeSpec = remember(safeMinSp, safeMaxSp) {
         if (safeMaxSp - safeMinSp >= 0.5f) {

@@ -1,7 +1,5 @@
 package fr.meteomeru.app.ui.theme
 
-import android.app.Activity
-import android.content.ContextWrapper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -14,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import fr.meteomeru.app.ui.util.findActivity
 import fr.meteomeru.app.util.AppLanguage
 import fr.meteomeru.app.util.AppStrings
 import fr.meteomeru.app.util.LocalAppLanguage
@@ -157,16 +156,7 @@ fun MyApplicationTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         LaunchedEffect(darkTheme) {
-            var ctx = view.context
-            var activity: Activity? = null
-            while (ctx is ContextWrapper) {
-                if (ctx is Activity) {
-                    activity = ctx
-                    break
-                }
-                ctx = ctx.baseContext
-            }
-            val window = activity?.window
+            val window = view.context.findActivity()?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !darkTheme

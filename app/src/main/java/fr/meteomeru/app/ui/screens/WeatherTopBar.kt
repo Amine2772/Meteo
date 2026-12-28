@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,10 +22,12 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -159,26 +162,34 @@ internal fun WeatherTopAppBar(
                     "Open ${activeCity.localizedDisplayName()} Weather settings"
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppBrandLogoBadge(
-                        weatherCode = badgeCode,
-                        isDay = badgeIsDay,
-                        badgeSize = 36.dp,
-                        iconSize = 24.dp,
-                        cornerRadius = 11.dp,
+                    Box(
                         modifier = Modifier
-                            .semantics {
+                            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .semantics(mergeDescendants = true) {
                                 contentDescription = logoSettingsDesc
                             }
-                            .bounceClick(pressedScale = 0.88f, role = Role.Button, onClick = onLogoTap)
-                    )
-                    Spacer(modifier = Modifier.width(9.dp))
+                            .bounceClick(pressedScale = 0.88f, role = Role.Button, onClick = onLogoTap),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppBrandLogoBadge(
+                            weatherCode = badgeCode,
+                            isDay = badgeIsDay,
+                            badgeSize = 36.dp,
+                            iconSize = 24.dp,
+                            cornerRadius = 11.dp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(5.dp))
                     val manageCitiesTitleDesc = tr(
                         "Choisir une ville (${activeCity.localizedDisplayName()})",
                         "Choose city (${activeCity.localizedDisplayName()})"
                     )
                     Column(
+                        verticalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .semantics {
                                 contentDescription = manageCitiesTitleDesc
