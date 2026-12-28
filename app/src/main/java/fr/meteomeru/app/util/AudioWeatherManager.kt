@@ -872,7 +872,11 @@ object AudioWeatherManager {
         _mixProfileFlow.value = profile
     }
 
-    internal fun claimServiceGeneration(): Long = serviceGeneration.incrementAndGet()
+    internal fun claimServiceGeneration(): Long {
+        val gen = serviceGeneration.incrementAndGet()
+        activeServiceGeneration = gen
+        return gen
+    }
 
     fun onForegroundServiceDestroyed(destroyedGeneration: Long = activeServiceGeneration) {
         if (destroyedGeneration != 0L && destroyedGeneration != activeServiceGeneration) {
@@ -908,7 +912,7 @@ object AudioWeatherManager {
         val gen = serviceGeneration.incrementAndGet()
         activeServiceGeneration = gen
         if (WeatherSoundscapeService.start(context, title, subtitle)) {
-            if (activeServiceGeneration == gen) {
+            if (activeServiceGeneration >= gen) {
                 serviceStarted = true
                 serviceIsPlaying = true
             }

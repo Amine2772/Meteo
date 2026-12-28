@@ -143,6 +143,8 @@ class WeatherRepository @JvmOverloads constructor(
         private const val AROME_CACHE_MAX_TTL_MS = 20L * 60_000L
         private const val MAX_MEMORY_CACHE_ENTRIES = 24
         private const val MAX_GENERATION_MAP_ENTRIES = 64
+        private var globalGenerationCounter = 0L
+        private var globalInvalidationFloor = 0L
 
         private fun pruneGenerationMapsLocked() {
             if (cacheKeyGeneration.size > MAX_GENERATION_MAP_ENTRIES) {
@@ -183,8 +185,8 @@ class WeatherRepository @JvmOverloads constructor(
             } else {
                 false
             }
-            if (current == 0L || forceRefresh || gpsMoved) {
-                val next = current + 1L
+            if (current <= globalInvalidationFloor || forceRefresh || gpsMoved) {
+                val next = ++globalGenerationCounter
                 cacheKeyGeneration[cacheKey] = next
                 pruneGenerationMapsLocked()
                 next
@@ -195,7 +197,7 @@ class WeatherRepository @JvmOverloads constructor(
 
         private fun isStaleGeneration(cacheKey: String, fetchGeneration: Long): Boolean =
             synchronized(lruCacheLock) {
-                val committed = lastCommittedGeneration[cacheKey] ?: 0L
+                val committed = maxOf(lastCommittedGeneration[cacheKey] ?: 0L, globalInvalidationFloor)
                 fetchGeneration < committed
             }
 
@@ -215,6 +217,7 @@ class WeatherRepository @JvmOverloads constructor(
                 aromeCycleCache.clear()
                 lastSuccessfulReportsByCityId.clear()
                 lastGpsCoordsByCacheKey.clear()
+                globalInvalidationFloor = ++globalGenerationCounter
                 cacheKeyGeneration.clear()
                 lastCommittedGeneration.clear()
             }
@@ -770,7 +773,7 @@ class WeatherRepository @JvmOverloads constructor(
             }
 
             val canCommit = synchronized(lruCacheLock) {
-                val committed = lastCommittedGeneration[cacheKey] ?: 0L
+                val committed = maxOf(lastCommittedGeneration[cacheKey] ?: 0L, globalInvalidationFloor)
                 if (fetchGeneration < committed) {
                     false
                 } else {
