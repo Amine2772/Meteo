@@ -90,11 +90,12 @@ private fun matchesMappedCityName(nameLower: String, citySet: Set<String>): Bool
 internal fun resolveBortleProfile(
     city: CityLocation,
     atlas: LightPollutionAtlasService.SkyBrightnessSample? = null,
-    atlasPending: Boolean = false
+    atlasPending: Boolean = false,
+    isExpert: Boolean = false
 ): BortleProfile {
-    if (city.id.startsWith("egg_")) return resolveHeuristicBortleProfile(city)
-    if (atlas != null) return atlasBortleProfile(city, atlas)
-    val heuristic = resolveHeuristicBortleProfile(city)
+    if (city.id.startsWith("egg_")) return resolveHeuristicBortleProfile(city, isExpert)
+    if (atlas != null) return atlasBortleProfile(city, atlas, isExpert)
+    val heuristic = resolveHeuristicBortleProfile(city, isExpert)
     if (heuristic.bortleClass > 0) return heuristic
     return if (atlasPending) {
         BortleProfile(
@@ -121,7 +122,8 @@ internal fun resolveBortleProfile(
  */
 private fun atlasBortleProfile(
     city: CityLocation,
-    atlas: LightPollutionAtlasService.SkyBrightnessSample
+    atlas: LightPollutionAtlasService.SkyBrightnessSample,
+    isExpert: Boolean
 ): BortleProfile {
     val zone = atlas.zone
     val bortleClass = atlas.bortleClass
@@ -161,12 +163,19 @@ private fun atlasBortleProfile(
     val lpiText = if (lpi < 10.0) String.format(AppStrings.locale, "%.1f", lpi) else lpi.roundToInt().toString()
     return BortleProfile(
         bortleClass = bortleClass,
-        title = "$label (≈ Bortle $bortleClass)",
-        sqm = "SQM $sqmText • zone $zone",
-        summary = AppStrings.tr(
-            "Atlas satellite ${atlas.atlasYear} pour ${city.name} : ciel au zénith à $sqmText mag/arcsec², éclairage artificiel ≈ ${lpiText}× la lueur naturelle du ciel.",
-            "Satellite atlas ${atlas.atlasYear} for ${city.name}: zenith sky brightness $sqmText mag/arcsec², artificial light ≈ ${lpiText}× natural skyglow."
-        ),
+        title = if (isExpert) "$label (≈ Bortle $bortleClass)" else "$label ($bortleClass/9)",
+        sqm = if (isExpert) "SQM $sqmText • zone $zone" else AppStrings.tr("Noirceur $sqmText", "Darkness $sqmText"),
+        summary = if (isExpert) {
+            AppStrings.tr(
+                "Atlas satellite ${atlas.atlasYear} pour ${city.name} : ciel au zénith à $sqmText mag/arcsec², éclairage artificiel ≈ ${lpiText}× la lueur naturelle du ciel.",
+                "Satellite atlas ${atlas.atlasYear} for ${city.name}: zenith sky brightness $sqmText mag/arcsec², artificial light ≈ ${lpiText}× natural skyglow."
+            )
+        } else {
+            AppStrings.tr(
+                "Atlas satellite ${atlas.atlasYear} pour ${city.name} : noirceur du ciel $sqmText, éclairage artificiel ≈ ${lpiText}× la lueur naturelle du ciel.",
+                "Satellite atlas ${atlas.atlasYear} for ${city.name}: sky darkness $sqmText, artificial light ≈ ${lpiText}× natural skyglow."
+            )
+        },
         badgeColor = badgeColor,
         scorePenalty = scorePenalty,
         source = BortleSource.ATLAS,
@@ -181,7 +190,7 @@ private fun atlasBortleProfile(
  * (Falchi et al., 2016) for known French & international cities.
  * For unknown cities returns an honest unavailable state (bortleClass = 0) instead of fabricating "Bortle 4".
  */
-private fun resolveHeuristicBortleProfile(city: CityLocation): BortleProfile {
+private fun resolveHeuristicBortleProfile(city: CityLocation, isExpert: Boolean): BortleProfile {
     val nameLower = city.name.lowercase(Locale.FRANCE).trim()
     val postal = city.postalCode.trim()
     val deptLower = city.department.lowercase(Locale.FRANCE)
@@ -193,12 +202,23 @@ private fun resolveHeuristicBortleProfile(city: CityLocation): BortleProfile {
         // Easter Egg dark-sky locations
         city.id == "egg_atlantide" || city.id == "egg_poudlard" || city.id == "egg_polenord" -> BortleProfile(
             bortleClass = 1,
-            title = AppStrings.tr("Classe 1 : Ciel noir fictif (Bortle 1)", "Class 1: Fictional dark sky (Bortle 1)"),
-            sqm = "SQM ~21.9 mag/arcsec²",
-            summary = AppStrings.tr(
-                "Lieu imaginaire / polaire sans pollution lumineuse à ${city.name} (magn. limite ~7.6).",
-                "Fictional / polar location with zero light pollution in ${city.name} (limiting mag ~7.6)."
-            ),
+            title = if (isExpert) {
+                AppStrings.tr("Classe 1 : Ciel noir fictif (Bortle 1)", "Class 1: Fictional dark sky (Bortle 1)")
+            } else {
+                AppStrings.tr("Ciel noir fictif (1/9)", "Fictional dark sky (1/9)")
+            },
+            sqm = if (isExpert) "SQM ~21.9 mag/arcsec²" else AppStrings.tr("Noirceur ~21.9", "Darkness ~21.9"),
+            summary = if (isExpert) {
+                AppStrings.tr(
+                    "Lieu imaginaire / polaire sans pollution lumineuse à ${city.name} (magn. limite ~7.6).",
+                    "Fictional / polar location with zero light pollution in ${city.name} (limiting mag ~7.6)."
+                )
+            } else {
+                AppStrings.tr(
+                    "Lieu imaginaire / polaire sans pollution lumineuse à ${city.name}.",
+                    "Fictional / polar location with zero light pollution in ${city.name}."
+                )
+            },
             badgeColor = Color(0xFF10B981),
             scorePenalty = -0.4,
             source = BortleSource.FICTIONAL
@@ -206,8 +226,12 @@ private fun resolveHeuristicBortleProfile(city: CityLocation): BortleProfile {
 
         city.id == "egg_meru3000" -> BortleProfile(
             bortleClass = 3,
-            title = AppStrings.tr("Classe 3 : Ciel futuriste (Bortle 3)", "Class 3: Futuristic sky (Bortle 3)"),
-            sqm = "SQM ~21.5 mag/arcsec²",
+            title = if (isExpert) {
+                AppStrings.tr("Classe 3 : Ciel futuriste (Bortle 3)", "Class 3: Futuristic sky (Bortle 3)")
+            } else {
+                AppStrings.tr("Ciel futuriste (3/9)", "Futuristic sky (3/9)")
+            },
+            sqm = if (isExpert) "SQM ~21.5 mag/arcsec²" else AppStrings.tr("Noirceur ~21.5", "Darkness ~21.5"),
             summary = AppStrings.tr(
                 "Scénario futuriste zéro-halo à ${city.name}. Voie Lactée détaillée du zénith à l'horizon.",
                 "Futuristic zero-glow scenario in ${city.name}. Detailed Milky Way from zenith to horizon."
@@ -224,12 +248,23 @@ private fun resolveHeuristicBortleProfile(city: CityLocation): BortleProfile {
             distParisKm <= 13.0 ||
             matchesMappedCityName(nameLower, BORTLE_CLASS9_CITIES) -> BortleProfile(
             bortleClass = 9,
-            title = AppStrings.tr("Classe 9 : Hyper-centre urbain (Bortle 9 • est.)", "Class 9: Inner-city sky (Bortle 9 • est.)"),
-            sqm = "SQM ~17.5 mag/arcsec²",
-            summary = AppStrings.tr(
-                "Voie Lactée invisible à ${city.name}. Fort dôme lumineux urbain (magn. limite ~3.8–4.0). Seuls la Lune, les planètes brillantes et les étoiles majeures restent accessibles à l'œil nu.",
-                "Milky Way invisible in ${city.name}. Strong urban light dome (limiting mag ~3.8–4.0). Only the Moon, bright planets, and major stars remain visible naked-eye."
-            ),
+            title = if (isExpert) {
+                AppStrings.tr("Classe 9 : Hyper-centre urbain (Bortle 9 • est.)", "Class 9: Inner-city sky (Bortle 9 • est.)")
+            } else {
+                AppStrings.tr("Hyper-centre urbain (9/9 • est.)", "Inner-city sky (9/9 • est.)")
+            },
+            sqm = if (isExpert) "SQM ~17.5 mag/arcsec²" else AppStrings.tr("Noirceur ~17.5", "Darkness ~17.5"),
+            summary = if (isExpert) {
+                AppStrings.tr(
+                    "Voie Lactée invisible à ${city.name}. Fort dôme lumineux urbain (magn. limite ~3.8–4.0). Seuls la Lune, les planètes brillantes et les étoiles majeures restent accessibles à l'œil nu.",
+                    "Milky Way invisible in ${city.name}. Strong urban light dome (limiting mag ~3.8–4.0). Only the Moon, bright planets, and major stars remain visible naked-eye."
+                )
+            } else {
+                AppStrings.tr(
+                    "Voie Lactée invisible à ${city.name}. Fort halo lumineux urbain : seuls la Lune, les planètes brillantes et les étoiles majeures restent accessibles à l'œil nu.",
+                    "Milky Way invisible in ${city.name}. Strong urban light glow: only the Moon, bright planets, and major stars remain visible naked-eye."
+                )
+            },
             badgeColor = Color(0xFFEF4444),
             scorePenalty = 5.6
         )
@@ -245,12 +280,23 @@ private fun resolveHeuristicBortleProfile(city: CityLocation): BortleProfile {
                 )) ||
             distParisKm <= 23.0 -> BortleProfile(
             bortleClass = 8,
-            title = AppStrings.tr("Classe 8 : Ciel urbain dense (Bortle 8 • est.)", "Class 8: City sky (Bortle 8 • est.)"),
-            sqm = "SQM ~18.4 mag/arcsec²",
-            summary = AppStrings.tr(
-                "Fond de ciel fortement blanchi par l'éclairage urbain à ${city.name} (magn. limite ~4.3). Voie Lactée invisible ; observation privilégiée de la Lune, des planètes et des amas brillants au télescope.",
-                "Sky strongly washed out by city lighting in ${city.name} (limiting mag ~4.3). Milky Way invisible; best for Moon, planets, and bright clusters."
-            ),
+            title = if (isExpert) {
+                AppStrings.tr("Classe 8 : Ciel urbain dense (Bortle 8 • est.)", "Class 8: City sky (Bortle 8 • est.)")
+            } else {
+                AppStrings.tr("Ciel urbain dense (8/9 • est.)", "City sky (8/9 • est.)")
+            },
+            sqm = if (isExpert) "SQM ~18.4 mag/arcsec²" else AppStrings.tr("Noirceur ~18.4", "Darkness ~18.4"),
+            summary = if (isExpert) {
+                AppStrings.tr(
+                    "Fond de ciel fortement blanchi par l'éclairage urbain à ${city.name} (magn. limite ~4.3). Voie Lactée invisible ; observation privilégiée de la Lune, des planètes et des amas brillants au télescope.",
+                    "Sky strongly washed out by city lighting in ${city.name} (limiting mag ~4.3). Milky Way invisible; best for Moon, planets, and bright clusters."
+                )
+            } else {
+                AppStrings.tr(
+                    "Fond de ciel fortement blanchi par l'éclairage urbain à ${city.name}. Voie Lactée invisible ; observation privilégiée de la Lune, des planètes et des amas brillants.",
+                    "Sky strongly washed out by city lighting in ${city.name}. Milky Way invisible; best for Moon, planets, and bright clusters."
+                )
+            },
             badgeColor = Color(0xFFF97316),
             scorePenalty = 4.2
         )
@@ -260,12 +306,23 @@ private fun resolveHeuristicBortleProfile(city: CityLocation): BortleProfile {
             (isFrenchPostal && (postal.startsWith("950") || postal == "60100" || postal.startsWith("800"))) ||
             distParisKm <= 35.0 -> BortleProfile(
             bortleClass = 7,
-            title = AppStrings.tr("Classe 7 : Transition urbaine (Bortle 7 • est.)", "Class 7: Urban transition (Bortle 7 • est.)"),
-            sqm = "SQM ~19.2 mag/arcsec²",
-            summary = AppStrings.tr(
-                "Halo lumineux marqué sur tout l'horizon à ${city.name} (magn. limite ~4.8). Voie Lactée très faible ou indiscernable ; objets Messier brillants accessibles au télescope.",
-                "Strong light dome across the horizon in ${city.name} (limiting mag ~4.8). Milky Way very faint or invisible; bright Messier objects accessible by telescope."
-            ),
+            title = if (isExpert) {
+                AppStrings.tr("Classe 7 : Transition urbaine (Bortle 7 • est.)", "Class 7: Urban transition (Bortle 7 • est.)")
+            } else {
+                AppStrings.tr("Transition urbaine (7/9 • est.)", "Urban transition (7/9 • est.)")
+            },
+            sqm = if (isExpert) "SQM ~19.2 mag/arcsec²" else AppStrings.tr("Noirceur ~19.2", "Darkness ~19.2"),
+            summary = if (isExpert) {
+                AppStrings.tr(
+                    "Halo lumineux marqué sur tout l'horizon à ${city.name} (magn. limite ~4.8). Voie Lactée très faible ou indiscernable ; objets Messier brillants accessibles au télescope.",
+                    "Strong light dome across the horizon in ${city.name} (limiting mag ~4.8). Milky Way very faint or invisible; bright Messier objects accessible by telescope."
+                )
+            } else {
+                AppStrings.tr(
+                    "Halo lumineux marqué sur tout l'horizon à ${city.name}. Voie Lactée très faible ou indiscernable ; Lune, planètes et étoiles vives accessibles.",
+                    "Strong light dome across the horizon in ${city.name}. Milky Way very faint or invisible; Moon, planets, and bright stars remain visible."
+                )
+            },
             badgeColor = Color(0xFFF59E0B),
             scorePenalty = 2.6
         )
@@ -274,12 +331,23 @@ private fun resolveHeuristicBortleProfile(city: CityLocation): BortleProfile {
         matchesMappedCityName(nameLower, BORTLE_CLASS6_CITIES) ||
             (isFrenchPostal && (postal == "60000" || postal == "60200" || postal == "60500")) -> BortleProfile(
             bortleClass = 6,
-            title = AppStrings.tr("Classe 6 : Banlieue lumineuse (Bortle 6 • est.)", "Class 6: Bright suburb (Bortle 6 • est.)"),
-            sqm = "SQM ~19.8 mag/arcsec²",
-            summary = AppStrings.tr(
-                "Voie Lactée faiblement perceptible au zénith par nuit très transparente à ${city.name} (magn. limite ~5.3). Bon potentiel en planétaire et ciel profond brillant.",
-                "Milky Way faintly visible overhead on very clear nights in ${city.name} (limiting mag ~5.3). Good for planets and bright deep-sky targets."
-            ),
+            title = if (isExpert) {
+                AppStrings.tr("Classe 6 : Banlieue lumineuse (Bortle 6 • est.)", "Class 6: Bright suburb (Bortle 6 • est.)")
+            } else {
+                AppStrings.tr("Banlieue lumineuse (6/9 • est.)", "Bright suburb (6/9 • est.)")
+            },
+            sqm = if (isExpert) "SQM ~19.8 mag/arcsec²" else AppStrings.tr("Noirceur ~19.8", "Darkness ~19.8"),
+            summary = if (isExpert) {
+                AppStrings.tr(
+                    "Voie Lactée faiblement perceptible au zénith par nuit très transparente à ${city.name} (magn. limite ~5.3). Bon potentiel en planétaire et ciel profond brillant.",
+                    "Milky Way faintly visible overhead on very clear nights in ${city.name} (limiting mag ~5.3). Good for planets and bright deep-sky targets."
+                )
+            } else {
+                AppStrings.tr(
+                    "Voie Lactée faiblement perceptible au zénith par nuit très claire à ${city.name}. Bon potentiel pour les planètes et les constellations.",
+                    "Milky Way faintly visible overhead on very clear nights in ${city.name}. Good for planets and constellations."
+                )
+            },
             badgeColor = Color(0xFFEAB308),
             scorePenalty = 1.4
         )
@@ -289,13 +357,24 @@ private fun resolveHeuristicBortleProfile(city: CityLocation): BortleProfile {
             (isFrenchPostal && (postal == "60110" || postal == "60300")) ||
             distParisKm <= 48.0 -> BortleProfile(
             bortleClass = 5,
-            title = AppStrings.tr("Classe 5 : Ciel périurbain (Bortle 5 • est.)", "Class 5: Suburban sky (Bortle 5 • est.)"),
-            sqm = "SQM ~20.4 mag/arcsec²",
+            title = if (isExpert) {
+                AppStrings.tr("Classe 5 : Ciel périurbain (Bortle 5 • est.)", "Class 5: Suburban sky (Bortle 5 • est.)")
+            } else {
+                AppStrings.tr("Ciel périurbain (5/9 • est.)", "Suburban sky (5/9 • est.)")
+            },
+            sqm = if (isExpert) "SQM ~20.4 mag/arcsec²" else AppStrings.tr("Noirceur ~20.4", "Darkness ~20.4"),
             summary = if (distParisKm <= 75.0) {
-                AppStrings.tr(
-                    "Estimation Falchi/VIIRS pour ${city.name} : Voie Lactée visible au zénith par nuit claire mais halo francilien présent au Sud. La campagne voisine (Vexin/Thelle) descend vers Bortle 4.",
-                    "Falchi/VIIRS estimate for ${city.name}: Milky Way visible overhead on clear nights with a southern Paris glow. Nearby countryside (Vexin/Thelle) reaches Bortle 4."
-                )
+                if (isExpert) {
+                    AppStrings.tr(
+                        "Estimation Falchi/VIIRS pour ${city.name} : Voie Lactée visible au zénith par nuit claire mais halo francilien présent au Sud. La campagne voisine (Vexin/Thelle) descend vers Bortle 4.",
+                        "Falchi/VIIRS estimate for ${city.name}: Milky Way visible overhead on clear nights with a southern Paris glow. Nearby countryside (Vexin/Thelle) reaches Bortle 4."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Estimation locale pour ${city.name} : Voie Lactée visible au zénith par nuit claire, avec un halo urbain au Sud. La campagne voisine offre un ciel nettement plus sombre.",
+                        "Local estimate for ${city.name}: Milky Way visible overhead on clear nights with a southern glow. Nearby countryside offers a noticeably darker sky."
+                    )
+                }
             } else {
                 AppStrings.tr(
                     "Estimation périurbaine pour ${city.name} : Voie Lactée perceptible au zénith par nuit transparente, halo lumineux modéré vers les agglomérations voisines.",
@@ -309,8 +388,12 @@ private fun resolveHeuristicBortleProfile(city: CityLocation): BortleProfile {
         // CLASSE 4 : Communes rurales identifiées en lisière Vexin / Thelle
         matchesMappedCityName(nameLower, BORTLE_CLASS4_TOWNS) -> BortleProfile(
             bortleClass = 4,
-            title = AppStrings.tr("Classe 4 : Transition rurale (Bortle 4 • est.)", "Class 4: Rural transition (Bortle 4 • est.)"),
-            sqm = "SQM ~20.9 mag/arcsec²",
+            title = if (isExpert) {
+                AppStrings.tr("Classe 4 : Transition rurale (Bortle 4 • est.)", "Class 4: Rural transition (Bortle 4 • est.)")
+            } else {
+                AppStrings.tr("Transition rurale (4/9 • est.)", "Rural transition (4/9 • est.)")
+            },
+            sqm = if (isExpert) "SQM ~20.9 mag/arcsec²" else AppStrings.tr("Noirceur ~20.9", "Darkness ~20.9"),
             summary = AppStrings.tr(
                 "Secteur rural autour de ${city.name} : Voie Lactée visible au zénith par nuit sans Lune, halo modéré vers l'horizon sud (Paris/Cergy).",
                 "Rural area around ${city.name}: Milky Way visible overhead on moonless nights, moderate glow toward the southern horizon."

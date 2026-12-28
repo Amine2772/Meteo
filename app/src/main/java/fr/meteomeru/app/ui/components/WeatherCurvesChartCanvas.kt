@@ -512,6 +512,7 @@ internal fun WeatherCurvesChartCanvas(
                     val rainHaloColor = CURVES_RAIN_BAR_COLOR.copy(alpha = 0.25f)
 
                     onDrawBehind {
+                        if (count < 2) return@onDrawBehind
                         val activeIdx = latestSelectedIndex
                         if (activeIdx != null && activeIdx in 0 until count) {
                             val smoothIdx = animatedCursorIndex.value.coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
@@ -552,7 +553,7 @@ internal fun WeatherCurvesChartCanvas(
 
         // Edge-clamped magnetic inspection bubble tracking active cursor
         val magnetIdx = selectedIndex
-        val magnetItem = if (magnetIdx != null) data24h.getOrNull(magnetIdx) else null
+        val magnetItem = if (data24h.size >= 2 && magnetIdx != null) data24h.getOrNull(magnetIdx) else null
         if (magnetItem != null && magnetIdx != null) {
             val tempMagnetStr = WeatherFormatters.formatTemperature(magnetItem.temperature, units.temperature)
             val padLeftPx = with(density) { sidePadDp.toPx() }

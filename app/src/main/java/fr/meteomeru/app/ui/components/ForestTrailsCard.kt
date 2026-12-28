@@ -38,6 +38,7 @@ import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.theme.WeatherAmber
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.WeatherFormatters
@@ -62,8 +63,9 @@ fun ForestTrailsCard(
     val subtleBorder = ext.divider
 
     val isEn = isEnglish()
-    val forestTelemetry = remember(current, hourly, todayForecast, units, isEn) {
-        computeForestAndSoilTelemetry(current, hourly, todayForecast, units)
+    val isExpert = isExpertTerminology()
+    val forestTelemetry = remember(current, hourly, todayForecast, units, isEn, isExpert) {
+        computeForestAndSoilTelemetry(current, hourly, todayForecast, units, isExpert = isExpert)
     }
     // =========================================================================
     // CARTE 2 : SENTIERS, SOUS-BOIS & SOLS (OPEN-METEO 0–7 CM)
@@ -126,12 +128,16 @@ fun ForestTrailsCard(
                             )
                             Text(
                                 text = if (forestTelemetry.isSoilTelemetryEstimated) {
-                                    tr(
+                                    term(
+                                        "Estimation météo locale (humidité du sol)",
+                                        "Local weather estimate (ground moisture)",
                                         "Estimation météo locale (données sol 0–7 cm non fournies)",
                                         "Local weather estimate (0–7 cm soil data unavailable)"
                                     )
                                 } else {
-                                    tr(
+                                    term(
+                                        "Humidité du sol & meilleur créneau balade",
+                                        "Ground moisture & best walk window",
                                         "Modèle sol 0–7 cm (Open-Meteo) & créneau balade",
                                         "0–7 cm soil model (Open-Meteo) & walk window"
                                     )
@@ -164,10 +170,10 @@ fun ForestTrailsCard(
                             (forestTelemetry.soilMoistureM3 * 100.0).roundToInt().coerceIn(0, 100)
                         } else 0
                         Text(
-                            text = if (forestTelemetry.isSoilTelemetryEstimated) {
-                                "Est. ~${soilPct}% vol."
+                            text = if (isExpert) {
+                                if (forestTelemetry.isSoilTelemetryEstimated) "Est. ~${soilPct}% vol." else "${soilPct}% vol."
                             } else {
-                                "${soilPct}% vol."
+                                if (forestTelemetry.isSoilTelemetryEstimated) "Est. ~${soilPct}%" else "${soilPct}%"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,

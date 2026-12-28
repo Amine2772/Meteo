@@ -65,11 +65,15 @@ object RainNextHourAnalyzer {
     fun analyze(slots: List<MinutelyRainSlot>): RainNextHourSummary? {
         val window = slots.take(8)
         if (window.isEmpty()) return null
-        val firstWetIdx = window.indexOfFirst { it.precipitationMm >= WET_THRESHOLD_MM }
+        val firstWetIdx = window.indexOfFirst { it.precipitationMm.isFinite() && it.precipitationMm >= WET_THRESHOLD_MM }
         if (firstWetIdx < 0) return null
 
-        val lastWetIdx = window.indexOfLast { it.precipitationMm >= WET_THRESHOLD_MM }
-        val peak15m = window.maxOfOrNull { it.precipitationMm } ?: 0.0
+        val lastWetIdx = window.indexOfLast { it.precipitationMm.isFinite() && it.precipitationMm >= WET_THRESHOLD_MM }
+        val peak15m = window
+            .map { it.precipitationMm }
+            .filter { it.isFinite() }
+            .maxOrNull()
+            ?.coerceAtLeast(0.0) ?: 0.0
         val peakPerHour = peak15m * 4.0
 
         val intensityLabel = when {
@@ -79,7 +83,7 @@ object RainNextHourAnalyzer {
             else -> AppStrings.tr("Bruine légère", "Light drizzle")
         }
 
-        val wetCount = window.count { it.precipitationMm >= WET_THRESHOLD_MM }
+        val wetCount = window.count { it.precipitationMm.isFinite() && it.precipitationMm >= WET_THRESHOLD_MM }
         val isContinuous = wetCount >= (window.size - 1).coerceAtLeast(1)
         val totalMinutes = window.size * 15
         val durationLabelFr = if (totalMinutes % 60 == 0) {
@@ -127,7 +131,10 @@ object RainNextHourAnalyzer {
             }
         }
 
-        val totalMm = window.sumOf { it.precipitationMm }
+        val totalMm = window
+            .map { it.precipitationMm }
+            .filter { it.isFinite() }
+            .sumOf { it.coerceAtLeast(0.0) }
         val peakFmt = String.format(AppStrings.locale, "%.1f", peakPerHour)
         val totalFmt = String.format(AppStrings.locale, "%.1f", totalMm)
         val subtitle = AppStrings.tr(
@@ -239,7 +246,11 @@ fun RainNextHourCard(
 
         // 8-bar 15-minute intensity timeline (single-node GPU Canvas + spring reveal)
         val maxMm = remember(summary.slots) {
-            summary.slots.maxOfOrNull { it.precipitationMm }?.coerceAtLeast(0.6) ?: 1.0
+            summary.slots
+                .map { it.precipitationMm }
+                .filter { it.isFinite() }
+                .maxOrNull()
+                ?.coerceAtLeast(0.6) ?: 1.0
         }
         val animationsAllowed = rememberAreAnimationsAllowed()
         val barReveal = remember { Animatable(if (animationsAllowed) 0.15f else 1f) }

@@ -63,6 +63,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,7 +123,7 @@ fun WelcomeOnboardingDialog(
     val ext = LocalExtendedColors.current
     val focusManager = LocalFocusManager.current
     val isLargeFont = LocalDensity.current.fontScale >= 1.3f
-    val segItemMinHeight = if (isLargeFont) 46.dp else 38.dp
+    val segItemMinHeight = if (isLargeFont) 46.dp else 44.dp
     val english = isEnglish()
     val presets = if (english) ONBOARDING_EN_PRESETS else ONBOARDING_FR_PRESETS
 
@@ -651,43 +654,56 @@ fun WelcomeOnboardingDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             selectedCities.forEachIndexed { idx, city ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = ext.accentCyan.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, ext.accentCyan.copy(alpha = 0.55f)),
+                                val canRemove = selectedCities.size > 1
+                                Box(
                                     modifier = Modifier
-                                        .clickable {
-                                            if (selectedCities.size > 1) toggleCity(city)
-                                        }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LocationOn,
-                                            contentDescription = null,
-                                            tint = ext.accentCyan,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = if (idx == 0) {
-                                                "${city.localizedDisplayName()} • ${tr("Principale", "Primary")}"
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .then(
+                                            if (canRemove) {
+                                                Modifier
+                                                    .semantics { role = Role.Button }
+                                                    .clickable { toggleCity(city) }
                                             } else {
-                                                city.localizedDisplayName()
-                                            },
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        if (selectedCities.size > 1) {
+                                                Modifier
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = ext.accentCyan.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, ext.accentCyan.copy(alpha = 0.55f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = tr("Retirer", "Remove"),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                imageVector = Icons.Rounded.LocationOn,
+                                                contentDescription = null,
+                                                tint = ext.accentCyan,
                                                 modifier = Modifier.size(13.dp)
                                             )
+                                            Text(
+                                                text = if (idx == 0) {
+                                                    "${city.localizedDisplayName()} • ${tr("Principale", "Primary")}"
+                                                } else {
+                                                    city.localizedDisplayName()
+                                                },
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (canRemove) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = tr("Retirer", "Remove"),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -712,33 +728,43 @@ fun WelcomeOnboardingDialog(
                         ) {
                             presets.forEach { preset ->
                                 val alreadyAdded = selectedCities.any { CityFavoritesManager.isSameCity(it, preset) }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (alreadyAdded) ext.accentCyan.copy(alpha = 0.14f) else ext.subtleSurface,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (alreadyAdded) ext.accentCyan.copy(alpha = 0.5f) else ext.subtleBorder
-                                    ),
+                                Box(
                                     modifier = Modifier
-                                        .clickable { toggleCity(preset) }
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .semantics {
+                                            role = Role.Button
+                                            selected = alreadyAdded
+                                        }
+                                        .clickable { toggleCity(preset) },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (alreadyAdded) ext.accentCyan.copy(alpha = 0.14f) else ext.subtleSurface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (alreadyAdded) ext.accentCyan.copy(alpha = 0.5f) else ext.subtleBorder
+                                        )
                                     ) {
-                                        Icon(
-                                            imageVector = if (alreadyAdded) Icons.Rounded.Check else Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            tint = if (alreadyAdded) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = preset.localizedDisplayName(),
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (alreadyAdded) Icons.Rounded.Check else Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                tint = if (alreadyAdded) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = preset.localizedDisplayName(),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -60,6 +60,7 @@ import fr.meteomeru.app.util.ShareCardTemplate
 import fr.meteomeru.app.util.WeatherShareHelper
 import fr.meteomeru.app.util.WeatherTerminologyMode
 import fr.meteomeru.app.util.WeatherUnits
+import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -102,10 +103,12 @@ fun WeatherShareStudioDialog(
         "Preview of ${selectedTemplate.localizedLabel()} weather card for ${city.localizedDisplayName()}"
     )
 
+    val isEn = isEnglish()
+
     // Render preview bitmap asynchronously off the Main Thread with leak-free cancellation.
     // Only bitmaps never handed off to Compose/HWUI are recycled immediately; published bitmaps
     // are left to GC/NativeAllocationRegistry so RenderThread never reads a recycled bitmap.
-    LaunchedEffect(city, report, units, terminologyMode, selectedTemplate) {
+    LaunchedEffect(city, report, units, terminologyMode, selectedTemplate, isEn) {
         isRendering = true
         var createdBitmap: Bitmap? = null
         var handedOff = false

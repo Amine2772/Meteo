@@ -60,6 +60,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -563,6 +566,7 @@ private fun SettingsDashboardModulesCard(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (isEssential) accentCyan.copy(alpha = 0.20f) else ext.pillBackground)
                     .border(
@@ -570,6 +574,10 @@ private fun SettingsDashboardModulesCard(
                         if (isEssential) accentCyan.copy(alpha = 0.72f) else ext.subtleBorder,
                         RoundedCornerShape(10.dp)
                     )
+                    .semantics {
+                        role = Role.Tab
+                        selected = isEssential
+                    }
                     .clickable {
                         WeatherPreferencesManager.updateDashboardModules(context) { DashboardModulesConfig.ESSENTIAL }
                     }
@@ -589,6 +597,7 @@ private fun SettingsDashboardModulesCard(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (isAll) accentCyan.copy(alpha = 0.20f) else ext.pillBackground)
                     .border(
@@ -596,6 +605,10 @@ private fun SettingsDashboardModulesCard(
                         if (isAll) accentCyan.copy(alpha = 0.72f) else ext.subtleBorder,
                         RoundedCornerShape(10.dp)
                     )
+                    .semantics {
+                        role = Role.Tab
+                        selected = isAll
+                    }
                     .clickable {
                         WeatherPreferencesManager.updateDashboardModules(context) { DashboardModulesConfig.ALL }
                     }
@@ -651,8 +664,13 @@ private fun SettingsDashboardModulesCard(
             }
         )
         ModuleToggleRow(
-            title = tr("Inversion Thermique", "Thermal Inversion"),
-            subtitle = tr("Détection vallée / plateau & brouillard", "Valley / plateau thermal fog detection"),
+            title = term("Froid & Brouillard de vallée", "Valley Cold & Fog", "Inversion Thermique", "Thermal Inversion"),
+            subtitle = term(
+                "Détection froid en vallée & brouillard",
+                "Valley cold & fog detection",
+                "Détection vallée / plateau & brouillard",
+                "Valley / plateau thermal fog detection"
+            ),
             checked = config.showThermalInversion,
             accentColor = accentCyan,
             onCheckedChange = { checked ->
@@ -805,7 +823,9 @@ private fun StationAndCacheCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(10.dp))
+                .semantics { role = Role.Button }
                 .clickable { onClearCache() }
                 .padding(vertical = 4.dp)
                 .testTag("clear_cache_button"),

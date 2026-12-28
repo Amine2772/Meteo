@@ -60,6 +60,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.meteomeru.app.data.model.CityLocation
 import fr.meteomeru.app.data.model.MeruWeatherReport
+import fr.meteomeru.app.data.repository.WeatherReportAssembler
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
 import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.ui.util.WeatherFormatters
@@ -86,13 +90,18 @@ import java.util.TimeZone
  */
 typealias CitySearchEngine = fr.meteomeru.app.data.api.CitySearchEngine
 
+internal fun citySearchResultKey(city: CityLocation, index: Int): String = "search_${city.id}_$index"
+
 /**
  * Lightweight local HH:mm clock formatter avoiding per-row SimpleDateFormat allocations.
+ * Uses [WeatherReportAssembler.resolveCityTimeZone] so unknown/"auto" timezones fall back
+ * to longitude-derived zone instead of silently defaulting to GMT.
  */
-private fun formatCityLocalClock(timezoneId: String?): String? {
+internal fun formatCityLocalClock(city: CityLocation, timezoneId: String?): String? {
     if (timezoneId.isNullOrBlank()) return null
     return try {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone(timezoneId))
+        val tz = WeatherReportAssembler.resolveCityTimeZone(city, timezoneId)
+        val cal = Calendar.getInstance(tz)
         val raw = String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
         WeatherFormatters.formatLocalizedClock(raw, fr.meteomeru.app.util.AppStrings.isEn)
     } catch (_: Exception) {
@@ -391,10 +400,10 @@ fun CityFavoritesDialog(
                             }
                         }
 
-                        items(
+                        itemsIndexed(
                             items = filteredSuggestions,
-                            key = { "search_${it.id}_${(it.latitude * 1000).toInt()}_${(it.longitude * 1000).toInt()}" }
-                        ) { suggestion ->
+                            key = { idx, it -> citySearchResultKey(it, idx) }
+                        ) { _, suggestion ->
                             val existingIndex = cities.indexOfFirst {
                                 CityFavoritesManager.isSameCity(it, suggestion)
                             }
@@ -531,46 +540,54 @@ fun CityFavoritesDialog(
                                     color = accentCyan
                                 )
                                 if (onRefreshAllCities != null && cities.size > 1) {
-                                    Row(
+                                    Box(
                                         modifier = Modifier
+                                            .heightIn(min = 44.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(accentCyan.copy(alpha = 0.14f))
-                                            .border(1.dp, accentCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                            .semantics { role = Role.Button }
                                             .bounceClick(pressedScale = 0.94f) {
                                                 if (!isRefreshingAll) {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     onRefreshAllCities()
                                                 }
                                             }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
                                             .testTag("refresh_all_favorites_button"),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        if (isRefreshingAll) {
-                                            CircularProgressIndicator(
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(accentCyan.copy(alpha = 0.14f))
+                                                .border(1.dp, accentCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (isRefreshingAll) {
+                                                CircularProgressIndicator(
+                                                    color = accentCyan,
+                                                    strokeWidth = 1.6.dp,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Refresh,
+                                                    contentDescription = tr("Actualiser toutes mes villes", "Refresh all my cities"),
+                                                    tint = accentCyan,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = if (isRefreshingAll) tr("Actualisation…", "Refreshing…") else tr("Tout actualiser", "Refresh all"),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.sp
+                                                ),
                                                 color = accentCyan,
-                                                strokeWidth = 1.6.dp,
-                                                modifier = Modifier.size(11.dp)
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Refresh,
-                                                contentDescription = tr("Actualiser toutes mes villes", "Refresh all my cities"),
-                                                tint = accentCyan,
-                                                modifier = Modifier.size(12.dp)
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = if (isRefreshingAll) tr("Actualisation…", "Refreshing…") else tr("Tout actualiser", "Refresh all"),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 10.sp
-                                            ),
-                                            color = accentCyan,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
                                     }
                                 }
                             }
@@ -588,8 +605,8 @@ fun CityFavoritesDialog(
                                     WeatherFormatters.formatTemperature(it.current.temperature, units.temperature)
                                 }
                             }
-                            val liveLocalClock = remember(liveReport?.timezoneId, isEn) {
-                                formatCityLocalClock(liveReport?.timezoneId)
+                            val liveLocalClock = remember(city.id, city.latitude, city.longitude, liveReport?.timezoneId, isEn) {
+                                formatCityLocalClock(city, liveReport?.timezoneId)
                             }
                             val liveRangeAndCond = remember(liveReport, units.temperature, isEn) {
                                 liveReport?.let { rep ->

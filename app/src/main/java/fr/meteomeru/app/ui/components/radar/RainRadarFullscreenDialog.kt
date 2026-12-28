@@ -95,7 +95,9 @@ import fr.meteomeru.app.ui.util.IosLiquidModal
 import fr.meteomeru.app.ui.util.LocalModalMorphOrigin
 import fr.meteomeru.app.ui.util.WeatherFormatters
 import fr.meteomeru.app.ui.util.bounceClick
+import fr.meteomeru.app.util.isEnglish
 import fr.meteomeru.app.util.tr
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.round
@@ -127,6 +129,7 @@ internal fun FullscreenRainRadarDialog(
     onSelectLayer: (RadarMapLayer) -> Unit,
     onFrameIndexChange: (Int) -> Unit,
     onSatFrameIndexChange: (Int) -> Unit,
+    onAutoAdvanceSatFrame: (Int) -> Unit = onSatFrameIndexChange,
     onTogglePlay: () -> Unit,
     onToggleSpeed: () -> Unit,
     onJumpLive: () -> Unit,
@@ -197,9 +200,10 @@ internal fun FullscreenRainRadarDialog(
     val activeFrame = timeline?.frames?.getOrNull(frameIndex)
     val activeSatFrame = if (fsIsEumetsat) activeSatTimeline.getOrNull(satFrameIndex.coerceIn(0, (activeSatTimeline.size - 1).coerceAtLeast(0))) else null
     val activeTimestampSec = if (selectedLayer == RadarMapLayer.SATELLITE_IR) activeSatFrame?.timestampSec else activeFrame?.timestampSec
+    val isEn = isEnglish()
     val nowMinuteBucket = System.currentTimeMillis() / 60_000L
     val timelineNowSec = remember(timeline?.fetchedAtMs, nowMinuteBucket) { nowMinuteBucket * 60L }
-    val timelineSyncState = remember(activeTimestampSec, timelineNowSec, minutely15Rain, currentPrecipMm) {
+    val timelineSyncState = remember(activeTimestampSec, timelineNowSec, minutely15Rain, currentPrecipMm, isEn) {
         computeRadarTimelineSyncState(
             activeFrameTimestampSec = activeTimestampSec,
             nowSec = timelineNowSec,
@@ -227,6 +231,30 @@ internal fun FullscreenRainRadarDialog(
     val windUnit = LocalWeatherUnits.current.windSpeed
     val windSpeedLabel = remember(windSpeedKmh, windUnit) {
         WeatherFormatters.formatWindSpeed(windSpeedKmh, windUnit)
+    }
+
+    // Local EUMETSAT playback loop when user pans from outside Europe into EUMETSAT coverage
+    val latestSatFrameIndex by rememberUpdatedState(satFrameIndex)
+    LaunchedEffect(
+        isPlaying,
+        isFastPlayback,
+        areAnimationsAllowed,
+        selectedLayer,
+        fsIsEumetsat,
+        satelliteTimeline.size,
+        activeSatTimeline.size
+    ) {
+        if (!isPlaying || !areAnimationsAllowed) return@LaunchedEffect
+        if (selectedLayer != RadarMapLayer.SATELLITE_IR) return@LaunchedEffect
+        if (!fsIsEumetsat || satelliteTimeline.size > 1 || activeSatTimeline.size <= 1) return@LaunchedEffect
+        val stepDelayMs = if (isFastPlayback) 520L else 950L
+        val lastFrameDelayMs = if (isFastPlayback) 1100L else 1700L
+        while (true) {
+            val currentIdx = latestSatFrameIndex.coerceIn(0, activeSatTimeline.lastIndex)
+            val isLast = currentIdx >= activeSatTimeline.lastIndex
+            delay(if (isLast) lastFrameDelayMs else stepDelayMs)
+            onAutoAdvanceSatFrame((currentIdx + 1) % activeSatTimeline.size)
+        }
     }
 
     // Dynamic 5x5 basemap & labels loading around panned center
@@ -334,6 +362,7 @@ internal fun FullscreenRainRadarDialog(
                 }
 
                 fun applyFreePan(dx: Float, dy: Float) {
+                    if (!dx.isFinite() || !dy.isFinite()) return
                     val activeZoom = latestFsZoom
                     val baseTileY = latestCityTileY
                     var nextPanX = fsPanX.floatValue + dx
@@ -537,7 +566,8 @@ internal fun FullscreenRainRadarDialog(
                             windDirectionDeg = windDirectionDeg,
                             windSpeedLabel = windSpeedLabel,
                             accentColor = WeatherCyan,
-                            paints = overlayPaints
+                            paints = overlayPaints,
+                            windUnit = windUnit
                         )
 
                         if (pinX in -40f..(size.width + 40f) && pinY in -40f..(size.height + 40f)) {
@@ -614,7 +644,11 @@ internal fun FullscreenRainRadarDialog(
                                 .clip(RoundedCornerShape(12.dp))
                                 .bounceClick(pressedScale = 0.95f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onJumpLive()
+                                    if (selectedLayer == RadarMapLayer.SATELLITE_IR && fsIsEumetsat && activeSatTimeline.isNotEmpty()) {
+                                        onAutoAdvanceSatFrame(activeSatTimeline.lastIndex)
+                                    } else {
+                                        onJumpLive()
+                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {

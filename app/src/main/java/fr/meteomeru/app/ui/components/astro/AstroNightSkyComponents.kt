@@ -2,6 +2,7 @@ package fr.meteomeru.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -200,7 +202,8 @@ internal fun AstroConditionRow(
 @Composable
 internal fun AstroPrimeWindowTimelineCard(
     timeline: RealNightTimeline,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    northernHemisphere: Boolean = true
 ) {
     val scores = timeline.primeWindowScores
     if (scores.isEmpty()) return
@@ -265,8 +268,12 @@ internal fun AstroPrimeWindowTimelineCard(
             )
         }
 
+        val needsHorizontalScroll = scores.size > 10
+        val timelineScrollState = rememberScrollState()
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (needsHorizontalScroll) Modifier.horizontalScroll(timelineScrollState) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.Bottom
         ) {
@@ -285,7 +292,7 @@ internal fun AstroPrimeWindowTimelineCard(
                 }
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .then(if (needsHorizontalScroll) Modifier.width(34.dp) else Modifier.weight(1f))
                         .clip(RoundedCornerShape(8.dp))
                         .background(
                             if (slot.isBestHour) barColor.copy(alpha = 0.14f)
@@ -345,6 +352,7 @@ internal fun AstroPrimeWindowTimelineCard(
                             MiniSculptedMoonBadge(
                                 size = 9.dp,
                                 phaseFraction = 0.24f,
+                                northernHemisphere = northernHemisphere,
                                 contentDescription = tr("Lune levée", "Moon up")
                             )
                         }
@@ -388,7 +396,8 @@ internal fun AstroPrimeWindowTimelineCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MiniSculptedMoonBadge(
                     size = 11.dp,
-                    phaseFraction = 0.24f
+                    phaseFraction = 0.24f,
+                    northernHemisphere = northernHemisphere
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
@@ -497,9 +506,13 @@ internal fun MiniSculptedMoonBadge(
                     center = Offset(center.x - radius * 0.22f, center.y - radius * 0.22f),
                     radius = radius * 1.35f
                 )
+                val hemisphereSign = if (northernHemisphere) 1f else -1f
                 val phaseLitBrush = Brush.radialGradient(
                     colors = litColors,
-                    center = Offset(center.x + (if (fraction <= 0.5f) radius * 0.15f else -radius * 0.15f), center.y - radius * 0.18f),
+                    center = Offset(
+                        center.x + (if (fraction <= 0.5f) radius * 0.15f else -radius * 0.15f) * hemisphereSign,
+                        center.y - radius * 0.18f
+                    ),
                     radius = radius * 1.45f
                 )
                 val limbDarkeningBrush = Brush.radialGradient(
@@ -519,7 +532,6 @@ internal fun MiniSculptedMoonBadge(
                     val isWaxing = fraction <= 0.5f
                     val steps = 20
                     val terminatorFactor = ((resolvedIllumination - 50f) / 50f).coerceIn(-1f, 1f)
-                    val hemisphereSign = if (northernHemisphere) 1f else -1f
                     val limbSign = (if (isWaxing) 1f else -1f) * hemisphereSign
 
                     crescentPath.rewind()

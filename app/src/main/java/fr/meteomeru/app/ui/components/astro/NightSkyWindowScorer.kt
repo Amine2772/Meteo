@@ -128,15 +128,16 @@ internal object NightSkyWindowScorer {
         nightStartMs: Long,
         nightEndMs: Long,
         moonIlluminationPct: Int,
-        hourSlotByHourOfDay: Map<Int, HourlyForecast>
+        hourSlotByHourOfDay: Map<Int, HourlyForecast>,
+        hourSlotByEpochHour: Map<Long, HourlyForecast> = emptyMap()
     ): Pair<List<HourlyNightWindowScore>, String> {
         // Step forward by real UTC hours (+3_600_000L) across [nightStartMs..nightEndMs]
-        // so winter dark hours (18h-20h) are included and spring-forward DST never duplicates an hour.
+        // so winter dark hours (18h-20h), 25h fall-back DST nights, and 24h polar nights are preserved.
         val startHourUtcMs = ((nightStartMs + 1_800_000L) / 3_600_000L) * 3_600_000L
         val endHourUtcMs = (nightEndMs / 3_600_000L) * 3_600_000L
         val candidateSlotMs = ArrayList<Long>()
         var cursorMs = startHourUtcMs
-        while (cursorMs <= endHourUtcMs && candidateSlotMs.size < 16) {
+        while (cursorMs <= endHourUtcMs && candidateSlotMs.size < 25) {
             candidateSlotMs.add(cursorMs)
             cursorMs += 3_600_000L
         }
@@ -145,6 +146,10 @@ internal object NightSkyWindowScorer {
             for (offset in 0 until 9) {
                 candidateSlotMs.add(baseHourMs + offset * 3_600_000L)
             }
+        }
+        val useEpochLookup = hourSlotByEpochHour.keys.any { eh ->
+            val ms = eh * 3_600_000L
+            ms in (nightStartMs - 3_600_000L)..(nightEndMs + 3_600_000L)
         }
         val slotCal = Calendar.getInstance(tz)
         val tempScores = ArrayList<HourlyNightWindowScore>(candidateSlotMs.size)
@@ -155,7 +160,8 @@ internal object NightSkyWindowScorer {
             val (moonAlt, _) = NightSkyPhysicsCalculator.computeMoonHorizontal(city.latitude, city.longitude, slotMs)
             val isMoonUp = moonAlt > 0.0 && moonIlluminationPct > 12
 
-            val slot = hourSlotByHourOfDay[h]
+            val epochHour = Math.floorDiv(slotMs, 3_600_000L)
+            val slot = if (useEpochLookup) hourSlotByEpochHour[epochHour] else hourSlotByHourOfDay[h]
             val hLabel = if (AppStrings.isEn) {
                 String.format(AppStrings.locale, "%02d:00", h)
             } else {

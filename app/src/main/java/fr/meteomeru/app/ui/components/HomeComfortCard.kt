@@ -35,6 +35,7 @@ import fr.meteomeru.app.data.model.CurrentConditions
 import fr.meteomeru.app.data.model.HourlyForecast
 import fr.meteomeru.app.ui.theme.LocalExtendedColors
 import fr.meteomeru.app.ui.theme.LocalWeatherUnits
+import fr.meteomeru.app.ui.theme.isExpertTerminology
 import fr.meteomeru.app.ui.theme.readableOnSurface
 import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.WeatherFormatters
@@ -58,8 +59,9 @@ fun HomeComfortCard(
     val subtleBorder = ext.divider
 
     val isEn = isEnglish()
-    val homeComfort = remember(current, hourly, units, isEn) {
-        computeVentilationAndHomeComfort(current, hourly, units)
+    val isExpert = isExpertTerminology()
+    val homeComfort = remember(current, hourly, units, isEn, isExpert) {
+        computeVentilationAndHomeComfort(current, hourly, units, isExpert = isExpert)
     }
     // =========================================================================
     // CARTE 1 : CONFORT DOMESTIQUE & ENVELOPPE DU LOGEMENT
@@ -152,7 +154,11 @@ fun HomeComfortCard(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "${String.format(AppStrings.locale, "%.1f", homeComfort.absoluteHumidityGm3)} g/m³",
+                            text = if (isExpert) {
+                                "${String.format(AppStrings.locale, "%.1f", homeComfort.absoluteHumidityGm3)} g/m³"
+                            } else {
+                                "~${homeComfort.projectedIndoorRh19C}%"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp

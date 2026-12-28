@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -189,6 +190,7 @@ fun ClimateArchiveCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .semantics {
                         role = Role.Button
@@ -237,10 +239,17 @@ fun ClimateArchiveCard(
                                 "${tr("Pluie", "Rain")} $rainSign$rainDeltaPct% • $rainQualif"
                             } else {
                                 val headerDays = if (observedRainDays > 0) observedRainDays else observedDays
-                                tr(
-                                    "Début de mois (${headerDays}j) • ${safeRainAcc.roundToInt()} mm",
-                                    "Early month (${headerDays}d) • ${safeRainAcc.roundToInt()} mm"
-                                )
+                                if (headerDays > 0) {
+                                    tr(
+                                        "Début de mois (${headerDays}j) • ${safeRainAcc.roundToInt()} mm",
+                                        "Early month (${headerDays}d) • ${safeRainAcc.roundToInt()} mm"
+                                    )
+                                } else {
+                                    tr(
+                                        "Début de mois • ${safeRainAcc.roundToInt()} mm",
+                                        "Early month • ${safeRainAcc.roundToInt()} mm"
+                                    )
+                                }
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = ext.textSecondary,
@@ -428,7 +437,11 @@ fun ClimateArchiveCard(
                                     "${rainSign}${rainDeltaPct}% • $rainQualif"
                                 } else {
                                     val displayRainDays = if (observedRainDays > 0) observedRainDays else observedDays
-                                    tr("Début de mois (${displayRainDays}j)", "Early month (${displayRainDays}d)")
+                                    if (displayRainDays > 0) {
+                                        tr("Début de mois (${displayRainDays}j)", "Early month (${displayRainDays}d)")
+                                    } else {
+                                        tr("Début de mois", "Early month")
+                                    }
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
@@ -550,7 +563,11 @@ fun ClimateArchiveCard(
                                     "${sunSign}${sunDeltaPct}% • $sunQualif"
                                 } else {
                                     val displaySunDays = if (observedSunDays > 0) observedSunDays else observedDays
-                                    tr("Début de mois (${displaySunDays}j)", "Early month (${displaySunDays}d)")
+                                    if (displaySunDays > 0) {
+                                        tr("Début de mois (${displaySunDays}j)", "Early month (${displaySunDays}d)")
+                                    } else {
+                                        tr("Début de mois", "Early month")
+                                    }
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,

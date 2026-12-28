@@ -246,10 +246,11 @@ object OutdoorActivityPlanner {
                 else -> AppStrings.tr("Déconseillé", "Avoid")
             }
 
-            val avgTemp = windowSlots.map { it.temperature }.average()
+            val validTemps = windowSlots.map { it.temperature }.filter { it.isFinite() }
+            val avgTemp = if (validTemps.isNotEmpty()) validTemps.average() else 15.0
             val maxRainProb = windowSlots.maxOf { it.precipitationProbability }
-            val maxWind = windowSlots.maxOf { it.windSpeed }
-            val maxGust = windowSlots.maxOf { it.windGusts }
+            val maxWind = windowSlots.map { it.windSpeed }.filter { it.isFinite() }.maxOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            val maxGust = windowSlots.map { it.windGusts }.filter { it.isFinite() }.maxOrNull()?.coerceAtLeast(0.0) ?: 0.0
             val avgHumidity = windowSlots.map { it.humidity }.average().let { if (it.isFinite()) it.roundToInt() else 50 }
 
             val tempFmt = WeatherFormatters.formatTemperature(avgTemp, units.temperature, showUnitSymbol = true)
@@ -323,7 +324,10 @@ object OutdoorActivityPlanner {
     private fun scoreRunningHour(h: HourlyForecast, airQuality: AirQuality): Int {
         if (isSevereWeatherCode(h.weatherCode)) return 12
         var score = 100.0
-        val t = h.temperature
+        val t = h.temperature.takeIf { it.isFinite() } ?: 15.0
+        val precipAmt = h.precipitationAmount.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val windSpeed = h.windSpeed.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val windGusts = h.windGusts.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
         score -= when {
             t < -2.0 -> 38.0 + abs(t + 2.0) * 3.0
             t < 10.0 -> (10.0 - t) * 3.0
@@ -331,9 +335,9 @@ object OutdoorActivityPlanner {
             t <= 30.0 -> (t - 19.0) * 4.0
             else -> 44.0 + (t - 30.0) * 4.5
         }
-        score -= h.precipitationProbability * 0.72 + h.precipitationAmount * 22.0
-        if (h.windSpeed > 18.0) score -= (h.windSpeed - 18.0) * 1.4
-        if (h.windGusts > 35.0) score -= (h.windGusts - 35.0) * 0.8
+        score -= h.precipitationProbability * 0.72 + precipAmt * 22.0
+        if (windSpeed > 18.0) score -= (windSpeed - 18.0) * 1.4
+        if (windGusts > 35.0) score -= (windGusts - 35.0) * 0.8
         if (airQuality.isAvailable && airQuality.eaqi > 40) score -= (airQuality.eaqi - 40) * 0.85
         if (!h.isDay) score -= 7.0
         val capped = when {
@@ -347,16 +351,19 @@ object OutdoorActivityPlanner {
     private fun scoreCyclingHour(h: HourlyForecast): Int {
         if (isSevereWeatherCode(h.weatherCode)) return 8
         var score = 100.0
-        val t = h.temperature
+        val t = h.temperature.takeIf { it.isFinite() } ?: 15.0
+        val precipAmt = h.precipitationAmount.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val windSpeed = h.windSpeed.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val windGusts = h.windGusts.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
         score -= when {
             t < 2.0 -> 42.0 + abs(t - 2.0) * 3.5
             t < 12.0 -> (12.0 - t) * 3.6
             t <= 24.0 -> 0.0
             else -> (t - 24.0) * 3.5
         }
-        score -= h.precipitationProbability * 0.90 + h.precipitationAmount * 28.0
-        if (h.windSpeed > 15.0) score -= (h.windSpeed - 15.0) * 1.9
-        if (h.windGusts > 30.0) score -= (h.windGusts - 30.0) * 1.15
+        score -= h.precipitationProbability * 0.90 + precipAmt * 28.0
+        if (windSpeed > 15.0) score -= (windSpeed - 15.0) * 1.9
+        if (windGusts > 30.0) score -= (windGusts - 30.0) * 1.15
         if (h.weatherCode == 45 || h.weatherCode == 48) score -= 32.0
         if (!h.isDay) score -= 18.0
         return if (score.isFinite()) score.roundToInt().coerceIn(5, 100) else 50
@@ -364,14 +371,18 @@ object OutdoorActivityPlanner {
 
     private fun scoreLaundryHour(h: HourlyForecast): Int {
         if (isSevereWeatherCode(h.weatherCode)) return 5
-        if (h.precipitationAmount >= 0.1 || h.precipitationProbability >= 45) return 10
+        val t = h.temperature.takeIf { it.isFinite() } ?: 15.0
+        val precipAmt = h.precipitationAmount.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val windSpeed = h.windSpeed.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val windGusts = h.windGusts.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        if (precipAmt >= 0.1 || h.precipitationProbability >= 45) return 10
         if (h.weatherCode == 45 || h.weatherCode == 48) return 14
-        if (h.temperature <= 2.0) return 16
+        if (t <= 2.0) return 16
 
         var score = 100.0
         score -= h.precipitationProbability * 1.35
         // Physical Vapor Pressure Deficit (VPD in hPa): drives evaporation rate accurately vs RH alone
-        val eSat = 6.112 * kotlin.math.exp((17.67 * h.temperature) / (h.temperature + 243.5))
+        val eSat = 6.112 * kotlin.math.exp((17.67 * t) / (t + 243.5))
         val vpdHpa = (eSat * (1.0 - h.humidity.coerceIn(1, 100) / 100.0)).coerceAtLeast(0.0)
         when {
             vpdHpa >= 12.0 -> score += 4.0
@@ -379,14 +390,14 @@ object OutdoorActivityPlanner {
             vpdHpa >= 3.5 -> score -= 12.0
             else -> score -= 28.0
         }
-        if (h.temperature < 10.0) {
-            score -= (10.0 - h.temperature) * 1.8
+        if (t < 10.0) {
+            score -= (10.0 - t) * 1.8
         }
         // Gentle breeze accelerates drying; very strong gusts risk blowing laundry away
         when {
-            h.windGusts >= 50.0 -> score -= 30.0
-            h.windSpeed in 8.0..26.0 -> score += 6.0
-            h.windSpeed < 4.0 -> score -= 5.0
+            windGusts >= 50.0 -> score -= 30.0
+            windSpeed in 8.0..26.0 -> score += 6.0
+            windSpeed < 4.0 -> score -= 5.0
         }
         if (!h.isDay) score -= 38.0
         return if (score.isFinite()) score.roundToInt().coerceIn(5, 100) else 50
@@ -398,13 +409,15 @@ object OutdoorActivityPlanner {
         index: Int
     ): Int {
         if (isSevereWeatherCode(h.weatherCode)) return 8
+        val t = h.temperature.takeIf { it.isFinite() } ?: 15.0
+        val precipAmt = h.precipitationAmount.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val windGusts = h.windGusts.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
         var score = 100.0
-        score -= h.precipitationProbability * 0.85 + h.precipitationAmount * 28.0
-        val t = h.temperature
+        score -= h.precipitationProbability * 0.85 + precipAmt * 28.0
         if (t < 3.0) score -= 34.0
         else if (t < 10.0) score -= (10.0 - t) * 2.5
         else if (t > 28.0) score -= (t - 28.0) * 3.8
-        if (h.windGusts > 38.0) score -= (h.windGusts - 38.0) * 1.1
+        if (windGusts > 38.0) score -= (windGusts - 38.0) * 1.1
         if (!h.isDay) score -= 30.0
 
         // Penalize car wash / outdoor maintenance if rain arrives shortly afterwards
@@ -457,7 +470,7 @@ object OutdoorActivityPlanner {
     private fun hasRainShortlyAfter(allHours: List<HourlyForecast>, endIndex: Int): Boolean {
         val nextSlice = allHours.drop(endIndex + 1).take(5)
         if (nextSlice.isEmpty()) return false
-        return nextSlice.any { it.precipitationProbability >= 55 || it.precipitationAmount >= 0.8 }
+        return nextSlice.any { it.precipitationProbability >= 55 || (it.precipitationAmount.isFinite() && it.precipitationAmount >= 0.8) }
     }
 
     private fun isSevereWeatherCode(code: Int): Boolean = when (code) {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -91,110 +93,137 @@ internal fun WeatherCurvesLegendBar(
     }
     val legendChips: @Composable () -> Unit = {
         // Repère Température (Dégradé thermique 7 nuances)
-        Row(
+        Box(
             modifier = Modifier
+                .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(7.dp))
+                .semantics {
+                    role = Role.Button
+                    selected = selectedMode == CurveMode.TEMPERATURE
+                }
                 .clickable {
                     PremiumHaptics.tick(view)
                     onSelectMode(if (selectedMode == CurveMode.TEMPERATURE) CurveMode.COMBINED else CurveMode.TEMPERATURE)
-                }
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(14.dp)
-                    .height(3.5.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(thermalLegendBrush)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            AutoResizedText(
-                text = tr("Température (${units.temperature.symbol})", "Temperature (${units.temperature.symbol})"),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp
-                ),
-                minFontSize = 8.5.sp,
-                color = ext.accentAmber,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-
-        // Repère Humidité (Violet / Lavande pointillé en vue combinée)
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(7.dp))
-                .clickable {
-                    PremiumHaptics.tick(view)
-                    onSelectMode(if (selectedMode == CurveMode.HUMIDITY) CurveMode.COMBINED else CurveMode.HUMIDITY)
-                }
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+                },
+            contentAlignment = Alignment.Center
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .width(5.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(1.5.dp))
-                        .background(humidityLabelColor)
+                        .width(14.dp)
+                        .height(3.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(thermalLegendBrush)
                 )
-                Box(
-                    modifier = Modifier
-                        .width(5.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(1.5.dp))
-                        .background(humidityLabelColor)
+                Spacer(modifier = Modifier.width(5.dp))
+                AutoResizedText(
+                    text = tr("Température (${units.temperature.symbol})", "Temperature (${units.temperature.symbol})"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    ),
+                    minFontSize = 8.5.sp,
+                    color = ext.accentAmber,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
-            Spacer(modifier = Modifier.width(5.dp))
-            AutoResizedText(
-                text = tr("Humidité (%)", "Humidity (%)"),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp
-                ),
-                minFontSize = 8.5.sp,
-                color = humidityLabelColor,
-                maxLines = 1,
-                softWrap = false
-            )
+        }
+
+        // Repère Humidité (Violet / Lavande pointillé en vue combinée)
+        Box(
+            modifier = Modifier
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .semantics {
+                    role = Role.Button
+                    selected = selectedMode == CurveMode.HUMIDITY
+                }
+                .clickable {
+                    PremiumHaptics.tick(view)
+                    onSelectMode(if (selectedMode == CurveMode.HUMIDITY) CurveMode.COMBINED else CurveMode.HUMIDITY)
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(5.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(1.5.dp))
+                            .background(humidityLabelColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(5.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(1.5.dp))
+                            .background(humidityLabelColor)
+                    )
+                }
+                Spacer(modifier = Modifier.width(5.dp))
+                AutoResizedText(
+                    text = tr("Humidité (%)", "Humidity (%)"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    ),
+                    minFontSize = 8.5.sp,
+                    color = humidityLabelColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
 
         // Repère Pluie (Histogramme bleu azur)
-        Row(
+        Box(
             modifier = Modifier
+                .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(7.dp))
+                .semantics {
+                    role = Role.Button
+                    selected = selectedMode == CurveMode.PRECIPITATION
+                }
                 .clickable {
                     PremiumHaptics.tick(view)
                     onSelectMode(if (selectedMode == CurveMode.PRECIPITATION) CurveMode.COMBINED else CurveMode.PRECIPITATION)
-                }
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+                },
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(rainLabelColor)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            AutoResizedText(
-                text = tr("Pluie (%)", "Rain (%)"),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp
-                ),
-                minFontSize = 8.5.sp,
-                color = rainLabelColor,
-                maxLines = 1,
-                softWrap = false
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(rainLabelColor)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                AutoResizedText(
+                    text = tr("Pluie (%)", "Rain (%)"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    ),
+                    minFontSize = 8.5.sp,
+                    color = rainLabelColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 
@@ -294,16 +323,8 @@ internal fun WeatherCurvesConfidenceBanner(
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(
-                            if (showModelOverlay) ext.accentCyan.copy(alpha = if (ext.isDark) 0.24f else 0.16f)
-                            else ext.subtleSurface
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (showModelOverlay) ext.accentCyan.copy(alpha = 0.65f) else ext.cardBorder,
-                            shape = RoundedCornerShape(9.dp)
-                        )
                         .semantics {
                             role = Role.Switch
                             stateDescription = toggleStateDesc
@@ -312,20 +333,35 @@ internal fun WeatherCurvesConfidenceBanner(
                             PremiumHaptics.tick(view)
                             onToggleModelOverlay()
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
                         .testTag("curves_models_overlay_toggle"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = toggleLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        ),
-                        color = if (showModelOverlay) ext.accentCyan.readableOnSurface(ext.isDark) else ext.textSecondary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(
+                                if (showModelOverlay) ext.accentCyan.copy(alpha = if (ext.isDark) 0.24f else 0.16f)
+                                else ext.subtleSurface
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (showModelOverlay) ext.accentCyan.copy(alpha = 0.65f) else ext.cardBorder,
+                                shape = RoundedCornerShape(9.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = toggleLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            ),
+                            color = if (showModelOverlay) ext.accentCyan.readableOnSurface(ext.isDark) else ext.textSecondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -358,39 +394,47 @@ internal fun WeatherCurvesConfidenceBanner(
             )
         }
     } else {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(ext.accentCyan.copy(alpha = if (ext.isDark) 0.12f else 0.08f))
-                .border(1.dp, ext.accentCyan.copy(alpha = 0.36f), RoundedCornerShape(12.dp))
                 .semantics { role = Role.Button }
                 .clickable {
                     PremiumHaptics.tick(view)
                     onRequestCompare()
                 }
-                .padding(horizontal = 10.dp, vertical = 7.dp)
                 .testTag("curves_compare_models_button"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoGraph,
-                contentDescription = null,
-                tint = ext.accentCyan.readableOnSurface(ext.isDark),
-                modifier = Modifier.size(14.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = tr("Comparer les modèles", "Compare models"),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                ),
-                color = ext.accentCyan.readableOnSurface(ext.isDark),
-                maxLines = 1,
-                softWrap = false
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ext.accentCyan.copy(alpha = if (ext.isDark) 0.12f else 0.08f))
+                    .border(1.dp, ext.accentCyan.copy(alpha = 0.36f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoGraph,
+                    contentDescription = null,
+                    tint = ext.accentCyan.readableOnSurface(ext.isDark),
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = tr("Comparer les modèles", "Compare models"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    ),
+                    color = ext.accentCyan.readableOnSurface(ext.isDark),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }
@@ -544,8 +588,9 @@ internal fun WeatherCurvesScrubTooltip(
                 Spacer(modifier = Modifier.width(4.dp))
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
+                        .semantics { role = Role.Button }
                         .clickable(onClick = onResetScrub)
                         .testTag("curves_scrub_reset_button"),
                     contentAlignment = Alignment.Center

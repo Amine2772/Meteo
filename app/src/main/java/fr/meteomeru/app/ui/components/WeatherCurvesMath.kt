@@ -81,6 +81,7 @@ internal object WeatherCurvesMath {
     )
 
     fun thermalColorForTempC(tempC: Double): Color {
+        if (!tempC.isFinite()) return THERMAL_PALETTE[4]
         val t = tempC.toFloat()
         if (t <= THERMAL_STOPS.first()) return THERMAL_PALETTE.first()
         if (t >= THERMAL_STOPS.last()) return THERMAL_PALETTE.last()
@@ -139,7 +140,7 @@ internal object WeatherCurvesMath {
     }
 
     fun formatRainLabel(probability: Int, amountMm: Double, isEn: Boolean): String {
-        return if (amountMm >= 0.1) {
+        return if (amountMm.isFinite() && amountMm >= 0.1) {
             val rainLoc = if (isEn) Locale.US else Locale.FRANCE
             "$probability% (${String.format(rainLoc, "%.1f", amountMm)} mm)"
         } else {
@@ -406,12 +407,14 @@ internal object WeatherCurvesMath {
         fun upperPct(idx: Int): Float = if (useProb) {
             envelope[idx].maxPrecipProb.toFloat()
         } else {
-            ((envelope[idx].maxPrecipMm / mmScale) * 100.0).toFloat().coerceIn(0f, 100f)
+            val mm = envelope[idx].maxPrecipMm
+            if (mm.isFinite()) ((mm / mmScale) * 100.0).toFloat().coerceIn(0f, 100f) else 0f
         }
         fun lowerPct(idx: Int): Float = if (useProb) {
             envelope[idx].minPrecipProb.toFloat()
         } else {
-            ((envelope[idx].minPrecipMm / mmScale) * 100.0).toFloat().coerceIn(0f, 100f)
+            val mm = envelope[idx].minPrecipMm
+            if (mm.isFinite()) ((mm / mmScale) * 100.0).toFloat().coerceIn(0f, 100f) else 0f
         }
 
         for (i in 0 until count) {
@@ -462,7 +465,8 @@ internal object WeatherCurvesMath {
         fun pctAt(idx: Int): Float = if (useProb) {
             curve.precipProb24h[idx].toFloat()
         } else {
-            ((curve.precipMm24h[idx] / mmScale) * 100.0).toFloat().coerceIn(0f, 100f)
+            val mm = curve.precipMm24h[idx]
+            if (mm.isFinite()) ((mm / mmScale) * 100.0).toFloat().coerceIn(0f, 100f) else 0f
         }
 
         for (i in 0 until count) {
@@ -487,9 +491,11 @@ internal object WeatherCurvesMath {
         } else {
             "${point.minPrecipProb}–${point.maxPrecipProb}%"
         }
-        return if (point.maxPrecipMm >= 0.1) {
-            val minMm = String.format(loc, "%.1f", point.minPrecipMm)
-            val maxMm = String.format(loc, "%.1f", point.maxPrecipMm)
+        val safeMaxMm = if (point.maxPrecipMm.isFinite()) point.maxPrecipMm.coerceAtLeast(0.0) else 0.0
+        val safeMinMm = if (point.minPrecipMm.isFinite()) point.minPrecipMm.coerceIn(0.0, safeMaxMm) else 0.0
+        return if (safeMaxMm >= 0.1) {
+            val minMm = String.format(loc, "%.1f", safeMinMm)
+            val maxMm = String.format(loc, "%.1f", safeMaxMm)
             val mmPart = if (minMm == maxMm) "$maxMm mm" else "$minMm–$maxMm mm"
             "$probPart ($mmPart)"
         } else {

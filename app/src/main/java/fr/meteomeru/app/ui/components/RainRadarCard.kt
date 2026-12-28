@@ -462,7 +462,7 @@ fun RainRadarCard(
                 }
 
                 // Live / Timestamp Badge (tap to jump instantly back to latest frame)
-                val isNowcast = activeFrame?.isNowcast == true
+                val isNowcast = selectedLayer != RadarMapLayer.SATELLITE_IR && activeFrame?.isNowcast == true
                 Box(
                     modifier = Modifier
                         .heightIn(min = 44.dp)
@@ -1248,6 +1248,9 @@ fun RainRadarCard(
             },
             onSatFrameIndexChange = {
                 isPlaying = false
+                satFrameIndex = it
+            },
+            onAutoAdvanceSatFrame = {
                 satFrameIndex = it
             },
             onTogglePlay = { isPlaying = !isPlaying },

@@ -61,7 +61,7 @@ object PollenHealthAnalyzer {
         hasActiveAlert: Boolean = false,
         units: WeatherUnits = WeatherUnits(),
         timezoneId: String = "Europe/Paris",
-        isExpert: Boolean = true
+        isExpert: Boolean = false
     ): PollenSituationAssessment {
         val tz = WeatherReportAssembler.resolveCityTimeZone(city, timezoneId)
         val cal = Calendar.getInstance(tz)
@@ -79,7 +79,7 @@ object PollenHealthAnalyzer {
             airQuality.mugwortPollen,
             airQuality.olivePollen,
             airQuality.ragweedPollen
-        ).any { it != null }
+        ).any { it != null && it.isFinite() }
 
         // Strictly trust real Copernicus CAMS measurements (0.0 grains/m³ IS a valid measurement; never fabricate French baselines!)
         val isOutOfSummerHerbSeason = month in listOf(11, 12, 1, 2, 3) || (month == 10 && dayOfMonth >= 5)
@@ -98,7 +98,7 @@ object PollenHealthAnalyzer {
                 nameFr = AppStrings.tr("Graminées", "Grass"),
                 simpleCategory = AppStrings.tr("Herbes & prés", "Grasses & meadows"),
                 grains = grassGrains,
-                isMeasured = airQuality.grassPollen != null,
+                isMeasured = airQuality.grassPollen?.isFinite() == true,
                 lowThreshold = 4.0,
                 modThreshold = 18.0,
                 highThreshold = 50.0,
@@ -113,7 +113,7 @@ object PollenHealthAnalyzer {
                 nameFr = AppStrings.tr("Bouleau", "Birch"),
                 simpleCategory = AppStrings.tr("Arbres & Parcs", "Trees & parks"),
                 grains = birchGrains,
-                isMeasured = airQuality.birchPollen != null,
+                isMeasured = airQuality.birchPollen?.isFinite() == true,
                 lowThreshold = 8.0,
                 modThreshold = 35.0,
                 highThreshold = 90.0,
@@ -128,7 +128,7 @@ object PollenHealthAnalyzer {
                 nameFr = AppStrings.tr("Ambroisie", "Ragweed"),
                 simpleCategory = AppStrings.tr("Plantes d'été", "Summer weeds"),
                 grains = ragweedGrains,
-                isMeasured = airQuality.ragweedPollen != null,
+                isMeasured = airQuality.ragweedPollen?.isFinite() == true,
                 lowThreshold = 1.5,
                 modThreshold = 5.0,
                 highThreshold = 15.0,
@@ -150,7 +150,7 @@ object PollenHealthAnalyzer {
                 nameFr = AppStrings.tr("Armoise", "Mugwort"),
                 simpleCategory = AppStrings.tr("Herbes d'été", "Summer herbs"),
                 grains = mugwortGrains,
-                isMeasured = airQuality.mugwortPollen != null,
+                isMeasured = airQuality.mugwortPollen?.isFinite() == true,
                 lowThreshold = 3.0,
                 modThreshold = 12.0,
                 highThreshold = 30.0,
@@ -172,7 +172,7 @@ object PollenHealthAnalyzer {
                 nameFr = AppStrings.tr("Aulne", "Alder"),
                 simpleCategory = AppStrings.tr("Arbres précoces", "Early trees"),
                 grains = alderGrains,
-                isMeasured = airQuality.alderPollen != null,
+                isMeasured = airQuality.alderPollen?.isFinite() == true,
                 lowThreshold = 10.0,
                 modThreshold = 40.0,
                 highThreshold = 100.0,
@@ -187,7 +187,7 @@ object PollenHealthAnalyzer {
                 nameFr = AppStrings.tr("Olivier", "Olive"),
                 simpleCategory = AppStrings.tr("Arbres méditerranéens", "Mediterranean trees"),
                 grains = oliveAshGrains,
-                isMeasured = airQuality.olivePollen != null,
+                isMeasured = airQuality.olivePollen?.isFinite() == true,
                 lowThreshold = 10.0,
                 modThreshold = 45.0,
                 highThreshold = 110.0,

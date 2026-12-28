@@ -197,14 +197,21 @@ fun PollenAllergyCard(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                Surface(
-                    onClick = { showDetailDialog = true },
-                    shape = RoundedCornerShape(10.dp),
-                    color = ext.pillBackground,
+                Box(
                     modifier = Modifier
-                        .testTag("pollen_details_button")
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .semantics { role = Role.Button }
+                        .clickable { showDetailDialog = true }
+                        .testTag("pollen_details_button"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ext.pillBackground),
+                        contentAlignment = Alignment.Center
+                    ) {
                         AutoResizedText(
                             text = tr("Tous les pollens", "All pollen"),
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -321,47 +328,55 @@ fun PollenAllergyCard(
                             label = "pollen_low_season_chevron"
                         )
                         val lowSeasonStateDesc = if (isExpandedInLowSeason) tr("Déplié", "Expanded") else tr("Replié", "Collapsed")
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(ext.pillBackground)
                                 .semantics {
                                     role = Role.Button
                                     stateDescription = lowSeasonStateDesc
                                 }
-                                .clickable { isExpandedInLowSeason = !isExpandedInLowSeason }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .clickable { isExpandedInLowSeason = !isExpandedInLowSeason },
+                            contentAlignment = Alignment.Center
                         ) {
-                            AutoResizedText(
-                                text = if (isExpandedInLowSeason) {
-                                    tr("Mode détaillé actif • Replier", "Detailed mode • Collapse")
-                                } else if (!assessment.isLiveCamsData) {
-                                    tr("Voir les fiches allergènes & conseils généraux", "View allergen guide & general tips")
-                                } else {
-                                    tr("Mode compact (risque faible) • Voir les 3 familles & conseils", "Compact mode (low risk) • View top 3 & tips")
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                minFontSize = 10.sp,
-                                color = ext.accentCyan,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = if (isExpandedInLowSeason) tr("Replier", "Collapse") else tr("Déplier", "Expand"),
-                                tint = ext.accentCyan,
+                            Row(
                                 modifier = Modifier
-                                    .size(16.dp)
-                                    .graphicsLayer { rotationZ = lowSeasonChevronRotation.value }
-                            )
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ext.pillBackground)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                AutoResizedText(
+                                    text = if (isExpandedInLowSeason) {
+                                        tr("Mode détaillé actif • Replier", "Detailed mode • Collapse")
+                                    } else if (!assessment.isLiveCamsData) {
+                                        tr("Voir les fiches allergènes & conseils généraux", "View allergen guide & general tips")
+                                    } else {
+                                        tr("Mode compact (risque faible) • Voir les 3 familles & conseils", "Compact mode (low risk) • View top 3 & tips")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    minFontSize = 10.sp,
+                                    color = ext.accentCyan,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = if (isExpandedInLowSeason) tr("Replier", "Collapse") else tr("Déplier", "Expand"),
+                                    tint = ext.accentCyan,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .graphicsLayer { rotationZ = lowSeasonChevronRotation.value }
+                                )
+                            }
                         }
                     }
                 }
@@ -409,7 +424,7 @@ fun PollenAllergyCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = if (isLargeFont) 48.dp else 40.dp)
+                    .heightIn(min = if (isLargeFont) 48.dp else 44.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .drawWithCache {
                         val cr = CornerRadius(14.dp.toPx(), 14.dp.toPx())
@@ -573,7 +588,7 @@ fun PollenAllergyCard(
                             )
                         }
                     }
-                    .heightIn(min = if (isLargeFont) 48.dp else 40.dp)
+                    .heightIn(min = if (isLargeFont) 48.dp else 44.dp)
                     .semantics {
                         role = Role.Button
                         stateDescription = tipsStateDesc

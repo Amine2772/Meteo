@@ -49,8 +49,10 @@ import fr.meteomeru.app.data.api.RainViewerService
 import fr.meteomeru.app.data.api.SatelliteTimelineFrame
 import fr.meteomeru.app.data.model.MinutelyRainSlot
 import fr.meteomeru.app.ui.components.isOffsetInPredictedRainWindow
+import fr.meteomeru.app.ui.theme.term
 import fr.meteomeru.app.ui.util.LiquidGlassSegmentedBar
 import fr.meteomeru.app.util.AppStrings
+import fr.meteomeru.app.util.WindSpeedUnit
 import fr.meteomeru.app.util.tr
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -78,7 +80,17 @@ internal val RADAR_LAYER_OPTIONS = listOf(
 )
 
 private const val EARTH_CIRCUMFERENCE_METERS = 40075016.68557849
+private const val METERS_PER_MILE = 1609.344
 internal val FULLSCREEN_DISTANCE_RINGS_KM = intArrayOf(10, 25, 50)
+internal val FULLSCREEN_DISTANCE_RINGS_MI = intArrayOf(5, 15, 30)
+
+internal fun fullscreenDistanceRings(windUnit: WindSpeedUnit): List<Pair<Double, String>> {
+    return if (windUnit == WindSpeedUnit.MPH) {
+        FULLSCREEN_DISTANCE_RINGS_MI.map { mi -> (mi * METERS_PER_MILE) to "$mi mi" }
+    } else {
+        FULLSCREEN_DISTANCE_RINGS_KM.map { km -> (km * 1000.0) to "$km km" }
+    }
+}
 
 internal class RadarTileDrawSpec(
     val dx: Int,
@@ -219,7 +231,8 @@ internal fun DrawScope.drawDistanceRingsAndWindArrow(
     windDirectionDeg: Int,
     windSpeedLabel: String,
     accentColor: Color,
-    paints: RadarOverlayPaints
+    paints: RadarOverlayPaints,
+    windUnit: WindSpeedUnit = WindSpeedUnit.KMH
 ) {
     val metersPerPx = computeMercatorMetersPerPixel(cityLatitude, zoom, tilePx)
     if (metersPerPx <= 0.0) return
@@ -232,8 +245,8 @@ internal fun DrawScope.drawDistanceRingsAndWindArrow(
     paints.ringLabelPaint.textSize = labelTextPx
     val textMetrics = paints.ringLabelPaint.fontMetrics
 
-    for (km in FULLSCREEN_DISTANCE_RINGS_KM) {
-        val radiusPx = ((km * 1000.0) / metersPerPx).toFloat()
+    for ((meters, label) in fullscreenDistanceRings(windUnit)) {
+        val radiusPx = (meters / metersPerPx).toFloat()
         if (radiusPx < minRingPx || radiusPx > maxRingPx) continue
 
         drawCircle(
@@ -249,7 +262,6 @@ internal fun DrawScope.drawDistanceRingsAndWindArrow(
             style = paints.ringStroke
         )
 
-        val label = "$km km"
         val labelY = pinCenter.y - radiusPx
         if (labelY in 24.dp.toPx()..(size.height - 24.dp.toPx()) &&
             pinCenter.x in 24.dp.toPx()..(size.width - 24.dp.toPx())
@@ -566,7 +578,12 @@ internal fun RadarIntensityLegend(
     ) {
         Text(
             text = if (selectedLayer == RadarMapLayer.SATELLITE_IR) {
-                tr("Nuages bas → Hauts/Froids IR", "Low → High/Cold IR clouds")
+                term(
+                    "Nuages bas → Nuages élevés",
+                    "Low → High clouds",
+                    "Nuages bas → Hauts/Froids IR",
+                    "Low → High/Cold IR clouds"
+                )
             } else {
                 tr("Bruine · Pluie · Forte · Orage", "Drizzle · Rain · Heavy · Storm")
             },

@@ -710,10 +710,11 @@ fun SunCyclesAndMoonCard(
                                 radius = radius * 1.38f
                             )
                             val isWaxing = fraction <= 0.5f
+                            val hemisphereSign = if (city.latitude >= 0.0) 1f else -1f
                             val phaseLitBrush = Brush.radialGradient(
                                 colors = litColors,
                                 center = Offset(
-                                    center.x + (if (isWaxing) radius * 0.16f else -radius * 0.16f),
+                                    center.x + (if (isWaxing) radius * 0.16f else -radius * 0.16f) * hemisphereSign,
                                     center.y - radius * 0.18f
                                 ),
                                 radius = radius * 1.48f
@@ -735,7 +736,6 @@ fun SunCyclesAndMoonCard(
                             if (illumination in 7..93) {
                                 val steps = 36
                                 val terminatorFactor = ((illumination - 50f) / 50f).coerceIn(-1f, 1f)
-                                val hemisphereSign = if (city.latitude >= 0.0) 1f else -1f
                                 val limbSign = (if (isWaxing) 1f else -1f) * hemisphereSign
 
                                 crescentPath.rewind()

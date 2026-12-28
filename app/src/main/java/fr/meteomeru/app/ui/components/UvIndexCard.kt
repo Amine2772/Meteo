@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,7 +76,7 @@ data class UvCategory(
 
 object UvIndexHelper {
     fun getCategory(uvValue: Double, isDay: Boolean = true, isAvailable: Boolean = true): UvCategory {
-        if (isDay && !isAvailable) {
+        if (isDay && (!isAvailable || !uvValue.isFinite())) {
             return UvCategory(
                 levelName = AppStrings.tr("Indisponible", "Unavailable"),
                 color = Color(0xFF94A3B8),
@@ -202,6 +207,16 @@ fun UvIndexCard(
         label = "uv_chevron_rotation"
     )
     val cornerDp = if (showCompactNight) 16.dp else 20.dp
+    val uvClickLabel = if (expandedAtNight) {
+        tr("Réduire les détails UV", "Collapse UV details")
+    } else {
+        tr("Afficher les détails UV", "Expand UV details")
+    }
+    val uvAccordionState = if (expandedAtNight) {
+        tr("Déplié", "Expanded")
+    } else {
+        tr("Replié", "Collapsed")
+    }
 
     Box(
         modifier = modifier
@@ -227,16 +242,19 @@ fun UvIndexCard(
             }
             .then(
                 if (!isDay) {
-                    Modifier.clickable(
-                        onClickLabel = if (expandedAtNight) {
-                            tr("Réduire les détails UV", "Collapse UV details")
-                        } else {
-                            tr("Afficher les détails UV", "Expand UV details")
+                    Modifier
+                        .heightIn(min = 44.dp)
+                        .semantics {
+                            role = Role.Button
+                            stateDescription = uvAccordionState
                         }
-                    ) {
-                        PremiumHaptics.snap(view)
-                        expandedAtNight = !expandedAtNight
-                    }
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = uvClickLabel
+                        ) {
+                            PremiumHaptics.snap(view)
+                            expandedAtNight = !expandedAtNight
+                        }
                 } else {
                     Modifier
                 }
@@ -293,7 +311,7 @@ fun UvIndexCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (maxUvAvailable && maxUv > 0.0) {
+                    if (maxUvAvailable && maxUv.isFinite() && maxUv > 0.0) {
                         Spacer(modifier = Modifier.width(8.dp))
                         if (showCompactNight) {
                             Text(

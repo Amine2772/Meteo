@@ -153,82 +153,62 @@ fun AirQualityDetailDialog(
                     val isExpert = isExpertTerminology()
                     PollutantRow(
                         label = term("Particules fines", "Fine particles", "Particules fines (PM2.5)", "Fine particles (PM2.5)"),
-                        value = if (isExpert) {
-                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm25)
-                        } else {
-                            plainPollutantReading(airQuality.pm25, 15.0)
-                        },
+                        value = formatPollutantReading(airQuality.pm25, whoLimit = 15.0, isExpert = isExpert),
                         reference = term(
                             "Seuil OMS (24h) : moins de 15",
                             "WHO limit (24h): below 15",
                             "Seuil OMS 2021 (24h) : < 15 µg/m³",
                             "WHO 2021 limit (24h): < 15 µg/m³"
                         ),
-                        ratio = (airQuality.pm25 / 30.0).toFloat().coerceIn(0f, 1f)
+                        ratio = pollutantProgressRatio(airQuality.pm25, 30.0)
                     )
 
                     PollutantRow(
                         label = term("Poussières", "Dust particles", "Particules (PM10)", "Coarse particles (PM10)"),
-                        value = if (isExpert) {
-                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.pm10)
-                        } else {
-                            plainPollutantReading(airQuality.pm10, 45.0)
-                        },
+                        value = formatPollutantReading(airQuality.pm10, whoLimit = 45.0, isExpert = isExpert),
                         reference = term(
                             "Seuil OMS (24h) : moins de 45",
                             "WHO limit (24h): below 45",
                             "Seuil OMS 2021 (24h) : < 45 µg/m³",
                             "WHO 2021 limit (24h): < 45 µg/m³"
                         ),
-                        ratio = (airQuality.pm10 / 90.0).toFloat().coerceIn(0f, 1f)
+                        ratio = pollutantProgressRatio(airQuality.pm10, 90.0)
                     )
 
                     PollutantRow(
                         label = term("Gaz trafic", "Traffic gas", "Dioxyde d'azote (NO₂)", "Nitrogen dioxide (NO₂)"),
-                        value = if (isExpert) {
-                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.no2)
-                        } else {
-                            plainPollutantReading(airQuality.no2, 25.0)
-                        },
+                        value = formatPollutantReading(airQuality.no2, whoLimit = 25.0, isExpert = isExpert),
                         reference = term(
                             "Seuil OMS (24h) : moins de 25 • Trafic & combustion",
                             "WHO limit (24h): below 25 • Traffic & combustion",
                             "Seuil OMS 2021 (24h) : < 25 µg/m³ • Trafic & combustion",
                             "WHO 2021 limit (24h): < 25 µg/m³ • Traffic & combustion"
                         ),
-                        ratio = (airQuality.no2 / 50.0).toFloat().coerceIn(0f, 1f)
+                        ratio = pollutantProgressRatio(airQuality.no2, 50.0)
                     )
 
                     PollutantRow(
                         label = term("Ozone (air d'été)", "Ozone (summer air)", "Ozone (O₃)", "Ozone (O₃)"),
-                        value = if (isExpert) {
-                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.o3)
-                        } else {
-                            plainPollutantReading(airQuality.o3, 100.0)
-                        },
+                        value = formatPollutantReading(airQuality.o3, whoLimit = 100.0, isExpert = isExpert),
                         reference = term(
                             "Seuil OMS (8h) : moins de 100 • Formé sous ensoleillement",
                             "WHO limit (8h): below 100 • Forms in sunlight",
                             "Seuil OMS 2021 (8h) : < 100 µg/m³ • Formé sous ensoleillement",
                             "WHO 2021 limit (8h): < 100 µg/m³ • Forms in sunlight"
                         ),
-                        ratio = (airQuality.o3 / 200.0).toFloat().coerceIn(0f, 1f)
+                        ratio = pollutantProgressRatio(airQuality.o3, 200.0)
                     )
 
                     PollutantRow(
                         label = term("Soufre (chauffage & industrie)", "Sulfur (heating & industry)", "Dioxyde de soufre (SO₂)", "Sulfur dioxide (SO₂)"),
-                        value = if (isExpert) {
-                            String.format(AppStrings.locale, "%.1f µg/m³", airQuality.so2)
-                        } else {
-                            plainPollutantReading(airQuality.so2, 40.0)
-                        },
+                        value = formatPollutantReading(airQuality.so2, whoLimit = 40.0, isExpert = isExpert),
                         reference = term(
                             "Seuil OMS (24h) : moins de 40 • Industrie & chauffage",
                             "WHO limit (24h): below 40 • Industry & heating",
                             "Seuil OMS 2021 (24h) : < 40 µg/m³ • Industrie & chauffage",
                             "WHO 2021 limit (24h): < 40 µg/m³ • Industry & heating"
                         ),
-                        ratio = (airQuality.so2 / 80.0).toFloat().coerceIn(0f, 1f)
+                        ratio = pollutantProgressRatio(airQuality.so2, 80.0)
                     )
                 }
 
@@ -339,15 +319,28 @@ fun AirQualityDetailDialog(
     )
 }
 
-@Composable
-private fun plainPollutantReading(value: Double, whoLimit: Double): String {
-    val formatted = String.format(AppStrings.locale, "%.1f", value)
-    val level = when {
-        value > whoLimit * 1.4 -> tr("Élevé", "High")
-        value > whoLimit * 0.8 -> tr("Modéré", "Moderate")
-        else -> tr("Faible", "Low")
+internal fun sanitizePollutantValue(value: Double): Double? =
+    if (value.isFinite()) value.coerceAtLeast(0.0) else null
+
+internal fun pollutantProgressRatio(value: Double, scaleMax: Double): Float {
+    val safeVal = sanitizePollutantValue(value) ?: return 0f
+    if (!scaleMax.isFinite() || scaleMax <= 0.0) return 0f
+    return (safeVal / scaleMax).toFloat().let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+}
+
+internal fun formatPollutantReading(value: Double, whoLimit: Double, isExpert: Boolean): String {
+    val safeVal = sanitizePollutantValue(value) ?: return "--"
+    return if (isExpert) {
+        String.format(AppStrings.locale, "%.1f µg/m³", safeVal)
+    } else {
+        val formatted = String.format(AppStrings.locale, "%.1f", safeVal)
+        val level = when {
+            safeVal > whoLimit * 1.4 -> AppStrings.tr("Élevé", "High")
+            safeVal > whoLimit * 0.8 -> AppStrings.tr("Modéré", "Moderate")
+            else -> AppStrings.tr("Faible", "Low")
+        }
+        "$formatted • $level"
     }
-    return "$formatted • $level"
 }
 
 @Composable
@@ -358,6 +351,7 @@ private fun PollutantRow(
     ratio: Float
 ) {
     val ext = LocalExtendedColors.current
+    val safeRatio = if (ratio.isFinite()) ratio.coerceIn(0f, 1f) else 0f
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -383,12 +377,12 @@ private fun PollutantRow(
         }
         Spacer(modifier = Modifier.height(4.dp))
         LinearProgressIndicator(
-            progress = { ratio },
+            progress = { safeRatio },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(4.dp)
                 .clip(CircleShape),
-            color = if (ratio > 0.7f) Color(0xFFEF4444) else if (ratio > 0.4f) Color(0xFFF59E0B) else Color(0xFF10B981),
+            color = if (safeRatio > 0.7f) Color(0xFFEF4444) else if (safeRatio > 0.4f) Color(0xFFF59E0B) else Color(0xFF10B981),
             trackColor = ext.trackBackground
         )
         Spacer(modifier = Modifier.height(4.dp))

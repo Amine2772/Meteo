@@ -173,7 +173,7 @@ fun ThermalInversionCard(
                             text = if (thermalInversion.isMeasuredProbe) {
                                 "${WeatherFormatters.formatTemperatureDelta(thermalInversion.deltaTempC, units.temperature, decimals = 1, includeSign = true)} " + tr("plateau", "plateau")
                             } else if (thermalInversion.isInversionActive) {
-                                tr("Risque radiatif", "Radiative risk")
+                                term("Air froid au sol", "Cold ground air", "Risque radiatif", "Radiative risk")
                             } else {
                                 tr("Air brassé", "Mixed air")
                             },
@@ -271,10 +271,18 @@ fun ThermalInversionCard(
                         )
                         val dewFmt = WeatherFormatters.formatTemperature(current.dewPoint, units.temperature, showUnitSymbol = true, decimals = 1)
                         AutoResizedText(
-                            text = if (thermalInversion.hasValleyFogRisk) {
-                                tr("Brouillard / Rosée $dewFmt", "Fog / Dew $dewFmt")
+                            text = if (isExpert) {
+                                if (thermalInversion.hasValleyFogRisk) {
+                                    tr("Brouillard / Rosée $dewFmt", "Fog / Dew $dewFmt")
+                                } else {
+                                    tr("Rosée $dewFmt", "Dew $dewFmt")
+                                }
                             } else {
-                                tr("Rosée $dewFmt", "Dew $dewFmt")
+                                if (thermalInversion.hasValleyFogRisk) {
+                                    tr("Risque de brouillard", "Fog risk")
+                                } else {
+                                    tr("Humidité ${current.humidity}%", "Humidity ${current.humidity}%")
+                                }
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                             minFontSize = 8.sp,
@@ -336,7 +344,7 @@ fun ThermalInversionCard(
                                 if (thermalInversion.isInversionActive) {
                                     tr("Couche supérieure mesurée", "Upper layer measured")
                                 } else {
-                                    tr("Gradient normal mesuré", "Normal lapse rate measured")
+                                    term("Température homogène", "Even temperature", "Gradient normal mesuré", "Normal lapse rate measured")
                                 }
                             } else {
                                 if (thermalInversion.isInversionActive) {

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -360,7 +361,7 @@ internal fun AstroSpotMapCard(
             else -> {
                 val map = localMap!!
                 val activeSpot = tappedSpot ?: map.bestSpot
-                val heatmapImage = remember(map) { buildViirsHeatmapBitmap(map).asImageBitmap() }
+                val heatmapImage = remember(map) { buildViirsHeatmapBitmap(map)?.asImageBitmap() }
                 val candidateSpots = remember(map) { findTopDarkSpotCandidates(map, maxCount = 3) }
                 val arrowPath = remember { Path() }
 
@@ -511,12 +512,16 @@ internal fun AstroSpotMapCard(
 
                                     onDrawBehind {
                                         if (w < 1f || h < 1f) return@onDrawBehind
-                                        drawImage(
-                                            image = heatmapImage,
-                                            dstOffset = IntOffset.Zero,
-                                            dstSize = dstSize,
-                                            filterQuality = FilterQuality.Medium
-                                        )
+                                        if (heatmapImage != null) {
+                                            drawImage(
+                                                image = heatmapImage,
+                                                dstOffset = IntOffset.Zero,
+                                                dstSize = dstSize,
+                                                filterQuality = FilterQuality.Medium
+                                            )
+                                        } else {
+                                            drawRect(color = Color(0xFF091224))
+                                        }
 
                                         // Subtle dark contrast scrim for crisp overlays
                                         drawRect(color = Color(0x26040914))
@@ -678,29 +683,44 @@ internal fun AstroSpotMapCard(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(Color(0xBA091426))
-                            .border(
-                                0.8.dp,
-                                if (tappedSpot != null) Color(0xFF38BDF8).copy(alpha = 0.60f)
-                                else Color.White.copy(alpha = 0.18f),
-                                RoundedCornerShape(7.dp)
-                            )
-                            .clickable(enabled = tappedSpot != null) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                tappedSpot = null
-                            }
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = if (tappedSpot != null) tr("Réinitialiser", "Reset") else tr("Toucher pour sonder", "Tap to sample"),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.SemiBold
+                            .then(
+                                if (tappedSpot != null) {
+                                    Modifier
+                                        .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                                        .padding(4.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .semantics { role = Role.Button }
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            tappedSpot = null
+                                        }
+                                } else {
+                                    Modifier.padding(8.dp)
+                                }
                             ),
-                            color = if (tappedSpot != null) Color(0xFF7DD3FC) else Color(0xFFE2E8F0)
-                        )
+                        contentAlignment = Alignment.TopEnd
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color(0xBA091426))
+                                .border(
+                                    0.8.dp,
+                                    if (tappedSpot != null) Color(0xFF38BDF8).copy(alpha = 0.60f)
+                                    else Color.White.copy(alpha = 0.18f),
+                                    RoundedCornerShape(7.dp)
+                                )
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = if (tappedSpot != null) tr("Réinitialiser", "Reset") else tr("Toucher pour sonder", "Tap to sample"),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = if (tappedSpot != null) Color(0xFF7DD3FC) else Color(0xFFE2E8F0)
+                            )
+                        }
                     }
                 }
                 }
@@ -719,7 +739,11 @@ internal fun AstroSpotMapCard(
                     val sqmStr = String.format(AppStrings.locale, "%.2f", activeSpot.sqm)
                     val deltaSqm = activeSpot.sqm - map.centerSample.sqm
                     val deltaSign = if (deltaSqm >= 0.0) "+" else ""
-                    val deltaStr = "$deltaSign${String.format(AppStrings.locale, "%.2f", deltaSqm)} mag"
+                    val deltaStr = if (isExpert) {
+                        "$deltaSign${String.format(AppStrings.locale, "%.2f", deltaSqm)} mag"
+                    } else {
+                        "$deltaSign${String.format(AppStrings.locale, "%.2f", deltaSqm)}"
+                    }
                     val cautionNote = when {
                         activeSpot.bortleClass >= 8 -> tr(" • Ciel très urbain (Lune/planètes)", " • Very urban sky (Moon/planets)")
                         activeSpot.bortleClass <= 4 -> tr(" • Vérifier accès sol/littoral", " • Check ground/coastal access")
@@ -793,9 +817,8 @@ internal fun AstroSpotMapCard(
 
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(spotAccent.copy(alpha = 0.22f))
-                                .border(1.dp, spotAccent.copy(alpha = 0.50f), RoundedCornerShape(9.dp))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     if (!activeSpot.latitude.isFinite() || !activeSpot.longitude.isFinite()) return@clickable
@@ -817,10 +840,17 @@ internal fun AstroSpotMapCard(
                                         fr.meteomeru.app.util.runSuspendQuietly { context.startActivity(webIntent) }
                                     }
                                 }
-                                .padding(horizontal = 11.dp, vertical = 9.dp)
-                                .testTag("astro_spot_directions_button")
+                                .testTag("astro_spot_directions_button"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(spotAccent.copy(alpha = 0.22f))
+                                    .border(1.dp, spotAccent.copy(alpha = 0.50f), RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Navigation,
                                     contentDescription = tr("Itinéraire vers ce spot astro", "Directions to this astro spot"),
@@ -976,9 +1006,12 @@ private fun findTopDarkSpotCandidates(
     return picked
 }
 
-private fun buildViirsHeatmapBitmap(map: LightPollutionAtlasService.LocalLightPollutionMap): Bitmap {
+internal fun buildViirsHeatmapBitmap(map: LightPollutionAtlasService.LocalLightPollutionMap): Bitmap? {
     val n = map.gridSize
-    val expected = n * n
+    if (n <= 0) return null
+    val expectedLong = n.toLong() * n.toLong()
+    if (expectedLong > Int.MAX_VALUE || map.lpiGrid.size < expectedLong) return null
+    val expected = expectedLong.toInt()
     val pixels = IntArray(expected) { i ->
         LightPollutionAtlasService.lpiToHeatmapArgb(map.lpiGrid[i])
     }

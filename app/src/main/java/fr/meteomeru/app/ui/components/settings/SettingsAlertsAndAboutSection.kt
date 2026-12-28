@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -145,16 +146,12 @@ internal fun SettingsWidgetCityCard(
                     val isSelected = city.id == resolvedTarget.id
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) accentCyan.copy(alpha = 0.22f)
-                                else ext.subtleSurface
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) accentCyan else ext.subtleBorder,
-                                RoundedCornerShape(10.dp)
-                            )
+                            .semantics {
+                                role = Role.Button
+                                selected = isSelected
+                            }
                             .bounceClick(pressedScale = 0.95f) {
                                 val nextId = if (city.isDefault) null else city.id
                                 if (onWidgetCitySelected != null) {
@@ -163,20 +160,35 @@ internal fun SettingsWidgetCityCard(
                                     WeatherPreferencesManager.setWidgetAlertCityId(context, nextId)
                                 }
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
                             .testTag("widget_city_option_${city.id}"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = if (city.isDefault) tr("${city.localizedDisplayName()} (Défaut)", "${city.localizedDisplayName()} (Primary)") else city.localizedDisplayName(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 11.sp
-                            ),
-                            color = if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) accentCyan.copy(alpha = 0.22f)
+                                    else ext.subtleSurface
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isSelected) accentCyan else ext.subtleBorder,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (city.isDefault) tr("${city.localizedDisplayName()} (Défaut)", "${city.localizedDisplayName()} (Primary)") else city.localizedDisplayName(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 11.sp
+                                ),
+                                color = if (isSelected) accentCyan else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -358,14 +370,11 @@ internal fun SettingsAlertsNotificationCard() {
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = accentAmber
                     )
-                    Text(
-                        text = tr("Ouvrir les paramètres de notifications →", "Open notification settings →"),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = accentCyan,
+                    Box(
                         modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .semantics { role = Role.Button }
                             .clickable {
                                 val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                                     Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
@@ -379,9 +388,19 @@ internal fun SettingsAlertsNotificationCard() {
                                     }
                                 }
                                 fr.meteomeru.app.util.runSuspendQuietly { context.startActivity(intent) }
-                            }
-                            .padding(vertical = 2.dp)
-                    )
+                            },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = tr("Ouvrir les paramètres de notifications →", "Open notification settings →"),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = accentCyan,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
                 }
             }
 
@@ -418,8 +437,18 @@ internal fun SettingsAlertsNotificationCard() {
                         }
                     )
                     NotificationSubToggleRow(
-                        title = tr("Brouillard d'inversion matinal", "Morning Inversion Fog"),
-                        subtitle = tr("Alerte matinale (05h–09h) si risque d'inversion thermique ou brouillard", "Morning alert (5–9 AM) for thermal inversion or fog risk"),
+                        title = term(
+                            "Brouillard matinal",
+                            "Morning Fog",
+                            "Brouillard d'inversion matinal",
+                            "Morning Inversion Fog"
+                        ),
+                        subtitle = term(
+                            "Alerte matinale (05h–09h) si risque de brouillard ou fraîcheur en vallée",
+                            "Morning alert (5–9 AM) for fog or valley cold risk",
+                            "Alerte matinale (05h–09h) si risque d'inversion thermique ou brouillard",
+                            "Morning alert (5–9 AM) for thermal inversion or fog risk"
+                        ),
                         checked = inversionEnabled,
                         testTag = "toggle_alert_inversion",
                         onCheckedChange = {
@@ -529,9 +558,11 @@ internal fun SettingsChangelogSection(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(ext.subtleSurface)
                 .border(1.dp, accentCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                .semantics { role = Role.Button }
                 .clickable { onToggleShowAll() }
                 .padding(vertical = 10.dp, horizontal = 14.dp)
                 .testTag("changelog_toggle_see_more"),
@@ -589,9 +620,9 @@ private fun ChangelogItem(
 
     val ext = LocalExtendedColors.current
     val expandStateDesc = if (isExpanded) {
-        AppStrings.tr("Déplié", "Expanded")
+        tr("Déplié", "Expanded")
     } else {
-        AppStrings.tr("Replié", "Collapsed")
+        tr("Replié", "Collapsed")
     }
     Column(
         modifier = Modifier
@@ -729,29 +760,37 @@ private fun ChangelogItem(
                     Spacer(modifier = Modifier.height(2.dp))
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(ext.subtleSurface)
-                            .clickable { showAllChanges = !showAllChanges }
-                            .padding(vertical = 5.dp, horizontal = 8.dp)
+                            .semantics { role = Role.Button }
+                            .clickable { showAllChanges = !showAllChanges },
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = ext.accentCyan,
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .graphicsLayer { rotationZ = moreChangesArrowRotationState.value }
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (showAllChanges) tr("Voir moins de détails", "Show fewer details") else tr("Voir plus (+${localizedChanges.size - maxInitialChanges} autres)", "Show more (+${localizedChanges.size - maxInitialChanges} more)"),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = ext.accentCyan
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(ext.subtleSurface)
+                                .padding(vertical = 5.dp, horizontal = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = ext.accentCyan,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .graphicsLayer { rotationZ = moreChangesArrowRotationState.value }
                                 )
-                            )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (showAllChanges) tr("Voir moins de détails", "Show fewer details") else tr("Voir plus (+${localizedChanges.size - maxInitialChanges} autres)", "Show more (+${localizedChanges.size - maxInitialChanges} more)"),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        color = ext.accentCyan
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -993,8 +1032,11 @@ internal fun SettingsUpdateCheckerRow() {
                     if (!isChecking) {
                         isChecking = true
                         scope.launch {
-                            result = AppUpdateChecker.checkLatestRelease()
-                            isChecking = false
+                            try {
+                                result = AppUpdateChecker.checkLatestRelease()
+                            } finally {
+                                isChecking = false
+                            }
                         }
                     }
                 },

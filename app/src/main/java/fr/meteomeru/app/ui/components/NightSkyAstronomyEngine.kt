@@ -234,7 +234,7 @@ object NightSkyAstronomyEngine {
         isExpert: Boolean = false
     ): CompleteNightSkyReport {
         val tz = WeatherReportAssembler.resolveCityTimeZone(city, timezoneId)
-        val bortle = resolveBortleProfile(city, atlasSample, atlasPending)
+        val bortle = resolveBortleProfile(city, atlasSample, atlasPending, isExpert = isExpert)
         val (nightStartMs, nightEndMs) = resolveTonightSpanUtcMs(city.latitude, city.longitude, timezoneId, nowMillis)
         val rawSpanMs = (nightEndMs - nightStartMs).coerceAtLeast(0L)
         val twilights = SolarTwilightCalculator.computeTwilights(city.latitude, city.longitude, timezoneId, nightStartMs)
@@ -245,7 +245,7 @@ object NightSkyAstronomyEngine {
         // Evaluate Moon phase at tonight's mid-night (exact Jean Meeus Ch. 47–48)
         val moonInfo = MoonCalculator.calculateCurrentMoon(midNightMs)
 
-        // 1. Collect upcoming contiguous night hourly slots (!isDay), capped at 24h for polar winters
+        // 1. Collect upcoming contiguous night hourly slots (!isDay), capped at 25h for polar winters & fall-back DST
         val upcomingNightHours = run {
             val list = mutableListOf<HourlyForecast>()
             var started = false
@@ -253,18 +253,30 @@ object NightSkyAstronomyEngine {
                 if (!item.isDay) {
                     started = true
                     list.add(item)
-                    if (list.size >= 24) break
+                    if (list.size >= 25) break
                 } else if (started) {
                     break
                 }
             }
             list
         }
+        val hourSlotByEpochHour = NightSkyPhysicsCalculator.indexNightSlotsByEpochHour(upcomingNightHours, tz)
         val hourSlotByHourOfDay = HashMap<Int, HourlyForecast>(upcomingNightHours.size)
         upcomingNightHours.forEach { slot ->
             val h = extractHourFromSlot(slot)
             if (!hourSlotByHourOfDay.containsKey(h)) {
                 hourSlotByHourOfDay[h] = slot
+            }
+        }
+        val useEpochLookup = hourSlotByEpochHour.keys.any { eh ->
+            val ms = eh * 3_600_000L
+            ms in (nightStartMs - 3_600_000L)..(nightEndMs + 3_600_000L)
+        }
+        fun resolveNightSlotAt(utcMs: Long, localHour: Int): HourlyForecast? {
+            return if (useEpochLookup) {
+                hourSlotByEpochHour[Math.floorDiv(utcMs, 3_600_000L)]
+            } else {
+                hourSlotByHourOfDay[localHour]
             }
         }
 
@@ -347,7 +359,7 @@ object NightSkyAstronomyEngine {
 
                 // Combine with real hourly clouds for Best Clear Observation Window (Sun < -12° nautical/astro + real forecast slot)
                 sampleCal.timeInMillis = sampleMs
-                val slot = hourSlotByHourOfDay[sampleCal.get(Calendar.HOUR_OF_DAY)]
+                val slot = resolveNightSlotAt(sampleMs, sampleCal.get(Calendar.HOUR_OF_DAY))
                 val isClearObserving = if (hasHourlyNightSlots) {
                     if (slot != null) {
                         val opacity = effectiveSlotOpacity(slot)
@@ -414,7 +426,7 @@ object NightSkyAstronomyEngine {
         }
 
         // Build hourly visual slices across sunset -> sunrise for the unified Night Timeline Bar
-        val hourCount = ((nightSpanMs + 1_800_000L) / 3_600_000L).toInt().coerceIn(5, 16)
+        val hourCount = ((nightSpanMs + 1_800_000L) / 3_600_000L).toInt().coerceIn(5, 25)
         val slices = ArrayList<NightTimelineSlice>(hourCount)
         for (hIdx in 0 until hourCount) {
             val sFrac = hIdx.toFloat() / hourCount.toFloat()
@@ -424,7 +436,7 @@ object NightSkyAstronomyEngine {
             val h = sampleCal.get(Calendar.HOUR_OF_DAY)
             val sunAlt = computeSunAltitudeDeg(city.latitude, city.longitude, midMs)
             val (moonAlt, _) = computeMoonHorizontal(city.latitude, city.longitude, midMs)
-            val slot = hourSlotByHourOfDay[h]
+            val slot = resolveNightSlotAt(midMs, h)
             slices.add(
                 NightTimelineSlice(
                     startFraction = sFrac,
@@ -740,20 +752,34 @@ object NightSkyAstronomyEngine {
                 title = AppStrings.tr("Météores & Aurores", "Meteors & Aurora"),
                 badge = AppStrings.tr("Alerte Aurore", "Aurora Alert"),
                 status = ObservationStatus.IDEAL,
-                summary = AppStrings.tr(
-                    "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} : aurore probable au $auroraHorizonDir !",
-                    "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)}: aurora likely to the $auroraHorizonDir!"
-                ),
+                summary = if (isExpert) {
+                    AppStrings.tr(
+                        "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} : aurore probable au $auroraHorizonDir !",
+                        "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)}: aurora likely to the $auroraHorizonDir!"
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Forte activité solaire : aurore probable au $auroraHorizonDir !",
+                        "Strong solar activity: aurora likely to the $auroraHorizonDir!"
+                    )
+                },
                 color = Color(0xFFEC4899)
             )
             isAuroraPhoto -> NightTargetVerdict(
                 title = AppStrings.tr("Météores & Aurores", "Meteors & Aurora"),
                 badge = AppStrings.tr("Aurore photo", "Photo aurora"),
                 status = ObservationStatus.GOOD,
-                summary = AppStrings.tr(
-                    "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} : pose longue possible horizon $auroraHorizonDir.",
-                    "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)}: long exposure possible on the $auroraHorizonDir horizon."
-                ),
+                summary = if (isExpert) {
+                    AppStrings.tr(
+                        "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} : pose longue possible horizon $auroraHorizonDir.",
+                        "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)}: long exposure possible on the $auroraHorizonDir horizon."
+                    )
+                } else {
+                    AppStrings.tr(
+                        "Activité solaire soutenue : photo pose longue possible horizon $auroraHorizonDir.",
+                        "Elevated solar activity: long exposure possible on the $auroraHorizonDir horizon."
+                    )
+                },
                 color = Color(0xFFEC4899)
             )
             hasActiveMeteorShower && minSlotOpacity <= 35 -> NightTargetVerdict(
@@ -781,15 +807,29 @@ object NightSkyAstronomyEngine {
                 badge = AppStrings.tr("Calme", "Quiet"),
                 status = ObservationStatus.FAINT_OR_PARTIAL,
                 summary = if (spaceWeather.isLiveData) {
-                    AppStrings.tr(
-                        "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} calme • pas d'essaim majeur.",
-                        "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} quiet • no major shower."
-                    )
+                    if (isExpert) {
+                        AppStrings.tr(
+                            "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} calme • pas d'essaim majeur.",
+                            "Kp ${String.format(AppStrings.locale, "%.1f", spaceWeather.kpIndex)} quiet • no major shower."
+                        )
+                    } else {
+                        AppStrings.tr(
+                            "Activité solaire calme • pas d'essaim majeur.",
+                            "Quiet solar activity • no major shower."
+                        )
+                    }
                 } else {
-                    AppStrings.tr(
-                        "Pas d'essaim majeur • NOAA hors-ligne.",
-                        "No major shower • NOAA offline."
-                    )
+                    if (isExpert) {
+                        AppStrings.tr(
+                            "Pas d'essaim majeur • NOAA hors-ligne.",
+                            "No major shower • NOAA offline."
+                        )
+                    } else {
+                        AppStrings.tr(
+                            "Pas d'essaim majeur • météo spatiale hors-ligne.",
+                            "No major shower • space weather offline."
+                        )
+                    }
                 },
                 color = Color(0xFF94A3B8)
             )
@@ -946,7 +986,8 @@ object NightSkyAstronomyEngine {
                 nightStartMs = nightStartMs,
                 nightEndMs = nightEndMs,
                 moonIlluminationPct = moonInfo.illuminationPercent,
-                hourSlotByHourOfDay = hourSlotByHourOfDay
+                hourSlotByHourOfDay = hourSlotByHourOfDay,
+                hourSlotByEpochHour = hourSlotByEpochHour
             )
         } else {
             emptyList<HourlyNightWindowScore>() to AppStrings.tr(
@@ -978,12 +1019,28 @@ object NightSkyAstronomyEngine {
         val sourcesLines = if (AppStrings.isEn) {
             listOf(
                 "Clouds, humidity & visibility: ${activeSource.localizedShortName()} model via Open-Meteo",
-                "Sun, Moon, Milky Way & Planets: spherical astronomy (NOAA, Jean Meeus & NASA JPL J2000)",
-                "Aurora & solar wind: live NOAA SWPC (${if (spaceWeather.isLiveData) "connected" else "offline, not simulated"})",
+                if (isExpert) {
+                    "Sun, Moon, Milky Way & Planets: spherical astronomy (NOAA, Jean Meeus & NASA JPL J2000)"
+                } else {
+                    "Sun, Moon, Milky Way & Planets: real-time astronomical calculations"
+                },
+                if (isExpert) {
+                    "Aurora & solar wind: live NOAA SWPC (${if (spaceWeather.isLiveData) "connected" else "offline, not simulated"})"
+                } else {
+                    "Aurora & solar activity: live space weather (${if (spaceWeather.isLiveData) "connected" else "offline, not simulated"})"
+                },
                 "Meteor showers: official IMO calendar (International Meteor Organization)",
                 "Light pollution: " + when (bortle.source) {
-                    BortleSource.ATLAS -> "D. Lorenz world atlas ${bortle.atlasYear ?: ""} (NOAA VIIRS satellite, Colorado School of Mines) • zenith brightness, indicative Bortle"
-                    BortleSource.ESTIMATE -> "local estimate (Falchi et al., 2016) pending satellite reading"
+                    BortleSource.ATLAS -> if (isExpert) {
+                        "D. Lorenz world atlas ${bortle.atlasYear ?: ""} (NOAA VIIRS satellite, Colorado School of Mines) • zenith brightness, indicative Bortle"
+                    } else {
+                        "satellite light-pollution atlas ${bortle.atlasYear ?: ""} • zenith sky darkness"
+                    }
+                    BortleSource.ESTIMATE -> if (isExpert) {
+                        "local estimate (Falchi et al., 2016) pending satellite reading"
+                    } else {
+                        "local estimate pending satellite reading"
+                    }
                     BortleSource.PENDING -> "loading satellite reading"
                     BortleSource.UNAVAILABLE -> "satellite atlas unavailable (offline)"
                     BortleSource.FICTIONAL -> "fictional location (easter egg)"
@@ -992,12 +1049,28 @@ object NightSkyAstronomyEngine {
         } else {
             listOf(
                 "Nuages, humidité & visibilité : modèle ${activeSource.localizedShortName()} via Open-Meteo",
-                "Soleil, Lune, Voie lactée & Planètes : calcul astronomique réel (NOAA, Jean Meeus & NASA JPL J2000)",
-                "Aurores & vent solaire : NOAA SWPC en direct (${if (spaceWeather.isLiveData) "connecté" else "hors-ligne, non simulé"})",
+                if (isExpert) {
+                    "Soleil, Lune, Voie lactée & Planètes : calcul astronomique réel (NOAA, Jean Meeus & NASA JPL J2000)"
+                } else {
+                    "Soleil, Lune, Voie lactée & Planètes : calculs astronomiques en temps réel"
+                },
+                if (isExpert) {
+                    "Aurores & vent solaire : NOAA SWPC en direct (${if (spaceWeather.isLiveData) "connecté" else "hors-ligne, non simulé"})"
+                } else {
+                    "Aurores & activité solaire : météo spatiale en direct (${if (spaceWeather.isLiveData) "connecté" else "hors-ligne, non simulé"})"
+                },
                 "Étoiles filantes : calendrier officiel IMO (International Meteor Organization)",
                 "Pollution lumineuse : " + when (bortle.source) {
-                    BortleSource.ATLAS -> "atlas mondial D. Lorenz ${bortle.atlasYear ?: ""} (satellite NOAA VIIRS, Colorado School of Mines) • luminosité au zénith, équivalent Bortle indicatif"
-                    BortleSource.ESTIMATE -> "estimation locale (atlas Falchi et al., 2016) en attendant la mesure satellite"
+                    BortleSource.ATLAS -> if (isExpert) {
+                        "atlas mondial D. Lorenz ${bortle.atlasYear ?: ""} (satellite NOAA VIIRS, Colorado School of Mines) • luminosité au zénith, équivalent Bortle indicatif"
+                    } else {
+                        "atlas satellite de pollution lumineuse ${bortle.atlasYear ?: ""} • noirceur du ciel au zénith"
+                    }
+                    BortleSource.ESTIMATE -> if (isExpert) {
+                        "estimation locale (atlas Falchi et al., 2016) en attendant la mesure satellite"
+                    } else {
+                        "estimation locale en attendant la mesure satellite"
+                    }
                     BortleSource.PENDING -> "mesure satellite en cours de chargement"
                     BortleSource.UNAVAILABLE -> "atlas satellite indisponible (hors connexion)"
                     BortleSource.FICTIONAL -> "lieu fictif (easter egg)"

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,6 +50,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -199,10 +204,16 @@ fun AstroNightSkyCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Clean Header with Score Pill & Expand Chevron
+            val astroAccordionState = if (showAstroDetails) tr("Développé", "Expanded") else tr("Replié", "Collapsed")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(10.dp))
+                    .semantics {
+                        role = Role.Button
+                        stateDescription = astroAccordionState
+                    }
                     .clickable { showAstroDetails = !showAstroDetails }
                     .testTag("toggle_astrophoto_details_button"),
                 verticalAlignment = Alignment.CenterVertically
@@ -409,7 +420,8 @@ fun AstroNightSkyCard(
                                     MiniSculptedMoonBadge(
                                         size = 15.dp,
                                         phaseFraction = currentMoonInfo.phaseFraction,
-                                        illuminationPercent = currentMoonInfo.illuminationPercent
+                                        illuminationPercent = currentMoonInfo.illuminationPercent,
+                                        northernHemisphere = city.latitude >= 0.0
                                     )
                                 }
                             )
@@ -422,7 +434,10 @@ fun AstroNightSkyCard(
                     }
 
                     // 3A-bis. 21h -> 05h Hourly Viewing Window Timeline
-                    AstroPrimeWindowTimelineCard(timeline = nightReport.timeline)
+                    AstroPrimeWindowTimelineCard(
+                        timeline = nightReport.timeline,
+                        northernHemisphere = city.latitude >= 0.0
+                    )
 
                     // 3B. Dedicated Milky Way & Light Pollution (Bortle) Card
                     Column(
@@ -691,6 +706,7 @@ fun AstroNightSkyCard(
                                     size = 19.dp,
                                     phaseFraction = currentMoonInfo.phaseFraction,
                                     illuminationPercent = currentMoonInfo.illuminationPercent,
+                                    northernHemisphere = city.latitude >= 0.0,
                                     contentDescription = tr("Lune cette nuit", "Moon tonight")
                                 )
                             }

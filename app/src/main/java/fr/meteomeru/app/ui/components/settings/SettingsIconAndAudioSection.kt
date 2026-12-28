@@ -37,9 +37,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +50,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -224,22 +231,32 @@ internal fun SettingsDynamicIconCard(
                     )
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) accentCyan.copy(alpha = 0.22f)
-                                else ext.subtleSurface
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (isSelected) accentCyan else ext.subtleBorder,
-                                shape = RoundedCornerShape(10.dp)
-                            )
+                            .semantics {
+                                role = Role.Button
+                                selected = isSelected
+                            }
                             .clickable {
                                 DynamicWeatherIconManager.selectManualIcon(context, iconType)
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) accentCyan.copy(alpha = 0.22f)
+                                    else ext.subtleSurface
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isSelected) accentCyan else ext.subtleBorder,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             ModernWeatherIcon(
                                 weatherCode = chipCode,
                                 isDay = chipIsDay,
@@ -287,13 +304,30 @@ internal fun SettingsSoundscapeCard() {
     val windUnit = LocalWeatherUnits.current.windSpeed
     val activeLayersSummary = remember(mixProfile, isEn, windUnit) { mixProfile.activeLayersSummary(windUnit) }
     val sleepTimerOptions = remember { listOf(0, 15, 30, 60) }
-    val selectedSleepIndex = remember(sleepTimerRemainingSec) {
-        when {
-            sleepTimerRemainingSec <= 0 -> 0
-            sleepTimerRemainingSec <= 15 * 60 -> 1
-            sleepTimerRemainingSec <= 30 * 60 -> 2
-            else -> 3
+    var chosenSleepPresetMin by rememberSaveable {
+        mutableIntStateOf(
+            when {
+                sleepTimerRemainingSec <= 0 -> 0
+                sleepTimerRemainingSec <= 15 * 60 -> 15
+                sleepTimerRemainingSec <= 30 * 60 -> 30
+                else -> 60
+            }
+        )
+    }
+    LaunchedEffect(sleepTimerRemainingSec) {
+        if (sleepTimerRemainingSec <= 0) {
+            chosenSleepPresetMin = 0
+        } else if (chosenSleepPresetMin == 0) {
+            chosenSleepPresetMin = when {
+                sleepTimerRemainingSec <= 15 * 60 -> 15
+                sleepTimerRemainingSec <= 30 * 60 -> 30
+                else -> 60
+            }
         }
+    }
+    val selectedSleepIndex = remember(chosenSleepPresetMin, sleepTimerRemainingSec) {
+        if (sleepTimerRemainingSec <= 0) 0
+        else sleepTimerOptions.indexOf(chosenSleepPresetMin).coerceAtLeast(1)
     }
     val sleepCountdownLabel = remember(sleepTimerRemainingSec, isEn) {
         if (sleepTimerRemainingSec <= 0) {
@@ -457,23 +491,29 @@ internal fun SettingsSoundscapeCard() {
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Text(
-                    text = tr("Réinitialiser (30%)", "Reset (30%)"),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accentCyan
-                    ),
+                Box(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(6.dp))
+                        .semantics { role = Role.Button }
                         .clickable {
                             WeatherSoundscapeManager.setVolume(
                                 context,
                                 WeatherSoundscapeManager.DEFAULT_DISCREET_VOLUME
                             )
-                        }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tr("Réinitialiser (30%)", "Reset (30%)"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentCyan
+                        ),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
 
             // Keep value-driven Slider overload for live DSP StateFlow synchronization.
@@ -656,6 +696,7 @@ internal fun SettingsSoundscapeCard() {
                 selectedIndex = selectedSleepIndex,
                 onSelect = { idx ->
                     sleepTimerOptions.getOrNull(idx)?.let { mins ->
+                        chosenSleepPresetMin = mins
                         WeatherSoundscapeManager.setSleepTimerMinutes(context, mins)
                     }
                 },
@@ -663,7 +704,7 @@ internal fun SettingsSoundscapeCard() {
                 innerCornerRadius = 9.dp,
                 trackPadding = 3.dp,
                 itemSpacing = 4.dp,
-                itemMinHeight = 36.dp,
+                itemMinHeight = 44.dp,
                 accentColor = accentAmber,
                 itemTestTag = { _, mins -> "sleep_timer_${mins}" }
             ) { _, mins, isHighlighted ->
@@ -742,6 +783,7 @@ internal fun SettingsSoundscapeCard() {
             Spacer(modifier = Modifier.height(10.dp))
 
             // Accordéon pliable : Mini-mixeur 4 couches
+            val mixerStateDesc = if (isMixerExpanded) tr("Déplié", "Expanded") else tr("Replié", "Collapsed")
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -753,6 +795,11 @@ internal fun SettingsSoundscapeCard() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .semantics {
+                            role = Role.Button
+                            stateDescription = mixerStateDesc
+                        }
                         .clickable { isMixerExpanded = !isMixerExpanded }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -788,21 +835,27 @@ internal fun SettingsSoundscapeCard() {
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
                         ) {
-                            Text(
-                                text = tr("Réinitialiser (100%)", "Reset (100%)"),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = accentCyan
-                                ),
+                            Box(
                                 modifier = Modifier
+                                    .heightIn(min = 44.dp)
                                     .clip(RoundedCornerShape(6.dp))
+                                    .semantics { role = Role.Button }
                                     .clickable {
                                         WeatherSoundscapeManager.resetLayerMix(context)
                                     }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    .testTag("mixer_reset_button")
-                            )
+                                    .testTag("mixer_reset_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = tr("Réinitialiser (100%)", "Reset (100%)"),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accentCyan
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
 
                         MixerLayerSlider(
@@ -864,26 +917,36 @@ internal fun SettingsSoundscapeCard() {
                     val isSelected = activeAmbiance == ambType && (!isSoundAutoSync || isSoundEnabled)
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) accentAmber.copy(alpha = 0.22f)
-                                else ext.subtleSurface
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (isSelected) accentAmber else ext.subtleBorder,
-                                shape = RoundedCornerShape(10.dp)
-                            )
+                            .semantics {
+                                role = Role.Button
+                                selected = isSelected
+                            }
                             .clickable {
                                 WeatherSoundscapeManager.selectManualAmbiance(
                                     context = context,
                                     type = ambType,
                                     autoEnableSound = true
                                 )
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) accentAmber.copy(alpha = 0.22f)
+                                    else ext.subtleSurface
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isSelected) accentAmber else ext.subtleBorder,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(text = ambType.emoji, fontSize = 14.sp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(

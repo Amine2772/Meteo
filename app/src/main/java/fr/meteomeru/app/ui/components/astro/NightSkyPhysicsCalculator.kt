@@ -416,8 +416,12 @@ internal object NightSkyPhysicsCalculator {
         val twEvening = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, eveningNoonMs)
         val twMorning = SolarTwilightCalculator.computeTwilights(latitude, longitude, timezoneId, morningNoonMs)
 
-        // Polar Midnight Sun: no night exists around this meridian date (return 0-minute span at solar midnight)
-        if (twEvening.isMidnightSun && twMorning.isMidnightSun) {
+        // Polar Midnight Sun (including entry/exit transition days where sunset or sunrise is absent):
+        // return a 0-minute span at solar midnight instead of fabricating a synthetic 7h night.
+        if ((twEvening.isMidnightSun && twMorning.isMidnightSun) ||
+            ((twEvening.isMidnightSun || twMorning.isMidnightSun) &&
+                (twEvening.sunsetMins == null || twMorning.sunriseMins == null))
+        ) {
             val midnightCal = (anchorDayCal.clone() as Calendar).apply {
                 add(Calendar.DAY_OF_YEAR, 1)
                 set(Calendar.HOUR_OF_DAY, 0)
@@ -431,8 +435,8 @@ internal object NightSkyPhysicsCalculator {
             return eveningNoonMs to morningNoonMs
         }
 
-        val sunsetMin = twEvening.sunsetMins ?: (19 * 60)
-        val sunriseMin = twMorning.sunriseMins ?: (7 * 60)
+        val sunsetMin = twEvening.sunsetMins ?: if (twEvening.isPolarNight) 12 * 60 else 19 * 60
+        val sunriseMin = twMorning.sunriseMins ?: if (twMorning.isPolarNight) 12 * 60 else 7 * 60
 
         // DST-safe: set local wall-clock HOUR_OF_DAY/MINUTE directly so spring-forward/fall-back
         // transitions never shift sunrise/sunset by ±1 hour.
@@ -447,14 +451,62 @@ internal object NightSkyPhysicsCalculator {
         }.timeInMillis
         val sunriseDayShift = 1 + floor(sunriseMin / 1440.0).toInt()
         val normSunriseMin = ((sunriseMin % 1440) + 1440) % 1440
-        val nightEndMs = (anchorDayCal.clone() as Calendar).apply {
+        val nightEndCal = (anchorDayCal.clone() as Calendar).apply {
             add(Calendar.DAY_OF_YEAR, sunriseDayShift)
             set(Calendar.HOUR_OF_DAY, normSunriseMin / 60)
             set(Calendar.MINUTE, normSunriseMin % 60)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-        }.timeInMillis.coerceAtLeast(nightStartMs + 60L * 60_000L)
-        return nightStartMs to nightEndMs
+        }
+        var nightEndMs = nightEndCal.timeInMillis
+        if (nightEndMs <= nightStartMs) {
+            // Check real solar altitude at the crossing midpoint: if the Sun stays above -0.833°
+            // (high-latitude summer midnight-sun grazing), return a 0-span; otherwise advance +1 day.
+            val midAlt = computeSunAltitudeDeg(latitude, longitude, (nightStartMs + nightEndMs) / 2L)
+            if (midAlt > -0.833) {
+                return nightStartMs to nightStartMs
+            }
+            nightEndCal.add(Calendar.DAY_OF_YEAR, 1)
+            nightEndMs = nightEndCal.timeInMillis
+        }
+        return nightStartMs to nightEndMs.coerceAtLeast(nightStartMs + 60L * 60_000L)
+    }
+
+    /**
+     * Indexes contiguous hourly slots by real UTC epoch-hour (`utcMillis / 3_600_000L`),
+     * preserving both occurrences of repeated local hours during fall-back DST (25h night)
+     * and distinguishing full 24h polar-night slots.
+     */
+    fun indexNightSlotsByEpochHour(
+        slots: List<HourlyForecast>,
+        tz: TimeZone
+    ): Map<Long, HourlyForecast> {
+        if (slots.isEmpty()) return emptyMap()
+        val result = LinkedHashMap<Long, HourlyForecast>(slots.size)
+        val cal = Calendar.getInstance(tz)
+        var prevEpochHour: Long? = null
+        for (slot in slots) {
+            val raw = slot.timeFormatted
+            val tIdx = raw.indexOf('T')
+            if (tIdx < 10 || tIdx + 3 > raw.length) continue
+            val year = raw.substring(0, 4).toIntOrNull() ?: continue
+            val month = raw.substring(5, 7).toIntOrNull() ?: continue
+            val day = raw.substring(8, 10).toIntOrNull() ?: continue
+            val hour = raw.substring(tIdx + 1, tIdx + 3).toIntOrNull() ?: continue
+            if (month !in 1..12 || day !in 1..31 || hour !in 0..23) continue
+            cal.clear()
+            cal.set(year, month - 1, day, hour, 0, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            var epochHour = Math.floorDiv(cal.timeInMillis, 3_600_000L)
+            val prev = prevEpochHour
+            if (prev != null && epochHour <= prev) {
+                // Fall-back DST: second occurrence of the same local wall-clock hour (e.g. 02:00 CET after 02:00 CEST)
+                epochHour = prev + 1L
+            }
+            result[epochHour] = slot
+            prevEpochHour = epochHour
+        }
+        return result
     }
 
     fun formatUtcMsInTz(utcMillis: Long, tz: TimeZone): String {
