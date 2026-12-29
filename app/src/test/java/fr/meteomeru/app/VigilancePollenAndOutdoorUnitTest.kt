@@ -90,7 +90,21 @@ class VigilancePollenAndOutdoorUnitTest {
     assertTrue(assessment.eyesSymptoms.isNotEmpty())
     assertTrue(assessment.respiratorySymptoms.isNotEmpty())
     assertTrue(assessment.bodySymptoms.isNotEmpty())
-    assertTrue(assessment.sourceName.contains("Copernicus CAMS"))
+    assertFalse(
+      "Default SIMPLE mode must hide CAMS jargon in sourceName, got: ${assessment.sourceName}",
+      assessment.sourceName.contains("CAMS", ignoreCase = true)
+    )
+    assertTrue(assessment.sourceName.contains("Suivi européen"))
+
+    val expertAssessment = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
+      airQuality = aqiWithPollen,
+      current = fallback.current,
+      hourly = fallback.hourly,
+      city = fr.meteomeru.app.data.model.CityLocation.MERU,
+      monthOverride = 6,
+      isExpert = true
+    )
+    assertTrue(expertAssessment.sourceName.contains("Copernicus CAMS"))
   }
 
   @Test
@@ -517,19 +531,31 @@ class VigilancePollenAndOutdoorUnitTest {
     )
 
     // 1. Real CAMS 0.0 grains/m³ in May must be trusted (never overwritten with a fabricated seasonal baseline)
-    val meruZero = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
+    val meruZeroSimple = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
       airQuality = zeroCamsAqi,
       current = base.current,
       hourly = base.hourly,
       city = fr.meteomeru.app.data.model.CityLocation.MERU,
       monthOverride = 5
     )
-    assertTrue("Real 0.0 CAMS measurement must remain live", meruZero.isLiveCamsData)
-    assertEquals(0.0, meruZero.dominantGrains, 0.01)
-    assertEquals(0, meruZero.overallRaepIndex)
-    assertEquals("Nul", meruZero.overallRiskLabel)
-    assertTrue(meruZero.sourceName.contains("Copernicus CAMS"))
-    assertFalse("Must never falsely claim Atmo France", meruZero.sourceName.contains("Atmo", ignoreCase = true))
+    assertTrue("Real 0.0 CAMS measurement must remain live", meruZeroSimple.isLiveCamsData)
+    assertEquals(0.0, meruZeroSimple.dominantGrains, 0.01)
+    assertEquals(0, meruZeroSimple.overallRaepIndex)
+    assertEquals("Nul", meruZeroSimple.overallRiskLabel)
+    assertFalse("Default SIMPLE mode must not display CAMS jargon", meruZeroSimple.sourceName.contains("CAMS", ignoreCase = true))
+    assertTrue(meruZeroSimple.sourceName.contains("Suivi européen"))
+    assertFalse("Must never falsely claim Atmo France", meruZeroSimple.sourceName.contains("Atmo", ignoreCase = true))
+
+    val meruZeroExpert = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
+      airQuality = zeroCamsAqi,
+      current = base.current,
+      hourly = base.hourly,
+      city = fr.meteomeru.app.data.model.CityLocation.MERU,
+      monthOverride = 5,
+      isExpert = true
+    )
+    assertTrue(meruZeroExpert.sourceName.contains("Copernicus CAMS"))
+    assertFalse("Must never falsely claim Atmo France", meruZeroExpert.sourceName.contains("Atmo", ignoreCase = true))
 
     // 2. City outside Copernicus CAMS Europe domain (Tokyo) must report out-of-coverage honestly
     val tokyo = fr.meteomeru.app.data.model.CityLocation(
@@ -539,16 +565,29 @@ class VigilancePollenAndOutdoorUnitTest {
       latitude = 35.6762,
       longitude = 139.6503
     )
-    val tokyoRes = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
+    val tokyoSimple = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
       airQuality = AirQuality.unavailable(),
       current = base.current,
       hourly = base.hourly,
       city = tokyo,
       monthOverride = 4
     )
-    assertFalse("Non-Europe city must not claim live CAMS data", tokyoRes.isLiveCamsData)
-    assertTrue(tokyoRes.sourceName.contains("Hors zone CAMS"))
-    assertFalse(tokyoRes.sourceName.contains("Atmo", ignoreCase = true))
+    assertFalse("Non-Europe city must not claim live CAMS data", tokyoSimple.isLiveCamsData)
+    assertTrue(tokyoSimple.sourceName.contains("Hors zone Europe"))
+    assertFalse("Default SIMPLE mode must not expose CAMS jargon", tokyoSimple.sourceName.contains("CAMS", ignoreCase = true))
+    assertFalse(tokyoSimple.sourceName.contains("Atmo", ignoreCase = true))
+
+    val tokyoExpert = fr.meteomeru.app.ui.components.PollenHealthAnalyzer.analyze(
+      airQuality = AirQuality.unavailable(),
+      current = base.current,
+      hourly = base.hourly,
+      city = tokyo,
+      monthOverride = 4,
+      isExpert = true
+    )
+    assertFalse("Non-Europe city must not claim live CAMS data", tokyoExpert.isLiveCamsData)
+    assertTrue(tokyoExpert.sourceName.contains("Hors zone CAMS"))
+    assertFalse(tokyoExpert.sourceName.contains("Atmo", ignoreCase = true))
   }
 
   @Test
