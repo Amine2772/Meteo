@@ -28,6 +28,27 @@ object AppVersionInfo {
     val releaseHistory: List<VersionRelease> by lazy {
         listOf(
             VersionRelease(
+                version = "5.0.2",
+                buildNumber = 67,
+                releaseDate = "29 Décembre 2026",
+                releaseDateEn = "December 29, 2026",
+                title = "Ultra-Audit 100 % : Sécurité, Stabilité, Glance, Audio/GL & Précision v5.0.2",
+                titleEn = "100% Ultra-Audit: Security, Stability, Glance, Audio/GL & Precision v5.0.2",
+                isMajor = false,
+                changes = listOf(
+                    "🔒 [SÉCURITÉ, RÉSEAU & CI/CD] Plafond anti-bombe gzip (4 Mo) et garde SQLite Room (1,5 Mo), redirections restreintes par fournisseur sans credentials, protection BadParcelableException sur les raccourcis/alias exportés, déduplication XML Atom O(N) bornée, SemVer strict dans AppUpdateChecker, chiffrement cloud backup et durcissement release-apk.yml (tests/lint avant décodage keystore, persist-credentials: false, verrou concurrency).",
+                    "🧩 [WIDGET GLANCE, ICÔNES & DONNÉES] Correction de la limite Glance MAX_CHILDREN = 10 (les 8 segments de pluie 2 h s'affichent enfin tous au lieu de 5/8), resync immédiat des raccourcis et du widget après bascule d'icône dynamique (sans jamais cibler MainActivity non-exporté), fin des requêtes GPS fantômes avant fix, garde cacheKeyGeneration dans Room/SWR, écritures Favoris ordonnées et PRAGMA busy_timeout = 5000.",
+                    "🌌 [OPENGL ES 3.0 & AUDIO] Correction du use-after-free natif SurfaceTexture, récupération EGL_CONTEXT_LOST/EGL_BAD_SURFACE, glInvalidateFramebuffer TBDR et ParallaxState atomique 64 bits ; récupération AudioTrack.ERROR_DEAD_OBJECT (Bluetooth/USB-C) et boucle written==0, sync serviceGeneration Pause↔Reprise, support PCM_FLOAT MediaCodec, crossfade pluie sans pop DC, suppression du pic sleep timer et flush des dénormaux DSP.",
+                    "📱 [ANTI-CRASH NaN, COMPOSE 120 HZ & PARITÉ] Élimination de 8 crashs/freezes (NaN.roundToInt() dans AGSL/MetricsGrid/DailyDetailModal/HourlyForecastRow, clés LazyColumn dupliquées, NaN AirQualityDetailDialog, bornes VIIRS, boucle infinie applyFreePan), cycle de vie onDetach/onReset des Modifier.Node, cibles tactiles ≥ 44 dp, layouts 320 dp / police XL, astronomie polaire/DST/lune hémisphère sud et parité Simple/Expert intégrale (358/358 tests, 0 erreur Lint, 0 warning Kotlin)."
+                ),
+                changesEn = listOf(
+                    "🔒 [SECURITY, NETWORK & CI/CD] 4 MB gzip-bomb cap and 1.5 MB Room SQLite guard, same-vendor credential-free redirects, BadParcelableException hardening on exported launcher aliases, O(N) bounded Atom XML deduplication, strict SemVer in AppUpdateChecker, cloud backup encryption flags, and hardened release-apk.yml (tests/lint before keystore decoding, persist-credentials: false, concurrency lock).",
+                    "🧩 [GLANCE WIDGET, ICONS & DATA] Fixed Glance MAX_CHILDREN = 10 truncation (all 8 two-hour rain segments now render instead of 5/8), immediate shortcut and widget resync after dynamic icon switches (never targeting non-exported MainActivity), eliminated phantom GPS calls before first fix, added cacheKeyGeneration SWR guard, ordered Favorites persistence, and PRAGMA busy_timeout = 5000.",
+                    "🌌 [OPENGL ES 3.0 & AUDIO] Fixed native SurfaceTexture use-after-free, added EGL_CONTEXT_LOST/EGL_BAD_SURFACE recovery, TBDR glInvalidateFramebuffer, and lock-free 64-bit ParallaxState; added AudioTrack.ERROR_DEAD_OBJECT recovery (Bluetooth/USB-C) and zero-write throttling, Pause↔Resume serviceGeneration sync, MediaCodec PCM_FLOAT decoding, click-free precip crossfading, sleep-timer pop fix, and DSP denormal flushing.",
+                    "📱 [ANTI-CRASH NaN, COMPOSE 120 HZ & PARITY] Eliminated 8 crash/freeze vectors (NaN.roundToInt() in AGSL/MetricsGrid/DailyDetailModal/HourlyForecastRow, duplicate LazyColumn keys, AirQualityDetailDialog NaN, VIIRS bounds, applyFreePan infinite loop), Modifier.Node onDetach/onReset cleanup, ≥ 44 dp touch targets, 320 dp / XL-font layouts, polar/DST/southern-hemisphere astronomy fixes, and full Simple/Expert parity (358/358 tests, 0 Lint errors, 0 Kotlin warnings)."
+                )
+            ),
+            VersionRelease(
                 version = "5.0.1",
                 buildNumber = 66,
                 releaseDate = "28 Décembre 2026",

@@ -3,7 +3,13 @@
 Document vivant de suivi des chantiers. **Mettre à jour à la fin de chaque session significative** pour garder une continuité immédiate d'un chat à l'autre.
 
 ## État courant
-- **Dernière release publiée :** `v5.0.1` (Build `66`) — Audit complet P0/P1/P2 (Audio, GPU, Compose 120 Hz, Réseau & Hygiène — 0 modif esthétique/fonctionnelle).
+- **Dernière release publiée :** `v5.0.2` (Build `67`) — Ultra-Audit 100 % (102 fichiers durcis, 12 P0 + 39+ P1 + 30+ P2, 358/358 tests verts, 0 erreur Lint, 0 warning Kotlin).
+
+## Terminé (v5.0.2 — Build 67 : Ultra-Audit 100 % Fiabilité, Perf & Sécurité)
+- [x] **Sécurité, Réseau & CI/CD (`a7073a4`, `849577d`)** : plafond gzip 4 Mo + Room 1,5 Mo, redirects même fournisseur, `BadParcelableException`/allowlist, XML Atom O(N) borné, SemVer strict `AppUpdateChecker`, chiffrement cloud backup, `release-apk.yml` (tests/lint avant keystore, `persist-credentials: false`, `concurrency`).
+- [x] **Widget Glance, Alias & Données (`a7073a4`)** : `MeteoMeruGlanceWidget` 8 enfants (`≤ 10`, tous segments pluie visibles), resync raccourcis/widget sur bascule d'icône sans `MainActivity` non-exporté, garde GPS avant fix, `cacheKeyGeneration` Room/SWR, `CityFavoritesManager` ordonné + `runSuspendQuietly`, `PRAGMA busy_timeout = 5000`.
+- [x] **OpenGL ES 3.0 & Audio (`ec7fdd5`)** : fix UAF natif `SurfaceTexture`, EGL recovery (`2` retries) + `eglInitialized` + `glInvalidateFramebuffer` TBDR + VBO orphaning + `ParallaxState` atomique, recovery `AudioTrack.ERROR_DEAD_OBJECT` Bluetooth/USB-C, sync `serviceGeneration`, `KEY_PCM_ENCODING` (`PCM_FLOAT`), crossfade 3 bits sans pop DC, sleep timer `resetSleepFade`, flush dénormaux DSP.
+- [x] **UI Core, Domaine & Tests (`256ccaa`, `5329ca1`, `849577d`)** : 8 P0 `NaN`/freeze/bounds/clé dupliquée éliminés, `Modifier.Node` `onDetach`/`onReset`, `≥ 44 dp` & `320dp`/XL, transitions polaires/DST/hémisphère sud, purge jargon `SIMPLE` (`PollenHealthAnalyzer` défaut `isExpert = false`), **358/358 tests verts** (35 suites, 3 nouvelles suites `UltraAuditV502*`), **0 warning Kotlin**, **0 erreur Lint** (`UseKtx` 11→0, `ReportShortcutUsage` 1→0, `UnknownIssueId` 0).
 
 ## Terminé (v5.0.1 — Build 66 : Audit Bugs, Perf & Code)
 - [x] **Audio & OpenGL ES 3.0 (`c8c643e`, `14e540f`)** : fix deadlock `silenceTrackImmediate` inline (`AudioWeatherManager`), sleep timer sans rebond, Dekker `activeDsp`, `serviceGeneration` synchronisé, `removeFrameCallback` avant `postFrameCallback`, handshake `SurfaceTexture`, `glDisable(GL_BLEND)` Pass 2A, `pass1IsStatic` sur `CLEAR_NIGHT`, `WeatherGlassWipeBus` `AtomicLongArray` 3×21 bits, `targetVsyncTick`, invariants GLSL & DSP.
